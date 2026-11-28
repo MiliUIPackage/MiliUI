@@ -201,7 +201,7 @@ local function NewTag(parent, g)
             return
         end
         GameTooltip:Hide()
-        ns.Options.ShowPage(key)          -- 收合中 ⇒ 先展開
+        ns.Options.ShowPage(key, true)          -- 收合中 ⇒ 先展開
     end)
     tag:SetScript("OnEnter", function(self)
         PaintTag(self, true)

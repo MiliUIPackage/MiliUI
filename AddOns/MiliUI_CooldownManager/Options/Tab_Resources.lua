@@ -1229,6 +1229,7 @@ function Tab.Build(parent, title)
     end
     highlightSub = W.CreateButtonGroup(subButtons, function(id) page:SetSub(id) end)
 
+    page.defaultSub = "class"      -- 從畫面上點資源條本身（Options.ShowPage 的 fromScreen）切到這個分頁
     function page:OnShowPage()
         self:SetSub(currentSub)
     end

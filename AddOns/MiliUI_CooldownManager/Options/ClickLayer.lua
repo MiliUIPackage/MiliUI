@@ -192,7 +192,7 @@ end
 local function OpenCell(l, key, snap)
     local c = ns.Bars and ns.Bars.Get(key)
     if not (c and ns.SpellPopover) then return end
-    ns.Options.ShowPage(key)
+    ns.Options.ShowPage(key, true)
     PlaceOn(l.pin, c, snap.x, snap.y, snap.w, snap.h)
     ns.SpellPopover.Open(key, snap.id, l.pin)
 end
@@ -226,10 +226,10 @@ function CL.ShowMenu(key, cell, anchor)
         for _, it in ipairs(cellItems) do items[#items + 1] = it end
     end
     items[#items + 1] = { text = ns.Options.PageTitle(key) or ns.Options.BarTitle(key), isTitle = true }
-    items[#items + 1] = { text = L["Open this bar's settings"], onClick = function() ns.Options.ShowPage(key) end }
+    items[#items + 1] = { text = L["Open this bar's settings"], onClick = function() ns.Options.ShowPage(key, true) end }
     if not isPanel and ns.Picker and anchor then
         items[#items + 1] = { text = L["Add spells to this bar"], onClick = function()
-            if not live then ns.Options.ShowPage(key) end
+            if not live then ns.Options.ShowPage(key, true) end
             ns.Picker.Open(key, anchor)
         end }
     end
@@ -301,7 +301,7 @@ local function Ensure(key)
         if snap then
             OpenCell(self, key, snap)
         else
-            ns.Options.ShowPage(key)
+            ns.Options.ShowPage(key, true)
         end
         Flash(self)
     end)

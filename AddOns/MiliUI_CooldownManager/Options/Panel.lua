@@ -339,7 +339,10 @@ function Options.ShowTab(id)
     end
 end
 
-function Options.ShowPage(id)
+-- fromScreen：從畫面上點那個面板本身來的（條名籤、點擊層、它們的選單）。宿主頁有分頁時切到面板自己那一個分頁——
+-- 點「資源條」＝職業資源分頁（page.defaultSub），不留在上次看的自訂格子／自訂列分頁（2026-11-29 使用者實機）。
+-- 左欄、換專精重讀等其他來源不給：維持上次的分頁
+function Options.ShowPage(id, fromScreen)
     -- 收合著（畫面編輯）被叫到切頁：先展開（不在這裡重叫 ShowPage，下面就是）
     if compact then Options.SetCompact(false, true) end
     local asked = id
@@ -368,6 +371,8 @@ function Options.ShowPage(id)
     -- 沒有自己一頁的面板（自訂格子）：宿主頁切到它那個分頁
     if asked ~= id and page.SetSub then
         xpcall(page.SetSub, ns.ReportError, page, asked)
+    elseif fromScreen and page.SetSub and page.defaultSub then
+        xpcall(page.SetSub, ns.ReportError, page, page.defaultSub)
     elseif page.OnShowPage then
         xpcall(page.OnShowPage, ns.ReportError, page)
     end
