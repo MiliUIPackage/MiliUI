@@ -143,7 +143,8 @@ end
 
 -- 點擊層的提示。cell ＝ 游標底下那一格（nil ＝ 跟以前一字不差）
 local function ShowTip(l, key, cell)
-    GameTooltip:SetOwner(l, "ANCHOR_TOP")
+    -- 放在這一層的下方：條名籤在左上角外側，ANCHOR_TOP 會把它蓋住（LE.PlaceTip）
+    if ns.LiveEdit and ns.LiveEdit.PlaceTip then ns.LiveEdit.PlaceTip(l, l) else GameTooltip:SetOwner(l, "ANCHOR_TOP") end
     if cell then
         GameTooltip:SetText(CL.CellName(cell.id))
         GameTooltip:AddLine(L["Click: settings for this icon"], 0.8, 0.8, 0.8)
