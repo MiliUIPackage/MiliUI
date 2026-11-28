@@ -124,6 +124,8 @@ local function FollowsKey(k, key)
         local relayTo = cur == "skyriding" and B.SkyRelayTo and B.SkyRelayTo()
         if relayTo then
             cur = relayTo                         -- 接力中的天空騎術跟著接力對象走
+        elseif cur == "mountspecial" and B.MountFollowsSky and B.MountFollowsSky() then
+            cur = "skyriding"                     -- 跟著天空騎術條的坐騎特效按鈕
         else
             local a = ns.Layout.AnchorOf(cur, BarCfg)
             cur = (B.StackTarget and B.StackTarget(cur)) or (a and a.to) or nil
@@ -158,6 +160,19 @@ local function Cursor()
     return x / scale, y / scale
 end
 
+-- 坐騎特效按鈕正跟著天空騎術條（Core/Bars.lua 的 MountFollowsSky）：它的位置是「天空騎術條下方的位移」（sky.x／sky.y），
+-- 不是自己的錨定／pos。拖曳與微調改寫那組位移；寫 pos 的話放手就被貼回去，看起來像拖了沒用。回傳設定表或 nil
+local function SkyFollow(key)
+    local B, MS = ns.Bars, ns.MountSpecial
+    if not (MS and key == MS.KEY and B.MountFollowsSky and B.MountFollowsSky()) then return nil end
+    return BarCfg(key)
+end
+
+local function WriteSkyOffset(cfg, x, y)
+    if type(cfg.sky) ~= "table" then cfg.sky = {} end
+    cfg.sky.x, cfg.sky.y = x, y
+end
+
 -- commit = false：不寫 db（進戰鬥、容器不見了），容器照存檔放回去
 function EM.EndDrag(commit)
     local d = dragState
@@ -170,8 +185,15 @@ function EM.EndDrag(commit)
     if commit and canWrite and c and bar then
         -- 放手離套組其他框 2px 內就貼齊，再照現況換算存檔（Shift 按著就不吸）
         if ns.Snap and ns.Snap.OnDragStop and not IsShiftKeyDown() then ns.Snap.OnDragStop(SNAP_PREFIX .. key) end
-        local pos = EM.ReadPos(key)
-        if pos then bar.pos = pos end
+        local follow = d.follow and SkyFollow(key)
+        if follow then
+            local x, y = ns.MountSpecial.SkyOffsetFromRects(EM.RectOf(c), EM.RectOf(ns.Bars.Get("skyriding")))
+            if x then WriteSkyOffset(follow, x, y) end
+        elseif not d.follow then
+            -- （拖曳中下了坐騎、不再跟著：什麼都不寫，照存檔放回去）
+            local pos = EM.ReadPos(key)
+            if pos then bar.pos = pos end
+        end
         -- 容器有名字：不清的話 WoW 的版面快取會跟我們的 SetPoint 打架
         pcall(c.SetUserPlaced, c, false)
     end
@@ -223,7 +245,8 @@ function EM.BeginDrag(key)
     if not rect then return end
     -- 錨在別條上的條：拖了就脫離。先把現況換算成 pos 寫進去，放手時再以放手位置覆蓋。
     -- 「!」記號（「拖曳會解除跟隨」）拖曳中留著，放手的 RefreshBar 才收掉
-    if type(bar.anchor) == "table" then
+    local follow = SkyFollow(key) ~= nil     -- 跟著天空騎術條的坐騎特效按鈕：不脫離自己的錨定，放手改寫位移
+    if not follow and type(bar.anchor) == "table" then
         local pos = EM.ReadPos(key)
         if not pos then return end
         bar.pos = pos
@@ -232,7 +255,7 @@ function EM.BeginDrag(key)
     if ns.Snap and ns.Snap.OnDragStart then ns.Snap.OnDragStart(SNAP_PREFIX .. key) end
     local cx, cy = Cursor()
     dragState = {
-        key = key, cx = cx, cy = cy,
+        key = key, cx = cx, cy = cy, follow = follow,
         left = rect[1], top = rect[3], w = rect[2] - rect[1], h = rect[3] - rect[4],
         anchorPoint = ns.Bars.AnchorPoint(key),
     }
@@ -272,7 +295,11 @@ function EM.Nudge(key, dx, dy)
     local bar = BarCfg(key)
     if not (bar and ns.Bars.Get(key)) then return false end
     local t
-    if type(bar.anchor) == "table" then
+    if SkyFollow(key) then
+        local x, y = ns.MountSpecial.SkyOffset()
+        WriteSkyOffset(bar, x, y)           -- 先落成夾過的現值，下面照加
+        t = bar.sky
+    elseif type(bar.anchor) == "table" then
         t = bar.anchor                      -- 跟著別條：改錨定偏移，不脫離
     else
         if type(bar.pos) ~= "table" then
