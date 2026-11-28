@@ -363,6 +363,11 @@ function Vis.PanelAlpha(key, s, essAlpha)
     -- 設定模式：像編輯模式一樣全亮（天空騎術照「顯示中」），再乘焦點淡出
     if s.showcase then
         if key == "skyriding" and not s.skyridingPanel then return 0 end
+        -- 坐騎特效按鈕：天空騎術樣式沒開、也沒真的騎著時不出現（Modules/MountSpecial.lua 的 MS.ShowcaseShown）
+        if key == "mountspecial" then
+            local MS = ns.MountSpecial
+            if MS and MS.ShowcaseShown and not MS.ShowcaseShown() then return 0 end
+        end
         return Faded(key)
     end
     local ess = 1

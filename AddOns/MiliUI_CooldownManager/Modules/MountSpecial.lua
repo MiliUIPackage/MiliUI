@@ -171,6 +171,16 @@ function MS.FollowingSky()
     return (SR and SR.Shown and SR.Shown()) and true or false
 end
 
+-- 設定模式（設定視窗開著）要不要讓它出現（Visibility 的 PanelAlpha、點擊層問；2026-11-29 使用者實機：右上角「天空騎術樣式」
+-- 沒開時它跟一般狀態的條疊在一起很亂）：天空騎術條顯示中（真的在騎或模擬中）、或它現在真的該顯示（騎著一般坐騎）才出現。
+-- 天空騎術面板不能模擬（關著／被舊插件擋）時沒有那顆開關可按 ⇒ 照舊一律出現，不然設定模式裡就拖不到它了
+function MS.ShowcaseShown()
+    if visible then return true end
+    local SR = ns.Skyriding
+    if not (SR and SR.CanSimulate and SR.CanSimulate()) then return true end
+    return (SR.Shown and SR.Shown()) and true or false
+end
+
 function MS.SkyOffset()
     return MS.SkyOffsetOf(Cfg())
 end
@@ -302,7 +312,12 @@ function MS.Refresh()
     local cfg = Cfg() or {}
     local was = visible
     visible = MS.Shown(cfg, ReadState())
-    if was ~= visible and ns.Visibility then ns.Visibility.Later() end
+    if was ~= visible then
+        if ns.Visibility then ns.Visibility.Later() end
+        -- 設定視窗開著時上下坐騎：點擊層跟著蓋／收（MS.ShowcaseShown 變了）
+        local CL = ns.ClickLayer
+        if CL and CL.Refresh and ns.EditMode and ns.EditMode.optionsOpen then ns.Defer(CL.Refresh) end
+    end
     -- 編輯模式中不收滑鼠：不然它蓋在覆蓋層上面，拖曳變成按鈕（同點擊層在編輯模式收起來）
     -- 設定視窗開著也一樣（2026-11-29）：那時蓋在上面的是點擊層（Options/ClickLayer.lua），拖它就是拖這顆鈕
     local EM = ns.EditMode
