@@ -183,10 +183,28 @@ local function SyncGCD(visible, cfg, id)
     RefreshGCD()
 end
 
+-- 設定模式（Options/LiveEdit.lua 的 Showcase）沒有建議時的範例法術：這個專精輪替裡的第一個法術
+--（C_AssistedCombat.GetRotationSpells，明文數字才用）；讀不到就 nil（照編輯模式畫問號）
+local function SampleSpell()
+    local ac = _G.C_AssistedCombat
+    local fn = ac and ac.GetRotationSpells
+    if not fn then return nil end
+    local ok, list = pcall(fn)
+    if not ok or type(list) ~= "table" or ns.IsSecret(list) then return nil end
+    for _, v in ipairs(list) do
+        v = Plain(v)
+        if type(v) == "number" then return v end
+    end
+    return nil
+end
+AI.SampleSpell = SampleSpell
+
 function AI.Update()
     if not f then return end
     local cfg = Cfg() or {}
     local id = ns.Assist and ns.Assist.Current() or nil
+    -- 範例只換「畫什麼」，畫法是同一段（圖示、按鍵文字、轉圈都照下面走）
+    if id == nil and ns.LiveEdit and ns.LiveEdit.Showcase and ns.LiveEdit.Showcase() then id = SampleSpell() end
     f.icon:SetTexture((id and SpellTexture(id)) or QUESTION)
     local text = ""
     if id and cfg.showKeybind ~= false then text = KeyText(id) or "" end
@@ -225,6 +243,7 @@ function AI.Init()
     local function Later() ns.Defer(AI.Update) end
     ns.RegisterCallback("AssistSpellChanged", "assisticon", function() AI.Update() end)
     ns.RegisterCallback("EditModeChanged", "assisticon", Later)
+    ns.RegisterCallback("ShowcaseChanged", "assisticon", Later)
     ns.RegisterCallback("ProfileChanged", "assisticon", function() AI.Apply() end)
     -- 進出戰鬥：只在戰鬥中顯示的圖示 alpha 會變（Visibility 自己會重套），轉圈的訂閱跟著對
     ns.Events.Register("PLAYER_REGEN_DISABLED", "assisticon", Later)

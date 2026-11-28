@@ -379,5 +379,90 @@ ns.EditMode.active = false
 -- 條名籤：KeyOfTag 只認畫著的
 eq("KeyOfTag：沒畫時不認", LE.KeyOfTag(LE.hosts.essential.tag), nil)
 
+------------------------------------------------------------
+-- 8. 焦點淡出的純判斷（LE.FadeSet）
+------------------------------------------------------------
+do
+    local keys = { "essential", "utility", "resources", "pips", "res:Mana", "assistIcon" }
+    local hostOf = function(k)
+        if k == "pips" or k:sub(1, 4) == "res:" then return "resources" end
+        if k == "assistIcon" then return "assist" end
+        return k
+    end
+    local function list(set)
+        local t = {}
+        for _, k in ipairs(keys) do if set[k] then t[#t + 1] = k end end
+        return table.concat(t, ",")
+    end
+    eq("FadeSet：沒滑過、沒頁 → 全部正常", list(LE.FadeSet(keys, nil, nil, hostOf)), "")
+    eq("FadeSet：滑過 utility → 其餘淡", list(LE.FadeSet(keys, "utility", nil, hostOf)),
+       "essential,resources,pips,res:Mana,assistIcon")
+    eq("FadeSet：滑過優先於選取", list(LE.FadeSet(keys, "utility", "essential", hostOf)),
+       "essential,resources,pips,res:Mana,assistIcon")
+    eq("FadeSet：選取資源條頁 → 寄在那頁的自訂格子、獨立資源列也算焦點",
+       list(LE.FadeSet(keys, nil, "resources", hostOf)), "essential,utility,assistIcon")
+    eq("FadeSet：選取戰鬥輔助頁 → 下一招圖示是焦點", list(LE.FadeSet(keys, nil, "assist", hostOf)),
+       "essential,utility,resources,pips,res:Mana")
+    eq("FadeSet：主題頁（不對應任何 key）→ 全部正常", list(LE.FadeSet(keys, nil, "theme", hostOf)), "")
+    local ab = LE.FadeSet({ "a", "b" }, nil, "a")
+    check("FadeSet：沒給 hostOf → 頁名就是 key", ab.b == true and ab.a == nil)
+    eq("FadeSet：沒有任何 key", next(LE.FadeSet({}, nil, "a")), nil)
+end
+
+------------------------------------------------------------
+-- 9. 條名籤只在滑過時顯示（輪詢 LE.Tick）＋焦點淡出
+------------------------------------------------------------
+do
+    panelShown, compact, inLockdown = true, false, false
+    Callback("OptionsShown")
+    FlushDefer()
+    eq("籤：重新畫面編輯", LE.Suppresses("essential"), true)
+    local ess, uti = LE.hosts.essential, LE.hosts.utility
+    eq("籤：平常藏著", ess.tag.shown, false)
+    eq("籤：「＋」平常也藏著", ess.plus.shown, false)
+    ess.pv.frame.mouseOver = true
+    LE.Tick(100)
+    eq("籤：滑過那一條 → 顯示", ess.tag.shown, true)
+    eq("籤：「＋」一起", ess.plus.shown, true)
+    eq("籤：別條不顯示", uti.tag.shown, false)
+    eq("KeyOfTag：顯示中的籤認得", LE.KeyOfTag(ess.tag), "essential")
+    eq("KeyOfTag：「＋」也認得", LE.KeyOfTag(ess.plus), "essential")
+    eq("淡出：別條宿主降 alpha", uti.holder.alpha, LE.FADE_ALPHA)
+    eq("淡出：滑過的那條全亮", ess.holder.alpha, 1)
+    eq("淡出係數：別條", LE.FadeFactor("utility"), LE.FADE_ALPHA)
+    eq("淡出係數：滑過的", LE.FadeFactor("essential"), 1)
+    ess.pv.frame.mouseOver = false
+    LE.Tick(100.1)
+    eq("籤：離開後寬限內還在（往籤移動的路上）", ess.tag.shown, true)
+    ess.tag.mouseOver = true
+    LE.Tick(100.3)
+    eq("籤：滑到籤上 → 留著", ess.tag.shown, true)
+    ess.tag.mouseOver = false
+    LE.Tick(100.4)
+    LE.Tick(100.7)
+    eq("籤：離開超過寬限 → 收起", ess.tag.shown, false)
+    eq("淡出：沒有焦點、沒有對應的頁 → 全亮", uti.holder.alpha, 1)
+    -- 拖曳排序中（pv.press）：籤留著
+    ess.pv.press = {}
+    LE.Tick(101)
+    eq("籤：拖曳排序中 → 顯示", ess.tag.shown, true)
+    ess.pv.press = nil
+    LE.Tick(101.5)
+    eq("籤：拖曳結束 → 收起", ess.tag.shown, false)
+    -- 選取：設定視窗開在 utility 那一頁
+    ns.Options.CurrentPage = function() return "utility" end
+    LE.Tick(102)
+    eq("選取：那一頁的條全亮", uti.holder.alpha, 1)
+    eq("選取：其餘淡出", ess.holder.alpha, LE.FADE_ALPHA)
+    eq("選取：Visibility 的條 alpha 乘上淡出（真實條被假格壓著，仍是 0）", Vis.Alpha("essential"), 0)
+    -- 進戰鬥：籤收、淡出還原、宿主 alpha 回 1
+    Fire("PLAYER_REGEN_DISABLED")
+    eq("進戰鬥：淡出係數 1", LE.FadeFactor("utility"), 1)
+    eq("進戰鬥：籤收起", ess.tag.shown, false)
+    eq("進戰鬥：宿主 alpha 還原", ess.holder.alpha, 1)
+    ns.Options.CurrentPage = nil
+    inLockdown = false
+end
+
 print(("LiveEdit_test: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

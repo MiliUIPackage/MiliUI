@@ -757,7 +757,11 @@ local function UpdateCooldown(row)
     -- 整列（只在生效時顯示）與名字（只在冷卻中出現，名字在 textFrame 上）各自一個透明度，判準相同
     local st = plan.st
     local zero, zeroRead
+    -- 設定模式（Options/LiveEdit.lua 的 Showcase）：「只在生效時顯示」的冷卻列照「一直顯示」畫，玩家打開設定看得到它的樣子。
+    -- （光環列做不到：整列在 AuraButton 子樹裡，顯不顯示是引擎依光環在不在決定的）
+    local showcase = ns.LiveEdit and ns.LiveEdit.Showcase and ns.LiveEdit.Showcase() or false
     local function Apply(frame, showWhen)
+        if showcase then showWhen = "always" end
         local a = CB.CooldownAlpha(showWhen, state)
         if a then frame:SetAlpha(a) return end
         -- 讀不到旗標：duration:IsZero() 是秘密布林，取得可以、測試不行 ⇒ 直接餵 SetAlphaFromBoolean
@@ -995,6 +999,8 @@ function CB.Init()
         if style and (tonumber(style.width) or 0) <= 0 then Mark(true) end
     end)
     ns.RegisterCallback("ProfileChanged", KEY, function() Mark(true) end)
+    -- 進出設定模式：冷卻列的「只在生效時顯示」照範例／照真的重畫（只重畫值）
+    ns.RegisterCallback("ShowcaseChanged", KEY, function() Mark() end)
     ns.RegisterCallback("SpecChanged", KEY, function() Mark(true) end)
     -- 錨定改了（設定頁、編輯模式拖了脫離錨定）：往上長還是往下長可能跟著變
     ns.RegisterCallback("AnchorChanged", KEY, function(key) if key == KEY then Mark(true) end end)

@@ -708,6 +708,15 @@ do
     eq("Snapshot：不在天空騎術", s.skyridingPanel, false)
     SRm.Shown = realShown
     eq("Shown：沒 Refresh 過是 false", SRm.Shown(), false)
+    -- 天空騎術樣式（模擬）：沒建框（永恆版、離線）時一律不成立，Shown 不受影響
+    ns.LiveEdit = { Active = function() return true end }
+    eq("模擬：沒建框 → 不能模擬", SRm.CanSimulate(), false)
+    SRm.SetSimulated(true)
+    eq("模擬：沒建框 → Simulated false", SRm.Simulated(), false)
+    eq("模擬：沒建框 → Shown 照舊 false", SRm.Shown(), false)
+    eq("ReallyShown：沒 Refresh 過是 false", SRm.ReallyShown(), false)
+    SRm.SetSimulated(false)
+    ns.LiveEdit = nil
 end
 
 print(("Skyriding_test: %d passed, %d failed"):format(passed, failed))

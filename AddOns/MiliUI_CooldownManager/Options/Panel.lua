@@ -20,6 +20,11 @@
 --   * Options.ShowPage 被外部叫到（點擊層、條名籤、Options.Open(pageId)）而視窗是收合的 ⇒ 先展開。
 --     換專精／換設定檔時的重讀不展開，等展開時 ShowPage 一起重讀。
 --   * 關視窗（含 ESC）先展開再廣播 OptionsHidden ⇒ 每次開都是展開的（狀態只存執行期）。
+--
+-- 「天空騎術樣式」（2026-11-29）：「隱藏設定介面」左邊一顆開關鈕（收合那一條上也有一顆，同一個狀態），開＝primary。
+-- 按了切 ns.Skyriding.SetSimulated（不存檔、離開設定模式就清，規則在 Modules/Skyriding.lua）。真的在騎時顯示為開、
+-- 以真實為準（按了不做事）；天空騎術面板關著／被舊插件擋時停用；永恆版不建。狀態由 Options.RefreshSkyButton 對
+-- （Skyriding 的 Refresh 每次叫：模擬開關、真的上下坐騎、設定改了都會跑到）。
 ------------------------------------------------------------
 local _, ns = ...
 
@@ -60,6 +65,7 @@ local debugTabOn = false
 local gridToggle
 local compact = false           -- 收合中（畫面編輯）
 local compactRow, liveBtn, savedInsets
+local skyBtns = {}              -- 「天空騎術樣式」：上緣那顆、收合那一條上那顆
 local COMPACT_W, COMPACT_MIN_H, COMPACT_CLAMP = 420, 56, 110
 
 ------------------------------------------------------------
@@ -152,6 +158,64 @@ end
 -- 戰鬥遮罩都在那裡。這裡只寫這支插件不一樣的地方；開關（Options.Open）自己組，
 -- 因為切的是「頁」不是分頁（高亮由 ShowPage → SetTab 補）
 ------------------------------------------------------------
+-- 「天空騎術樣式」切換鈕（兩顆共用：上緣、收合那一條）
+local function SkyOn()
+    local SR = ns.Skyriding
+    return SR and SR.Shown and SR.Shown() or false
+end
+
+function Options.RefreshSkyButton()
+    local SR = ns.Skyriding
+    local can = SR and SR.CanSimulate and SR.CanSimulate() or false
+    local real = SR and SR.ReallyShown and SR.ReallyShown() or false
+    local on = SkyOn()
+    for _, b in ipairs(skyBtns) do
+        local variant = on and "primary" or "normal"
+        if b.variant ~= variant then
+            b.variant = variant
+            W.SetButtonVariant(b, variant)
+        end
+        local enable = can or real
+        if b:IsEnabled() ~= enable then b:SetEnabled(enable) end
+    end
+end
+
+local function NewSkyButton(parent)
+    local b = W.CreateButton(parent, L["Skyriding style"], "normal", 80, 22)
+    local w = W.FitButton(b, 80, 22)
+    b.variant = "normal"
+    b:SetScript("OnEnter", function(self)
+        W.PaintButton(self, true)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText(L["Skyriding style"])
+        local SR = ns.Skyriding
+        if SR and SR.ReallyShown and SR.ReallyShown() then
+            GameTooltip:AddLine(L["You're skyriding right now, so this shows the real thing."], 0.8, 0.8, 0.8, true)
+        else
+            GameTooltip:AddLine(L["Shows how things look while skyriding, without getting on a mount. Not saved: turns off when you close this window."], 0.8, 0.8, 0.8, true)
+        end
+        GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", function(self)
+        W.PaintButton(self, false)
+        GameTooltip:Hide()
+    end)
+    b:SetScript("OnClick", function()
+        local SR = ns.Skyriding
+        if not (SR and SR.SetSimulated) then return end
+        if SR.ReallyShown and SR.ReallyShown() then return end      -- 真的在騎：以真實為準
+        SR.SetSimulated(not (SR.Simulated and SR.Simulated()))
+        -- 樣子由下一幀的 Skyriding.Refresh 定（它叫 RefreshSkyButton），先照意圖換色免得按了沒反應
+        for _, o in ipairs(skyBtns) do
+            local v = SR.Simulated() and "primary" or "normal"
+            o.variant = v
+            W.SetButtonVariant(o, v)
+        end
+    end)
+    skyBtns[#skyBtns + 1] = b
+    return b, w
+end
+
 win = W.CreateOptionsWindow({
     name     = "MiliUICDM_Options",
     width    = PANEL_W, height = PANEL_H,
@@ -168,6 +232,7 @@ win = W.CreateOptionsWindow({
     onShow = function()
         ns.Sidebar.Relayout()                    -- 顯示之後才量得到字高（換行的語系）
         ns.Fire("OptionsShown")
+        Options.RefreshSkyButton()
     end,
     onHide = function()
         if W.Menu and W.Menu.Hide then W.Menu.Hide() end
@@ -215,6 +280,13 @@ win = W.CreateOptionsWindow({
             Options.SetCompact(true)
         end)
 
+        -- 「天空騎術樣式」：「隱藏設定介面」左邊（同一排、同高、同樣式）。永恆版沒有天空騎術，不建
+        if not ns.IS_FOREVER then
+            local sky = NewSkyButton(panel)
+            sky:SetPoint("BOTTOMRIGHT", liveBtn, "BOTTOMLEFT", -3, 0)
+            panel.skyBtn = sky
+        end
+
         -- 收合時的那一條：一行灰字＋「顯示設定介面」（右邊讓出關閉鈕）
         compactRow = CreateFrame("Frame", nil, panel)
         compactRow:SetAllPoints(panel)
@@ -223,6 +295,13 @@ win = W.CreateOptionsWindow({
         local expandW = W.FitButton(expand, 90, 22)
         expand:SetPoint("RIGHT", compactRow, "RIGHT", -30, 0)
         expand:SetScript("OnClick", function() Options.SetCompact(false) end)
+        -- 收合那一條也有「天空騎術樣式」（跟上緣那顆同一個狀態），在「顯示設定介面」左邊
+        local skyW = 0
+        if not ns.IS_FOREVER then
+            local sky, w = NewSkyButton(compactRow)
+            sky:SetPoint("RIGHT", expand, "LEFT", -6, 0)
+            skyW = (w or 80) + 6
+        end
         local note = compactRow:CreateFontString(nil, "OVERLAY")
         note:SetFontObject(W.fontSmall)
         note:SetTextColor(0.65, 0.65, 0.65)
@@ -231,7 +310,7 @@ win = W.CreateOptionsWindow({
         note:SetWordWrap(true)
         -- 寬度寫死（不靠兩個錨點撐）：收合當下就要量換行後的高，錨點撐出來的寬那一刻還沒解析
         note:SetPoint("LEFT", compactRow, "LEFT", 12, 0)
-        note:SetWidth(COMPACT_W - 12 - 10 - 30 - expandW)
+        note:SetWidth(COMPACT_W - 12 - 10 - 30 - expandW - skyW)
         note:SetText(L["Click an icon to set it up, drag icons to reorder, drag a bar's name to move the bar."])
         compactRow.note = note
     end,
@@ -511,6 +590,11 @@ ns.RegisterCallback("SpecChanged", "options", function()
     if panel and panel:IsShown() and currentPage and not compact then Options.ShowPage(currentPage) end
 end)
 
+-- 目前開著的那一頁（焦點淡出的「選取」：Options/LiveEdit.lua 用 HostPage 反查對應的條／面板）
+function Options.CurrentPage()
+    return currentPage
+end
+
 function Options.Close()
     if panel then panel:Hide() end
 end
@@ -554,6 +638,7 @@ function Options.SetCompact(on, noReshow)
         if fullContent then fullContent:Hide() end
         for _, b in ipairs(win.tabButtons) do b:Hide() end
         if liveBtn then liveBtn:Hide() end
+        if panel.skyBtn then panel.skyBtn:Hide() end
         compactRow:Show()
         savedInsets = { panel:GetClampRectInsets() }
         local il, ir, it, ib = unpack(savedInsets)
@@ -565,6 +650,7 @@ function Options.SetCompact(on, noReshow)
         compactRow:Hide()
         for _, b in ipairs(win.tabButtons) do b:SetShown(b.id ~= "debug" or debugTabOn) end
         if liveBtn then liveBtn:Show() end
+        if panel.skyBtn then panel.skyBtn:Show() end
         if savedInsets then panel:SetClampRectInsets(unpack(savedInsets)) end
         P.Size(panel, PANEL_W, PANEL_H)
         PlaceTopLeft(l, t)

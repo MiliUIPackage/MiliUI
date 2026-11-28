@@ -210,12 +210,22 @@ function Tab.Build(parent, title)
     local preview = W.CreateButton(page, L["Preview"], "normal", 100, 22)
     W.FitButton(preview, 100, 22)
     preview:SetPoint("TOPLEFT", page, "TOPLEFT", pad, y)
+    -- 設定模式（Options/LiveEdit.lua 的 Showcase）中畫面上那條本來就循環播著假施法：這顆改成「重播」（從頭再播一次）；
+    -- 「停止預覽」在那時按了也會被循環接回去，沒有意義。暴雪編輯模式開著設定視窗時照舊是預覽／停止預覽
+    local function Showcase() return ns.LiveEdit and ns.LiveEdit.Showcase and ns.LiveEdit.Showcase() or false end
     local function PreviewText()
-        preview:SetText(ns.Castbar.IsPreviewing() and L["Stop preview"] or L["Preview"])
+        if Showcase() then
+            preview:SetText(L["Replay"])
+        else
+            preview:SetText(ns.Castbar.IsPreviewing() and L["Stop preview"] or L["Preview"])
+        end
         W.FitButton(preview, 100, 22)
     end
     preview:SetScript("OnClick", function()
-        if ns.Castbar.IsPreviewing() then
+        if Showcase() then
+            ns.Castbar.StopPreview()
+            if not ns.Castbar.StartPreview() then ns.Print(L["The cast bar is off or you're casting right now."]) end
+        elseif ns.Castbar.IsPreviewing() then
             ns.Castbar.StopPreview()
         elseif not ns.Castbar.StartPreview() then
             ns.Print(L["The cast bar is off or you're casting right now."])
@@ -223,6 +233,7 @@ function Tab.Build(parent, title)
         PreviewText()
     end)
     ns.RegisterCallback("CastbarPreview", "tab_castbar", PreviewText)
+    ns.RegisterCallback("ShowcaseChanged", "tab_castbar", PreviewText)
     y = y - 22 - 8
 
     local holder = CreateFrame("Frame", nil, page)
@@ -272,7 +283,7 @@ function Tab.Build(parent, title)
     end
 
     -- 離開這一頁或關掉視窗：預覽收掉（不要留一條假施法在畫面上）
-    page:HookScript("OnHide", function() ns.Castbar.StopPreview() end)
+    page:HookScript("OnHide", function() if not Showcase() then ns.Castbar.StopPreview() end end)
     return page
 end
 

@@ -9,7 +9,8 @@
 -- 天空騎術的接力模式（Modules/Skyriding.lua）：不給它自己的覆蓋層與選取框（不能拖，拖資源條就一起走），
 -- 改在資源條覆蓋層的條名後面接「＋天空騎術」讓玩家知道它跟著資源條。閒置的面板（獨立擺放的資源列）同一條路（EM.Dormant）。
 --
--- 覆蓋層（自己的框，parent 容器）：1px 職業色邊、左上角條名、條名後面一顆白色「!」記號（方框＋驚嘆號，
+-- 覆蓋層（自己的框，parent 容器；**只在暴雪編輯模式**，設定視窗開著時改用 Options/LiveEdit.lua 的條名籤）：
+-- 1px 職業色邊、左上角條名、條名後面一顆白色「!」記號（方框＋驚嘆號，
 -- Media/hint-mark.png，拖曳會被限制時才出現）。整句提示接在滑過這條時本來就有的 tooltip 最下面，
 -- 黃字前面用 |T 塞同一張圖染黃（見 EM.AppendHint）——提示寫成一整行黃字時，疊在一起的條會互相蓋住、
 -- 也擋住底下的樣式。整個 EnableMouse(false) —— 不能擋到底下選取框的拖曳。
@@ -196,14 +197,18 @@ EM.Dormant = function(key)
     return B and B.Dormant and B.Dormant(key) or false
 end
 
-local function UpdateTexts(key, bar)
-    local ov = EM.overlay[key]
-    local label = EM.BarLabel(key)
+-- 接力對象的條名後面接「＋天空騎術」（覆蓋層的條名、設定模式的條名籤共用）
+function EM.RelayLabel(key, label)
     if ns.Bars and ns.Bars.SkyRelayTo and key == ns.Bars.SkyRelayTo() then
         local sky = BarCfg("skyriding")
-        if sky and sky.enabled ~= false then label = L["%s + %s"]:format(label, EM.BarLabel("skyriding")) end
+        if sky and sky.enabled ~= false then return L["%s + %s"]:format(label, EM.BarLabel("skyriding")) end
     end
-    ov.name:SetText(label)
+    return label
+end
+
+local function UpdateTexts(key, bar)
+    local ov = EM.overlay[key]
+    ov.name:SetText(EM.RelayLabel(key, EM.BarLabel(key)))
     ov.hint:SetShown(HintText(bar, key) ~= nil)
 end
 
@@ -308,7 +313,7 @@ function EM.KeyOfSelection(f)
     end
     local CL = ns.ClickLayer
     for key, l in pairs(CL and CL.layers or {}) do
-        if l == f then return key end
+        if l == f then return CL.DragKey and CL.DragKey(key) or key end
     end
     -- 畫面編輯（Options/LiveEdit.lua）的條名籤
     local LE = ns.LiveEdit
@@ -352,9 +357,10 @@ function EM.ApplyBarNow(key)
     local bar = BarCfg(key)
     local csel = EM.customSel[key]
     local bsel = EM.WireViewer(key)
-    -- 畫面編輯正畫著假格的條：覆蓋層（條名＋職業色邊）收起來，假格自己有條名籤（兩份疊著讀不出哪個是哪個）
-    local live = ns.LiveEdit and ns.LiveEdit.Suppresses and ns.LiveEdit.Suppresses(key) or false
-    if EM.Editing() and bar and not EM.Dormant(key) and not live then
+    -- 覆蓋層（1px 職業色邊＋框內條名＋「!」）只在暴雪編輯模式畫（2026-11-29）：設定視窗開著時，條名改由滑過才出現的
+    -- 條名籤（Options/LiveEdit.lua 的 LE.NewTags：假格宿主與點擊層各一組）、框改由點擊層滑過才亮、「拖曳會解除跟隨」
+    -- 改在籤的滑過提示裡——全部常駐的話每條每個面板疊在一起讀不出來（使用者截圖）
+    if EM.active and bar and not EM.Dormant(key) then
         EM.LayoutOverlay(key)
         UpdateTexts(key, bar)
         ov:Show()
@@ -369,12 +375,14 @@ function EM.ApplyBarNow(key)
         if csel then
             if useBlizz or not EM.active then csel:Hide() else csel:ShowHighlighted() end
         end
-        EM.selKind[key] = (not EM.active) and "clicklayer" or useBlizz and "blizzard"
+        EM.selKind[key] = useBlizz and "blizzard"
             or (csel and (csel.isFallback and "fallback" or "template")) or nil
     else
         ov:Hide()
         if csel then csel:Hide() end
-        EM.selKind[key] = nil
+        -- 設定視窗開著：滑鼠交給點擊層／假格（/mcdm debug 用）
+        local live = ns.LiveEdit and ns.LiveEdit.Suppresses and ns.LiveEdit.Suppresses(key) or false
+        EM.selKind[key] = (EM.optionsOpen and bar and not EM.Dormant(key)) and (live and "liveedit" or "clicklayer") or nil
     end
 end
 

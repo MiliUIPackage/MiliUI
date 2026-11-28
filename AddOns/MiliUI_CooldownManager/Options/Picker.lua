@@ -1879,5 +1879,11 @@ function Picker.Close()
     if frame then frame:Hide() end
 end
 
+-- 開著的挑選器是給哪一條的（沒開回 nil；畫面編輯的條名籤在它開著時留著）
+function Picker.Key()
+    if frame and frame:IsShown() then return curKey end
+    return nil
+end
+
 -- 視窗本體（還沒開過是 nil；離線測試用）
 function Picker.Frame() return frame end

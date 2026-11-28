@@ -510,5 +510,60 @@ do
     ns.LiveEdit = nil
 end
 
+------------------------------------------------------------
+-- 7. 設定模式（Snapshot.showcase，2026-11-29）：面板全亮不看顯示條件、天空騎術照「顯示中」、
+--    「藏起冷卻管理器」照藏（SkyHides）、焦點淡出乘 LE.FadeFactor、戰鬥閘
+------------------------------------------------------------
+do
+    ns.EditMode = nil
+    env.C_PetBattles = nil
+    local panelCfg = { resources = { enabled = true, fadeWithEssential = true, loadConditions = { onlyCombat = true } },
+                       castbar = { enabled = true, hideWhenNotCasting = true },
+                       assistIcon = { enabled = true },
+                       skyriding = { enabled = true }, mountspecial = { enabled = true } }
+    ns.profile = { bars = { essential = { visibility = {} } } }
+    ns.Setting = function() return nil end
+    ns.DB = {
+        PANEL_ORDER = { "resources", "castbar", "assistIcon", "skyriding", "mountspecial" },
+        IsPanel = function(k) return panelCfg[k] ~= nil end,
+        ConfigTable = function(k) return panelCfg[k] or ns.profile.bars[k] end,
+    }
+    local sc = S{ showcase = true }
+    eq("設定模式：資源條不看「只在戰鬥中」", Vis.PanelAlpha("resources", sc, 0), 1)
+    eq("設定模式：施法條沒在施法也亮", Vis.PanelAlpha("castbar", sc), 1)
+    eq("設定模式：下一招圖示沒建議也亮", Vis.PanelAlpha("assistIcon", sc), 1)
+    eq("設定模式：天空騎術沒顯示中 → 0", Vis.PanelAlpha("skyriding", sc), 0)
+    eq("設定模式：坐騎特效按鈕亮", Vis.PanelAlpha("mountspecial", sc), 1)
+    eq("不在設定模式：資源條照條件", Vis.PanelAlpha("resources", S{}, 1), 0)
+    local skySc = S{ showcase = true, skyridingPanel = true, skyridingHideCdm = true, skyridingKeepCast = true }
+    eq("設定模式＋模擬天空騎術：天空騎術亮", Vis.PanelAlpha("skyriding", skySc), 1)
+    eq("設定模式＋藏起冷卻管理器：資源條照藏", Vis.PanelAlpha("resources", skySc, 1), 0)
+    eq("設定模式＋保留施法條：施法條亮", Vis.PanelAlpha("castbar", skySc), 1)
+    eq("設定模式＋藏起冷卻管理器：條照藏", Vis.Alpha("essential", skySc), 0)
+    -- SkyHides
+    check("SkyHides：天空騎術自己不藏", not Vis.SkyHides("skyriding", skySc))
+    check("SkyHides：坐騎特效按鈕不藏", not Vis.SkyHides("mountspecial", skySc))
+    check("SkyHides：保留施法條", not Vis.SkyHides("castbar", skySc))
+    check("SkyHides：專注目標施法條照藏", Vis.SkyHides("focuscast", skySc))
+    check("SkyHides：沒藏起冷卻管理器 → 都不藏", not Vis.SkyHides("essential", S{ skyridingPanel = true }))
+    ns.Skyriding = { Shown = function() return true end, HidesCdm = function(a) return a end,
+                     KeepsCastbar = function() return false end }
+    check("SkyHides 沒給快照：直接問 Skyriding", Vis.SkyHides("castbar"))
+    ns.Skyriding = nil
+    -- 焦點淡出
+    local fade = { resources = 0.4, essential = 0.4 }
+    ns.LiveEdit = { FadeFactor = function(k) return fade[k] or 1 end, Showcase = function() return true end }
+    eq("淡出：面板乘係數", Vis.PanelAlpha("resources", sc, 1), 0.4)
+    eq("淡出：焦點面板 1", Vis.PanelAlpha("castbar", sc), 1)
+    eq("淡出：條乘係數", Vis.Alpha("essential", S{}), 0.4)
+    check("快照：showcase 問 LiveEdit", Vis.Snapshot().showcase == true)
+    env.InCombatLockdown = function() return true end
+    eq("戰鬥中：條不淡", Vis.Alpha("essential", S{}), 1)
+    env.InCombatLockdown = function() return false end
+    ns.LiveEdit = { FadeFactor = function() error("boom") end }
+    eq("FadeFactor 拋錯 → 1", Vis.Alpha("essential", S{}), 1)
+    ns.LiveEdit = nil
+end
+
 print(("Visibility_test: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end
