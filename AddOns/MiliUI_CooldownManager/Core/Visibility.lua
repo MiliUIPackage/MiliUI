@@ -62,6 +62,12 @@
 -- 寫在 Alpha 最前面（Suppressed 的三道戰鬥閘見那裡）。容器與 item 套的是壓過的值（current），
 -- 面板的「跟著核心技能淡出」讀沒壓過的（base）——不然核心技能進畫面編輯，資源條也跟著不見。
 --
+-- 設定模式（2026-11-29；Options/LiveEdit.lua 的 LE.Active：設定視窗開著、不在暴雪編輯模式、不在戰鬥＝Snapshot.showcase）：
+--   面板像編輯模式一樣不被顯示條件藏掉（全亮），玩家打開設定就看得到每個啟用中的面板長什麼樣；例外照真的來——
+--   天空騎術面板照 Snapshot.skyridingPanel（真的在騎，或右上角「天空騎術樣式」模擬中）、「藏起冷卻管理器」照藏（Vis.SkyHides）。
+--   條不動（條由畫面編輯畫假格；壓條見下）。寵物對戰照樣全藏（設定視窗也開不了那麼久，照通則）。
+--   焦點淡出：非焦點的條與面板再乘 LE.FadeFactor（FADE_ALPHA；Faded 有跟 Suppressed 同樣的戰鬥閘，進戰鬥那一刻就是 1）。
+--
 -- 事件處理器只標髒、下一幀套（PLAYER_TARGET_CHANGED 會在按 Tab 的 secure 流程裡同步派送，
 -- 見 wow-121-addon-code-in-secure-stack）。脫戰多等 0.1 秒：戰鬥結束那一瞬間常常緊跟著
 -- 目標消失、上坐騎，一起算完再變，不要閃兩次。
@@ -215,6 +221,8 @@ local function Snapshot()
         skyridingKeepCast = SR and SR.KeepsCastbar and SR.KeepsCastbar() or false,
         -- 坐騎特效按鈕上次判的「該顯示」（Modules/MountSpecial.lua；同樣不重讀 API）
         mountButton = ns.MountSpecial and ns.MountSpecial.Visible and ns.MountSpecial.Visible() or false,
+        -- 設定模式（見檔頭）。戰鬥中一律 false（自己的 inCombat 也算：PLAYER_REGEN_DISABLED 那一刻起）
+        showcase = (not inCombat) and ns.LiveEdit and ns.LiveEdit.Showcase and ns.LiveEdit.Showcase() or false,
     }
 end
 Vis.Snapshot = Snapshot
@@ -243,6 +251,35 @@ local function Suppressed(key)
 end
 Vis.Suppressed = Suppressed
 
+-- 設定模式的焦點淡出係數（Options/LiveEdit.lua 的 FadeFactor）。同 Suppressed 的戰鬥閘；出錯一律 1
+local function Faded(key)
+    if inCombat or InCombatLockdown() then return 1 end
+    local LE = ns.LiveEdit
+    if not (LE and LE.FadeFactor) then return 1 end
+    local ok, v = pcall(LE.FadeFactor, key)
+    if not ok or type(v) ~= "number" then return 1 end
+    return v
+end
+Vis.Faded = Faded
+
+-- 天空騎術面板顯示中、「藏起冷卻管理器」開著時，這個 key 會不會被藏（天空騎術自己、坐騎特效按鈕不藏；
+-- 「保留施法條」時施法條不藏）。s 沒給就直接問 Skyriding（不建整份 Snapshot：畫面編輯／點擊層逐條問）
+function Vis.SkyHides(key, s)
+    local hide, keep
+    if s then
+        hide, keep = s.skyridingHideCdm, s.skyridingKeepCast
+    else
+        local SR = ns.Skyriding
+        local sky = SR and SR.Shown and SR.Shown() or false
+        hide = SR and SR.HidesCdm and SR.HidesCdm(sky) or false
+        keep = SR and SR.KeepsCastbar and SR.KeepsCastbar() or false
+    end
+    if not hide then return false end
+    if key == "skyriding" or key == "mountspecial" then return false end
+    if key == "castbar" and keep then return false end
+    return true
+end
+
 -- 每條「不算畫面編輯」的 alpha（上次套的）：資源條／自訂格子的「跟著核心技能淡出」讀這個，
 -- 核心技能被畫面編輯壓成 0 時面板不跟著消失（面板沒有假格，照常顯示）
 local base = {}
@@ -251,7 +288,7 @@ local base = {}
 -- 畫面編輯壓著的條回 0（見上面 Suppressed）；條件本身算出來的值是 Vis.BaseAlpha
 function Vis.Alpha(key, s)
     if Suppressed(key) then return 0 end
-    return Vis.BaseAlpha(key, s)
+    return Vis.BaseAlpha(key, s) * Faded(key)
 end
 
 function Vis.BaseAlpha(key, s)
@@ -322,8 +359,12 @@ function Vis.PanelAlpha(key, s, essAlpha)
     if s.petBattle then return 0 end
     -- 天空騎術的「藏起冷卻管理器」不藏天空騎術自己，也不藏坐騎特效按鈕（它就是給天空騎術時用的）；
     -- 「保留施法條」開著時也不藏施法條
-    if key ~= "skyriding" and key ~= "mountspecial" and s.skyridingHideCdm
-       and not (key == "castbar" and s.skyridingKeepCast) then return 0 end
+    if Vis.SkyHides(key, s) then return 0 end
+    -- 設定模式：像編輯模式一樣全亮（天空騎術照「顯示中」），再乘焦點淡出
+    if s.showcase then
+        if key == "skyriding" and not s.skyridingPanel then return 0 end
+        return Faded(key)
+    end
     local ess = 1
     if (key == "resources" or key == "pips" or key == "custombars" or key == "procdeck") and cfg.fadeWithEssential ~= false then
         ess = essAlpha or base.essential or current.essential
@@ -343,6 +384,7 @@ end
 --（Bars.Relayout 用：那一輪放格時每個 item 已經各自 ApplyItemAlpha 過）。回傳 alpha
 function Vis.Refresh(key, s)
     if ns.DB.IsPanel(key) then
+        -- （焦點淡出已經在 PanelAlpha 的設定模式那段乘過）
         local alpha = Vis.PanelAlpha(key, s)
         current[key] = alpha
         local c = ns.Bars and ns.Bars.Get(key)
@@ -351,7 +393,7 @@ function Vis.Refresh(key, s)
     end
     local raw = Vis.BaseAlpha(key, s)
     base[key] = raw
-    local alpha = Suppressed(key) and 0 or raw
+    local alpha = Suppressed(key) and 0 or raw * Faded(key)
     current[key] = alpha
     local c = ns.Bars and ns.Bars.Get(key)
     if c then c:SetAlpha(alpha) end

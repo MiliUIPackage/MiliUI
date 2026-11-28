@@ -1231,3 +1231,8 @@ L["Click an icon to set it up, drag icons to reorder, drag a bar's name to move 
 L["Drag: reorder, or drop on another bar"] = "Trascina: riordina o rilascia su un'altra barra"
 -- 預覽格與點擊層格的右鍵選單「移到 ›」（Preview.CellMenuItems，2026-11-21）
 L["Move to"] = "Sposta in"
+-- 設定視窗右上角「天空騎術樣式」、施法條頁設定模式中的「重播」（Options/Panel.lua、Options/Tab_Castbar.lua，2026-11-29）
+L["Skyriding style"] = "Vista Volo Dinamico"
+L["Shows how things look while skyriding, without getting on a mount. Not saved: turns off when you close this window."] = "Mostra come appare tutto durante il Volo Dinamico, senza salire in sella. Non viene salvato: si disattiva chiudendo questa finestra."
+L["You're skyriding right now, so this shows the real thing."] = "Sei in Volo Dinamico ora, quindi viene mostrato lo stato reale."
+L["Replay"] = "Riproduci di nuovo"

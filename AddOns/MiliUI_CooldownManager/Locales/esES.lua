@@ -1231,3 +1231,8 @@ L["Click an icon to set it up, drag icons to reorder, drag a bar's name to move 
 L["Drag: reorder, or drop on another bar"] = "Arrastrar: reordenar o soltar en otra barra"
 -- 預覽格與點擊層格的右鍵選單「移到 ›」（Preview.CellMenuItems，2026-11-21）
 L["Move to"] = "Mover a"
+-- 設定視窗右上角「天空騎術樣式」、施法條頁設定模式中的「重播」（Options/Panel.lua、Options/Tab_Castbar.lua，2026-11-29）
+L["Skyriding style"] = "Vista de Surcacielos"
+L["Shows how things look while skyriding, without getting on a mount. Not saved: turns off when you close this window."] = "Muestra cómo se ve todo con Surcacielos sin montarte. No se guarda: se desactiva al cerrar esta ventana."
+L["You're skyriding right now, so this shows the real thing."] = "Estás usando Surcacielos ahora, así que se muestra el estado real."
+L["Replay"] = "Repetir"

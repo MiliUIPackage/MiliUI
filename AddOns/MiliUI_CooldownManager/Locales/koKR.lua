@@ -1231,3 +1231,8 @@ L["Click an icon to set it up, drag icons to reorder, drag a bar's name to move 
 L["Drag: reorder, or drop on another bar"] = "끌기: 순서 변경 또는 다른 바에 놓기"
 -- 預覽格與點擊層格的右鍵選單「移到 ›」（Preview.CellMenuItems，2026-11-21）
 L["Move to"] = "이동"
+-- 設定視窗右上角「天空騎術樣式」、施法條頁設定模式中的「重播」（Options/Panel.lua、Options/Tab_Castbar.lua，2026-11-29）
+L["Skyriding style"] = "하늘비행 모습"
+L["Shows how things look while skyriding, without getting on a mount. Not saved: turns off when you close this window."] = "탈것에 타지 않고도 하늘비행 중의 화면을 볼 수 있습니다. 저장되지 않으며, 이 창을 닫으면 꺼집니다."
+L["You're skyriding right now, so this shows the real thing."] = "지금 하늘비행 중이므로 실제 모습이 표시됩니다."
+L["Replay"] = "다시 재생"

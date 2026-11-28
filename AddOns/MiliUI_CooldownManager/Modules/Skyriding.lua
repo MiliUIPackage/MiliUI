@@ -564,7 +564,7 @@ end
 -- 上次 SR.Refresh 判斷的「面板該顯示」（Visibility 的快照讀這支，不重讀 API；
 -- 結果一變 Refresh 會叫 Visibility.Later 重套）
 local active = false
-function SR.Shown() return active end
+
 
 -- 面板顯示中，而且「藏起冷卻管理器」開著（Visibility 的快照叫）
 function SR.HidesCdm(active)
@@ -665,6 +665,43 @@ local surgeReady = nil         -- 旋轉急衝上次看到的狀態：true 好�
 local surgeGen = 0             -- 冷卻結束補一次的 C_Timer 世代
 local surgeTicker, surgeEnd    -- 秒數文字的 ticker 與冷卻結束時刻（明文）
 local Mark                     -- 前置宣告（定義在事件那一節；DrawSurgeBar 的 C_Timer 也叫它）
+
+------------------------------------------------------------
+-- 天空騎術樣式（設定視窗右上角的切換鈕，2026-11-29）：不用上坐騎就看到「正在天空騎術」時的整體樣子。
+--   * 一個旗標 simulate，只在設定模式（ns.LiveEdit.Active：設定視窗開著、不在暴雪編輯模式、不在戰鬥）有效，
+--     而且面板要能用（開著、四列至少一列、沒被舊插件擋、有建框；永恆版根本沒建框）。
+--   * 併進 SR.Shown（＝真的在騎 或 模擬中）：這是天空騎術「顯示中」的單一真相來源——Visibility 的 Snapshot
+--     （skyridingPanel／skyridingHideCdm：藏起冷卻管理器、保留施法條）、坐騎特效按鈕的 FollowingSky（貼到天空騎術條下方、
+--     拖它改位移＝EditMode 的 SkyFollow）、點擊層／畫面編輯（被藏的不畫）全部跟著連動，不在各自那裡另寫判斷。
+--   * 模擬中而且沒真的在騎：面板畫編輯模式那份範例（DrawPreview）；真的在騎就以真實狀態為準。
+--   * 不存檔：離開設定模式（關視窗、進戰鬥、進暴雪編輯模式：LiveEdit 廣播 ShowcaseChanged false）就清掉。
+--     進戰鬥那一刻（鎖定還沒生效）同步把坐騎特效按鈕貼回自己的位置。
+------------------------------------------------------------
+local simulate = false
+local lastShown = false
+
+-- 這個客戶端／設定檔現在能不能模擬（切換鈕停用與否）
+function SR.CanSimulate()
+    return container ~= nil and not ns.falconBlocked and SR.Enabled(Cfg())
+end
+
+function SR.Simulated()
+    if not simulate or not SR.CanSimulate() then return false end
+    local LE = ns.LiveEdit
+    return (LE and LE.Active and LE.Active()) and true or false
+end
+
+function SR.SetSimulated(on)
+    on = on and true or false
+    if on == simulate then return end
+    simulate = on
+    if Mark then Mark() end
+end
+
+-- 天空騎術「顯示中」：真的在騎，或設定模式裡模擬中
+function SR.Shown() return active or SR.Simulated() end
+-- 真的在騎（切換鈕：真的在騎時顯示為開、以真實狀態為準）
+function SR.ReallyShown() return active end
 local geo                      -- 上次排版的 SR.Geometry
 
 local function C4(c, d)
@@ -1549,16 +1586,21 @@ function SR.Refresh()
     if not root then return end
     local cfg = Cfg() or {}
     local st = ReadState()
-    local wasActive = active
     riding = SR.Riding(st) and not st.blocked
     active = SR.Evaluate(cfg, st)
-    local preview = Editing() and SR.Enabled(cfg) and not st.blocked
+    local sim = SR.Simulated()
+    -- 編輯模式：一律畫範例；設定模式的「天空騎術樣式」：沒真的在騎才畫範例（真的在騎以真實為準）
+    local preview = (Editing() or (sim and not active)) and SR.Enabled(cfg) and not st.blocked
     SyncEvents(riding and SR.Enabled(cfg), active, cfg)
-    if wasActive ~= active then
+    local shown = active or sim
+    if shown ~= lastShown then
+        lastShown = shown
         if ns.Visibility then ns.Visibility.Later() end
-        -- 跟著這塊面板的坐騎特效按鈕（Modules/MountSpecial.lua）要重貼
-        if ns.Fire then ns.Fire("SkyridingShownChanged", active) end
+        -- 跟著這塊面板的坐騎特效按鈕（Modules/MountSpecial.lua）要重貼；點擊層、畫面編輯（被藏的條）也聽
+        if ns.Fire then ns.Fire("SkyridingShownChanged", shown) end
     end
+    -- 設定視窗右上角的切換鈕跟著（真的上下坐騎、設定變了）
+    if ns.Options and ns.Options.RefreshSkyButton then ns.Options.RefreshSkyButton() end
 
     if preview then
         StopSpeed()
@@ -1672,6 +1714,17 @@ function SR.Init()
     end)
     -- 進出編輯模式：離開時主動重算一次真實狀態（不等下一個事件）
     ns.RegisterCallback("EditModeChanged", "skyriding", Mark)
+    -- 設定模式進出（Options/LiveEdit.lua）：離開就清掉「天空騎術樣式」。進戰鬥那一刻是同步派送、鎖定還沒生效 ⇒
+    -- 跟著它的坐騎特效按鈕當場貼回自己的位置（SR.Shown 從這一刻起已經是 false）
+    ns.RegisterCallback("ShowcaseChanged", "skyriding", function(on)
+        if not on and simulate then
+            simulate = false
+            if not InCombatLockdown() and ns.Bars and ns.Bars.ApplyPanelStructure then
+                pcall(ns.Bars.ApplyPanelStructure, "mountspecial")
+            end
+        end
+        Mark()
+    end)
     -- 換設定檔、匯入、複製：SR.Apply 先跑欄位搬家再重排
     ns.RegisterCallback("ProfileChanged", "skyriding", function() SR.Apply() end)
     Mark()

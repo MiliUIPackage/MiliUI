@@ -645,7 +645,11 @@ end
 
 -- 充能列的顯示時機：Lua 決定得了就 SetAlpha，決定不了（isActive 讀不到）交給引擎
 local function ApplyChargeAlpha(row, plan, base, dur, isActive)
-    local a = Pips.ChargeAlpha(plan.showWhen, isActive, InCombatLockdown() and true or false, base)
+    -- 設定模式（Options/LiveEdit.lua 的 Showcase）：充能列照「一直顯示」畫，玩家打開設定看得到它的樣子
+    --（層數列做不到：整列在 AuraButton 子樹裡，引擎依光環在不在決定）
+    local mode = plan.showWhen
+    if ns.LiveEdit and ns.LiveEdit.Showcase and ns.LiveEdit.Showcase() then mode = "always" end
+    local a = Pips.ChargeAlpha(mode, isActive, InCombatLockdown() and true or false, base)
     if a then
         row:SetAlpha(a)
         return
@@ -920,6 +924,8 @@ function Pips.Init()
         if style and (tonumber(style.width) or 0) <= 0 then Mark(true) end
     end)
     ns.RegisterCallback("ProfileChanged", KEY, function() Mark(true) end)
+    -- 進出設定模式：充能列的顯示時機照範例／照真的重畫（只重畫值）
+    ns.RegisterCallback("ShowcaseChanged", KEY, function() Mark(false) end)
     ns.RegisterCallback("SpecChanged", KEY, function() Mark(true) end)
     Pips.Update(true)
 end

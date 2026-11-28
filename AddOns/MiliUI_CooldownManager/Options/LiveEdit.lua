@@ -22,6 +22,19 @@
 --   拖＝移動那一條（EM.BeginDrag／EndDrag，同點擊層）、左鍵＝展開設定視窗並切到那一條、右鍵＝點擊層那份條選單（CL.ShowMenu）、
 --   方向鍵微調（EM.KeyOfSelection 認得它）。
 --   放上方的代價：條一條疊一條時，下一條的籤會壓在上一條最後一列的左下角（籤只有 18 高，使用者看過後選這個）。
+--   2026-11-29 使用者看截圖說「全部同時顯示很亂」⇒ **籤平常不顯示，只在滑過那一條時出現**（條與面板同一套）：
+--     * 一組籤＝LE.NewTags（條：籤＋「＋」；面板（Options/ClickLayer.lua 的點擊層）：只有籤）。籤的建構只有這一份。
+--     * 判定由一顆輪詢框（0.05 秒一拍、只在 Active 時跑）統一做：滑鼠在那一條的區域（假格框／點擊層）或籤上 ⇒ 熱；
+--       離開後再留 GRACE 秒（從條移到籤的路上不消失）。拖曳那一條、它的選單／挑選器／逐法術小窗開著的期間也算熱（Sticky）。
+--       用輪詢而不是 OnEnter／OnLeave：假格每一格都自己收滑鼠，宿主收不到可靠的進出事件。
+--     * 「拖曳會解除跟隨」不再是常駐的「!」，只在籤的滑過提示最下面（EM.AppendHint）。
+--   焦點淡出（同一天第四項）：滑過的那一條（同上面的「熱」，取最近滑過的）優先，否則設定視窗目前那一頁對應的條／面板
+--   （Options.HostPage 反查）就是焦點；其餘假格宿主 alpha FADE_ALPHA、真實條與面板走 Visibility 乘 LE.FadeFactor。
+--   純判斷是 LE.FadeSet（離線測試）。只降 alpha、不去飽和：假格的貼圖本來就有自己的去飽和規則（沒學會的天賦），
+--   面板內容很雜（暴雪 item、引擎畫的 StatusBar），逐貼圖改會跟各自的繪製打架。
+--
+-- 設定模式的範例（同一天第二項）：Active 的變化一律廣播 "ShowcaseChanged"（on）——施法條／專注目標施法條循環假施法
+-- （本檔的 Showcase 一節）、自訂列／自訂格子把「只在生效時顯示」的冷卻列照「一直顯示」畫、下一招圖示沒有建議時畫範例法術。
 --
 -- 宿主：每條一個自己的框（parent UIParent、strata HIGH），裡面是 bare 預覽；預覽框錨在真實容器的
 -- Bars.AnchorPoint(key) 同一點（格子座標＝Layout.Compute 的 rect 原值 ⇒ 每一格疊在真實那一格的位置）。
@@ -62,10 +75,20 @@ local WHITE = "Interface\\BUTTONS\\WHITE8X8"
 local TAG_H, TAG_PAD, TAG_GAP = 18, 6, 4
 local HUD_BG, HUD_BG_HOT = 0x1A / 255, 0.2
 
-local hosts = {}            -- key → { holder, pv, tag, edge }（池化，不丟）
+local GRACE = 0.25          -- 滑鼠離開那一條之後籤再留幾秒（從條移到籤的路上）
+local POLL = 0.05           -- 輪詢間隔
+local FADE_ALPHA = 0.4      -- 非焦點的假格／條／面板
+LE.FADE_ALPHA = FADE_ALPHA
+
+local hosts = {}            -- key → { holder, pv, tag, plus, tags, edge }（池化，不丟）
 LE.hosts = hosts            -- 除錯／測試用
 local drawn = {}            -- key → true：這條現在畫著假格（Suppresses 看這個）
 local combat = false        -- PLAYER_REGEN_DISABLED 當下同步設；脫戰 0.15 秒後清
+local groups = {}           -- 所有籤組（假格宿主的、點擊層的），輪詢逐一看
+LE.groups = groups
+local faded = {}            -- key → true：現在淡出中（LE.FadeFactor）
+local menuKey               -- 最近一次右鍵選單是哪一條開的（Sticky 用）
+local SetShowcase           -- 下面「設定模式的範例」定義（Refresh／進戰鬥叫）
 
 ------------------------------------------------------------
 -- 判準
@@ -90,6 +113,9 @@ function LE.Eligible(key)
     local c = B and B.Get(key)
     if not c then return false end
     if B.Dormant and B.Dormant(key) then return false end
+    -- 天空騎術樣式模擬中（或真的在騎）、「藏起冷卻管理器」開著：會被藏的條連假格一起藏
+    local V = ns.Visibility
+    if V and V.SkyHides and V.SkyHides(key) then return false end
     local l, t = c:GetLeft(), c:GetTop()
     if ns.IsSecret(l) or ns.IsSecret(t) then return false end
     return type(l) == "number" and type(t) == "number"
@@ -120,20 +146,37 @@ local function PaintTag(tag, hot)
     tag.text:SetTextColor(1, 1, 1, hot and 1 or 0.9)
 end
 
+local function TagLabel(key)
+    local O = ns.Options
+    local label = O.PageTitle(key) or O.BarTitle(key)
+    -- 接力對象：條名後面接「＋天空騎術」（原本寫在編輯模式覆蓋層的條名上）
+    local EM = ns.EditMode
+    if EM and EM.RelayLabel then label = EM.RelayLabel(key, label) end
+    return label
+end
+LE.TagLabel = TagLabel
+
 local function TagTip(tag, key)
     GameTooltip:SetOwner(tag, "ANCHOR_TOP")
-    GameTooltip:SetText(ns.Options.PageTitle(key) or ns.Options.BarTitle(key))
+    GameTooltip:SetText(TagLabel(key))
     GameTooltip:AddLine(L["Click to open this bar's settings."], 0.8, 0.8, 0.8)
     GameTooltip:AddLine(L["Right-click: more options"], 0.8, 0.8, 0.8)
     GameTooltip:AddLine(L["Drag to move. Hold Shift to disable snapping."], 0.8, 0.8, 0.8)
     GameTooltip:AddLine(L["Hover a bar and press the arrow keys to nudge it by 1 (Shift: 10)."], 0.8, 0.8, 0.8)
     GameTooltip:Show()
+    -- 「拖曳會解除跟隨 X」：設定模式不畫常駐的「!」，只在這裡（黃字＋記號）
     if ns.EditMode and ns.EditMode.AppendHint then ns.EditMode.AppendHint(tag, key) end
 end
 
-local function NewTag(holder, key)
-    local tag = CreateFrame("Button", nil, holder, "BackdropTemplate")
-    tag:SetFrameLevel(holder:GetFrameLevel() + 60)
+-- 這組籤拖了／方向鍵微調時動的是哪一條（點擊層：接力中的天空騎術動接力對象）
+local function DragKey(g)
+    return g.dragKey and g.dragKey() or g.key
+end
+
+local function NewTag(parent, g)
+    local key = g.key
+    local tag = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    tag:SetFrameLevel(parent:GetFrameLevel() + 60)
     tag:SetClampedToScreen(true)
     tag:EnableMouse(true)
     tag:RegisterForClicks("LeftButtonUp", "RightButtonUp")
@@ -145,7 +188,7 @@ local function NewTag(holder, key)
     tag.text = fs
     tag:SetScript("OnDragStart", function()
         GameTooltip:Hide()
-        if ns.EditMode and ns.EditMode.BeginDrag then ns.EditMode.BeginDrag(key) end
+        if ns.EditMode and ns.EditMode.BeginDrag then ns.EditMode.BeginDrag(DragKey(g)) end
     end)
     tag:SetScript("OnDragStop", function()
         if ns.EditMode and ns.EditMode.EndDrag then ns.EditMode.EndDrag(true) end
@@ -172,9 +215,9 @@ end
 
 -- 「＋」（加入法術）：跟條名籤同一張皮、同高，緊貼在籤的右邊併成一組（共用中間那條邊）。
 -- 每條只有這一組控件、位置都一樣（假格左邊、上緣對齊）；空條也就是「條名＋」一組，不另外冒一顆大小不同的「＋」
-local function NewPlus(holder, key)
-    local b = CreateFrame("Button", nil, holder, "BackdropTemplate")
-    b:SetFrameLevel(holder:GetFrameLevel() + 60)
+local function NewPlus(parent, key)
+    local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    b:SetFrameLevel(parent:GetFrameLevel() + 60)
     b:EnableMouse(true)
     b:RegisterForClicks("LeftButtonUp")
     local fs = b:CreateFontString(nil, "OVERLAY")
@@ -199,13 +242,194 @@ local function NewPlus(holder, key)
     return b
 end
 
--- 方向鍵微調：游標停在哪一條的條名籤上（EM.KeyOfSelection 問；不是籤回 nil）
+-- 一組籤（條與面板共用；建構只有這一份）。平常藏著，輪詢判定滑過才顯示（見檔頭）。
+--   parent    籤的父框（假格宿主／點擊層）
+--   key       哪一條／面板（點擊＝切到它的頁、右鍵＝它的選單、提示寫它的名字）
+--   withPlus  有「加入法術」的才給（條）
+--   opts      { areas = { 命中測試的框… }, live = fn → 這組現在算不算數, busy = fn → 額外的「熱」（拖曳排序中）,
+--               dragKey = fn → 拖／微調動哪一條, onHot = fn(on) 籤顯示狀態一變就叫（點擊層的滑過框） }
+function LE.NewTags(parent, key, withPlus, opts)
+    opts = opts or {}
+    local g = { key = key, areas = opts.areas or {}, live = opts.live, busy = opts.busy,
+                dragKey = opts.dragKey, onHot = opts.onHot, shown = false, lastHot = 0 }
+    g.tag = NewTag(parent, g)
+    g.tag:Hide()
+    if withPlus then
+        g.plus = NewPlus(parent, key)
+        g.plus:Hide()
+    end
+    groups[#groups + 1] = g
+    return g
+end
+
+-- 籤貼在 f 的左上角外側（左緣對齊、在上緣上面）；兩顆疊 1px，中間只有一條邊
+function LE.PlaceTags(g, f)
+    local tag = g.tag
+    tag.text:SetText(TagLabel(g.key))
+    local w = math.ceil(tag.text:GetStringWidth() or 0) + TAG_PAD * 2
+    P.Size(tag, math.max(TAG_H, w), TAG_H)
+    tag:ClearAllPoints()
+    tag:SetPoint("BOTTOMLEFT", f, "TOPLEFT", 0, TAG_GAP)
+    PaintTag(tag, tag:IsMouseOver())
+    local plus = g.plus
+    if plus then
+        P.Size(plus, TAG_H, TAG_H)
+        plus:ClearAllPoints()
+        plus:SetPoint("TOPLEFT", tag, "TOPRIGHT", -P.Pixel(1), 0)
+        PaintTag(plus, plus:IsMouseOver())
+    end
+end
+
+local function SetTagsShown(g, on)
+    on = on and true or false
+    if g.shown == on then return end
+    g.shown = on
+    g.tag:SetShown(on)
+    if g.plus then g.plus:SetShown(on) end
+    if not on then g.hotUntil = nil end
+    if g.onHot then g.onHot(on) end
+end
+
+local function Over(f)
+    return f ~= nil and f:IsVisible() and f:IsMouseOver() and true or false
+end
+
+local function AnyOver(g)
+    for _, f in ipairs(g.areas) do
+        if Over(f) then return true end
+    end
+    return Over(g.tag) or Over(g.plus)
+end
+
+-- 右鍵選單是哪一條開的（點擊層／條名籤的 CL.ShowMenu、假格的格選單 Preview:CellMenu 叫）
+function LE.NoteMenu(key) menuKey = key end
+
+-- 這一條「被占用中」：拖曳它、它的選單／挑選器／逐法術小窗開著。籤與焦點都留著
+local function Sticky(g)
+    local key = g.key
+    local EM = ns.EditMode
+    local dk = EM and EM.DraggingKey and EM.DraggingKey()
+    if dk ~= nil and (dk == key or dk == DragKey(g)) then return true end
+    if g.busy and g.busy() then return true end
+    local Pk = ns.Picker
+    if Pk and Pk.Key and Pk.Key() == key then return true end
+    local Pop = ns.SpellPopover
+    if Pop and Pop.IsShown and Pop.IsShown() and Pop.cur and Pop.cur.key == key then return true end
+    if menuKey == key and W.Menu and W.Menu.IsOpenFor and W.Menu.IsOpenFor(nil) then return true end
+    return false
+end
+
+-- 方向鍵微調：游標停在哪一條的條名籤（或「＋」）上（EM.KeyOfSelection 問；不是籤回 nil）
 function LE.KeyOfTag(f)
     if not f then return nil end
-    for key, h in pairs(hosts) do
-        if h.tag == f and drawn[key] then return key end
+    for _, g in ipairs(groups) do
+        if (g.tag == f or g.plus == f) and g.live and g.live() then return DragKey(g) end
     end
     return nil
+end
+
+------------------------------------------------------------
+-- 焦點淡出
+------------------------------------------------------------
+-- 純函式：哪幾個 key 要淡出（回傳 set；空表＝全部正常）
+--   keys      現在畫面上算數的條／面板（陣列）
+--   hoverKey  滑過的那一個（nil ＝ 沒有）——優先
+--   page      設定視窗目前那一頁（nil ＝ 沒有）
+--   hostOf    key → 它的設定在哪一頁（Options.HostPage；nil ＝ 頁名就是 key）
+-- 沒滑過任何東西、而且那一頁不對應任何 key（主題頁、設定檔頁…）⇒ 全部正常
+function LE.FadeSet(keys, hoverKey, page, hostOf)
+    local out = {}
+    local function host(k) return hostOf and hostOf(k) or k end
+    if hoverKey ~= nil then
+        for _, k in ipairs(keys) do
+            if k ~= hoverKey then out[k] = true end
+        end
+        return out
+    end
+    if page == nil then return out end
+    local any = false
+    for _, k in ipairs(keys) do
+        if host(k) == page then any = true break end
+    end
+    if not any then return out end
+    for _, k in ipairs(keys) do
+        if host(k) ~= page then out[k] = true end
+    end
+    return out
+end
+
+-- 這個 key 現在的淡出係數（Visibility 乘上去；設定模式以外一律 1）
+function LE.FadeFactor(key)
+    if not faded[key] then return 1 end
+    if not LE.Active() then return 1 end
+    return FADE_ALPHA
+end
+
+local function SameSet(a, b)
+    for k in pairs(a) do if not b[k] then return false end end
+    for k in pairs(b) do if not a[k] then return false end end
+    return true
+end
+
+-- 淡出名單變了才重套：假格宿主自己 SetAlpha（自己的框），真實條與面板交給 Visibility（下一幀合併）
+local function ApplyFade(set)
+    if SameSet(set, faded) then return end
+    faded = set
+    for key, h in pairs(hosts) do
+        if drawn[key] then h.holder:SetAlpha(faded[key] and FADE_ALPHA or 1) end
+    end
+    if ns.Visibility and ns.Visibility.Later then ns.Visibility.Later() end
+end
+
+------------------------------------------------------------
+-- 輪詢（只在 Active 時跑）：籤顯示與焦點
+------------------------------------------------------------
+local function Tick(now)
+    local hoverG
+    local keys, seen = {}, {}
+    for _, g in ipairs(groups) do
+        local live = g.live and g.live() or false
+        if live then
+            if not seen[g.key] then seen[g.key] = true; keys[#keys + 1] = g.key end
+            if AnyOver(g) then
+                g.hotUntil, g.lastHot = now + GRACE, now
+            elseif Sticky(g) then
+                -- 占用中：比「正滑過的」弱一點，比「寬限中的」強
+                g.hotUntil, g.lastHot = now + GRACE, now - 0.001
+            end
+            local want = g.hotUntil ~= nil and now < g.hotUntil
+            SetTagsShown(g, want)
+            if want and (not hoverG or g.lastHot > hoverG.lastHot) then hoverG = g end
+        elseif g.shown then
+            SetTagsShown(g, false)
+        end
+    end
+    local O = ns.Options
+    local page = O and O.CurrentPage and O.CurrentPage() or nil
+    ApplyFade(LE.FadeSet(keys, hoverG and hoverG.key or nil, page, O and O.HostPage))
+end
+LE.Tick = Tick              -- 測試用
+
+local poller = CreateFrame("Frame")
+poller:Hide()
+do
+    local acc = 0
+    poller:SetScript("OnUpdate", function(_, elapsed)
+        acc = acc + (elapsed or 0)
+        if acc < POLL then return end
+        acc = 0
+        if not LE.Active() then return end
+        local ok, err = pcall(Tick, GetTime())
+        if not ok and ns.ReportError then ns.ReportError(err) end
+    end)
+end
+
+-- 收掉：籤全藏、淡出全清（宿主的 alpha 還回 1；條與面板由呼叫端的 ApplyAll 還）
+local function StopPoll()
+    poller:Hide()
+    for _, g in ipairs(groups) do SetTagsShown(g, false) end
+    faded = {}
+    for _, h in pairs(hosts) do h.holder:SetAlpha(1) end
 end
 
 ------------------------------------------------------------
@@ -228,7 +452,12 @@ local function Ensure(key)
     edge:SetFrameLevel(pv.frame:GetFrameLevel() + 50)
     edge:EnableMouse(false)
     edge:Hide()
-    h = { holder = holder, pv = pv, tag = NewTag(holder, key), plus = NewPlus(holder, key), edge = edge }
+    local tags = LE.NewTags(holder, key, true, {
+        areas = { pv.frame },
+        live  = function() return drawn[key] == true end,
+        busy  = function() return pv.press ~= nil end,   -- 拖曳排序這一條的格子中
+    })
+    h = { holder = holder, pv = pv, tags = tags, tag = tags.tag, plus = tags.plus, edge = edge }
     hosts[key] = h
     -- 預覽每次重畫完（設定變了、增刪格）：照新的大小與錨點重貼
     pv.onRefresh = function() LE.Place(key) end
@@ -252,19 +481,7 @@ function LE.Place(key)
     local f = h.pv.frame
     f:ClearAllPoints()
     f:SetPoint(ap, c, ap, 0, 0)
-    local tag = h.tag
-    tag.text:SetText(ns.Options.PageTitle(key) or ns.Options.BarTitle(key))
-    local w = math.ceil(tag.text:GetStringWidth() or 0) + TAG_PAD * 2
-    P.Size(tag, math.max(TAG_H, w), TAG_H)
-    -- 一組：［條名］［＋］，左緣對齊假格左緣、貼在上緣上面；兩顆疊 1px，中間只有一條邊
-    local plus = h.plus
-    P.Size(plus, TAG_H, TAG_H)
-    tag:ClearAllPoints()
-    tag:SetPoint("BOTTOMLEFT", f, "TOPLEFT", 0, TAG_GAP)
-    plus:ClearAllPoints()
-    plus:SetPoint("TOPLEFT", tag, "TOPRIGHT", -P.Pixel(1), 0)
-    PaintTag(tag, tag:IsMouseOver())
-    PaintTag(plus, plus:IsMouseOver())
+    LE.PlaceTags(h.tags, f)
 end
 
 local function PaintEdge(h, a, fill)
@@ -291,6 +508,47 @@ local function HideHost(key)
     h.holder:Hide()
 end
 
+------------------------------------------------------------
+-- 設定模式的範例（Showcase）
+--
+-- 施法條、專注目標施法條：設定模式期間循環播假施法（各自的 StartPreview，就是設定頁「預覽」那一條路），
+-- 播完（淡出、收起）0.5 秒內重來；真的施法時 StartPreview 自己拒絕（castState 是施法／引導），讓位給真的，
+-- 真的唱完再接回假的。離開設定模式（關視窗、進戰鬥、進暴雪編輯模式）當場 StopPreview。
+------------------------------------------------------------
+local showcase = false
+local loop                  -- C_Timer ticker（只在設定模式中存在）
+
+local function LoopOnce()
+    if not LE.Active() then return end
+    for _, M in ipairs({ ns.Castbar, ns.FocusCastbar }) do
+        if M and M.IsActive and M.StartPreview and not M.IsActive() then pcall(M.StartPreview) end
+    end
+end
+
+local function StopLoop()
+    if loop then loop:Cancel(); loop = nil end
+    for _, M in ipairs({ ns.Castbar, ns.FocusCastbar }) do
+        if M and M.StopPreview then pcall(M.StopPreview) end
+    end
+end
+
+-- 設定模式中嗎（Visibility 的快照、各模組的範例問這支；同 LE.Active，另外給一個語意清楚的名字）
+function LE.Showcase() return LE.Active() end
+
+-- Active 變了才做事、才廣播
+SetShowcase = function(on)
+    on = on and true or false
+    if on == showcase then return end
+    showcase = on
+    if on then
+        LoopOnce()
+        if C_Timer and C_Timer.NewTicker and not loop then loop = C_Timer.NewTicker(0.5, LoopOnce) end
+    else
+        StopLoop()
+    end
+    if ns.Fire then ns.Fire("ShowcaseChanged", on) end
+end
+
 -- 畫著哪幾條變了：真實條的 alpha、編輯模式覆蓋層（假格那幾條收起來）、點擊層（讓位）跟著對一次
 local function Changed()
     if ns.Visibility and ns.Visibility.ApplyAll then ns.Visibility.ApplyAll() end
@@ -309,6 +567,7 @@ function LE.Refresh()
                 local h = Ensure(key)
                 if h then
                     seen[key] = true
+                    h.holder:SetAlpha(faded[key] and FADE_ALPHA or 1)
                     h.holder:Show()
                     h.pv:Refresh()            -- 結尾 onRefresh → Place
                     if not drawn[key] then drawn[key] = true; changed = true end
@@ -326,6 +585,9 @@ function LE.Refresh()
         if not seen[key] then drawn[key] = nil; changed = true end
     end
     if changed then Changed() end
+    -- 設定模式進出：籤／焦點的輪詢跟著開關，並廣播（施法條循環預覽、自訂列的範例、天空騎術樣式聽這個）
+    if active then poller:Show() elseif poller:IsShown() then StopPoll() end
+    SetShowcase(active)
 end
 
 ------------------------------------------------------------
@@ -340,7 +602,7 @@ local function HostAtCursor()
     -- 條名籤那一組也算那一條（空條的假格區只有一格大，放在名字上比較好瞄）
     for key, h in pairs(hosts) do
         if drawn[key] and key ~= dropFrom
-            and (h.pv.frame:IsMouseOver() or h.tag:IsMouseOver() or h.plus:IsMouseOver()) then return key end
+            and (h.pv.frame:IsMouseOver() or Over(h.tag) or Over(h.plus)) then return key end
     end
     return nil
 end
@@ -386,6 +648,10 @@ function LE.OnCombatStart()
     if ns.Visibility and ns.Visibility.ApplyAll then xpcall(ns.Visibility.ApplyAll, ns.ReportError) end
     for key in pairs(hosts) do xpcall(HideHost, ns.ReportError, key) end
     for key in pairs(drawn) do drawn[key] = nil end
+    -- 籤、焦點淡出收掉（淡出係數從 combat 旗標那一刻起就是 1，上面的 ApplyAll 已經照 1 套了）；
+    -- 範例收掉、廣播（天空騎術樣式在這裡同步把坐騎特效按鈕貼回自己的位置）
+    xpcall(StopPoll, ns.ReportError)
+    xpcall(SetShowcase, ns.ReportError, false)
     if ns.EditMode and ns.EditMode.RequestRefresh then xpcall(ns.EditMode.RequestRefresh, ns.ReportError) end
 end
 
@@ -418,6 +684,8 @@ ns.RegisterCallback("BarMoved", "liveedit", Later)
 ns.RegisterCallback("SpecChanged", "liveedit", Later)
 ns.RegisterCallback("CatalogChanged", "liveedit", Later)
 ns.RegisterCallback("AnchorChanged", "liveedit", Later)
+-- 天空騎術面板顯示中（真的在騎，或「天空騎術樣式」模擬中）變了：「藏起冷卻管理器」會藏的條連假格一起收／放
+ns.RegisterCallback("SkyridingShownChanged", "liveedit", Later)
 
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_REGEN_DISABLED")

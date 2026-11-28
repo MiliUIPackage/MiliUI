@@ -1362,6 +1362,8 @@ function Proto:CellMenu(c)
     if not (W.Menu and W.Menu.Show) or c.isPlus or c.id == nil then return end
     GameTooltip:Hide()
     local pv = self
+    -- 畫面編輯：選單開著的期間這一條的條名籤與焦點留著（Options/LiveEdit.lua 的 Sticky）
+    if pv.bare and ns.LiveEdit and ns.LiveEdit.NoteMenu then ns.LiveEdit.NoteMenu(pv.key) end
     W.Menu.Show(Preview.CellMenuItems(pv.key, c.id, {
         settings = function() if ns.SpellPopover then ns.SpellPopover.Open(pv.key, c.id, c) end end,
         incoming = c.incoming or false,

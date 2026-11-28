@@ -24,6 +24,14 @@
 --   * 大小至少一格（空條的容器可能只有 1×1），跟編輯模式的覆蓋層同一個算法。
 --   * 顯示／收起走 ns.Write：容器之後可能被光環格的保護連坐，錨在它身上的框也一樣。
 --   * 1px 邊（點擊層、格框）一律 P.Pixel、顯示時換算、跟上次不同才重套、backdrop 關貼齊（wow-1px-border-rules）。
+--
+-- 條名籤與滑過框（2026-11-29）：每一層帶一組 LiveEdit 的條名籤（LE.NewTags；面板沒有「＋」），跟假格的籤同一套判定——
+-- 滑鼠在這一層或籤上（離開後留一小段寬限）、拖曳它、它的選單開著時才顯示；點擊層自己的 1px 職業色框跟著籤一起亮
+-- （onHot），平常不畫。編輯模式的覆蓋層在設定模式不畫（EditMode/Frames.lua 的 EM.ApplyBarNow）。
+--
+-- 天空騎術（第三項「天空騎術樣式」）：面板只有在「顯示中」（真的在騎或模擬中，SR.Shown）才蓋。接力模式的它平常是
+-- Dormant（跟著接力對象、不蓋），但接力對象被「藏起冷卻管理器」藏掉時那個位置就沒有東西可點 ⇒ 這時給它自己一層，
+-- 拖它／方向鍵動的是接力對象（CL.DragKey，天空騎術跟著走）。
 ------------------------------------------------------------
 local _, ns = ...
 
@@ -79,7 +87,9 @@ local function Layout(key)
     l:ClearAllPoints()
     l:SetPoint(ap, c, ap, 0, 0)
     l:SetSize(w, h)
-    Edge(l, l.flashUntil and 1 or 0)
+    -- 職業色框平常不畫，滑過（籤顯示中）0.5、點了閃 1
+    Edge(l, l.flashUntil and 1 or ((l.tags and l.tags.shown) and 0.5 or 0))
+    if l.tags and ns.LiveEdit and ns.LiveEdit.PlaceTags then ns.LiveEdit.PlaceTags(l.tags, l) end
 end
 
 local function Flash(l)
@@ -88,9 +98,18 @@ local function Flash(l)
     C_Timer.After(0.3, function()
         if l.flashUntil and GetTime() >= l.flashUntil - 0.01 then
             l.flashUntil = nil
-            SetBorder(l, l:IsMouseOver() and 0.5 or 0)
+            SetBorder(l, (l.tags and l.tags.shown) and 0.5 or 0)
         end
     end)
+end
+
+-- 拖這一層（或它的籤）、方向鍵微調時動的是哪一條：接力中的天空騎術動接力對象，其餘就是自己
+function CL.DragKey(key)
+    local B = ns.Bars
+    if key == "skyriding" and B and B.Dormant and B.Dormant(key) and B.SkyRelayTo then
+        return B.SkyRelayTo() or key
+    end
+    return key
 end
 
 ------------------------------------------------------------
@@ -189,6 +208,7 @@ end
 function CL.ShowMenu(key, cell, anchor)
     if not (W.Menu and W.Menu.Show) then return end
     GameTooltip:Hide()
+    if ns.LiveEdit and ns.LiveEdit.NoteMenu then ns.LiveEdit.NoteMenu(key) end
     local snap = Snap(cell)
     local B = ns.Bars
     local isPanel = B and B.IsPanel and B.IsPanel(key) or false
@@ -214,7 +234,9 @@ function CL.ShowMenu(key, cell, anchor)
     end
     -- 錨定：入口跟每頁「錨定」摘要列的「設定」鈕同一支；跟著游標的條那一列是停用的，這裡就不列
     local follows = ns.Cursor and ns.Cursor.Configured and ns.Cursor.Configured(key) or false
-    if ns.AnchorWindow and not follows and ns.DB.ConfigTable(key) then
+    -- 接力中的天空騎術（Dormant）沒有自己的錨定可設
+    local dormant = B and B.Dormant and B.Dormant(key) or false
+    if ns.AnchorWindow and not follows and not dormant and ns.DB.ConfigTable(key) then
         items[#items + 1] = { text = L["Anchoring"], onClick = function() ns.AnchorWindow.Open(key) end }
     end
     W.Menu.Show(items)
@@ -233,7 +255,7 @@ local function Ensure(key)
     l:RegisterForDrag("LeftButton")
     l:SetScript("OnDragStart", function(self)
         StopTrack(self)
-        if ns.EditMode and ns.EditMode.BeginDrag then ns.EditMode.BeginDrag(key) end
+        if ns.EditMode and ns.EditMode.BeginDrag then ns.EditMode.BeginDrag(CL.DragKey(key)) end
     end)
     l:SetScript("OnDragStop", function()
         if ns.EditMode and ns.EditMode.EndDrag then ns.EditMode.EndDrag(true) end
@@ -255,7 +277,6 @@ local function Ensure(key)
     l.pin = pin
 
     l:SetScript("OnEnter", function(self)
-        if not self.flashUntil then SetBorder(self, 0.5) end
         local acc = 0
         self:SetScript("OnUpdate", function(_, elapsed)
             acc = acc + elapsed
@@ -266,7 +287,6 @@ local function Ensure(key)
         Track(self, key, true)
     end)
     l:SetScript("OnLeave", function(self)
-        if not self.flashUntil then SetBorder(self, 0) end
         StopTrack(self)
         GameTooltip:Hide()
     end)
@@ -285,6 +305,17 @@ local function Ensure(key)
         Flash(self)
     end)
     l:SetScript("OnHide", StopTrack)
+    -- 條名籤（面板沒有「＋」）：滑過這一層或籤才出現；職業色框跟著亮
+    local LE = ns.LiveEdit
+    if LE and LE.NewTags then
+        local isPanel = ns.Bars and ns.Bars.IsPanel and ns.Bars.IsPanel(key) or false
+        l.tags = LE.NewTags(l, key, not isPanel, {
+            areas   = { l },
+            live    = function() return l:IsShown() end,
+            dragKey = function() return CL.DragKey(key) end,
+            onHot   = function(on) if not l.flashUntil then SetBorder(l, on and 0.5 or 0) end end,
+        })
+    end
     layers[key] = l
     local c = ns.Bars and ns.Bars.Get(key)
     if c and not hooked[c] then
@@ -310,18 +341,31 @@ function CL.Refresh()
     -- 坐騎特效按鈕（mountspecial）照蓋（2026-11-29；10-16 起一度不蓋，結果玩家以為它只能輸座標）：設定視窗開著時它是
     -- 拿來拖的、不是拿來按的，鈕自己那時也不收滑鼠（Modules/MountSpecial.lua 的 MS.Refresh）
     local dormant = ns.Bars and ns.Bars.Dormant
+    local V = ns.Visibility
+    local function skyHides(k) return V and V.SkyHides and V.SkyHides(k) or false end
     for _, key in ipairs(ns.DB.PANEL_ORDER) do
         local cfg = ns.DB.ConfigTable(key)
         if cfg and cfg.enabled ~= false and not (dormant and dormant(key)) then bars[key] = true end
+    end
+    -- 天空騎術：只在顯示中（真的在騎，或「天空騎術樣式」模擬中）才蓋；接力中的只在接力對象被藏掉時蓋（見檔頭）
+    local SR = ns.Skyriding
+    if SR then
+        local skyCfg = ns.DB.ConfigTable("skyriding")
+        local on = skyCfg and skyCfg.enabled ~= false and SR.Shown and SR.Shown() and not ns.falconBlocked
+        if on and dormant and dormant("skyriding") then
+            local to = ns.Bars.SkyRelayTo and ns.Bars.SkyRelayTo()
+            on = to ~= nil and skyHides(to)
+        end
+        bars.skyriding = on and true or nil
     end
     -- 獨立擺放的資源列（"res:<key>"，第一次用到才登記的面板）：現在拆出來的才蓋，點了開資源條頁（HostPage）
     for key in pairs(ns.Bars and ns.Bars.Panels and ns.Bars.Panels() or {}) do
         if ns.DB.DetachedResource(key) and ns.DB.ConfigTable(key) and not (dormant and dormant(key)) then bars[key] = true end
     end
-    -- 畫面編輯正在畫假格的條：讓位給假格（面板沒有假格，照蓋）
+    -- 畫面編輯正在畫假格的條：讓位給假格（面板沒有假格，照蓋）；天空騎術的「藏起冷卻管理器」藏掉的不蓋
     local LE = ns.LiveEdit
     for key in pairs(bars) do
-        if LE and LE.Wants and LE.Wants(key) then bars[key] = nil end
+        if (LE and LE.Wants and LE.Wants(key)) or skyHides(key) then bars[key] = nil end
     end
     for key in pairs(bars) do
         if want and ns.Bars and ns.Bars.Get(key) then
@@ -363,6 +407,8 @@ ns.RegisterCallback("DetachedChanged", "clicklayer", Later)
 ns.RegisterCallback("SpecChanged", "clicklayer", Later)
 -- 設定視窗收合／展開（畫面編輯）：有假格的條讓位或收回
 ns.RegisterCallback("OptionsCompactChanged", "clicklayer", Later)
+-- 天空騎術面板顯示中變了（真的上下坐騎、「天空騎術樣式」切換）：天空騎術那一層、被藏的條與面板
+ns.RegisterCallback("SkyridingShownChanged", "clicklayer", Later)
 
 -- 進戰鬥那一刻（鎖定還沒生效）當場收掉；脫戰再照狀態對一次
 local combat = CreateFrame("Frame")
