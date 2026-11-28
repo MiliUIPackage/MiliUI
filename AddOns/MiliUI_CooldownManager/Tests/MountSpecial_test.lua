@@ -135,6 +135,11 @@ local x, y = MS.SkyOffsetOf({})
 check("SkyOffset：沒存 ＝ (0,-6)", x == 0 and y == -6)
 x, y = MS.SkyOffsetOf({ sky = { x = -9999, y = 50 } })
 check("SkyOffset：夾值 (-400, 50)", x == -400 and y == 50)
+x, y = MS.SkyOffsetFromRects({ 110, 210, 94, 74 }, { 100, 200, 140, 100 })
+check("SkyOffsetFromRects：鈕的 TOP 對條的 BOTTOM ⇒ (10,-6)", x == 10 and y == -6)
+x, y = MS.SkyOffsetFromRects({ 900, 1000, 94.4, 74 }, { 100, 200, 140, 100 })
+check("SkyOffsetFromRects：夾值、四捨五入 ⇒ (400,-6)", x == 400 and y == -6)
+eq("SkyOffsetFromRects：矩形讀不到 ⇒ nil", MS.SkyOffsetFromRects(nil, { 0, 1, 1, 0 }), nil)
 
 local on = { enabled = true }
 eq("Shown：騎著、地面上 ⇒ 顯示", MS.Shown(on, { mounted = true, vehicle = false, gliding = false }), true)

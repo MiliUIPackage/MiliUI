@@ -15,7 +15,9 @@
 -- 位置：走既有的面板機制（Bars.RegisterPanel ⇒ 編輯模式拖曳／磁吸／錨定候選／設定頁的錨定小節都自動有），
 --   預設錨在核心技能下方正中央（排開的最外圈：STACK_RANK 950，所以在核心技能那一疊的最下面）。
 --   followSky（預設開）：天空騎術條顯示中時改貼在天空騎術條正下方（skyX／skyY），不看自己的錨定／pos
---  （Core/Bars.lua 的 PlaceContainer；天空騎術條的結構重套時跟著重貼）。天空騎術條顯示狀態一變（SkyridingShownChanged）就重套結構。
+--  （Core/Bars.lua 的 PlaceContainer；天空騎術條的結構重套時跟著重貼）。
+--   跟著的時候拖它／方向鍵微調（2026-11-29）：改的是 sky.x／sky.y，不動自己的錨定／pos（EditMode 的 SkyFollow；
+--   之前照一般面板寫 pos，放手就被貼回天空騎術條下方，看起來像拖了沒用）。天空騎術條顯示狀態一變（SkyridingShownChanged）就重套結構。
 --
 -- 效果（HUD 皮的三態：只換明暗）：閒置字 0.75、滑過字 1.0＋亮一層、按下字 0.6＋暗一層＋字下沉 1 實體像素。
 --   按下去閃一下（像快捷列按鍵那種）：一層比鈕大兩個實體像素的白色 ADD 貼圖從 0 衝到 0.9 再淡掉（AnimationGroup，引擎跑）。
@@ -91,6 +93,15 @@ function MS.SkyOffsetOf(cfg)
     cfg = type(cfg) == "table" and cfg or {}
     local sky = type(cfg.sky) == "table" and cfg.sky or {}
     return Clamp(sky.x, -400, 400, 0), Clamp(sky.y, -300, 300, -6)
+end
+
+-- 跟著天空騎術條時被拖到新位置（EditMode 的 EndDrag 叫）：從兩個框的矩形 { l, r, t, b } 反推位移
+--（鈕的 TOP 對條的 BOTTOM），四捨五入到整數、夾在同一組範圍內
+function MS.SkyOffsetFromRects(rect, sky)
+    if type(rect) ~= "table" or type(sky) ~= "table" then return nil end
+    local x = (rect[1] + rect[2]) / 2 - (sky[1] + sky[2]) / 2
+    local y = rect[3] - sky[4]
+    return MS.SkyOffsetOf({ sky = { x = math.floor(x + 0.5), y = math.floor(y + 0.5) } })
 end
 
 -- st：{ mounted, vehicle, gliding }（gliding ＝ 明文 true／false，秘密或讀不到 ＝ nil）
