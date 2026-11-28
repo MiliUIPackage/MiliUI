@@ -27,6 +27,8 @@
 --     * 判定由一顆輪詢框（0.05 秒一拍、只在 Active 時跑）統一做：滑鼠在那一條的區域（假格框／點擊層）或籤上 ⇒ 熱；
 --       離開後再留 GRACE 秒（從條移到籤的路上不消失）。拖曳那一條、它的選單／挑選器／逐法術小窗開著的期間也算熱（Sticky）。
 --       用輪詢而不是 OnEnter／OnLeave：假格每一格都自己收滑鼠，宿主收不到可靠的進出事件。
+--     * 瞄準（同日實機後補）：游標離開焦點那一條、但每一拍都更靠近它的籤 ⇒ 焦點不換人，路過的別條不搶（Tick 的 aim）。
+--     * 滑過提示放在整條下方（LE.PlaceTip），不蓋籤。
 --     * 「拖曳會解除跟隨」不再是常駐的「!」，只在籤的滑過提示最下面（EM.AppendHint）。
 --   焦點淡出（同一天第四項）：滑過的那一條（同上面的「熱」，取最近滑過的）優先，否則設定視窗目前那一頁對應的條／面板
 --   （Options.HostPage 反查）就是焦點；其餘假格宿主 alpha FADE_ALPHA、真實條與面板走 Visibility 乘 LE.FadeFactor。
@@ -301,6 +303,64 @@ local function AnyOver(g)
     return Over(g.tag) or Over(g.plus)
 end
 
+-- 讀得到的明文數字才回（錨在外部單位框上的條，幾何會沿錨定鏈變成秘密值）
+local function Num(v)
+    if type(v) ~= "number" or (ns.IsSecret and ns.IsSecret(v)) then return nil end
+    return v
+end
+
+-- 框的矩形換成 UIParent 座標 { l, r, t, b }；讀不到回 nil
+local function UIRect(f)
+    if not f then return nil end
+    local l, r, t, b = Num(f:GetLeft()), Num(f:GetRight()), Num(f:GetTop()), Num(f:GetBottom())
+    local s, us = Num(f:GetEffectiveScale()), Num(UIParent:GetEffectiveScale())
+    if not (l and r and t and b and s and us) or us <= 0 then return nil end
+    local k = s / us
+    return { l * k, r * k, t * k, b * k }
+end
+
+-- 滑過提示的位置（假格、點擊層共用，2026-11-29 使用者實機：ANCHOR_TOP 的提示會蓋住左上角外側的條名籤）：
+-- 放在 area（整條／整個面板）的**下方**、水平對齊 owner——蓋到的是下面別的條，那些本來就淡出了；
+-- 下面放不下（離螢幕下緣 TIP_ROOM 以內）就改放條名籤的上面。幾何讀不到 ⇒ 退回 ANCHOR_BOTTOM
+local TIP_GAP, TIP_ROOM = 4, 200
+function LE.PlaceTip(owner, area)
+    local o, a = UIRect(owner), UIRect(area)
+    local s, us = Num(owner:GetEffectiveScale()), Num(UIParent:GetEffectiveScale())
+    if not (o and a and s and us) or s <= 0 then
+        GameTooltip:SetOwner(owner, "ANCHOR_BOTTOM")
+        return
+    end
+    local k = us / s                         -- UIParent 座標 → owner 自己的單位（SetPoint 的位移）
+    GameTooltip:SetOwner(owner, "ANCHOR_NONE")
+    GameTooltip:ClearAllPoints()
+    if a[4] >= TIP_ROOM then
+        GameTooltip:SetPoint("TOP", owner, "BOTTOM", 0, -((o[4] - a[4]) * k + TIP_GAP))
+    else
+        GameTooltip:SetPoint("BOTTOM", owner, "TOP", 0, (a[3] - o[3]) * k + TAG_GAP + TAG_H + TIP_GAP)
+    end
+end
+
+-- 朝條名籤移動中（選單瞄準）：游標到籤（含「＋」）的距離，UIParent 座標；讀不到回 nil
+local function TagDistance(g)
+    if not GetCursorPosition then return nil end
+    local r = UIRect(g.tag)
+    local us = Num(UIParent:GetEffectiveScale())
+    if not (r and us) or us <= 0 then return nil end
+    local pr = g.plus and UIRect(g.plus)
+    if pr and pr[2] > r[2] then r[2] = pr[2] end
+    local x, y = GetCursorPosition()
+    x, y = x / us, y / us
+    local dx = (x < r[1] and r[1] - x) or (x > r[2] and x - r[2]) or 0
+    local dy = (y < r[4] and r[4] - y) or (y > r[3] and y - r[3]) or 0
+    return math.sqrt(dx * dx + dy * dy)
+end
+
+-- 純函式：這一拍算不算「正朝籤靠近」（距離比上一拍短超過 AIM_EPS；任一拍讀不到 ⇒ 不算）
+local AIM_EPS = 0.5
+function LE.Approaching(prev, cur)
+    return prev ~= nil and cur ~= nil and cur < prev - AIM_EPS
+end
+
 -- 右鍵選單是哪一條開的（點擊層／條名籤的 CL.ShowMenu、假格的格選單 Preview:CellMenu 叫）
 function LE.NoteMenu(key) menuKey = key end
 
@@ -384,14 +444,35 @@ end
 ------------------------------------------------------------
 -- 輪詢（只在 Active 時跑）：籤顯示與焦點
 ------------------------------------------------------------
+local focusG, focusDist      -- 上一拍的焦點那一組、那時游標到它的籤的距離（瞄準用）
+
 local function Tick(now)
     local hoverG
     local keys, seen = {}, {}
+    -- 瞄準：焦點那一條的籤顯示著、游標已經離開它、而且這一拍比上一拍更靠近它的籤 ⇒ 玩家正往籤移動。
+    -- 這一拍它繼續當焦點，路過的別條不搶（2026-11-29 使用者實機：籤在條的左上角外側，從右邊或下面的格子過去要經過別條，
+    -- 一經過焦點就換人、原本的籤在寬限結束時消失，根本點不到）。停下來或轉向（距離不再縮短）就照常換人
+    local aim
+    local f = focusG
+    if f and f.shown and f.live and f.live() then
+        local d = TagDistance(f)
+        if not AnyOver(f) and LE.Approaching(focusDist, d) then aim = f end
+        focusDist = d
+    else
+        focusG, focusDist = nil, nil
+    end
+    -- 游標就在某一組顯示中的籤（或「＋」）上：那一組獨占。籤在條的外側，常常壓在上一條的最後一列上，
+    -- 幾何上兩條都「滑過」，不獨占的話焦點會被底下那條搶走
+    for _, g in ipairs(groups) do
+        if g.shown and g.live and g.live() and (Over(g.tag) or Over(g.plus)) then aim = g break end
+    end
     for _, g in ipairs(groups) do
         local live = g.live and g.live() or false
         if live then
             if not seen[g.key] then seen[g.key] = true; keys[#keys + 1] = g.key end
-            if AnyOver(g) then
+            if g == aim then
+                g.hotUntil, g.lastHot = now + GRACE, now
+            elseif aim == nil and AnyOver(g) then
                 g.hotUntil, g.lastHot = now + GRACE, now
             elseif Sticky(g) then
                 -- 占用中：比「正滑過的」弱一點，比「寬限中的」強
@@ -404,6 +485,7 @@ local function Tick(now)
             SetTagsShown(g, false)
         end
     end
+    if hoverG ~= focusG then focusG, focusDist = hoverG, hoverG and TagDistance(hoverG) or nil end
     local O = ns.Options
     local page = O and O.CurrentPage and O.CurrentPage() or nil
     ApplyFade(LE.FadeSet(keys, hoverG and hoverG.key or nil, page, O and O.HostPage))
@@ -428,6 +510,7 @@ end
 local function StopPoll()
     poller:Hide()
     for _, g in ipairs(groups) do SetTagsShown(g, false) end
+    focusG, focusDist = nil, nil
     faded = {}
     for _, h in pairs(hosts) do h.holder:SetAlpha(1) end
 end

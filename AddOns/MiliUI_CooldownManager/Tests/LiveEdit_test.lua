@@ -442,6 +442,40 @@ do
     LE.Tick(100.7)
     eq("籤：離開超過寬限 → 收起", ess.tag.shown, false)
     eq("淡出：沒有焦點、沒有對應的頁 → 全亮", uti.holder.alpha, 1)
+    -- 瞄準：離開 essential 往它的籤移動，路上經過 utility ⇒ 焦點不換人；停下來才換
+    do
+        function Methods.GetRight(f) return f.right end
+        function Methods.GetBottom(f) return f.bottom end
+        function Methods.GetEffectiveScale() return 1 end
+        local cx, cy = 300, 50
+        env.GetCursorPosition = function() return cx, cy end
+        ess.tag.left, ess.tag.right, ess.tag.top, ess.tag.bottom = 0, 60, 122, 104
+        ess.plus.left, ess.plus.right, ess.plus.top, ess.plus.bottom = 59, 77, 122, 104
+        ess.pv.frame.mouseOver = true
+        LE.Tick(200)
+        eq("瞄準：先滑過 essential", ess.tag.shown, true)
+        ess.pv.frame.mouseOver, uti.pv.frame.mouseOver = false, true
+        cx, cy = 250, 70
+        LE.Tick(200.05)
+        eq("瞄準：朝籤靠近、路過 utility → utility 的籤不出現", uti.tag.shown, false)
+        eq("瞄準：essential 仍是焦點", LE.FadeFactor("essential"), 1)
+        cx, cy = 150, 95
+        LE.Tick(200.4)
+        eq("瞄準：持續靠近超過寬限 → 籤還在", ess.tag.shown, true)
+        LE.Tick(200.45)
+        eq("瞄準：停下來 → utility 接手", uti.tag.shown, true)
+        -- 游標在 essential 的籤上，幾何上也在 utility 上 ⇒ 籤那一組獨占
+        ess.tag.mouseOver = true
+        LE.Tick(200.5)
+        LE.Tick(200.9)
+        eq("籤獨占：底下那條的籤收起", uti.tag.shown, false)
+        eq("籤獨占：焦點是籤那一條", LE.FadeFactor("essential"), 1)
+        ess.tag.mouseOver, uti.pv.frame.mouseOver = false, false
+        env.GetCursorPosition = nil
+        LE.Tick(201.5)
+        check("Approaching：讀不到不算", not LE.Approaching(nil, 5) and not LE.Approaching(5, nil))
+        check("Approaching：差不到門檻不算", not LE.Approaching(10, 9.8) and LE.Approaching(10, 9))
+    end
     -- 拖曳排序中（pv.press）：籤留著
     ess.pv.press = {}
     LE.Tick(101)

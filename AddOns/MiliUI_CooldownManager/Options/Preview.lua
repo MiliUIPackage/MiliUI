@@ -1250,7 +1250,12 @@ local EXCLUDED_TIP = {
 
 local function ShowTip(c)
     if c.isPlus or c.dragging then return end
-    GameTooltip:SetOwner(c, "ANCHOR_TOP")
+    -- 畫面編輯的假格：提示放在整條的下方（Options/LiveEdit.lua 的 LE.PlaceTip），不蓋那一條與它左上角的條名籤
+    if c.liveCell and ns.LiveEdit and ns.LiveEdit.PlaceTip then
+        ns.LiveEdit.PlaceTip(c, c:GetParent())
+    else
+        GameTooltip:SetOwner(c, "ANCHOR_TOP")
+    end
     -- 飾品欄增益：上半段跟挑選器的增益鈕同一支（飾品名、增益名、照裝備等級算過的效果說明；解不出來寫原因）
     local info = c.custom and ns.Catalog.Info(c.id)
     local sb = info and info.slotBuff
