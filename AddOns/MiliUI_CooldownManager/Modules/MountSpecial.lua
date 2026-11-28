@@ -314,6 +314,8 @@ function MS.Refresh()
     if sky ~= skyShown then
         skyShown = sky
         ns.Bars.ApplyPanelStructure(KEY)
+        -- 覆蓋層的「!」記號（拖曳會解除跟隨）跟著換：跟著天空騎術條時沒有那個提示
+        if editing and EM.RefreshBar then EM.RefreshBar(KEY) end
     end
 end
 
