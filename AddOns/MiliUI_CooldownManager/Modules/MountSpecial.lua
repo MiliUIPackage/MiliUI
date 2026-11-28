@@ -19,7 +19,7 @@
 --
 -- 效果（HUD 皮的三態：只換明暗）：閒置字 0.75、滑過字 1.0＋亮一層、按下字 0.6＋暗一層＋字下沉 1 實體像素。
 --   按下去閃一下（像快捷列按鍵那種）：一層比鈕大兩個實體像素的白色 ADD 貼圖從 0 衝到 0.9 再淡掉（AnimationGroup，引擎跑）。
---   編輯模式中不收滑鼠（不然蓋在覆蓋層上、拖曳變按鈕）。
+--   編輯模式中、設定視窗開著時不收滑鼠（不然蓋在覆蓋層／點擊層上、拖曳變按鈕；這兩個時候才能拖它）。
 --   鈕的 frame level 拉高（容器 ＋ RAISE）：它常常疊在冷卻管理器的條上（預設錨在核心技能下方＝功能技能那一排；
 --   跟著天空騎術條時也是），而天空騎術把冷卻管理器淡到 alpha 0 時，那些格子照樣收滑鼠——暴雪 item 自己收，
 --   我們的 overlay 也刻意收（擋暴雪在空位冒提示，見 Core/Decorate_Tooltip.lua 檔頭）。同 strata 下它們的層級比
@@ -293,7 +293,9 @@ function MS.Refresh()
     visible = MS.Shown(cfg, ReadState())
     if was ~= visible and ns.Visibility then ns.Visibility.Later() end
     -- 編輯模式中不收滑鼠：不然它蓋在覆蓋層上面，拖曳變成按鈕（同點擊層在編輯模式收起來）
-    local editing = ns.EditMode and ns.EditMode.active and true or false
+    -- 設定視窗開著也一樣（2026-11-29）：那時蓋在上面的是點擊層（Options/ClickLayer.lua），拖它就是拖這顆鈕
+    local EM = ns.EditMode
+    local editing = EM and (EM.active or EM.optionsOpen) and true or false
     btn:EnableMouse(not editing)
     ApplyLevel(editing)
     if editing then PaintState(false, false) end
@@ -350,6 +352,8 @@ function MS.Init()
     end
     ns.RegisterCallback("SkyridingShownChanged", "mountspecial", Mark)
     ns.RegisterCallback("EditModeChanged", "mountspecial", Mark)
+    ns.RegisterCallback("OptionsShown", "mountspecial", Mark)
+    ns.RegisterCallback("OptionsHidden", "mountspecial", Mark)
     ns.RegisterCallback("AccentChanged", "mountspecial", PaintBorder)
     ns.RegisterCallback("ProfileChanged", "mountspecial", function()
         local pr = ns.profile
