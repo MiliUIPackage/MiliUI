@@ -161,8 +161,10 @@ function EM.LayoutOverlay(key)
 end
 
 -- 「!」記號的提示：拖曳會被限制時才有字（目前只有「錨在別條上」這一種）
-local function HintText(bar)
+local function HintText(bar, key)
     if type(bar) ~= "table" then return nil end
+    -- 正跟著天空騎術條的坐騎特效按鈕：拖它改的是位移，不會脫離自己的錨定（EditMode.lua 的 SkyFollow）⇒ 沒有提示
+    if key == "mountspecial" and ns.Bars and ns.Bars.MountFollowsSky and ns.Bars.MountFollowsSky() then return nil end
     local a = type(bar.anchor) == "table" and bar.anchor
     if a and type(a.to) == "string" and BarCfg(a.to) then
         return L["Dragging stops it following %s"]:format(EM.BarLabel(a.to))
@@ -177,7 +179,7 @@ end
 -- 滑過這條的 tooltip（暴雪選取框的系統名、設定視窗點擊層的操作說明）最下面接一行黃字提醒。
 -- 從 OnEnter 的後掛勾叫：tooltip 已經是 self 的就往下加；暴雪在系統「已選取」時不開 tooltip，那就自己開一個只寫條名的
 function EM.AppendHint(owner, key)
-    local hint = HintText(BarCfg(key))
+    local hint = HintText(BarCfg(key), key)
     if not hint then return end
     if not (GameTooltip:IsShown() and GameTooltip:GetOwner() == owner) then
         GameTooltip:SetOwner(owner, "ANCHOR_CURSOR")
@@ -202,7 +204,7 @@ local function UpdateTexts(key, bar)
         if sky and sky.enabled ~= false then label = L["%s + %s"]:format(label, EM.BarLabel("skyriding")) end
     end
     ov.name:SetText(label)
-    ov.hint:SetShown(HintText(bar) ~= nil)
+    ov.hint:SetShown(HintText(bar, key) ~= nil)
 end
 
 ------------------------------------------------------------
