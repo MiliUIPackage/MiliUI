@@ -359,6 +359,9 @@ function CL.Refresh()
         end
         bars.skyriding = on and true or nil
     end
+    -- 坐騎特效按鈕：設定模式裡沒出現（天空騎術樣式沒開、也沒真的騎著）就不蓋
+    local MS = ns.MountSpecial
+    if MS and MS.ShowcaseShown and not MS.ShowcaseShown() then bars.mountspecial = nil end
     -- 獨立擺放的資源列（"res:<key>"，第一次用到才登記的面板）：現在拆出來的才蓋，點了開資源條頁（HostPage）
     for key in pairs(ns.Bars and ns.Bars.Panels and ns.Bars.Panels() or {}) do
         if ns.DB.DetachedResource(key) and ns.DB.ConfigTable(key) and not (dormant and dormant(key)) then bars[key] = true end
