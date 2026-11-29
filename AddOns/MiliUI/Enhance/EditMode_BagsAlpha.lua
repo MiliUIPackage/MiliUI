@@ -11,16 +11,20 @@
 -- 滑桿下面另有一個勾選框「滑鼠移過時顯示」（`MiliUI_DB.bagsHoverShow`，預設開），
 -- 取消勾選就是單純的固定透明度。
 --
--- 永恆版另外多一個勾選框「只顯示主背包」（`MiliUI_DB.bagsSingle`，預設關）：
---   正式服的背包列有個小箭頭可以把四個背包欄收起來只留主背包；永恆版把那顆箭頭關掉了
+-- 永恆版另外多一個勾選框「正式服樣式」（`MiliUI_DB.bagsRetailStyle`，預設關）：
+--   背包鈕換成正式服的圓形樣式，主背包旁邊多一顆收納箭頭（收合狀態存
+--   `MiliUI_DB.bagsCollapsed`）。永恆版把暴雪自己那顆箭頭關掉了
 --   （`BagsBar.hideExpandToggle`），光設 `expandBagBar` 這個 CVar 沒用 —— 暴雪在
---   `MainMenuBarBagManager:OnExpandBarChanged` 第一行就擋掉沒有箭頭的列。所以自己做：
---   主背包以外的背包鈕藏起來（Hide，另外 SetAlpha(0)＋不吃滑鼠當保險），暴雪的外框
---   與分隔線一起收掉。跟正式服一樣列的大小不變（暴雪收合時也是只 SetShown(false)
---   那幾顆按鈕），游標拿著物品時暫時全部顯示，才換得了背包。只 Show 回「我們藏掉
---   的」那幾顆（鑰匙圈沒鑰匙時暴雪自己藏著，不能被我們叫出來）。不叫暴雪的 Layout：
---   那條列是保護框。
---   正式服不出現這個勾選框（用暴雪自己的箭頭）。
+--   `MainMenuBarBagManager:OnExpandBarChanged` 第一行就擋掉沒有箭頭的列；而那個欄位
+--   是暴雪框的欄位，插件一寫整條列的排版就髒了。所以箭頭、收合、排位置全部自己做：
+--   · 收合只藏「一般背包」那四格；箭袋／彈藥包、材料包、鑰匙圈留著
+--   · 游標拿著物品時暫時展開，才換得了背包
+--   · 圓形外框用正式服的 atlas（`bag-border` 那組）；客戶端沒有那組圖就只做箭頭與
+--     收合，按鈕維持永恆的樣子
+--   · 鑰匙圈不是方形圖，不改它的外觀
+--   · 這個樣式開著時背包鈕不交給 Masque（兩邊都在換同一張外框）
+--   · 動按鈕的大小／顯示／位置一律等脫戰
+--   正式服不出現這個勾選框（本來就是這個樣子）。
 -- 正式服與永恆版同一份（永恆的背包列也是編輯模式的「背包」系統）。
 --
 -- 為什麼是 SetAlpha 不是隱藏：
@@ -57,7 +61,7 @@ local LAYOUT_INDEX = 100
 
 local LABEL_TEXT = "平時透明度"
 local HOVER_TEXT = "滑鼠移過時顯示"
-local SINGLE_TEXT = "只顯示主背包"
+local RETAIL_TEXT = "正式服樣式（圓形＋收納箭頭）"
 -- 滑桿停在 100% 時勾選框看起來「沒作用」，講明白是哪一條在決定淡出
 local HINT_TEXT = "平時透明度調低才會淡出"
 
@@ -188,59 +192,289 @@ local function SetArtHidden(reason, hidden)
 end
 
 ------------------------------------------------------------
--- 只顯示主背包（永恆版）
+-- 方形遮罩（永恆版背包鈕的 SquareMask）
+--
+-- 跟外框一樣有兩個來源要拿掉它（Masque、正式服樣式），集中在這裡記實際狀態，
+-- 才不會同一張遮罩被加兩次／拿兩次。
 ------------------------------------------------------------
-local function GetSingle()
-    return (MiliUI_DB and MiliUI_DB.bagsSingle) and true or false
+local maskReasons = {}
+local maskRemoved = {}      -- button → true：SquareMask 目前被我們拿掉了
+
+local function ApplySquareMask()
+    local manager = _G.MainMenuBarBagManager
+    if not (manager and manager.EnumerateBagButtons) then return end
+    local remove = next(maskReasons) ~= nil
+    for _, button in manager:EnumerateBagButtons() do
+        local icon, mask = button.icon, button.SquareMask
+        if icon and mask and icon.RemoveMaskTexture then
+            if remove and not maskRemoved[button] then
+                icon:RemoveMaskTexture(mask)
+                maskRemoved[button] = true
+            elseif not remove and maskRemoved[button] then
+                icon:AddMaskTexture(mask)
+                maskRemoved[button] = nil
+            end
+        end
+    end
+end
+
+local function SetSquareMaskRemoved(reason, removed)
+    maskReasons[reason] = removed and true or nil
+    ApplySquareMask()
+end
+
+------------------------------------------------------------
+-- 正式服樣式＋收納箭頭（永恆版）
+------------------------------------------------------------
+local SLOT_SIZE, BACKPACK_SIZE = 30, 48     -- Mainline 版 XML 的尺寸
+local CIRCLE_MASK = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
+
+local function GetRetail()
+    return (MiliUI_DB and MiliUI_DB.bagsRetailStyle) and true or false
+end
+
+local function GetCollapsed()
+    return (MiliUI_DB and MiliUI_DB.bagsCollapsed) and true or false
 end
 
 -- 列上有暴雪自己的收合箭頭（正式服）就不重做
-local function SingleSupported()
+local function RetailSupported()
     local frame = BagsSystem()
     return (frame and frame.ShouldShowExpandToggle and not frame:ShouldShowExpandToggle()) or false
 end
 
-local singleTouched     -- 開過一次才會去動背包鈕；從沒開過就一根手指都不碰
-local mousePending      -- 戰鬥中動不了的（保護框），脫戰補
-local hiddenByUs = {}   -- 我們 Hide 掉的背包鈕；還原時只 Show 這些
+local function HasAtlas(name)
+    return (C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(name) ~= nil) or false
+end
 
-local function ApplySingle()
-    if not SingleSupported() then return end
-    local single = GetSingle()
-    if not single and not singleTouched then return end
-    singleTouched = true
+local function Kind(button)
+    if button == _G.MainMenuBarBackpackButton then return "backpack" end
+    if button == _G.CharacterReagentBag0Slot then return "reagent" end
+    if button == _G.KeyRingButton then return "keyring" end
+    return "bag"
+end
 
+-- 這一格裝的是箭袋／彈藥包（物品類別 Quiver）：不收進去
+local function HoldsQuiver(button)
+    local itemID = GetInventoryItemID and GetInventoryItemID("player", button:GetID())
+    if not itemID then return false end
+    local classID = select(6, C_Item.GetItemInfoInstant(itemID))
+    return classID == ((Enum.ItemClass and Enum.ItemClass.Quiver) or 11)
+end
+
+local styled = {}           -- button → { w, h, on, mask }
+local hiddenByUs = {}       -- 我們 Hide 掉的背包鈕；還原時只 Show 這些
+local retailTouched         -- 開過一次才會去動背包鈕；從沒開過就一根手指都不碰
+local retailPending         -- 戰鬥中沒做的，脫戰補
+local artOK                 -- 客戶端有沒有正式服那組圓框圖
+local arrow
+local ApplyRetail           -- 箭頭的 OnClick 要用，先宣告
+
+-- 暴雪的 UpdateTextures 每次都把外框換回永恆的方框，跟在後面再畫一次
+local function Paint(button)
+    local st = styled[button]
+    if not (st and st.on) then return end
+    local kind = Kind(button)
+    local atlas, highlight
+    if kind == "backpack" then
+        atlas, highlight = "bag-main", "bag-main-highlight"
+    else
+        local has = GetInventoryItemTexture("player", button:GetID()) ~= nil
+        if kind == "reagent" then
+            atlas = has and "bag-reagent-border" or "bag-reagent-border-empty"
+        else
+            atlas = has and "bag-border" or "bag-border-empty"
+        end
+        highlight = "bag-border-highlight"
+    end
+    local normal, pushed = button:GetNormalTexture(), button:GetPushedTexture()
+    if normal then normal:ClearAllPoints(); normal:SetAllPoints(button); normal:SetAtlas(atlas) end
+    if pushed then pushed:ClearAllPoints(); pushed:SetAllPoints(button); pushed:SetAtlas(atlas) end
+    local hl = button:GetHighlightTexture()
+    if hl then hl:SetAtlas(highlight) end
+    if button.SlotHighlightTexture then button.SlotHighlightTexture:SetAtlas(highlight) end
+    -- 正式服的主背包整顆就是那張圖，沒有另外的圖示
+    if kind == "backpack" and button.icon then button.icon:SetAlpha(0) end
+end
+
+local function SetStyled(button, on)
+    local kind = Kind(button)
+    if kind == "keyring" then return end
+    local st = styled[button]
+    if not st then
+        if not on then return end
+        st = { w = button:GetWidth(), h = button:GetHeight() }
+        styled[button] = st
+        if button.UpdateTextures then hooksecurefunc(button, "UpdateTextures", Paint) end
+    end
+    if on == (st.on or false) then
+        if on then Paint(button) end
+        return
+    end
+    st.on = on or nil
+
+    local icon = button.icon
+    if on then
+        local size = (kind == "backpack") and BACKPACK_SIZE or SLOT_SIZE
+        button:SetSize(size, size)
+        if icon and kind ~= "backpack" then
+            if not st.mask then
+                st.mask = button:CreateMaskTexture()
+                st.mask:SetTexture(CIRCLE_MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+                st.mask:SetPoint("TOPLEFT", 2, -2)
+                st.mask:SetPoint("BOTTOMRIGHT", -4, 4)
+            end
+            icon:AddMaskTexture(st.mask)
+        end
+        Paint(button)
+    else
+        button:SetSize(st.w, st.h)
+        if icon then
+            if st.mask and kind ~= "backpack" then icon:RemoveMaskTexture(st.mask) end
+            icon:SetAlpha(1)
+        end
+        -- 外框的錨點清掉，讓暴雪自己那支照永恆的樣子重畫
+        local normal, pushed = button:GetNormalTexture(), button:GetPushedTexture()
+        if normal then normal:ClearAllPoints() end
+        if pushed then pushed:ClearAllPoints() end
+        if button.UpdateTextures then button:UpdateTextures() end
+    end
+end
+
+local function EnsureArrow(frame)
+    if arrow then return arrow end
+    arrow = CreateFrame("Button", nil, frame)
+    if HasAtlas("bag-arrow") then
+        arrow:SetNormalAtlas("bag-arrow")
+        arrow:SetPushedAtlas("bag-arrow")
+        arrow:SetHighlightAtlas("bag-arrow", "ADD")
+    else
+        local tex = "Interface\\ChatFrame\\ChatFrameExpandArrow"
+        arrow:SetNormalTexture(tex)
+        arrow:SetPushedTexture(tex)
+        arrow:SetHighlightTexture(tex, "ADD")
+    end
+    arrow:GetHighlightTexture():SetAlpha(0.4)
+    arrow:SetScript("OnClick", function()
+        if not MiliUI_DB then MiliUI_DB = {} end
+        MiliUI_DB.bagsCollapsed = not GetCollapsed()
+        if PlaySound and SOUNDKIT and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON then
+            PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+        end
+        ApplyRetail()
+    end)
+    return arrow
+end
+
+-- 箭頭的方向照暴雪 `BagBarExpandToggleMixin:GetRotation`
+local function ArrowRotation(frame, expanded)
+    if frame:IsHorizontal() then
+        if frame:IsDirectionLeft() then
+            return expanded and math.pi or 0
+        end
+        return expanded and 0 or math.pi
+    end
+    local up, down = 3 * math.pi / 2, math.pi / 2
+    if frame:IsDirectionUp() then
+        return expanded and down or up
+    end
+    return expanded and up or down
+end
+
+function ApplyRetail()
+    if not RetailSupported() then return end
+    local on = GetRetail()
+    if not on and not retailTouched then return end
+    -- 大小、顯示、位置都可能碰到保護框，一律脫戰再做
+    if InCombatLockdown() then
+        retailPending = true
+        return
+    end
+    retailPending = false
+    retailTouched = true
+
+    local frame = BagsSystem()
     local manager = _G.MainMenuBarBagManager
-    if not (manager and manager.EnumerateBagButtons) then return end
-    -- 游標拿著東西（要換背包、丟進某一包）就先全部顯示
-    local hide = single and not (GetCursorInfo and GetCursorInfo() ~= nil)
-    mousePending = false
+    local backpack = _G.MainMenuBarBackpackButton
+    if not (frame and backpack and manager and manager.EnumerateBagButtons) then return end
+
+    if artOK == nil then
+        artOK = HasAtlas("bag-border") and HasAtlas("bag-main")
+    end
+    local style = on and artOK
+
+    -- 跟 Masque 那支交接背包鈕，順序不能反：
+    --   開樣式＝它先收回去（還原暴雪原樣），我們再畫
+    --   關樣式＝我們先把大小與外框還原，它再接手（Masque 換膚當下會記按鈕尺寸）
+    local listener = MiliUI_BagsAlpha and MiliUI_BagsAlpha.OnRetailStyle
+    if not style then
+        for _, button in manager:EnumerateBagButtons() do SetStyled(button, false) end
+    end
+    if listener then xpcall(listener, geterrorhandler(), style) end
+
+    SetArtHidden("retail", on)
+    SetSquareMaskRemoved("retail", style)
+
+    -- 游標拿著東西（要換背包、丟進某一包）就先展開
+    local collapsed = on and GetCollapsed() and not (GetCursorInfo and GetCursorInfo() ~= nil)
     for _, button in manager:EnumerateBagButtons() do
-        if button ~= _G.MainMenuBarBackpackButton then
-            button:SetAlpha(hide and 0 or 1)
-            if InCombatLockdown() and button:IsProtected() then
-                mousePending = true
-            else
-                button:EnableMouse(not hide)
-                if hide then
-                    if button:IsShown() then
-                        hiddenByUs[button] = true
-                        button:Hide()
-                    end
-                elseif hiddenByUs[button] then
-                    hiddenByUs[button] = nil
-                    button:Show()
+        SetStyled(button, style)
+        if button ~= backpack then
+            if collapsed and Kind(button) == "bag" and not HoldsQuiver(button) then
+                if button:IsShown() then
+                    hiddenByUs[button] = true
+                    button:Hide()
                 end
+            elseif hiddenByUs[button] then
+                hiddenByUs[button] = nil
+                button:Show()
             end
         end
     end
-    SetArtHidden("single", single)
+
+    -- 排位置：主背包留在暴雪放的地方，後面接箭頭，再接還顯示著的按鈕
+    local point, relativePoint, xOffset, yOffset = frame:GetBagButtonAnchorPoints()
+    local previous = backpack
+    if on then
+        local toggle = EnsureArrow(frame)
+        if frame:IsHorizontal() then toggle:SetSize(10, 16) else toggle:SetSize(16, 10) end
+        local rotation = ArrowRotation(frame, not GetCollapsed())
+        toggle:GetNormalTexture():SetRotation(rotation)
+        toggle:GetPushedTexture():SetRotation(rotation)
+        toggle:GetHighlightTexture():SetRotation(rotation)
+        toggle:ClearAllPoints()
+        toggle:SetPoint(point, backpack, relativePoint)
+        toggle:Show()
+        previous = toggle
+    elseif arrow then
+        arrow:Hide()
+    end
+    for _, button in manager:EnumerateBagButtons() do
+        if button ~= backpack and button:IsShown() then
+            button:ClearAllPoints()
+            button:SetPoint(point, previous, relativePoint, xOffset, yOffset)
+            previous = button
+        end
+    end
 end
 
-local function SetSingle(on)
+local layoutHooked
+local function HookLayout()
+    if layoutHooked then return end
+    local frame = BagsSystem()
+    if not (frame and frame.Layout) then return end
+    layoutHooked = true
+    -- 暴雪重排之後按鈕又接回它的順序（沒有箭頭那一格）。掛勾裡只排程，下一幀再排
+    hooksecurefunc(frame, "Layout", function()
+        if retailTouched then C_Timer.After(0, ApplyRetail) end
+    end)
+end
+
+local function SetRetail(on)
     if not MiliUI_DB then MiliUI_DB = {} end
-    MiliUI_DB.bagsSingle = on and true or false
-    ApplySingle()
+    MiliUI_DB.bagsRetailStyle = on and true or false
+    HookLayout()
+    ApplyRetail()
 end
 
 local RefreshSlider   -- 下面才建得出來，先宣告
@@ -267,7 +501,7 @@ end
 -- 回呼是 OnLoad 當下綁死的，事後覆寫方法也攔不掉，所以自己拼一份一模一樣的
 -- 外觀：`GameFontHighlightMedium` 標籤 ＋ `MinimalSliderWithSteppersTemplate`。
 ------------------------------------------------------------
-local row, hoverRow, hintRow, singleRow, initInProgress
+local row, hoverRow, hintRow, retailRow, initInProgress
 
 -- 勾選框列：外觀抄 `EditModeSettingCheckboxTemplate`（32×32 的勾選框往左凸 5px、
 -- 標籤接在右邊），同樣不直接用範本 —— 它的 OnClick 也是通往暴雪的 setting 存檔
@@ -326,7 +560,7 @@ local function BuildRow(dialog)
         end, row)
 
     hoverRow  = BuildCheckRow(dialog, LAYOUT_INDEX + 1, HOVER_TEXT, SetHover)
-    singleRow = BuildCheckRow(dialog, LAYOUT_INDEX + 3, SINGLE_TEXT, SetSingle)
+    retailRow = BuildCheckRow(dialog, LAYOUT_INDEX + 3, RETAIL_TEXT, SetRetail)
 
     -- 滑過顯示底下的灰字說明
     hintRow = CreateFrame("Frame", nil, dialog.Settings)
@@ -347,7 +581,7 @@ function RefreshSlider()
     row.slider:Init(GetAlpha() * 100, 0, 100, 100 / STEP_PERCENT, row.formatters)
     initInProgress = false
     hoverRow.check:SetChecked(GetHover())
-    singleRow.check:SetChecked(GetSingle())
+    retailRow.check:SetChecked(GetRetail())
 end
 
 ------------------------------------------------------------
@@ -374,12 +608,12 @@ local function Install()
             row:Show()
             hoverRow:Show()
             hintRow:Show()
-            singleRow:SetShown(SingleSupported())
+            retailRow:SetShown(RetailSupported())
         else
             row:Hide()
             hoverRow:Hide()
             hintRow:Hide()
-            singleRow:Hide()
+            retailRow:Hide()
         end
 
         -- 暴雪在 UpdateSettings 中段就 Layout 過一次了 —— 那時我們這一列還沒
@@ -391,19 +625,19 @@ local function Install()
 
     -- 「還原變更」只會還原暴雪自己的設定。進編輯模式時記一份，按下去的時候
     -- 把透明度也一起還原，免得那顆按鈕對這一列說謊。
-    local revertAlpha, revertHover, revertSingle
+    local revertAlpha, revertHover, revertRetail
     if EditModeManagerFrame.EnterEditMode then
         hooksecurefunc(EditModeManagerFrame, "EnterEditMode", function()
             revertAlpha = GetAlpha()
             revertHover = GetHover()
-            revertSingle = GetSingle()
+            revertRetail = GetRetail()
         end)
     end
     if EditModeManagerFrame.RevertSystemChanges then
         hooksecurefunc(EditModeManagerFrame, "RevertSystemChanges", function(_, systemFrame)
             if revertAlpha == nil or systemFrame ~= BagsSystem() then return end
             SetHover(revertHover)
-            if revertSingle ~= GetSingle() then SetSingle(revertSingle) end
+            if revertRetail ~= GetRetail() then SetRetail(revertRetail) end
             SetAlpha(revertAlpha)
             RefreshSlider()
         end)
@@ -417,20 +651,25 @@ watcher:RegisterEvent("PLAYER_LOGIN")
 watcher:RegisterEvent("PLAYER_ENTERING_WORLD")
 -- 切換版面／套用預設版面之後暴雪會重建整條列，透明度要再蓋回去
 watcher:RegisterEvent("EDIT_MODE_LAYOUTS_UPDATED")
--- 只顯示主背包：游標拿起／放下物品時切換、戰鬥中沒改到滑鼠的脫戰補
+-- 正式服樣式：游標拿起／放下物品時暫時展開、換背包時重判箭袋與空格、戰鬥中沒做的脫戰補
 watcher:RegisterEvent("CURSOR_CHANGED")
+watcher:RegisterEvent("BAG_UPDATE_DELAYED")
 watcher:RegisterEvent("PLAYER_REGEN_ENABLED")
 watcher:SetScript("OnEvent", function(_, event)
     if event == "CURSOR_CHANGED" then
-        if singleTouched then ApplySingle() end
+        if retailTouched and GetRetail() and GetCollapsed() then ApplyRetail() end
+        return
+    elseif event == "BAG_UPDATE_DELAYED" then
+        if retailTouched and GetRetail() then ApplyRetail() end
         return
     elseif event == "PLAYER_REGEN_ENABLED" then
-        if mousePending then ApplySingle() end
+        if retailPending then ApplyRetail() end
         return
     end
     Install()
     Apply()
-    ApplySingle()
+    HookLayout()
+    ApplyRetail()
 end)
 
 ------------------------------------------------------------
@@ -443,8 +682,16 @@ MiliUI_BagsAlpha = {
         RefreshSlider()
     end,
     Apply = Apply,
-    -- 給 Masque 那支用：要求收掉／還原暴雪的外框與分隔線
+    -- 給 Masque 那支用：要求收掉／還原暴雪的外框與分隔線、方形遮罩
     SetArtHidden = SetArtHidden,
+    SetSquareMaskRemoved = SetSquareMaskRemoved,
+    -- 正式服樣式現在是不是真的畫在背包鈕上（開著而且客戶端有那組圖）
+    IsRetailStyle = function()
+        if not (GetRetail() and RetailSupported()) then return false end
+        if artOK == nil then artOK = HasAtlas("bag-border") and HasAtlas("bag-main") end
+        return artOK
+    end,
+    -- OnRetailStyle(on)：Masque 那支掛上來的回呼，樣式切換前先被叫到
     -- 設定列沒出現的時候看現場：`/run MiliUI_BagsAlpha.Debug()`（編輯模式裡點著背包列再跑）
     Debug = function()
         local dialog = EditModeSystemSettingsDialog
@@ -457,7 +704,8 @@ MiliUI_BagsAlpha = {
             "滑桿列顯示:", tostring(row and row:IsShown()),
             "勾選列顯示:", tostring(hoverRow and hoverRow:IsShown()),
             "平時透明度:", GetAlpha(), "滑過顯示:", tostring(GetHover()),
-            "只顯示主背包:", tostring(GetSingle()), "（可用:", tostring(SingleSupported()) .. "）")
+            "正式服樣式:", tostring(GetRetail()), "（可用:", tostring(RetailSupported()), "圓框圖:", tostring(artOK) .. "）",
+            "收合:", tostring(GetCollapsed()))
         local manager = _G.MainMenuBarBagManager
         if manager and manager.EnumerateBagButtons then
             for i, button in manager:EnumerateBagButtons() do

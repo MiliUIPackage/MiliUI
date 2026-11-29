@@ -71,7 +71,6 @@ local MICRO_BUTTONS = {
 local MICRO_INSET_X, MICRO_INSET_Y = 2.5, 2.5
 
 local bagsGroup, microGroup
-local bagButtons = {}       -- 已交給 Masque 的背包鈕 → 方形遮罩目前是不是被我們拿掉了
 local microButtons = {}     -- 微型按鈕 → 我們蓋上去的框
 
 local function GroupEnabled(group)
@@ -85,30 +84,37 @@ local function SetArtAlpha(region, alpha)
     if region and region.SetAlpha then region:SetAlpha(alpha) end
 end
 
+local bagsAdded = false     -- 背包鈕現在是不是在 Masque 群組裡
+
+-- 外框、分隔線、方形遮罩都交給 EditMode_BagsAlpha 統一管（正式服樣式也會要求收掉）。
+-- 永恆的方形遮罩是照暴雪外框的圓角切的，換了樣式之後交給 Masque 的遮罩。
 local function UpdateBagsArt()
-    local bar = _G.BagsBar
-    if not bar then return end
-    local enabled = GroupEnabled(bagsGroup)
-    -- 外框與分隔線交給 EditMode_BagsAlpha 統一管（「只顯示主背包」也會要求收掉）
-    if MiliUI_BagsAlpha and MiliUI_BagsAlpha.SetArtHidden then
-        MiliUI_BagsAlpha.SetArtHidden("masque", enabled)
-    else
-        SetArtAlpha(bar.BorderArt, enabled and 0 or 1)
-    end
-    -- 永恆的方形遮罩是照暴雪外框的圓角切的，換了樣式之後交給 Masque 的遮罩
-    for button in pairs(bagButtons) do
-        local icon, mask = button.icon, button.SquareMask
-        if icon and mask and icon.RemoveMaskTexture then
-            local removed = bagButtons[button] == "removed"
-            if enabled and not removed then
-                icon:RemoveMaskTexture(mask)
-                bagButtons[button] = "removed"
-            elseif not enabled and removed then
-                icon:AddMaskTexture(mask)
-                bagButtons[button] = true
+    local api = MiliUI_BagsAlpha
+    if not api then return end
+    local skinned = bagsAdded and GroupEnabled(bagsGroup)
+    if api.SetArtHidden then api.SetArtHidden("masque", skinned) end
+    if api.SetSquareMaskRemoved then api.SetSquareMaskRemoved("masque", skinned) end
+end
+
+-- 背包鈕交給 Masque／收回來。編輯模式的「正式服樣式」開著時不交：
+-- 兩邊都在換同一張外框，交出去會互相蓋。
+local function SyncBags(retailStyle)
+    if not bagsGroup then return end
+    local want = not retailStyle
+    if want ~= bagsAdded then
+        bagsAdded = want
+        for _, info in ipairs(BAG_BUTTONS) do
+            local button = _G[info[1]]
+            if button then
+                if want then
+                    bagsGroup:AddButton(button, nil, info[2])
+                else
+                    bagsGroup:RemoveButton(button)
+                end
             end
         end
     end
+    UpdateBagsArt()
 end
 
 local function UpdateMicroArt()
@@ -135,16 +141,10 @@ local function SetupBags(Masque)
     if not bagsGroup then return end
     bagsGroup:SetName(NAMES.bags)
 
-    for _, info in ipairs(BAG_BUTTONS) do
-        local button = _G[info[1]]
-        if button then
-            bagsGroup:AddButton(button, nil, info[2])
-            bagButtons[button] = true
-        end
-    end
-
     bagsGroup:RegisterCallback(UpdateBagsArt, "Disabled")
-    UpdateBagsArt()
+    local api = MiliUI_BagsAlpha
+    if api then api.OnRetailStyle = SyncBags end
+    SyncBags(api and api.IsRetailStyle and api.IsRetailStyle() or false)
 end
 
 local function SetupMicro(Masque)
