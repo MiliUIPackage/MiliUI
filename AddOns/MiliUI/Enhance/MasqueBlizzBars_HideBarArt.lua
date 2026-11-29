@@ -24,8 +24,9 @@
 --   * 戰鬥中：套版面會動到保護框，等脫戰再做。
 --   * 編輯模式開著：玩家正在改，不搶。
 --
--- 同一個版面一個工作階段只主動改一次 —— 玩家在編輯模式裡自己把它關掉並存檔，
--- 這個工作階段就照玩家的；下次登入才會再打開。
+-- **每個版面只做一次**，記在 `MiliUI_DB.masqueBlizzBarsBarArtDone`（帳號版面記
+-- 版面名，角色版面再加角色名）。看到已經是勾選的也算做過 —— 之後玩家自己取消
+-- 勾選，我們不會再把它勾回去。
 -- 完全不要這個行為：`/run MiliUI_DB.masqueBlizzBarsKeepBarArt = true`
 ------------------------------------------------------------
 local AddonName, _ = ...
@@ -72,7 +73,26 @@ local function FindSetting(layout, system, mainBar, setting)
     end
 end
 
-local attempted = {}    -- [版面類型:版面名] = true，這個工作階段已經主動改過
+-- 做過的版面：[版面類型:版面名(:角色)] = true，跟著存檔走
+local function DoneTable()
+    MiliUI_DB = MiliUI_DB or {}
+    local done = MiliUI_DB.masqueBlizzBarsBarArtDone
+    if type(done) ~= "table" then
+        done = {}
+        MiliUI_DB.masqueBlizzBarsBarArtDone = done
+    end
+    return done
+end
+
+local function LayoutKey(layout)
+    local key = tostring(layout.layoutType) .. ":" .. tostring(layout.layoutName)
+    -- 角色版面各角色各一份，同名也不是同一個
+    if Enum.EditModeLayoutType.Character and layout.layoutType == Enum.EditModeLayoutType.Character then
+        key = key .. ":" .. (UnitGUID("player") or "?")
+    end
+    return key
+end
+
 local waitingCombat = false
 local queued = false
 
@@ -105,11 +125,12 @@ local function Apply()
     if not active or active.layoutType == preset then return end
 
     local settingInfo = FindSetting(active, system, mainBar, setting)
-    if not settingInfo or settingInfo.value == 1 then return end
+    if not settingInfo then return end
 
-    local key = tostring(active.layoutType) .. ":" .. tostring(active.layoutName)
-    if attempted[key] then return end
-    attempted[key] = true
+    local done, key = DoneTable(), LayoutKey(active)
+    if done[key] then return end
+    done[key] = true
+    if settingInfo.value == 1 then return end
 
     settingInfo.value = 1
     if not pcall(C_EditMode.SaveLayouts, info) then return end
