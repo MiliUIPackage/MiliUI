@@ -15,9 +15,11 @@
 --   正式服的背包列有個小箭頭可以把四個背包欄收起來只留主背包；永恆版把那顆箭頭關掉了
 --   （`BagsBar.hideExpandToggle`），光設 `expandBagBar` 這個 CVar 沒用 —— 暴雪在
 --   `MainMenuBarBagManager:OnExpandBarChanged` 第一行就擋掉沒有箭頭的列。所以自己做：
---   主背包以外的背包鈕 SetAlpha(0)＋不吃滑鼠，暴雪的外框與分隔線一起收掉。
---   跟正式服一樣列的大小不變（暴雪收合時也是只藏按鈕），游標拿著物品時暫時全部
---   顯示，才換得了背包。不 Hide、不叫暴雪的 Layout：那條列是保護框。
+--   主背包以外的背包鈕藏起來（Hide，另外 SetAlpha(0)＋不吃滑鼠當保險），暴雪的外框
+--   與分隔線一起收掉。跟正式服一樣列的大小不變（暴雪收合時也是只 SetShown(false)
+--   那幾顆按鈕），游標拿著物品時暫時全部顯示，才換得了背包。只 Show 回「我們藏掉
+--   的」那幾顆（鑰匙圈沒鑰匙時暴雪自己藏著，不能被我們叫出來）。不叫暴雪的 Layout：
+--   那條列是保護框。
 --   正式服不出現這個勾選框（用暴雪自己的箭頭）。
 -- 正式服與永恆版同一份（永恆的背包列也是編輯模式的「背包」系統）。
 --
@@ -57,7 +59,7 @@ local LABEL_TEXT = "平時透明度"
 local HOVER_TEXT = "滑鼠移過時顯示"
 local SINGLE_TEXT = "只顯示主背包"
 -- 滑桿停在 100% 時勾選框看起來「沒作用」，講明白是哪一條在決定淡出
-local HINT_TEXT = "把平時透明度調低才會淡出；0% 就是平常看不到、滑鼠移過才出現。"
+local HINT_TEXT = "平時透明度調低才會淡出"
 
 -- 滑過顯示：淡入快、淡出慢一點（秒，跑完 0 → 1 整段的時間）
 local FADE_IN, FADE_OUT = 0.15, 0.35
@@ -199,7 +201,8 @@ local function SingleSupported()
 end
 
 local singleTouched     -- 開過一次才會去動背包鈕；從沒開過就一根手指都不碰
-local mousePending      -- 戰鬥中改不了滑鼠的，脫戰補
+local mousePending      -- 戰鬥中動不了的（保護框），脫戰補
+local hiddenByUs = {}   -- 我們 Hide 掉的背包鈕；還原時只 Show 這些
 
 local function ApplySingle()
     if not SingleSupported() then return end
@@ -219,6 +222,15 @@ local function ApplySingle()
                 mousePending = true
             else
                 button:EnableMouse(not hide)
+                if hide then
+                    if button:IsShown() then
+                        hiddenByUs[button] = true
+                        button:Hide()
+                    end
+                elseif hiddenByUs[button] then
+                    hiddenByUs[button] = nil
+                    button:Show()
+                end
             end
         end
     end
@@ -318,15 +330,12 @@ local function BuildRow(dialog)
 
     -- 滑過顯示底下的灰字說明
     hintRow = CreateFrame("Frame", nil, dialog.Settings)
-    hintRow:SetSize(ROW_WIDTH, 30)
+    hintRow:SetSize(ROW_WIDTH, 18)
     hintRow:Hide()
     hintRow.layoutIndex = LAYOUT_INDEX + 2
     local hint = hintRow:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
     hint:SetJustifyH("LEFT")
-    hint:SetJustifyV("TOP")
-    hint:SetWordWrap(true)
-    hint:SetPoint("TOPLEFT", 28, 0)
-    hint:SetPoint("BOTTOMRIGHT", 0, 0)
+    hint:SetPoint("LEFT", 28, 0)
     hint:SetText(HINT_TEXT)
 end
 
@@ -449,5 +458,15 @@ MiliUI_BagsAlpha = {
             "勾選列顯示:", tostring(hoverRow and hoverRow:IsShown()),
             "平時透明度:", GetAlpha(), "滑過顯示:", tostring(GetHover()),
             "只顯示主背包:", tostring(GetSingle()), "（可用:", tostring(SingleSupported()) .. "）")
+        local manager = _G.MainMenuBarBagManager
+        if manager and manager.EnumerateBagButtons then
+            for i, button in manager:EnumerateBagButtons() do
+                print(("  %d %s 顯示=%s alpha=%.2f 滑鼠=%s 我們藏的=%s"):format(i,
+                    button.GetName and button:GetName() or "(無名)", tostring(button:IsShown()),
+                    button:GetAlpha(), tostring(button:IsMouseEnabled()), tostring(hiddenByUs[button] or false)))
+            end
+        else
+            print("  MainMenuBarBagManager 讀不到")
+        end
     end,
 }
