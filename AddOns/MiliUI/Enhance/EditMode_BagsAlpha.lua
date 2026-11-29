@@ -296,9 +296,22 @@ local function Paint(button)
     local normal, pushed = button:GetNormalTexture(), button:GetPushedTexture()
     if normal then normal:ClearAllPoints(); normal:SetAllPoints(button); normal:SetAtlas(atlas) end
     if pushed then pushed:ClearAllPoints(); pushed:SetAllPoints(button); pushed:SetAtlas(atlas) end
+    -- 高亮也要自己貼齊按鈕：Masque 把按鈕還回來時，高亮的大小停在它預設樣式照舊尺寸
+    -- （45）算的值，不重錨的話滑過去的亮圈會比 30 的圓框大一圈
     local hl = button:GetHighlightTexture()
-    if hl then hl:SetAtlas(highlight) end
-    if button.SlotHighlightTexture then button.SlotHighlightTexture:SetAtlas(highlight) end
+    if hl then
+        hl:ClearAllPoints()
+        hl:SetAllPoints(button)
+        hl:SetAtlas(highlight)
+        hl:SetBlendMode("ADD")
+        hl:SetAlpha(0.4)
+    end
+    local slotHl = button.SlotHighlightTexture
+    if slotHl then
+        slotHl:ClearAllPoints()
+        slotHl:SetAllPoints(button)
+        slotHl:SetAtlas(highlight)
+    end
     -- 正式服的主背包整顆就是那張圖，沒有另外的圖示
     if kind == "backpack" and button.icon then button.icon:SetAlpha(0) end
 end
