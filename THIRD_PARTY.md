@@ -33,7 +33,7 @@
 | Masque_Caith | 10.0.2 | 2016-11-13 d26ef58e7 | https://github.com/SFX-WoW/Masque_Caith |
 | Masque_FlatSquares | 1.0.9 | 2026-10-15 58f869f49（收錄） | 待補 |
 | Masque_Raeli | 27.3 | 2026-10-15 58f869f49（收錄） | https://www.curseforge.com/projects/283762 |
-| MasqueBlizzBars | 12.1.0.0 | 2026-09-05 c5d793973 | https://www.curseforge.com/projects/694481 |
+| MasqueBlizzBars | 12.1.7.0 | 2026-11-30 099d8e85c | https://www.curseforge.com/projects/694481 |
 | MplusAdventureGuide | 12.1-004 | 2026-08-23 f520c5fde | https://www.curseforge.com/projects/655714 |
 | MRT | 5335 | 2026-10-17 9e809a458 | https://addons.wago.io/addons/5bGoJnK0 |
 | MythicDungeonTools | 6.2.20 | 2026-10-15 58f869f49（收錄） | https://github.com/Nnoggie/MythicDungeonTools |

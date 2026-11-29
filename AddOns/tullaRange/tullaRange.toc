@@ -1,4 +1,4 @@
-## Interface: 120100, 120007, 120105, 50504, 20506, 11509
+## Interface: 120100, 120007, 120105, 50504, 20506, 16001, 11509
 ## Title: tullaRange
 ## Author: Tuller
 ## Category: Action Bars
@@ -16,6 +16,6 @@
 
 attackFlash.lua
 actionState.lua
-updater.modern.lua [AllowLoadGameType mainline, tbc, mists, vanilla]
+updater.modern.lua [AllowLoadGameType mainline, camelot, tbc, mists, vanilla]
 updater.classic.lua [AllowLoadGameType cata, wrath]
 tullaRange.lua
