@@ -11,7 +11,7 @@
 -- 滑桿下面另有一個勾選框「滑鼠移過時顯示」（`MiliUI_DB.bagsHoverShow`，預設開），
 -- 取消勾選就是單純的固定透明度。
 --
--- 永恆版另外多一個勾選框「正式服樣式」（`MiliUI_DB.bagsRetailStyle`，預設關）：
+-- 永恆版另外多一個勾選框「正式服樣式」（`MiliUI_DB.bagsRetailStyle`，預設開）：
 --   背包鈕換成正式服的圓形樣式，主背包旁邊多一顆收納箭頭（收合狀態存
 --   `MiliUI_DB.bagsCollapsed`）。永恆版把暴雪自己那顆箭頭關掉了
 --   （`BagsBar.hideExpandToggle`），光設 `expandBagBar` 這個 CVar 沒用 —— 暴雪在
@@ -21,7 +21,9 @@
 --   · 游標拿著物品時暫時展開，才換得了背包
 --   · 圓形外框用正式服的 atlas（`bag-border` 那組）；客戶端沒有那組圖就只做箭頭與
 --     收合，按鈕維持永恆的樣子
---   · 鑰匙圈不是方形圖，不改它的外觀
+--   · 鑰匙圈原本是張長方形的 atlas，套圓框時圖示換成暴雪手把背包列用的那張方形圖
+--     （`Interface\ICONS\ui-hud-actionbar-keyring`）；暴雪每次排版會把它的大小改回
+--     33×45（`KeyRingMixin:UpdateOrientation`），所以每次都要再設一次
 --   · 這個樣式開著時背包鈕不交給 Masque（兩邊都在換同一張外框）
 --   · 動按鈕的大小／顯示／位置一律等脫戰
 --   正式服不出現這個勾選框（本來就是這個樣子）。
@@ -228,9 +230,10 @@ end
 ------------------------------------------------------------
 local SLOT_SIZE, BACKPACK_SIZE = 30, 48     -- Mainline 版 XML 的尺寸
 local CIRCLE_MASK = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
+local KEYRING_ICON = "Interface\\ICONS\\ui-hud-actionbar-keyring"
 
 local function GetRetail()
-    return (MiliUI_DB and MiliUI_DB.bagsRetailStyle) and true or false
+    return not (MiliUI_DB and MiliUI_DB.bagsRetailStyle == false)
 end
 
 local function GetCollapsed()
@@ -278,6 +281,9 @@ local function Paint(button)
     local atlas, highlight
     if kind == "backpack" then
         atlas, highlight = "bag-main", "bag-main-highlight"
+    elseif kind == "keyring" then
+        atlas, highlight = "bag-border", "bag-border-highlight"
+        if button.icon then button.icon:SetTexture(KEYRING_ICON) end
     else
         local has = GetInventoryItemTexture("player", button:GetID()) ~= nil
         if kind == "reagent" then
@@ -299,7 +305,6 @@ end
 
 local function SetStyled(button, on)
     local kind = Kind(button)
-    if kind == "keyring" then return end
     local st = styled[button]
     if not st then
         if not on then return end
@@ -307,15 +312,19 @@ local function SetStyled(button, on)
         styled[button] = st
         if button.UpdateTextures then hooksecurefunc(button, "UpdateTextures", Paint) end
     end
+    local size = (kind == "backpack") and BACKPACK_SIZE or SLOT_SIZE
     if on == (st.on or false) then
-        if on then Paint(button) end
+        if on then
+            -- 鑰匙圈的大小會被暴雪排版改回去
+            if kind == "keyring" then button:SetSize(size, size) end
+            Paint(button)
+        end
         return
     end
     st.on = on or nil
 
     local icon = button.icon
     if on then
-        local size = (kind == "backpack") and BACKPACK_SIZE or SLOT_SIZE
         button:SetSize(size, size)
         if icon and kind ~= "backpack" then
             if not st.mask then
