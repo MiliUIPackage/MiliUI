@@ -1,10 +1,17 @@
 ------------------------------------------------------------
--- MasqueBlizzBars 啟用時，自動勾選編輯模式「快捷列 1 → 隱藏快捷列美術」
+-- MasqueBlizzBars 啟用時，自動勾選編輯模式「快捷列 1 → 隱藏快捷列美術」，
+-- 以及（有的話）左右兩隻獅鷲獸的「隱藏」
 --
 -- MasqueBlizzBars 把暴雪快捷列的按鈕交給 Masque 換膚。主快捷列的美術
 -- （底板、分隔線、兩端的獅鷲／端蓋）是照暴雪原本的按鈕尺寸畫的，按鈕換了
 -- 樣式之後會跟底板對不上，所以這兩樣要一起開：有 MasqueBlizzBars 就把
 -- `Enum.EditModeActionBarSetting.HideBarArt` 設成 1。
+--
+-- 獅鷲獸（端蓋）在永恆版是獨立的編輯模式系統
+-- （`Enum.EditModeSystem.MainActionBarEndCap`，左右各一個，設定只有
+-- `Enum.EditModeMainActionBarEndCapSetting.Hidden`），不跟著「隱藏快捷列美術」
+-- 走，所以要另外各勾一次。正式服沒有這個系統（端蓋直接跟著 hideBarArt），
+-- 列舉不在就自動略過；哪天正式服也拆出來了，這裡會自己生效。
 --
 -- 做法：只走 `C_EditMode` 的 C API ——
 --   `GetLayouts()` 拿一份新的版面表 → 改目前版面裡主快捷列的那一筆設定值 →
@@ -24,9 +31,10 @@
 --   * 戰鬥中：套版面會動到保護框，等脫戰再做。
 --   * 編輯模式開著：玩家正在改，不搶。
 --
--- **每個版面只做一次**，記在 `MiliUI_DB.masqueBlizzBarsBarArtDone`（帳號版面記
--- 版面名，角色版面再加角色名）。看到已經是勾選的也算做過 —— 之後玩家自己取消
--- 勾選，我們不會再把它勾回去。
+-- **每個版面、每一項只做一次**，記在 `MiliUI_DB.masqueBlizzBarsBarArtDone`
+-- （快捷列美術）與 `MiliUI_DB.masqueBlizzBarsEndCapDone`（獅鷲獸，左右分開記）；
+-- 帳號版面記版面名，角色版面再加角色。看到已經是勾選的也算做過 —— 之後玩家
+-- 自己取消勾選，我們不會再把它勾回去。
 -- 完全不要這個行為：`/run MiliUI_DB.masqueBlizzBarsKeepBarArt = true`
 ------------------------------------------------------------
 local AddonName, _ = ...
@@ -34,22 +42,51 @@ if AddonName ~= "MiliUI" then return end
 
 local TARGET_ADDON = "MasqueBlizzBars"
 
--- 這個客戶端有沒有這個選項、有沒有我們要用的 API。少一樣就回 nil。
-local function GetIDs()
-    if not (C_EditMode and C_EditMode.GetLayouts and C_EditMode.SaveLayouts) then return end
-    if not (Enum and Enum.EditModeSystem and Enum.EditModeActionBarSetting
-        and Enum.EditModeActionBarSystemIndices and Enum.EditModeLayoutType) then return end
-
-    local system   = Enum.EditModeSystem.ActionBar
-    local mainBar  = Enum.EditModeActionBarSystemIndices.MainBar
-    local setting  = Enum.EditModeActionBarSetting.HideBarArt
-    local preset   = Enum.EditModeLayoutType.Preset
-    if system == nil or mainBar == nil or setting == nil or preset == nil then return end
-
+-- 共同要用的 API 在不在。少一樣就整支不動。
+local function HasAPI()
+    if not (C_EditMode and C_EditMode.GetLayouts and C_EditMode.SaveLayouts) then return false end
+    if not (Enum and Enum.EditModeSystem and Enum.EditModeLayoutType
+        and Enum.EditModeLayoutType.Preset ~= nil) then return false end
     -- 存檔時暴雪是「預設版面在前、玩家版面在後」整包送，activeLayout 也是照這個順序算
-    if not (EditModePresetLayoutManager and EditModePresetLayoutManager.GetCopyOfPresetLayouts) then return end
+    return (EditModePresetLayoutManager and EditModePresetLayoutManager.GetCopyOfPresetLayouts) and true or false
+end
 
-    return system, mainBar, setting, preset
+-- 要勾的項目。每一筆各自偵測：這個客戶端沒有那個列舉就不列進來。
+--   dbKey  做過的記錄放 MiliUI_DB 的哪個欄位
+--   suffix 同一個欄位裡分辨左右用
+local function GetTargets()
+    local targets = {}
+    local E = Enum
+
+    if E.EditModeSystem.ActionBar ~= nil
+        and E.EditModeActionBarSystemIndices and E.EditModeActionBarSystemIndices.MainBar ~= nil
+        and E.EditModeActionBarSetting and E.EditModeActionBarSetting.HideBarArt ~= nil then
+        targets[#targets + 1] = {
+            system  = E.EditModeSystem.ActionBar,
+            index   = E.EditModeActionBarSystemIndices.MainBar,
+            setting = E.EditModeActionBarSetting.HideBarArt,
+            dbKey   = "masqueBlizzBarsBarArtDone",
+            suffix  = "",
+        }
+    end
+
+    local indices = E.EditModeMainActionBarEndCapSystemIndices
+    if E.EditModeSystem.MainActionBarEndCap ~= nil and indices
+        and E.EditModeMainActionBarEndCapSetting and E.EditModeMainActionBarEndCapSetting.Hidden ~= nil then
+        for _, side in ipairs({ "EndCapLeft", "EndCapRight" }) do
+            if indices[side] ~= nil then
+                targets[#targets + 1] = {
+                    system  = E.EditModeSystem.MainActionBarEndCap,
+                    index   = indices[side],
+                    setting = E.EditModeMainActionBarEndCapSetting.Hidden,
+                    dbKey   = "masqueBlizzBarsEndCapDone",
+                    suffix  = ":" .. side,
+                }
+            end
+        end
+    end
+
+    return targets
 end
 
 local function IsTargetLoaded()
@@ -57,7 +94,7 @@ local function IsTargetLoaded()
     return isLoaded and isLoaded(TARGET_ADDON) or false
 end
 
--- 在版面裡找主快捷列的 HideBarArt 那一筆設定
+-- 在版面裡找某個系統的某一筆設定
 local function FindSetting(layout, system, mainBar, setting)
     if type(layout) ~= "table" or type(layout.systems) ~= "table" then return end
     for _, systemInfo in ipairs(layout.systems) do
@@ -74,12 +111,12 @@ local function FindSetting(layout, system, mainBar, setting)
 end
 
 -- 做過的版面：[版面類型:版面名(:角色)] = true，跟著存檔走
-local function DoneTable()
+local function DoneTable(dbKey)
     MiliUI_DB = MiliUI_DB or {}
-    local done = MiliUI_DB.masqueBlizzBarsBarArtDone
+    local done = MiliUI_DB[dbKey]
     if type(done) ~= "table" then
         done = {}
-        MiliUI_DB.masqueBlizzBarsBarArtDone = done
+        MiliUI_DB[dbKey] = done
     end
     return done
 end
@@ -100,8 +137,9 @@ local function Apply()
     if MiliUI_DB and MiliUI_DB.masqueBlizzBarsKeepBarArt then return end
     if not IsTargetLoaded() then return end
 
-    local system, mainBar, setting, preset = GetIDs()
-    if not system then return end
+    if not HasAPI() then return end
+    local targets = GetTargets()
+    if #targets == 0 then return end
 
     if InCombatLockdown() then
         waitingCombat = true
@@ -122,17 +160,26 @@ local function Apply()
     info.layouts = layouts
 
     local active = layouts[info.activeLayout]
-    if not active or active.layoutType == preset then return end
+    if not active or active.layoutType == Enum.EditModeLayoutType.Preset then return end
 
-    local settingInfo = FindSetting(active, system, mainBar, setting)
-    if not settingInfo then return end
+    local layoutKey = LayoutKey(active)
+    local changed = false
+    for _, target in ipairs(targets) do
+        -- 版面裡還沒有這一筆（暴雪還沒 reconcile 進來）就先不記，下次再看
+        local settingInfo = FindSetting(active, target.system, target.index, target.setting)
+        if settingInfo then
+            local done, key = DoneTable(target.dbKey), layoutKey .. target.suffix
+            if not done[key] then
+                done[key] = true
+                if settingInfo.value ~= 1 then
+                    settingInfo.value = 1
+                    changed = true
+                end
+            end
+        end
+    end
+    if not changed then return end
 
-    local done, key = DoneTable(), LayoutKey(active)
-    if done[key] then return end
-    done[key] = true
-    if settingInfo.value == 1 then return end
-
-    settingInfo.value = 1
     if not pcall(C_EditMode.SaveLayouts, info) then return end
 
     -- 請客戶端重發 EDIT_MODE_LAYOUTS_UPDATED，讓暴雪自己重讀、套用
