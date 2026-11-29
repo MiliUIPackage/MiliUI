@@ -1,13 +1,12 @@
 local MSQ = LibStub("Masque", true)
-local GetAddOnMetadata = C_AddOns.GetAddOnMetadata
 if not MSQ then return end
 
 local AddOn, Core = ...
 
 MSQ:AddSkin("FlatSquares", {
-	API_VERSION = 90002,
-	Author = "ccfreak",
-	Version = GetAddOnMetadata(AddOn, "Version"),
+	API_VERSION = 120100,
+	Author = "erjo__",
+	Version = C_AddOns.GetAddOnMetadata(AddOn, "Version"),
 	Shape = "Square",
 	--Masque_Version = 90201,
 	Backdrop = {
