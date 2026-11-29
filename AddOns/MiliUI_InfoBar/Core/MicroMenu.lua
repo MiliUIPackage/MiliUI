@@ -636,9 +636,10 @@ local function GetHider(target)
     if InCombatLockdown() then return nil end
     h = CreateFrame("Frame", nil, nil, "SecureHandlerStateTemplate")
     h:SetFrameRef("target", target)
+    -- newstate 是 nil（重推前先清空那一步，見 UpdateBlizzardHidden）就什麼都不做
     h:SetAttribute("_onstate-vis", [[
         local target = self:GetFrameRef('target')
-        if newstate == 'hide' then target:Hide() else target:Show() end
+        if newstate == 'hide' then target:Hide() elseif newstate == 'show' then target:Show() end
     ]])
     hiders[target] = h
     return h
@@ -671,7 +672,16 @@ function MM.UpdateBlizzardHidden(force)
         for i = 1, #targets do
             local h = GetHider(targets[i])
             if h then
+                -- ⚠ 先把 state-vis 清成 nil 再註冊。state driver 只在「算出來的值跟屬性
+                -- 現值不同」時才寫屬性（SecureStateDriver.lua 的 resolveDriver），而
+                -- _onstate-vis 是屬性**變了**才跑 —— 同一個 "hide" 再註冊一次是空操作，
+                -- 外力把目標 Show 回來之後根本藏不回去。永恆版每次進世界都會中：
+                -- MainActionBar 在 PLAYER_ENTERING_WORLD 註冊鍵鼠介面的初始化
+                -- （InputUtil.RegisterMKBInit，註冊當下就執行一次），裡面直接
+                -- MicroMenu:Show()（Blizzard_ActionBar/Shared/MainActionBar.lua 的
+                -- MainActionBar_InitializeMKB）。清空那一步 snippet 收到 nil、不動作。
                 UnregisterStateDriver(h, "vis")
+                h:SetAttribute("state-vis", nil)
                 RegisterStateDriver(h, "vis", want)
             end
         end
