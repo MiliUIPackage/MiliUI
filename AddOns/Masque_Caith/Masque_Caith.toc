@@ -1,23 +1,29 @@
-## Interface: 120007, 120100, 120105, 16001
+## Interface: 11509, 16001, 20506, 30405, 38002, 40402, 50504, 120105
+
+## Author: StormFX
 ## Title: Masque: Caith
 ## Title-zhTW: |cff0099FF[樣式]|r 快捷樣式 - Caith
-## IconTexture: Interface\AddOns\Masque\Textures\Icon
+## Version: 12.1.6
+
+## Category: Masque
+## Dependencies: Masque
+## IconTexture: Interface\AddOns\Masque_Caith\Textures\Icon
+
 ## Notes: Caith skin for Masque.
 ## Notes-deDE: Caith-Skin für Masque.
 ## Notes-esMX: Skin Caith para Masque.
 ## Notes-esES: Skin Caith para Masque.
 ## Notes-frFR: Skin de Caith pour Masque.
 ## Notes-itIT: Skin Caith per Masque.
+## Notes-ptBR: Aparência Caith para o Masque.
 ## Notes-ruRU: Скин Caith для Masque.
 ## Notes-zhTW: Masque |cffff8000Caith|r|n|nMasque 的 Caith 樣式。
 
-## Version: 10.0.2
-## Author: StormFX
-## Dependencies: Masque
-
-## X-Website: https://github.com/SFX-WoW/Masque_Caith
 ## X-Category: Interface Enhancements
 ## X-Credits: Zeal, Caith
+## X-Discord: https://discord.gg/7MTWRgDzz8
+## X-Website: https://github.com/SFX-WoW/Masque_Caith
+
 ## X-Curse-Project-ID: 13594
 ## X-Wago-ID: RXKqjoGy
 ## X-WoWI-ID: 8869
