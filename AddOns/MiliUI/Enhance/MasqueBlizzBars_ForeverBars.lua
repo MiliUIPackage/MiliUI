@@ -85,26 +85,16 @@ local function SetArtAlpha(region, alpha)
     if region and region.SetAlpha then region:SetAlpha(alpha) end
 end
 
-local function UpdateDividers()
-    local bar = _G.BagsBar
-    if not bar then return end
-    local alpha = GroupEnabled(bagsGroup) and 0 or 1
-    for _, key in ipairs({ "HorizontalDividersPool", "VerticalDividersPool" }) do
-        local pool = bar[key]
-        if pool and pool.EnumerateActive then
-            for divider in pool:EnumerateActive() do
-                divider:SetAlpha(alpha)
-            end
-        end
-    end
-end
-
 local function UpdateBagsArt()
     local bar = _G.BagsBar
     if not bar then return end
     local enabled = GroupEnabled(bagsGroup)
-    SetArtAlpha(bar.BorderArt, enabled and 0 or 1)
-    UpdateDividers()
+    -- 外框與分隔線交給 EditMode_BagsAlpha 統一管（「只顯示主背包」也會要求收掉）
+    if MiliUI_BagsAlpha and MiliUI_BagsAlpha.SetArtHidden then
+        MiliUI_BagsAlpha.SetArtHidden("masque", enabled)
+    else
+        SetArtAlpha(bar.BorderArt, enabled and 0 or 1)
+    end
     -- 永恆的方形遮罩是照暴雪外框的圓角切的，換了樣式之後交給 Masque 的遮罩
     for button in pairs(bagButtons) do
         local icon, mask = button.icon, button.SquareMask
@@ -153,10 +143,6 @@ local function SetupBags(Masque)
         end
     end
 
-    -- 排版後分隔線是從池子重新拿的，每次都要再收一次
-    if _G.BagsBar.UpdateDividers then
-        hooksecurefunc(_G.BagsBar, "UpdateDividers", UpdateDividers)
-    end
     bagsGroup:RegisterCallback(UpdateBagsArt, "Disabled")
     UpdateBagsArt()
 end

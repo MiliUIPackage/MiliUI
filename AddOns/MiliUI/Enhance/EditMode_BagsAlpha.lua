@@ -10,6 +10,15 @@
 -- 連輪詢都不跑。編輯模式開著的時候不做滑過顯示，照設定值畫，滑桿才預覽得到。
 -- 滑桿下面另有一個勾選框「滑鼠移過時顯示」（`MiliUI_DB.bagsHoverShow`，預設開），
 -- 取消勾選就是單純的固定透明度。
+--
+-- 永恆版另外多一個勾選框「只顯示主背包」（`MiliUI_DB.bagsSingle`，預設關）：
+--   正式服的背包列有個小箭頭可以把四個背包欄收起來只留主背包；永恆版把那顆箭頭關掉了
+--   （`BagsBar.hideExpandToggle`），光設 `expandBagBar` 這個 CVar 沒用 —— 暴雪在
+--   `MainMenuBarBagManager:OnExpandBarChanged` 第一行就擋掉沒有箭頭的列。所以自己做：
+--   主背包以外的背包鈕 SetAlpha(0)＋不吃滑鼠，暴雪的外框與分隔線一起收掉。
+--   跟正式服一樣列的大小不變（暴雪收合時也是只藏按鈕），游標拿著物品時暫時全部
+--   顯示，才換得了背包。不 Hide、不叫暴雪的 Layout：那條列是保護框。
+--   正式服不出現這個勾選框（用暴雪自己的箭頭）。
 -- 正式服與永恆版同一份（永恆的背包列也是編輯模式的「背包」系統）。
 --
 -- 為什麼是 SetAlpha 不是隱藏：
@@ -46,6 +55,9 @@ local LAYOUT_INDEX = 100
 
 local LABEL_TEXT = "平時透明度"
 local HOVER_TEXT = "滑鼠移過時顯示"
+local SINGLE_TEXT = "只顯示主背包"
+-- 滑桿停在 100% 時勾選框看起來「沒作用」，講明白是哪一條在決定淡出
+local HINT_TEXT = "把平時透明度調低才會淡出；0% 就是平常看不到、滑鼠移過才出現。"
 
 -- 滑過顯示：淡入快、淡出慢一點（秒，跑完 0 → 1 整段的時間）
 local FADE_IN, FADE_OUT = 0.15, 0.35
@@ -139,6 +151,86 @@ local function Apply()
     end
 end
 
+------------------------------------------------------------
+-- 暴雪的外框與分隔線（永恆版才有）
+--
+-- 兩個來源會要求收掉：「只顯示主背包」跟 Masque 換樣式
+-- （Enhance/MasqueBlizzBars_ForeverBars.lua）。任何一個要求就收，都沒有才還原，
+-- 所以集中在這裡管，不要兩邊各寫各的 alpha。
+------------------------------------------------------------
+local artReasons = {}
+local dividersHooked
+
+local function ApplyArt()
+    local frame = BagsSystem()
+    if not frame then return end
+    local alpha = next(artReasons) and 0 or 1
+    if frame.BorderArt and frame.BorderArt.SetAlpha then frame.BorderArt:SetAlpha(alpha) end
+    for _, key in ipairs({ "HorizontalDividersPool", "VerticalDividersPool" }) do
+        local pool = frame[key]
+        if pool and pool.EnumerateActive then
+            for divider in pool:EnumerateActive() do divider:SetAlpha(alpha) end
+        end
+    end
+end
+
+local function SetArtHidden(reason, hidden)
+    artReasons[reason] = hidden and true or nil
+    local frame = BagsSystem()
+    -- 分隔線每次排版都從池子重新拿，要再收一次
+    if frame and not dividersHooked and frame.UpdateDividers then
+        dividersHooked = true
+        hooksecurefunc(frame, "UpdateDividers", ApplyArt)
+    end
+    ApplyArt()
+end
+
+------------------------------------------------------------
+-- 只顯示主背包（永恆版）
+------------------------------------------------------------
+local function GetSingle()
+    return (MiliUI_DB and MiliUI_DB.bagsSingle) and true or false
+end
+
+-- 列上有暴雪自己的收合箭頭（正式服）就不重做
+local function SingleSupported()
+    local frame = BagsSystem()
+    return (frame and frame.ShouldShowExpandToggle and not frame:ShouldShowExpandToggle()) or false
+end
+
+local singleTouched     -- 開過一次才會去動背包鈕；從沒開過就一根手指都不碰
+local mousePending      -- 戰鬥中改不了滑鼠的，脫戰補
+
+local function ApplySingle()
+    if not SingleSupported() then return end
+    local single = GetSingle()
+    if not single and not singleTouched then return end
+    singleTouched = true
+
+    local manager = _G.MainMenuBarBagManager
+    if not (manager and manager.EnumerateBagButtons) then return end
+    -- 游標拿著東西（要換背包、丟進某一包）就先全部顯示
+    local hide = single and not (GetCursorInfo and GetCursorInfo() ~= nil)
+    mousePending = false
+    for _, button in manager:EnumerateBagButtons() do
+        if button ~= _G.MainMenuBarBackpackButton then
+            button:SetAlpha(hide and 0 or 1)
+            if InCombatLockdown() and button:IsProtected() then
+                mousePending = true
+            else
+                button:EnableMouse(not hide)
+            end
+        end
+    end
+    SetArtHidden("single", single)
+end
+
+local function SetSingle(on)
+    if not MiliUI_DB then MiliUI_DB = {} end
+    MiliUI_DB.bagsSingle = on and true or false
+    ApplySingle()
+end
+
 local RefreshSlider   -- 下面才建得出來，先宣告
 
 local function SetHover(on)
@@ -163,7 +255,32 @@ end
 -- 回呼是 OnLoad 當下綁死的，事後覆寫方法也攔不掉，所以自己拼一份一模一樣的
 -- 外觀：`GameFontHighlightMedium` 標籤 ＋ `MinimalSliderWithSteppersTemplate`。
 ------------------------------------------------------------
-local row, hoverRow, initInProgress
+local row, hoverRow, hintRow, singleRow, initInProgress
+
+-- 勾選框列：外觀抄 `EditModeSettingCheckboxTemplate`（32×32 的勾選框往左凸 5px、
+-- 標籤接在右邊），同樣不直接用範本 —— 它的 OnClick 也是通往暴雪的 setting 存檔
+local function BuildCheckRow(dialog, layoutIndex, text, onClick)
+    local r = CreateFrame("Frame", nil, dialog.Settings)
+    r:SetSize(ROW_WIDTH, ROW_HEIGHT)
+    r:Hide()
+    r.layoutIndex = layoutIndex
+
+    local check = CreateFrame("CheckButton", nil, r)
+    check:SetSize(32, 32)
+    check:SetPoint("LEFT", -5, 0)
+    check:SetNormalTexture("Interface\\Buttons\\UI-CheckBox-Up")
+    check:SetPushedTexture("Interface\\Buttons\\UI-CheckBox-Down")
+    check:SetHighlightTexture("Interface\\Buttons\\UI-CheckBox-Highlight", "ADD")
+    check:SetCheckedTexture("Interface\\Buttons\\UI-CheckBox-Check")
+    check:SetScript("OnClick", function(self) onClick(self:GetChecked()) end)
+    r.check = check
+
+    local label = r:CreateFontString(nil, "ARTWORK", "GameFontHighlightMedium")
+    label:SetJustifyH("LEFT")
+    label:SetPoint("LEFT", check, "RIGHT", 2, 0)
+    label:SetText(text)
+    return r
+end
 
 local function BuildRow(dialog)
     row = CreateFrame("Frame", nil, dialog.Settings)
@@ -196,29 +313,21 @@ local function BuildRow(dialog)
             SetAlpha(value / 100)
         end, row)
 
-    -- 勾選框那一列：外觀抄 `EditModeSettingCheckboxTemplate`（32×32 的勾選框往左凸 5px、
-    -- 標籤接在右邊），同樣不直接用範本 —— 它的 OnClick 也是通往暴雪的 setting 存檔
-    hoverRow = CreateFrame("Frame", nil, dialog.Settings)
-    hoverRow:SetSize(ROW_WIDTH, ROW_HEIGHT)
-    hoverRow:Hide()
-    hoverRow.layoutIndex = LAYOUT_INDEX + 1
+    hoverRow  = BuildCheckRow(dialog, LAYOUT_INDEX + 1, HOVER_TEXT, SetHover)
+    singleRow = BuildCheckRow(dialog, LAYOUT_INDEX + 3, SINGLE_TEXT, SetSingle)
 
-    local check = CreateFrame("CheckButton", nil, hoverRow)
-    check:SetSize(32, 32)
-    check:SetPoint("LEFT", -5, 0)
-    check:SetNormalTexture("Interface\\Buttons\\UI-CheckBox-Up")
-    check:SetPushedTexture("Interface\\Buttons\\UI-CheckBox-Down")
-    check:SetHighlightTexture("Interface\\Buttons\\UI-CheckBox-Highlight", "ADD")
-    check:SetCheckedTexture("Interface\\Buttons\\UI-CheckBox-Check")
-    check:SetScript("OnClick", function(self)
-        SetHover(self:GetChecked())
-    end)
-    hoverRow.check = check
-
-    local hoverLabel = hoverRow:CreateFontString(nil, "ARTWORK", "GameFontHighlightMedium")
-    hoverLabel:SetJustifyH("LEFT")
-    hoverLabel:SetPoint("LEFT", check, "RIGHT", 2, 0)
-    hoverLabel:SetText(HOVER_TEXT)
+    -- 滑過顯示底下的灰字說明
+    hintRow = CreateFrame("Frame", nil, dialog.Settings)
+    hintRow:SetSize(ROW_WIDTH, 30)
+    hintRow:Hide()
+    hintRow.layoutIndex = LAYOUT_INDEX + 2
+    local hint = hintRow:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+    hint:SetJustifyH("LEFT")
+    hint:SetJustifyV("TOP")
+    hint:SetWordWrap(true)
+    hint:SetPoint("TOPLEFT", 28, 0)
+    hint:SetPoint("BOTTOMRIGHT", 0, 0)
+    hint:SetText(HINT_TEXT)
 end
 
 -- ⚠ `Init` 裡的 `SetValue` 是在**舊的** OnValueChanged 腳本還掛著的時候跑的，
@@ -229,6 +338,7 @@ function RefreshSlider()
     row.slider:Init(GetAlpha() * 100, 0, 100, 100 / STEP_PERCENT, row.formatters)
     initInProgress = false
     hoverRow.check:SetChecked(GetHover())
+    singleRow.check:SetChecked(GetSingle())
 end
 
 ------------------------------------------------------------
@@ -254,9 +364,13 @@ local function Install()
             RefreshSlider()
             row:Show()
             hoverRow:Show()
+            hintRow:Show()
+            singleRow:SetShown(SingleSupported())
         else
             row:Hide()
             hoverRow:Hide()
+            hintRow:Hide()
+            singleRow:Hide()
         end
 
         -- 暴雪在 UpdateSettings 中段就 Layout 過一次了 —— 那時我們這一列還沒
@@ -268,17 +382,19 @@ local function Install()
 
     -- 「還原變更」只會還原暴雪自己的設定。進編輯模式時記一份，按下去的時候
     -- 把透明度也一起還原，免得那顆按鈕對這一列說謊。
-    local revertAlpha, revertHover
+    local revertAlpha, revertHover, revertSingle
     if EditModeManagerFrame.EnterEditMode then
         hooksecurefunc(EditModeManagerFrame, "EnterEditMode", function()
             revertAlpha = GetAlpha()
             revertHover = GetHover()
+            revertSingle = GetSingle()
         end)
     end
     if EditModeManagerFrame.RevertSystemChanges then
         hooksecurefunc(EditModeManagerFrame, "RevertSystemChanges", function(_, systemFrame)
             if revertAlpha == nil or systemFrame ~= BagsSystem() then return end
             SetHover(revertHover)
+            if revertSingle ~= GetSingle() then SetSingle(revertSingle) end
             SetAlpha(revertAlpha)
             RefreshSlider()
         end)
@@ -292,9 +408,20 @@ watcher:RegisterEvent("PLAYER_LOGIN")
 watcher:RegisterEvent("PLAYER_ENTERING_WORLD")
 -- 切換版面／套用預設版面之後暴雪會重建整條列，透明度要再蓋回去
 watcher:RegisterEvent("EDIT_MODE_LAYOUTS_UPDATED")
-watcher:SetScript("OnEvent", function()
+-- 只顯示主背包：游標拿起／放下物品時切換、戰鬥中沒改到滑鼠的脫戰補
+watcher:RegisterEvent("CURSOR_CHANGED")
+watcher:RegisterEvent("PLAYER_REGEN_ENABLED")
+watcher:SetScript("OnEvent", function(_, event)
+    if event == "CURSOR_CHANGED" then
+        if singleTouched then ApplySingle() end
+        return
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        if mousePending then ApplySingle() end
+        return
+    end
     Install()
     Apply()
+    ApplySingle()
 end)
 
 ------------------------------------------------------------
@@ -307,6 +434,8 @@ MiliUI_BagsAlpha = {
         RefreshSlider()
     end,
     Apply = Apply,
+    -- 給 Masque 那支用：要求收掉／還原暴雪的外框與分隔線
+    SetArtHidden = SetArtHidden,
     -- 設定列沒出現的時候看現場：`/run MiliUI_BagsAlpha.Debug()`（編輯模式裡點著背包列再跑）
     Debug = function()
         local dialog = EditModeSystemSettingsDialog
@@ -318,6 +447,7 @@ MiliUI_BagsAlpha = {
             "視窗掛在:", attached and (attached.GetName and attached:GetName() or "(無名)") or "nil",
             "滑桿列顯示:", tostring(row and row:IsShown()),
             "勾選列顯示:", tostring(hoverRow and hoverRow:IsShown()),
-            "平時透明度:", GetAlpha(), "滑過顯示:", tostring(GetHover()))
+            "平時透明度:", GetAlpha(), "滑過顯示:", tostring(GetHover()),
+            "只顯示主背包:", tostring(GetSingle()), "（可用:", tostring(SingleSupported()) .. "）")
     end,
 }
