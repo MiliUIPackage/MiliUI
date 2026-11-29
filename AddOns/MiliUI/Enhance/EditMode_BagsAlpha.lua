@@ -8,6 +8,8 @@
 -- 這條是**平時**的透明度：滑鼠移到背包列上（或游標上拿著物品，要丟進背包）就淡入
 -- 到全顯示，移開再淡回設定值。設 0% ＝平常看不到、滑過才出現；設 100% ＝一直顯示，
 -- 連輪詢都不跑。編輯模式開著的時候不做滑過顯示，照設定值畫，滑桿才預覽得到。
+-- 滑桿下面另有一個勾選框「滑鼠移過時顯示」（`MiliUI_DB.bagsHoverShow`，預設開），
+-- 取消勾選就是單純的固定透明度。
 -- 正式服與永恆版同一份（永恆的背包列也是編輯模式的「背包」系統）。
 --
 -- 為什麼是 SetAlpha 不是隱藏：
@@ -43,6 +45,7 @@ local LABEL_WIDTH, SLIDER_WIDTH = 100, 200
 local LAYOUT_INDEX = 100
 
 local LABEL_TEXT = "平時透明度"
+local HOVER_TEXT = "滑鼠移過時顯示"
 
 -- 滑過顯示：淡入快、淡出慢一點（秒，跑完 0 → 1 整段的時間）
 local FADE_IN, FADE_OUT = 0.15, 0.35
@@ -54,6 +57,10 @@ local function GetAlpha()
     local a = MiliUI_DB and tonumber(MiliUI_DB.bagsAlpha)
     if not a then return DEFAULT_ALPHA end
     return math.max(0, math.min(1, a))
+end
+
+local function GetHover()
+    return not (MiliUI_DB and MiliUI_DB.bagsHoverShow == false)
 end
 
 ------------------------------------------------------------
@@ -92,7 +99,9 @@ local function WantAlpha(frame)
         and EditModeManagerFrame:IsEditModeActive() then
         return idle
     end
-    if frame:IsMouseOver() or (GetCursorInfo and GetCursorInfo() ~= nil) then return 1 end
+    if GetHover() and (frame:IsMouseOver() or (GetCursorInfo and GetCursorInfo() ~= nil)) then
+        return 1
+    end
     return idle
 end
 
@@ -121,7 +130,7 @@ local function Apply()
     -- 當場對齊一次（拉滑桿要即時預覽），之後交給 fader 追
     shownAlpha = WantAlpha(frame)
     frame:SetAlpha(shownAlpha)
-    fader:SetShown(GetAlpha() < 1)
+    fader:SetShown(GetHover() and GetAlpha() < 1)
 
     -- 見檔頭：選取框不吃父層透明度，編輯模式裡才永遠找得到這條列
     local selection = frame.Selection
@@ -131,6 +140,12 @@ local function Apply()
 end
 
 local RefreshSlider   -- 下面才建得出來，先宣告
+
+local function SetHover(on)
+    if not MiliUI_DB then MiliUI_DB = {} end
+    MiliUI_DB.bagsHoverShow = on and true or false
+    Apply()
+end
 
 local function SetAlpha(alpha)
     alpha = math.max(0, math.min(1, tonumber(alpha) or DEFAULT_ALPHA))
@@ -148,7 +163,7 @@ end
 -- 回呼是 OnLoad 當下綁死的，事後覆寫方法也攔不掉，所以自己拼一份一模一樣的
 -- 外觀：`GameFontHighlightMedium` 標籤 ＋ `MinimalSliderWithSteppersTemplate`。
 ------------------------------------------------------------
-local row, initInProgress
+local row, hoverRow, initInProgress
 
 local function BuildRow(dialog)
     row = CreateFrame("Frame", nil, dialog.Settings)
@@ -180,6 +195,30 @@ local function BuildRow(dialog)
             if initInProgress then return end
             SetAlpha(value / 100)
         end, row)
+
+    -- 勾選框那一列：外觀抄 `EditModeSettingCheckboxTemplate`（32×32 的勾選框往左凸 5px、
+    -- 標籤接在右邊），同樣不直接用範本 —— 它的 OnClick 也是通往暴雪的 setting 存檔
+    hoverRow = CreateFrame("Frame", nil, dialog.Settings)
+    hoverRow:SetSize(ROW_WIDTH, ROW_HEIGHT)
+    hoverRow:Hide()
+    hoverRow.layoutIndex = LAYOUT_INDEX + 1
+
+    local check = CreateFrame("CheckButton", nil, hoverRow)
+    check:SetSize(32, 32)
+    check:SetPoint("LEFT", -5, 0)
+    check:SetNormalTexture("Interface\\Buttons\\UI-CheckBox-Up")
+    check:SetPushedTexture("Interface\\Buttons\\UI-CheckBox-Down")
+    check:SetHighlightTexture("Interface\\Buttons\\UI-CheckBox-Highlight", "ADD")
+    check:SetCheckedTexture("Interface\\Buttons\\UI-CheckBox-Check")
+    check:SetScript("OnClick", function(self)
+        SetHover(self:GetChecked())
+    end)
+    hoverRow.check = check
+
+    local hoverLabel = hoverRow:CreateFontString(nil, "ARTWORK", "GameFontHighlightMedium")
+    hoverLabel:SetJustifyH("LEFT")
+    hoverLabel:SetPoint("LEFT", check, "RIGHT", 2, 0)
+    hoverLabel:SetText(HOVER_TEXT)
 end
 
 -- ⚠ `Init` 裡的 `SetValue` 是在**舊的** OnValueChanged 腳本還掛著的時候跑的，
@@ -189,6 +228,7 @@ function RefreshSlider()
     initInProgress = true
     row.slider:Init(GetAlpha() * 100, 0, 100, 100 / STEP_PERCENT, row.formatters)
     initInProgress = false
+    hoverRow.check:SetChecked(GetHover())
 end
 
 ------------------------------------------------------------
@@ -213,8 +253,10 @@ local function Install()
         if systemFrame == BagsSystem() then
             RefreshSlider()
             row:Show()
+            hoverRow:Show()
         else
             row:Hide()
+            hoverRow:Hide()
         end
 
         -- 暴雪在 UpdateSettings 中段就 Layout 過一次了 —— 那時我們這一列還沒
@@ -226,15 +268,17 @@ local function Install()
 
     -- 「還原變更」只會還原暴雪自己的設定。進編輯模式時記一份，按下去的時候
     -- 把透明度也一起還原，免得那顆按鈕對這一列說謊。
-    local revertAlpha
+    local revertAlpha, revertHover
     if EditModeManagerFrame.EnterEditMode then
         hooksecurefunc(EditModeManagerFrame, "EnterEditMode", function()
             revertAlpha = GetAlpha()
+            revertHover = GetHover()
         end)
     end
     if EditModeManagerFrame.RevertSystemChanges then
         hooksecurefunc(EditModeManagerFrame, "RevertSystemChanges", function(_, systemFrame)
             if revertAlpha == nil or systemFrame ~= BagsSystem() then return end
+            SetHover(revertHover)
             SetAlpha(revertAlpha)
             RefreshSlider()
         end)
@@ -263,4 +307,17 @@ MiliUI_BagsAlpha = {
         RefreshSlider()
     end,
     Apply = Apply,
+    -- 設定列沒出現的時候看現場：`/run MiliUI_BagsAlpha.Debug()`（編輯模式裡點著背包列再跑）
+    Debug = function()
+        local dialog = EditModeSystemSettingsDialog
+        local frame = BagsSystem()
+        local attached = dialog and dialog.attachedToSystem
+        print("|cffffe00aMiliUI 背包透明度|r",
+            "已掛進設定視窗:", tostring(installed),
+            "背包系統框:", frame and (frame.GetName and frame:GetName() or "(無名)") or "nil",
+            "視窗掛在:", attached and (attached.GetName and attached:GetName() or "(無名)") or "nil",
+            "滑桿列顯示:", tostring(row and row:IsShown()),
+            "勾選列顯示:", tostring(hoverRow and hoverRow:IsShown()),
+            "平時透明度:", GetAlpha(), "滑過顯示:", tostring(GetHover()))
+    end,
 }
