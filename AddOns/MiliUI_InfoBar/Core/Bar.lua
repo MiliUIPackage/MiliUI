@@ -1045,6 +1045,12 @@ EM.OnChange("bar", function(active)
     Perf.End(active and "editmode enter" or "editmode exit", t0)
 end)
 
+-- 手把 ⇄ 鍵鼠介面切換（永恆版才有這個事件；Register 內部 pcall，別的客戶端不認得也沒事）：
+-- 切回鍵鼠時暴雪的 MainActionBar_InitializeMKB 會把微型選單 Show 回來，重推 hider 藏回去
+ns.Events.Register("INPUT_DEVICE_INTERFACE_TRANSITION", "bar-repair", function()
+    if ns.MicroMenu then ns.MicroMenu.UpdateBlizzardHidden(true) end
+end)
+
 local function BeginBarDrag()
     if barMover then barMover:BeginDrag() end
 end

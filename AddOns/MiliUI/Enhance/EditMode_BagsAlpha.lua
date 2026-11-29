@@ -3,7 +3,12 @@
 --
 -- 暴雪內建的背包列（編輯模式裡的「背包」系統）只有四個設定 —— 方向、方向、
 -- 大小、背包間距（`Enum.EditModeBagsSetting` 就這四個，沒有透明度）。這支在
--- 同一個設定視窗底下多掛一條「透明度」，值存在 `MiliUI_DB.bagsAlpha`。
+-- 同一個設定視窗底下多掛一條「平時透明度」，值存在 `MiliUI_DB.bagsAlpha`。
+--
+-- 這條是**平時**的透明度：滑鼠移到背包列上（或游標上拿著物品，要丟進背包）就淡入
+-- 到全顯示，移開再淡回設定值。設 0% ＝平常看不到、滑過才出現；設 100% ＝一直顯示，
+-- 連輪詢都不跑。編輯模式開著的時候不做滑過顯示，照設定值畫，滑桿才預覽得到。
+-- 正式服與永恆版同一份（永恆的背包列也是編輯模式的「背包」系統）。
 --
 -- 為什麼是 SetAlpha 不是隱藏：
 --   透明度 0 的框照樣吃滑鼠 —— 背包鈕看不見但按得到，這正是「藏起來、按鈕還在」
@@ -37,7 +42,10 @@ local LABEL_WIDTH, SLIDER_WIDTH = 100, 200
 -- 排在後面就好。⚠ layoutIndex 撞號會被 `LayoutIndexComparator` 拋 GMError。
 local LAYOUT_INDEX = 100
 
-local LABEL_TEXT = "透明度"
+local LABEL_TEXT = "平時透明度"
+
+-- 滑過顯示：淡入快、淡出慢一點（秒，跑完 0 → 1 整段的時間）
+local FADE_IN, FADE_OUT = 0.15, 0.35
 
 ------------------------------------------------------------
 -- 設定值
@@ -66,11 +74,54 @@ local function BagsSystem()
     return bagsSystem
 end
 
+------------------------------------------------------------
+-- 滑過顯示
+--
+-- 自己的小框輪詢 `IsMouseOver`，不去掛背包鈕的 OnEnter／OnLeave —— 那幾顆是保護框
+-- 上的暴雪按鈕，少碰一樣是一樣；而且按鈕之間有間距，逐顆掛會在縫上閃。
+-- 平時透明度是 100% 的時候這個框是藏著的，OnUpdate 完全不跑。
+------------------------------------------------------------
+local fader = CreateFrame("Frame")
+fader:Hide()
+local shownAlpha        -- 目前畫在列上的值（我們自己記，不回頭讀暴雪框）
+
+local function WantAlpha(frame)
+    local idle = GetAlpha()
+    if idle >= 1 then return 1 end
+    if EditModeManagerFrame and EditModeManagerFrame.IsEditModeActive
+        and EditModeManagerFrame:IsEditModeActive() then
+        return idle
+    end
+    if frame:IsMouseOver() or (GetCursorInfo and GetCursorInfo() ~= nil) then return 1 end
+    return idle
+end
+
+fader:SetScript("OnUpdate", function(_, elapsed)
+    local frame = bagsSystem
+    if not frame then return end
+    local want = WantAlpha(frame)
+    local cur = shownAlpha or want
+    if cur ~= want then
+        if cur < want then
+            cur = math.min(want, cur + elapsed / FADE_IN)
+        else
+            cur = math.max(want, cur - elapsed / FADE_OUT)
+        end
+    elseif shownAlpha == cur then
+        return
+    end
+    shownAlpha = cur
+    frame:SetAlpha(cur)
+end)
+
 local function Apply()
     local frame = BagsSystem()
     if not frame then return end
 
-    frame:SetAlpha(GetAlpha())
+    -- 當場對齊一次（拉滑桿要即時預覽），之後交給 fader 追
+    shownAlpha = WantAlpha(frame)
+    frame:SetAlpha(shownAlpha)
+    fader:SetShown(GetAlpha() < 1)
 
     -- 見檔頭：選取框不吃父層透明度，編輯模式裡才永遠找得到這條列
     local selection = frame.Selection
