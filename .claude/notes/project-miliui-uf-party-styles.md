@@ -20,7 +20,7 @@ metadata:
 - **隊伍的目標** `partytarget`（party1-4target，預設關）：90×22 短條、沒有頭像與光環，**錨定在對應的隊伍框上**（`frame.anchor = { on, to, side, x, y }`，永遠是表、不錨定是 `on = false`；第 n 格貼第 n 格；找不到宿主退回 frame.x/y；拖曳寫 anchor 的位移，見 `ns.AnchorHost`／`ns.DragDB`）。2026-11-28 起目標的目標／目標的目標的目標／專注的目標／寵物的目標／首領的目標也預設錨定在主框上：**DB v23 換算遷移**（`DB.ComputeAnchor`，預設值與遷移同一支；從兩框的座標、尺寸、縮放換算等價的 side＋位移，畫面位置不變；空隙超過 160 或首領兩排排法不同 ⇒ `on = false`；frame.x/y 不動當退路）。隊伍格距已改成容得下上下兩排光環（經典 93／精簡條 76／頭像卡 88）。隊友的 `UNIT_TARGET` 只在這種框生出來時才註冊（`ns.Events.WatchPartyTargets`），不進 `SCOPED` 的無條件名單。
 
 **樣式快速選擇**（`c58d2c127`，合進本機 master，**版面數字未實機看過**）
-- 樣式＝一包設定值，不是活的底層。`Core/Styles.lua`：`Build`（classic 就是 BuildDefaults）、`PRESERVE` 保留清單（唯一一張表）、`Compose`、`ApplyMany`／`Undo`（快照一層、只在記憶體）。支援 player／target／focus／party。
+- 樣式＝一包設定值，不是活的底層。`Core/Styles.lua`：`Build`（classic 就是 BuildDefaults）、`PRESERVE` 保留清單（唯一一張表）、`Compose`、`ApplyMany`／`Undo`（快照一層、只在記憶體）。支援 player／target／focus／pet／party（寵物 2026-11-30 加入，使用者要求；精簡條 120×27 同專注目標那一級、施法條蓋在框上，頭像卡 160×36 頭像在左——尺寸是我定的、未實機；永恆版快樂度表情的開關與 showWhen 進 PRESERVE）。
 - 試穿：`Preview.SetOverride(unitKey, tbl, tag)` 讓孿生的 `uf.db` 指到臨時表；重指 uf.db 一律走 `TwinDB`。試穿中拖曳寫回存檔。
 - 套用後寫 `udb.style`（不進預設值）。`BuildElements` 多一條：設定表裡沒有、框上卻建過的元件要收掉（專注目標的頭像卡借了頭像元件）。
 - 使用者定案：樣式不改顏色方式；頭像卡在玩家與目標鏡像。我的決定（使用者未確認）：專注目標精簡條維持 120 寬、頭像卡 200×44；套用範圍只有「這個單位／四個支援的單位」。

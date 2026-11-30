@@ -27,8 +27,8 @@ local DeepCopy = ns.MiliUIDB.DeepCopy
 ns.Styles = {}
 local Styles = ns.Styles
 
--- 有樣式的單位（設定頁只有這四個單位出現「樣式」那一節）
-Styles.UNITS = { "player", "target", "focus", "party" }
+-- 有樣式的單位（設定頁只有這幾個單位出現「樣式」那一節；範圍選「全部」就是這一串）
+Styles.UNITS = { "player", "target", "focus", "pet", "party" }
 local SUPPORTED = {}
 for _, k in ipairs(Styles.UNITS) do SUPPORTED[k] = true end
 function Styles.Supports(unitKey) return SUPPORTED[unitKey] == true end
@@ -75,7 +75,7 @@ local PRESERVE = {
     { "frame", "growth" }, { "frame", "hSpacing" },
     -- 多格單位自動步距時玩家設的「剩下的空隙」（步距本身照框與光環列自動算，見 ns.AutoStackStep）
     { "frame", "autoSpacing" }, { "frame", "stackGap" },
-    -- 框：錨定在別的單位框上（整張表；現在有樣式的四個單位都沒有這張表，留著是「位置」這一類的完整性）
+    -- 框：錨定在別的單位框上（整張表；現在有樣式的單位都沒有這張表，留著是「位置」這一類的完整性）
     { "frame", "anchor" },
     -- 框：顯示條件（Core/Visibility.lua 讀的全部鍵）
     { "frame", "visShowCombat" }, { "frame", "visShowTarget" },
@@ -127,6 +127,9 @@ local PRESERVE = {
     -- 觀察按鈕
     { "elements", "inspect", "enabled" }, { "elements", "inspect", "hideInCombat" },
     { "elements", "inspect", "style" },
+
+    -- 寵物快樂度表情（永恆版才有這個元件）：開關與「什麼時候顯示」是行為不是版面
+    { "elements", "icons", "happiness", "enabled" }, { "elements", "icons", "happiness", "showWhen" },
 }
 Styles.PRESERVE = PRESERVE
 
@@ -181,7 +184,7 @@ end
 -- 能量條上緣跟血條下緣共用 1px 邊框。
 ------------------------------------------------------------
 -- 玩家／目標：寬 200（同經典寬度）。專注目標維持它經典的 120：它本來就是比目標小一號的框，
--- 精簡條把它撐到跟目標一樣寬反而變大了
+-- 精簡條把它撐到跟目標一樣寬反而變大了。寵物同理（經典也是 120）
 local SLIM_W    = 200
 local SLIM_FOCUS_W = 120
 local SLIM_HP_H = 22
@@ -203,6 +206,14 @@ local SLIM_P_SPACING = SLIM_P_H + 4 + SLIM_P_AURA + 4 + SLIM_P_AURA + 4
 
 local STATUS_FULL = L["[gray_if_oor:Out of Range ][gray_if_tapped:Tapped ][gray_if_offline:Offline ][gray_if_dead:Dead ][gray_if_ghost:Ghost ]"]
 local STATUS_SELF = L["[gray_if_dead:Dead][gray_if_ghost:Ghost]"]
+local STATUS_PET  = L["[gray_if_dead:Dead]"]   -- 同經典寵物框：只有死亡
+-- 窄框（120 寬）：專注目標與寵物，經典就是比玩家／目標小一號的框
+local NARROW = { focus = true, pet = true }
+local function StatusFor(unitKey)
+    if unitKey == "player" then return STATUS_SELF end
+    if unitKey == "pet" then return STATUS_PET end
+    return STATUS_FULL
+end
 -- 目標／專注：等級與分類寫在名字**前面、同一條文字裡**。分開兩條的話等級的寬度跟著
 -- 「精英／稀有精英」變，名字那條的 x 只能猜；同一條就由字型自己排，永遠不會疊字。
 local LEVEL_NAME = "[difficulty:level][difficulty:classification] [name]"
@@ -253,11 +264,11 @@ end
 
 local function SlimBig(u, unitKey)
     local els = u.elements
-    local narrow = (unitKey == "focus")
+    local narrow = NARROW[unitKey] == true
     local W, H = narrow and SLIM_FOCUS_W or SLIM_W, SLIM_H
     Put(u.frame, { w = W, h = H })
     if els.portrait then els.portrait.enabled = false end
-    -- 專注目標（120 寬）放不下「目前血量 | 百分比」兩條，只留百分比
+    -- 專注目標／寵物（120 寬）放不下「目前血量 | 百分比」兩條，只留百分比
     local hpTexts = SlimBigHPTexts(W, SLIM_HP_H)
     if narrow then hpTexts = { hpTexts[2] } end
     Put(els.hpbar, { x = 0, y = 0, w = W, h = SLIM_HP_H, barAlpha = 1, texts = hpTexts })
@@ -267,10 +278,10 @@ local function SlimBig(u, unitKey)
     -- 數字多半是 0 或空的，蓋在中間不會跟名字搶）。不放種族職業那一行。
     local name = TARGET_SIDE[unitKey] and LEVEL_NAME or "[name]"
     els.texts = {
-        -- 專注目標：120 - 3 - 42（留給「100%」）= 75
+        -- 專注目標／寵物：120 - 3 - 42（留給「100%」）= 75
         TextDef{ pattern = name, x = 3, y = 0, w = narrow and (W - 3 - 42) or 86, h = SLIM_HP_H,
                  size = 12, justifyV = "MIDDLE" },
-        TextDef{ pattern = unitKey == "player" and STATUS_SELF or STATUS_FULL,
+        TextDef{ pattern = StatusFor(unitKey),
                  x = 0, y = 0, w = W, h = SLIM_HP_H, size = 12,
                  justifyH = "CENTER", justifyV = "MIDDLE", level = 10 },
     }
@@ -279,6 +290,11 @@ local function SlimBig(u, unitKey)
     if els.castbar then
         if unitKey == "focus" then
             FocusCastbar(els.castbar, W)
+        elseif unitKey == "pet" then
+            -- 同經典寵物框：蓋在框上。法術名從 27 起、寬 120 - 27 - 44 = 49（字縮一號）
+            OverlayCastbar(els.castbar, W, H, W - 27 - 44)
+            els.castbar.spell.size = 11
+            els.castbar.time.size = 10
         else
             -- 法術名從 4 + 19 + 4 = 27 起、寬 125 ⇒ 到 152，秒數（約 40 寬）在 156～196
             OverlayCastbar(els.castbar, W, H, 125)
@@ -299,6 +315,9 @@ local function SlimBig(u, unitKey)
         -- 同經典：兩排都在框下方，減益貼框底留 1、增益接在下面（19 ＋ 1 間距）
         Aura(els, "debuffs", { y = -(H + 1) })            -- -28
         Aura(els, "buffs",   { y = -(H + 1) - 19 - 1 })   -- -48
+    elseif unitKey == "pet" then
+        -- 同經典：減益在框上方（y = 1，不變）、增益貼框底留 1（經典 -(50 + 1) = -51）⇒ -28
+        Aura(els, "buffs", { y = -(H + 1) })
     end
 
     -- 小圖示（狀態、隊長、小隊編號在框頂之上，框高變了不必動）
@@ -306,6 +325,10 @@ local function SlimBig(u, unitKey)
         -- 經典的團標在框頂正中（y = 12），跟浮在框上方的施法條（16..2）會疊在一起；
         -- 搬到框左邊外側、垂直置中：16 寬，右緣離框 4 ⇒ x = -20；y = -(27 - 16) / 2 ≈ -5
         Icon(els, "raidtarget", -20, -5, 16)
+    elseif unitKey == "pet" then
+        -- 快樂度表情（永恆版才有）：經典在框內右上角，精簡條那裡是百分比 ⇒ 搬到框右邊外側、
+        -- 垂直置中：x = 120 + 2 = 122；y = -(27 - 15) / 2 = -6
+        Icon(els, "happiness", W + 2, -(H - 15) / 2, 15)
     else
         -- 團標：水平置中 (200 - 20) / 2 = 90 ⇒ 90～110，在名字（到 89）右邊；y = 12 ⇒ 跨在框頂上、
         -- 下緣 -8（同頭像卡；經典 y = 10）
@@ -431,7 +454,7 @@ local function CardBig(u, unitKey)
     els.texts = {
         TextDef{ pattern = right and LEVEL_NAME or "[name]", x = nameX, y = 0, w = nameW, h = CARD_HP_H,
                  size = 13, justifyH = right and "RIGHT" or "LEFT", justifyV = "MIDDLE" },
-        TextDef{ pattern = unitKey == "player" and STATUS_SELF or STATUS_FULL,
+        TextDef{ pattern = StatusFor(unitKey),
                  x = bx, y = 0, w = bw, h = CARD_HP_H, size = 12,
                  justifyH = "CENTER", justifyV = "MIDDLE", level = 10 },
     }
@@ -477,6 +500,52 @@ local function CardBig(u, unitKey)
     end
     -- 觀察按鈕（目標）：經典位置 (180, 5) 剛好浮在右邊頭像的右上角，跟經典一樣蓋在框角上
     if els.inspect then Put(els.inspect, { x = 180, y = 5, w = 25, h = 25 }) end
+end
+
+-- 寵物：比玩家小一號的卡，尺寸比照隊伍框那一級（頭像在左，跟玩家同側）
+local CARD_PET_W, CARD_PET_H = 160, 36
+local CARD_PET_HP_H = 28
+local CARD_PET_MP_H = CARD_PET_H - CARD_PET_HP_H + 1    -- 9 = 36 - 28 + 1
+local CARD_PET_MP_Y = -(CARD_PET_HP_H - 1)              -- -27 ⇒ 底 -36
+
+local function CardPet(u)
+    local els = u.elements
+    local W, H = CARD_PET_W, CARD_PET_H
+    local px, bx, bw = CardColumns(W, H, false)   -- 0, 38, 122
+    Put(u.frame, { w = W, h = H })
+    if els.portrait then
+        Put(els.portrait, { enabled = true, x = px, y = 0, w = H, h = H,
+                            bg = { r = PORTRAIT_BG.r, g = PORTRAIT_BG.g, b = PORTRAIT_BG.b, a = 1 },
+                            border = true })
+    end
+    Put(els.hpbar, { x = bx, y = 0, w = bw, h = CARD_PET_HP_H, barAlpha = 1,
+                     texts = {
+                         -- 百分比貼右緣（「100%」12 號約 38 寬）
+                         TextDef{ pattern = "[perchp]%", x = -3, y = 0, w = bw, h = CARD_PET_HP_H, size = 12,
+                                  justifyH = "RIGHT", justifyV = "MIDDLE" },
+                     } })
+    Put(els.mpbar, { x = bx, y = CARD_PET_MP_Y, w = bw, h = CARD_PET_MP_H, texts = {} })
+    -- 名字：條內 3 起（框座標 41），寬 122 - 3 - 42（留給「100%」）= 77
+    els.texts = {
+        TextDef{ pattern = "[name]", x = bx + 3, y = 0, w = bw - 3 - 42, h = CARD_PET_HP_H, size = 12,
+                 justifyV = "MIDDLE" },
+        TextDef{ pattern = STATUS_PET, x = bx, y = 0, w = bw, h = CARD_PET_HP_H, size = 11,
+                 justifyH = "CENTER", justifyV = "MIDDLE", level = 10 },
+    }
+    -- 施法條：蓋在兩條上（不蓋頭像）。圖示 16（(36 - 16) / 2 = 10），法術名 4 + 16 + 4 = 24 起、
+    -- 寬 122 - 24 - 44 = 54，秒數（約 40 寬、靠右留 4）在 78～118
+    if els.castbar then
+        local cb = els.castbar
+        Put(cb, { x = bx, y = 0, w = bw, h = H })
+        Put(cb.icon,  { x = 4, y = -(H - 16) / 2, w = 16, h = 16 })
+        Put(cb.spell, { x = 24, y = 0, w = bw - 24 - 44, h = H, size = 11, justifyV = "MIDDLE" })
+        Put(cb.time,  { x = -4, y = 0, w = bw, h = H, size = 10, justifyH = "RIGHT", justifyV = "MIDDLE" })
+        Put(cb.castTarget, { x = -4, y = -1, w = bw, h = 10, size = 9, justifyH = "RIGHT", justifyV = "TOP" })
+    end
+    -- 光環：同經典寵物框，減益在框上方（y = 1，不變）、增益貼框底留 1 ⇒ -(36 + 1) = -37
+    Aura(els, "buffs", { y = -(H + 1) })
+    -- 快樂度表情（永恆版才有）：頭像右下角內側，15×15：x = 36 - 15 - 1 = 20、y = -20
+    Icon(els, "happiness", H - 15 - 1, -(H - 15 - 1), 15)
 end
 
 local function CardParty(u)
@@ -535,7 +604,9 @@ local BUILDERS = {
         if unitKey == "party" then SlimParty(u) else SlimBig(u, unitKey) end
     end,
     card = function(u, unitKey)
-        if unitKey == "party" then CardParty(u) else CardBig(u, unitKey) end
+        if unitKey == "party" then CardParty(u)
+        elseif unitKey == "pet" then CardPet(u)
+        else CardBig(u, unitKey) end
     end,
 }
 
