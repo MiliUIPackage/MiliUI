@@ -367,7 +367,11 @@ function Options.ShowPage(id, fromScreen)
     end
     SetTab(full and id or "general")
     page:Show()
+    local prevPage = currentPage
     currentPage = id
+    -- 真的換了一頁才發（換專精／換設定檔重讀同一頁不算）：貼著某一頁開的小視窗聽這個自己收
+    -- （錨定視窗：它是每一頁共用的，沒辦法像資源／天空騎術的設定視窗那樣掛在自己那頁的 OnHide 上）
+    if prevPage ~= id and ns.Fire then ns.Fire("PageChanged", id, prevPage) end
     -- 沒有自己一頁的面板（自訂格子）：宿主頁切到它那個分頁
     if asked ~= id and page.SetSub then
         xpcall(page.SetSub, ns.ReportError, page, asked)

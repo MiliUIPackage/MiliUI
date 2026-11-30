@@ -243,19 +243,26 @@ function W.CreateAnchorPicker(parent, opts)
         local tw, th = Size(V(opts.targetSize), 100, 30)
         local screen = V(opts.targetIsScreen) and true or false
         local aw, ah = areaW - PREVIEW_PAD * 2, previewH - PREVIEW_PAD * 2
-        local k = math.min(aw / (tw + 2 * sw), ah / (th + 2 * sh))
-        local dw, dh = sw * k, sh * k
+        local dw, dh, TW, TH
         if screen then
-            -- 畫面比單位框大太多，照比例畫的話自己只剩幾個像素：放大到看得見（不再照比例），
-            -- 目標（畫面）照剩下的空間重算，邊距一樣留自己一整個框
+            -- 目標是畫面：自己在畫面**裡面**，不必替它在外面留邊距 ⇒ 畫面填滿示意區。
+            -- （2026-11-30 實機：照「四周留自己一整個框」算，畫面只剩示意區的一半、名字跟自己的框疊在一起）
+            local kt = math.min(aw / tw, ah / th)
+            TW, TH = math.max(4, tw * kt), math.max(4, th * kt)
+            -- 畫面比框大太多，照比例畫的話自己只剩幾個像素：放大到看得見（不再照比例），
+            -- 但各邊最多佔畫面的三分之一
+            dw, dh = sw * kt, sh * kt
             local m = math.max(1, 30 / math.max(dw, 0.01), 12 / math.max(dh, 0.01))
             dw, dh = dw * m, dh * m
-            -- 但不能大到把畫面擠扁：各邊最多佔示意區的四分之一
-            local c = math.min(1, (aw / 4) / dw, (ah / 4) / dh)
+            local c = math.min(1, (TW / 3) / dw, (TH / 3) / dh)
             dw, dh = dw * c, dh * c
+        else
+            -- 目標四周留自己一整個框的邊距 ⇒ 九種貼法都不出界
+            local k = math.min(aw / (tw + 2 * sw), ah / (th + 2 * sh))
+            dw, dh = sw * k, sh * k
+            local kt = math.min((aw - 2 * dw) / tw, (ah - 2 * dh) / th)
+            TW, TH = math.max(4, tw * kt), math.max(4, th * kt)
         end
-        local kt = math.min((aw - 2 * dw) / tw, (ah - 2 * dh) / th)
-        local TW, TH = math.max(4, tw * kt), math.max(4, th * kt)
         dw, dh = math.max(4, dw), math.max(4, dh)
         -- 目標置中（area 座標：左上原點、y 往下為負）
         local tl, tt = (areaW - TW) / 2, -(previewH - TH) / 2
@@ -268,6 +275,22 @@ function W.CreateAnchorPicker(parent, opts)
         -- 自己的 point 落在貼合點
         local sl = jx - dw * FX(point)
         local st = jy + dh * (1 - FY(point))
+        if screen then
+            -- 貼到畫面外面的組合（例：自己的上緣貼畫面的下緣）：框夾回示意區裡，不畫到外面去
+            sl = math.max(0, math.min(areaW - dw, sl))
+            st = math.min(0, math.max(-(previewH - dh), st))
+        end
+        -- 畫面的名字放左上角：置中的話會被裡面那個框蓋住
+        local tl2 = targetBox.label
+        tl2:ClearAllPoints()
+        if screen then
+            tl2:SetPoint("TOPLEFT", 4, -3)
+            tl2:SetJustifyH("LEFT")
+        else
+            tl2:SetPoint("LEFT", 2, 0)
+            tl2:SetPoint("RIGHT", -2, 0)
+            tl2:SetJustifyH("CENTER")
+        end
         selfBox:ClearAllPoints()
         selfBox:SetPoint("TOPLEFT", area, "TOPLEFT", sl, st)
         selfBox:SetSize(dw, dh)

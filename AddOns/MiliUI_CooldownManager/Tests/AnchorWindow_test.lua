@@ -171,13 +171,23 @@ env.RAID_CLASS_COLORS = setmetatable({}, { __index = function() return { r = 1, 
 
 local deferred = {}
 local fired = {}
+local callbacks, dispatch = {}, { PageChanged = true }
 local applied = {}
 local ns = {
     playerClass = "PALADIN",
     Events = { Register = function() end },
     ReportError = function(err) print("ReportError: " .. tostring(err)) end,
-    RegisterCallback = function() end,
-    Fire = function(ev, ...) fired[#fired + 1] = { ev, ... } end,
+    -- 登記照收，但只有測試明講要派送的事件才真的叫回呼（其餘只記帳：別的回呼會重讀表單，干擾前面的斷言）
+    RegisterCallback = function(ev, id, fn)
+        callbacks[ev] = callbacks[ev] or {}
+        callbacks[ev][id] = fn
+    end,
+    Fire = function(ev, ...)
+        fired[#fired + 1] = { ev, ... }
+        if dispatch[ev] then
+            for _, fn in pairs(callbacks[ev] or {}) do fn(...) end
+        end
+    end,
     Defer = function(fn) deferred[#deferred + 1] = fn end,
     IsSecret = function() return false end,
     Media = { Font = function() return "Fonts\\font.ttf" end },
@@ -576,6 +586,17 @@ do
     eq("函式值（true）：點左格不寫入", got, nil)
     Click(Cell(pk2.relGrid, "LEFT"))
     check("鎖住時點右格：point 是 get 給的", got and got[1] == "TOP" and got[2] == "LEFT")
+end
+
+-- 設定視窗換頁（Options.ShowPage 發 PageChanged）：錨定視窗跟著收
+do
+    check("換頁：先開著", pcall(AW.Open, "utility") and AW.IsOpen())
+    if type(ns.Fire) == "function" then
+        ns.Fire("PageChanged", "essential", "utility")
+        check("換頁：PageChanged 之後收掉", not AW.IsOpen())
+    else
+        check("換頁：測試環境有 ns.Fire", false)
+    end
 end
 
 print(("AnchorWindow_test: %d passed, %d failed"):format(passed, failed))

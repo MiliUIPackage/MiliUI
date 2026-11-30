@@ -331,7 +331,9 @@ win = ns.SettingsWindow.New({
         local key = win:Current()
         ns.Defer(function() if ns.Fire then ns.Fire("AnchorChanged", key) end end)
     end,
-    hideOn    = { "OptionsHidden", "SpecChanged", "ProfileChanged" },
+    -- PageChanged：設定視窗換到別頁（左欄、上方分頁、點畫面上的另一條）就收——留著的話標題還是上一條，
+    -- 很容易以為在改現在這一頁（Options/Panel.lua 的 Options.ShowPage 發）
+    hideOn    = { "OptionsHidden", "SpecChanged", "ProfileChanged", "PageChanged" },
 })
 
 function AW.Open(key)
