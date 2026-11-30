@@ -1451,9 +1451,11 @@ end
 --
 -- 整個框是一塊 HUD 皮面板（frame.panel：黑透明底＋1px 自己職業色的邊），名字與數字在面板上半，
 -- 兩條細條收在面板裡面留邊。能量條的層級墊到 2（底板在 0，見 ns.ApplyPanel）。
---   大框 200 × 38：內距 5；文字 16（-3..-19）、血條 10（-19..-29）、能量條 5（-28..-33）
---   窄框 120 × 26：內距 4；文字 12（-2..-14）、血條 6（-14..-20）、能量條 3（-19..-22）
---   隊伍 160 × 31：內距 4；文字 13（-3..-16）、血條 8（-16..-24）、能量條 4（-23..-27）
+--   大框 200 × 38：內距 5；文字 15（-3..-18）、血條 10（-19..-29）、能量條 5（-28..-33）
+--   窄框 120 × 28：內距 4；文字 12（-3..-15）、血條 6（-16..-22）、能量條 3（-21..-24）
+--   隊伍 160 × 32：內距 4；文字 13（-3..-16）、血條 8（-17..-25）、能量條 4（-24..-28）
+-- 文字那一行的上緣一律離面板頂 3（實機回報：窄框只留 1，字黏在邊框上）、下緣離血條 1；
+-- 能量條底離面板底＝內距。
 ------------------------------------------------------------
 local function PanelBars(els, pad, top, W, HP, MP, hpTexts)
     Put(els.hpbar, { x = pad, y = -top, w = W - 2 * pad, h = HP, barAlpha = 1, texts = hpTexts })
@@ -1463,8 +1465,8 @@ end
 local function PanelBig(u, unitKey)
     local els = u.elements
     local narrow = NARROW[unitKey] == true
-    local W, H = narrow and 120 or 200, narrow and 26 or 38
-    local pad, top = narrow and 4 or 5, narrow and 14 or 19
+    local W, H = narrow and 120 or 200, narrow and 28 or 38
+    local pad, top = narrow and 4 or 5, narrow and 16 or 19
     local HP, MP = narrow and 6 or 10, narrow and 3 or 5
     local th = narrow and 12 or 15                 -- 文字那一行的高；底邊貼血條頂上 1
     Put(u.frame, { w = W, h = H, panel = true })
@@ -1490,7 +1492,7 @@ end
 
 local function PanelParty(u)
     local els = u.elements
-    local W, H, pad, top, HP, MP, th = P_W, 31, 4, 16, 8, 4, 13
+    local W, H, pad, top, HP, MP, th = P_W, 32, 4, 17, 8, 4, 13
     Put(u.frame, { w = W, h = H, panel = true })
     NoPortrait(els)
     local bw = W - 2 * pad
@@ -1626,7 +1628,7 @@ end
 -- 整個框是 HUD 皮面板（frame.panel），外側一格方形讀數窗顯示血量百分比（血條文字的 box，數字不帶 %：
 -- 窗只有 32 寬、「100%」放不下），旁邊是名字與帶刻度的血條。玩家／隊伍的讀數窗在左、目標在右。
 --   大框 200 × 40：讀數窗 32 × 32（內距 4）；條欄 154：名字 14（-4..-18）、血條 10 十格（-20..-30）、能量條 6（-29..-35）
---   窄框 120 × 26：放不下讀數窗 ⇒ 面板的窄框排法＋血條四格
+--   窄框 120 × 28：放不下讀數窗 ⇒ 面板的窄框排法＋血條四格
 --   隊伍 160 × 34：讀數窗 26 × 26；條欄 122：名字 13、血條 8 四格（-17..-25）、能量條 6（-24..-30）
 ------------------------------------------------------------
 local function GaugeBig(u, unitKey)
@@ -1910,7 +1912,8 @@ local function MiniBuild(u, unitKey, host)
     end
     -- 文字那一行：血條上方有 11 以上的空間就用它最底下 14 高；不然壓在血條裡
     local above = T >= 11
-    local th = above and math.min(T, 14) or HP
+    -- 有底板的框：那一行的上緣離面板頂至少 3（不然字黏在邊框上）
+    local th = above and math.min(T - (inset > 0 and 3 or 0), 14) or HP
     local ty = above and -(T - th) or -T        -- 相對框頂
     box = box and above
     -- 主框的百分比壓在血條裡、而且這裡的血條放得下（頁籤）⇒ 百分比也壓在條裡，上面那行整行給名字
