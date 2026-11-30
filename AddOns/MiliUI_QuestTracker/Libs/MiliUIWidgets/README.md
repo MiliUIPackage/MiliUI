@@ -26,6 +26,7 @@ python3 .claude/scripts/sync-widgets.py --check   # 只檢查漂移（提交前�
 | `Secret.lua` | 逐字複製 | 12.1 秘密值工具（`ns.Secret`）。**無相依，排在最前面** |
 | `Errors.lua` | 逐字複製 | 錯誤處理器與封鎖動作攔截（`ns.Errors`）。**無相依，排在最前面** |
 | `Metro.lua` | 逐字複製 | 共用輪詢 ticker（`ns.Metro.New`）。**無相依，排在最前面** |
+| `AnchorPicker.lua` | 逐字複製（**選用模組**） | 錨點選擇器（`W.CreateAnchorPicker`）：雙九宮格「這個框的哪一點貼在目標的哪一點」＋結果示意圖＋一句話。零語系 key（文字全由呼叫端傳入）。排在 `Widgets.lua` 之後；目前只有 MiliUI_UnitFrames 帶 |
 | `BlizzOptions.lua` | 逐字複製 | 暴雪「選項 > 插件」入口頁（`ns.RegisterBlizzardCategory`），排在 `Options\Blizzard.lua` 之前 |
 | `Widgets.lua` | 逐字複製 | 元件庫：按鈕／分頁卡片／勾選框／滑桿／下拉／色票／輸入框／複製框／列表／遮罩／彈窗／標題列 |
 | `ContextMenu.lua` | 逐字複製 | 右鍵／情境選單（長在遊戲畫面上的那種，不是設定表單裡的下拉） |
@@ -77,6 +78,7 @@ python3 .claude/scripts/sync-widgets.py --check   # 只檢查漂移（提交前�
 
 `ContextMenu.lua` 要在 `Widgets.lua` **之後**（它用 `W.Accent` / `W.CloseOnEscape`）。
 `Window.lua` 也要在 `Widgets.lua` 之後、`Options\Panel.lua` 之前（宿主在檔案層就呼叫 `W.CreateOptionsWindow`）。
+`AnchorPicker.lua` 是選用模組，只要排在 `Widgets.lua` 之後（它用 `W.Stylize`／`W.Accent`／`W.fontSmall`），用到它的設定頁之前。
 `Env.lua` 要在 `Widgets.lua` 之前，而且它讀宿主的語系／字型／職業色，所以整包要排在那些
 東西之後。`Widgets.lua` 在檔案層就會建字型物件，順序錯了會靜默拿到 nil 字型。
 
@@ -93,6 +95,7 @@ Libs\MiliUIWidgets\Widgets.lua
 Libs\MiliUIWidgets\ContextMenu.lua
 Libs\MiliUIWidgets\Controls.lua
 Libs\MiliUIWidgets\Window.lua
+Libs\MiliUIWidgets\AnchorPicker.lua   (選用模組，要用才帶)
 Options\Panel.lua
 ...(Options 各分頁)...
 Libs\MiliUIWidgets\BlizzOptions.lua

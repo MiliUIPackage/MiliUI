@@ -398,24 +398,20 @@ end
 ------------------------------------------------------------
 -- 錨定在別的單位框上（frame.anchor）
 --
--- frame.anchor = { on, to = 另一個單位的 DB key, side = "RIGHT"｜"LEFT"｜"TOP"｜"BOTTOM", x, y }
---   * 存檔裡有這張表的單位才有這個功能：預設值帶的（「某某的目標」→ 主框），以及樣式帶的
---     （頭像卡的寵物框 → 玩家框左側，見 Core/Styles.lua 的 STYLE_ANCHOR）。**永遠是表**，
---     「不錨定」是 on = false —— 寫成 anchor = false 的話下次登入 MergeDefaults 會把整張表補回來。
+-- frame.anchor = { on, to = 另一個單位的 DB key, point = 自己的點, relPoint = 宿主的點, x, y }
+--   ⇔ SetPoint(point, 宿主, relPoint, x, y)。九個點任選（設定頁的雙九宮格，v30 起；以前只有四側，
+--     舊存檔的 side 由 v30 遷移換成等價的兩個點，見 Core/DB.lua 的 DB.LEGACY_SIDES）。
+--   * 每個單位都可以選貼哪個框（設定頁「錨定到」）；預設值帶的是「某某的目標」→ 主框、寵物 → 玩家，
+--     樣式帶的見 Core/Styles.lua 的 STYLE_ANCHOR。「不錨定」是 on = false（to 留著當上次選的）——
+--     寫成 anchor = false 的話下次登入 MergeDefaults 會把預設那張表補回來。沒有這張表的單位也是不錨定。
 --   * 多格對多格是「第 n 格貼第 n 格」（stackIndex 對 ns.KEY_TOKENS 的第 n 個），所以宿主的
 --     格距、方向、樣式怎麼改，這一排都自己跟著走，不必再算一次 growth／spacing。
+--     單格貼多格＝貼第 1 格。多格只能貼多格（設定頁的候選規則）。
 --   * x／y 是貼上去之後的位移，單位跟 frame.x/y 一樣是畫面（UIParent）單位。
 --   * 宿主找不到（那個單位沒啟用、沒生出來）就退回 frame.x/y 的畫面座標 —— 不會消失。
 --   * 宿主藏著（沒有那個隊友）照樣錨得上去：藏著的框有矩形。
 -- 兩邊都是 protected 單位按鈕、錨定只在脫戰時做（ApplyFramePosition 的戰鬥閘），不會多出保護問題。
 ------------------------------------------------------------
--- side → 自己的點, 宿主的點。左右兩側頂緣對齊、上下兩側左緣對齊
-ns.ANCHOR_SIDES = {
-    RIGHT  = { "TOPLEFT",    "TOPRIGHT" },
-    LEFT   = { "TOPRIGHT",   "TOPLEFT" },
-    TOP    = { "BOTTOMLEFT", "TOPLEFT" },
-    BOTTOM = { "TOPLEFT",    "BOTTOMLEFT" },
-}
 
 -- 這個框現在要貼的宿主框（真實框找真實框、預覽孿生找孿生）；不錨定或找不到回 nil
 function ns.AnchorHost(uf, a)
@@ -434,7 +430,8 @@ function ns.AnchorHost(uf, a)
 end
 
 -- 拖曳要寫回哪張表：錨定中（而且宿主找得到）寫 anchor 的 x/y，不然寫 frame 的 x/y。
--- 兩張表都有 x／y 欄位，拖曳那套游標差值的算法不必分兩份（見 EditMode.lua 的 ns.AttachDrag）
+-- 兩張表都有 x／y 欄位，拖曳那套游標差值的算法不必分兩份（見 EditMode.lua 的 ns.AttachDrag）；
+-- 分辨拿到的是哪一張看有沒有 to（只有 anchor 表有）
 function ns.DragDB(uf, fdb)
     local a = fdb and fdb.anchor
     if ns.AnchorHost(uf, a) then return a end
@@ -443,14 +440,65 @@ end
 
 -- 貼到宿主上；成功回 true。nx／ny 是畫面單位，SetPoint 的位移是框自己的單位 ⇒ 除回 scale
 function ns.SetAnchoredPoint(uf, a, host, nx, ny)
-    local pts = ns.ANCHOR_SIDES[a.side] or ns.ANCHOR_SIDES.RIGHT
+    local point, relPoint = ns.DB.AnchorPoints(a)
     local s = uf:GetScale()
     if not s or s <= 0 then s = 1 end
     uf:ClearAllPoints()
     -- pcall：錨成一圈（宿主反過來依賴這個框）時 SetPoint 會拋錯，退回畫面座標
-    local ok = pcall(uf.SetPoint, uf, pts[1], host, pts[2], ns.P.Scale(nx or 0) / s, ns.P.Scale(ny or 0) / s)
+    local ok = pcall(uf.SetPoint, uf, point, host, relPoint, ns.P.Scale(nx or 0) / s, ns.P.Scale(ny or 0) / s)
     if not ok then uf:ClearAllPoints() end
     return ok
+end
+
+-- 不錨定時貼到畫面上（拖曳中的即時定位用；ApplyFramePosition 另有對齊實體像素的版本）。
+-- nx／ny 是畫面單位：框的 point 貼畫面的 relPoint 再位移 (nx, ny)
+function ns.SetScreenPoint(uf, fdb, nx, ny)
+    local point, relPoint = ns.DB.ScreenPoints(fdb)
+    local s = uf:GetScale()
+    if not s or s <= 0 then s = 1 end
+    uf:ClearAllPoints()
+    uf:SetPoint(point, UIParent, relPoint, (nx or 0) / s, (ny or 0) / s)
+end
+
+------------------------------------------------------------
+-- 設定頁用的純換算：某個單位（第 1 格）現在在畫面上的矩形，{ 左, 底, 寬, 高 }（相對畫面中心）
+--
+-- 「錨定到」切換、改不錨定時的九宮格都要「畫面位置不變」，所以要知道框現在在哪。
+-- **不讀框的即時幾何**（設定面板開著時真實框藏著、預覽孿生可能在試穿，而且拖曳那套刻意不讀幾何），
+-- 照設定值用 UIParent 的寬高純算：錨定鏈一路往上解（宿主自己也可能貼在別人身上），
+-- 宿主不在（沒啟用也沒生出來）或錨成一圈就照執行期的退路用 frame.x/y。
+-- 對齊實體像素的那一點捨入不算（< 1 像素）。
+------------------------------------------------------------
+-- 宿主那個單位的框執行期找得到嗎（ns.AnchorHost 找得到＝真實框生出來了；設定面板開著時看孿生）
+function ns.AnchorHostAvailable(key)
+    local tokens = ns.KEY_TOKENS[key]
+    if not tokens then return false end
+    if ns.frames[tokens[1]] then return true end
+    if ns.Preview and ns.Preview.TwinOf and ns.Preview.TwinOf(key, 1) then return true end
+    local udb = ns.db and ns.db.units and ns.db.units[key]
+    return type(udb) == "table" and udb.enabled and true or false
+end
+
+function ns.UnitScreenRect(key, seen)
+    local udb = ns.db and ns.db.units and ns.db.units[key]
+    local f = type(udb) == "table" and udb.frame
+    if type(f) ~= "table" then return nil end
+    local g = (tonumber(ns.db.global and ns.db.global.scale) or 100) / 100
+    if g <= 0 then g = 1 end
+    local pw, ph = UIParent:GetWidth(), UIParent:GetHeight()
+    local a = f.anchor
+    seen = seen or {}
+    seen[key] = true
+    if type(a) == "table" and a.on and type(a.to) == "string" and a.to ~= key and not seen[a.to]
+            and ns.AnchorHostAvailable(a.to) then
+        local host = ns.UnitScreenRect(a.to, seen)
+        if host then
+            local _, vw, vh = ns.DB.FrameScaleOf(f, g)
+            local point, relPoint = ns.DB.AnchorPoints(a)
+            return ns.DB.PlaceRect(vw, vh, point, host, relPoint, tonumber(a.x) or 0, tonumber(a.y) or 0)
+        end
+    end
+    return ns.DB.ScreenFrameRect(f, g, pw, ph)
 end
 
 -- 宿主那個單位的框剛生出來／剛重建：貼著它的框重新定位一次（原本可能退回畫面座標了）
@@ -673,12 +721,17 @@ function ns.ApplyFramePosition(uf)
     local a = fdb.anchor
     local host = ns.AnchorHost(uf, a)
     if not (host and ns.SetAnchoredPoint(uf, a, host, a.x, a.y)) then
+        -- 不錨定：框的 point 貼畫面的 relPoint 再位移 x/y（預設兩個 CENTER＝框中心相對畫面中心）。
+        -- 照樣換算成左下角相對 UIParent 左下角（理由見上面那段），只是要算的那一點一般化了：
+        --   左下 x ＝ 畫面寬 × FX(relPoint) ＋ x − 框寬 × FX(point)，y 同理
         uf:ClearAllPoints()
         local pw, ph = UIParent:GetWidth(), UIParent:GetHeight()
         local vw, vh = w * s, h * s          -- 畫面上（UIParent 單位）的實際大小
+        local point, relPoint = ns.DB.ScreenPoints(fdb)
+        local FX, FY = ns.DB.PointFX, ns.DB.PointFY
         uf:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT",
-                    ns.P.Scale(pw / 2 + x - vw / 2) / s,
-                    ns.P.Scale(ph / 2 + y - vh / 2) / s)
+                    ns.P.Scale(pw * FX(relPoint) + x - vw * FX(point)) / s,
+                    ns.P.Scale(ph * FY(relPoint) + y - vh * FY(point)) / s)
     end
     uf:SetFrameStrata(ns.db.global.strata or "LOW")
     -- 「隱藏時仍可點擊」的墊底按鈕照抄這裡算出來的位置（沒開過選項就沒有這顆）

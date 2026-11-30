@@ -155,40 +155,234 @@ local function ShowWhenToggle(list, unitKey, fdb, key, label)
     end
 end
 
+------------------------------------------------------------
+-- 位置：錨定到哪個框（frame.anchor）＋ 雙九宮格 ＋ 位移
+--
+-- 「錨定到」下拉：第一項「無（畫面）」，其餘是別的 MUF 單位框（候選規則見 AnchorCandidates）。
+-- 雙九宮格（共用層 W.CreateAnchorPicker）：錨定中讀寫 anchor.point／relPoint，選「無」時讀寫
+-- frame.point／relPoint（框的哪一點貼畫面的哪一點）。位移只出現一組：錨定中是 anchor.x／y，
+-- 「無」就是原本的「位置」（frame.x／y）。錨定中的備用位置（宿主沒生出來時用）收起來不顯示。
+--
+-- 切換時的位置規則（使用者定案）：
+--   無 → 單位、單位 A → 單位 B：照兩個框**現在**的畫面矩形換算等價貼法（DB.AnchorBetween），畫面位置不變
+--   單位 → 無：把現在的畫面位置寫回 frame.x／y（照 frame.point／relPoint 量），畫面位置不變
+--   「無」時改九宮格：x／y 跟著換算，畫面位置不變（換的只是解析度／UI 縮放改變時黏著哪一邊）
+--   錨定時改九宮格：x／y 不動，框照新的兩個點貼過去（同 MiliUI_CooldownManager；示意圖才是真的）
+-- 矩形一律照設定值純算（ns.UnitScreenRect），不讀框的即時幾何。
+------------------------------------------------------------
+local ANCHOR_NONE = "__none"
+
+-- 九個點的名字（錨定語境：「上緣中點」「左上角」比單字「上」「左上」清楚）
+local ANCHOR_POINT_NAMES = {
+    TOPLEFT     = L["top-left corner"],
+    TOP         = L["top edge midpoint"],
+    TOPRIGHT    = L["top-right corner"],
+    LEFT        = L["left edge midpoint"],
+    CENTER      = L["center"],
+    RIGHT       = L["right edge midpoint"],
+    BOTTOMLEFT  = L["bottom-left corner"],
+    BOTTOM      = L["bottom edge midpoint"],
+    BOTTOMRIGHT = L["bottom-right corner"],
+}
+
+local function ActiveAnchor(unitKey)
+    local udb = ns.GetUnitDB(unitKey)
+    local a = udb and udb.frame and udb.frame.anchor
+    if type(a) == "table" and a.on and type(a.to) == "string" and a.to ~= unitKey then return a end
+    return nil
+end
+
+-- 表單結構跟著「錨不錨、錨誰」變（九宮格的目標名、位移列綁哪張表）：建表時記下來，變了就重建
+local function AnchorSig(unitKey)
+    local a = ActiveAnchor(unitKey)
+    return a and ("on:" .. a.to) or "off"
+end
+
+-- fromKey 順著（開著的）錨定鏈往上走，會不會走到 targetKey
+local function ChainReaches(fromKey, targetKey)
+    local seen, key = {}, fromKey
+    while key and not seen[key] do
+        if key == targetKey then return true end
+        seen[key] = true
+        local a = ActiveAnchor(key)
+        key = a and a.to or nil
+    end
+    return false
+end
+
+-- 候選：排除自己、排除會錨成一圈的（目標直接或間接錨在自己身上）；
+-- 多格單位只能選另一個多格單位（第 n 格貼第 n 格），單格單位什麼都能選（選到多格的＝貼第 1 格）
+local function AnchorCandidates(unitKey)
+    local items = { { text = L["None (screen)"], value = ANCHOR_NONE } }
+    local multi = ns.MULTI_UNIT_KEYS[unitKey]
+    for _, u in ipairs(UNIT_LIST) do
+        local key = u.key
+        if key ~= unitKey and type(ns.db.units[key]) == "table"
+                and (not multi or ns.MULTI_UNIT_KEYS[key])
+                and not ChainReaches(key, unitKey) then
+            tinsert(items, { text = u.label, value = key })
+        end
+    end
+    -- 存檔裡已經錨著、但照規則不該出現的（匯入的設定檔…）也列出來，下拉才顯示得出現值
+    local a = ActiveAnchor(unitKey)
+    if a then
+        local found = false
+        for _, it in ipairs(items) do if it.value == a.to then found = true break end end
+        if not found then tinsert(items, { text = ns.UNIT_LABELS[a.to] or a.to, value = a.to }) end
+    end
+    return items
+end
+
+local function FrameName(key)
+    return L["%s frame"]:format(ns.UNIT_LABELS[key] or key)
+end
+
+-- 框架表單現在那一份的所有控件重讀一次（「無」時改九宮格會連 x／y 一起改，位移那兩格要跟上）。
+-- 不重建：只是值變了，結構沒變
+local function RefreshFramePanel(unitKey)
+    local p = panels[unitKey .. "/frame"]
+    if p then for _, fn in ipairs(p.refreshers) do fn() end end
+end
+
+-- 「錨定到」換了：位置不變的換算（規則見這一節開頭）
+local function SetAnchorTarget(unitKey, value)
+    if InCombatLockdown() then return end
+    local udb = ns.GetUnitDB(unitKey)
+    local f = udb and udb.frame
+    if type(f) ~= "table" then return end
+    -- 選回同一個：什麼都不做（不然會照換算重挑一組點，蓋掉玩家自己選的九宮格）
+    local now = ActiveAnchor(unitKey)
+    if (now and now.to or ANCHOR_NONE) == (value or ANCHOR_NONE) then return end
+    local cur = ns.UnitScreenRect(unitKey)
+    if not cur then return end
+    local DB = ns.DB
+    local pw, ph = UIParent:GetWidth(), UIParent:GetHeight()
+    -- 備用位置（不錨定、或宿主沒生出來時用）一律寫成現在的位置：切回「無」或宿主不在時都不會跳
+    local sp, sr = DB.ScreenPoints(f)
+    local fx, fy = DB.OffsetFor(cur, sp, DB.ScreenRect(pw, ph), sr)
+    f.x, f.y = DB.Round2(fx), DB.Round2(fy)
+    if value == ANCHOR_NONE or value == nil then
+        if type(f.anchor) == "table" then f.anchor.on = false end
+    else
+        local host = ns.UnitScreenRect(value)
+        if not host then return end
+        local p, r, x, y = DB.AnchorBetween(cur, host)
+        local a = type(f.anchor) == "table" and f.anchor or {}
+        a.on, a.to, a.point, a.relPoint, a.x, a.y, a.side = true, value, p, r, x, y, nil
+        f.anchor = a
+    end
+    -- 表單結構變了：延一幀重建（現在還在下拉的處理器裡，不能當場拆它的父框）
+    ns.Options.RebuildUnitPanel(unitKey, "frame", true)
+end
+
+-- 九宮格點了
+local function SetAnchorPoints(unitKey, point, relPoint)
+    if InCombatLockdown() then return end
+    local udb = ns.GetUnitDB(unitKey)
+    local f = udb and udb.frame
+    if type(f) ~= "table" then return end
+    local DB = ns.DB
+    local a = ActiveAnchor(unitKey)
+    if a then
+        -- 錨定中：位移不動，框照新的兩個點貼過去
+        a.point, a.relPoint, a.side = point, relPoint, nil
+    else
+        -- 不錨定：換算位移，畫面位置不變
+        local cur = ns.UnitScreenRect(unitKey)
+        local pw, ph = UIParent:GetWidth(), UIParent:GetHeight()
+        f.point, f.relPoint = point, relPoint
+        if cur then
+            local x, y = DB.OffsetFor(cur, point, DB.ScreenRect(pw, ph), relPoint)
+            f.x, f.y = DB.Round2(x), DB.Round2(y)
+        end
+    end
+    ns.ApplySettings(unitKey)
+    RefreshFramePanel(unitKey)
+end
+
+local function AnchorPickerRow(unitKey)
+    return { type = "custom", label = L["Anchor points"], build = function(parent, x, y, width)
+        local a = ActiveAnchor(unitKey)
+        local screen = a == nil
+        local selfName = FrameName(unitKey)
+        local targetName = screen and L["Screen"] or FrameName(a.to)
+        local function SizeOf(key)
+            local u = ns.GetUnitDB(key)
+            local fdb = u and u.frame or {}
+            local sc = (tonumber(fdb.scale) or 100) / 100
+            return { (tonumber(fdb.w) or 100) * sc, (tonumber(fdb.h) or 30) * sc }
+        end
+        local picker = W.CreateAnchorPicker(parent, {
+            width = width,
+            selfName = selfName,
+            selfTitle = L["%s's"]:format(selfName),
+            targetName = targetName,
+            targetTitle = L["%s's"]:format(targetName),
+            targetIsScreen = screen,
+            selfSize = function() return SizeOf(unitKey) end,
+            targetSize = function()
+                if screen then return { UIParent:GetWidth(), UIParent:GetHeight() } end
+                return SizeOf(a.to)
+            end,
+            joinText = L["sits on →"],
+            pointNames = ANCHOR_POINT_NAMES,
+            sentence = function(p, r)
+                return L["%s sits on %s."]:format(
+                    L["%s's %s"]:format(selfName, ANCHOR_POINT_NAMES[p] or p),
+                    L["%s's %s"]:format(targetName, ANCHOR_POINT_NAMES[r] or r))
+            end,
+            get = function()
+                local cur = ActiveAnchor(unitKey)
+                if cur then return ns.DB.AnchorPoints(cur) end
+                local u = ns.GetUnitDB(unitKey)
+                return ns.DB.ScreenPoints(u and u.frame)
+            end,
+            set = function(p, r) SetAnchorPoints(unitKey, p, r) end,
+        })
+        picker:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y - 6)
+        return picker.height + 12, function()
+            picker:SetEnabled(not InCombatLockdown())
+            picker:Refresh()
+        end
+    end }
+end
+
+local function PositionSpecs(unitKey)
+    local a = ActiveAnchor(unitKey)
+    local list = {
+        { type = "dropdown", label = L["Anchor to"],
+          items = function() return AnchorCandidates(unitKey) end,
+          get = function() local cur = ActiveAnchor(unitKey) return cur and cur.to or ANCHOR_NONE end,
+          set = function(v) SetAnchorTarget(unitKey, v) end },
+        { type = "text", label = L["Pick another unit frame to stick this one to; it then moves with that frame. Party and boss frames can only follow another party or boss unit, each frame following its matching one. Switching keeps the frame where it is on screen."] },
+        AnchorPickerRow(unitKey),
+    }
+    if a then
+        tinsert(list, { type = "text", label = L["Changing the points moves this frame to the new spot; the offset stays the same."] })
+        tinsert(list, { type = "numbers", root = "frame", sub = "anchor", label = L["Offset"],
+                        fields = { { key = "x", label = "X" }, { key = "y", label = "Y" } } })
+        tinsert(list, { type = "text", label = L["Measured from the point picked on that frame. Dragging the frame adjusts it too."] ..
+                                         L["Click into a number box and use the mouse wheel to nudge it (Shift for ×10)."] })
+    else
+        tinsert(list, { type = "text", label = L["Changing the points keeps the frame where it is; they decide which part of the screen it holds on to when the resolution or UI scale changes."] })
+        tinsert(list, { type = "numbers", root = "frame", label = L["Position"], fields = { { key = "x", label = "X" }, { key = "y", label = "Y" } } })
+        tinsert(list, { type = "text", label = L["Measured from the point picked on the screen. You can also drag the frame in Edit Mode."] ..
+                                         L["Click into a number box and use the mouse wheel to nudge it (Shift for ×10)."] })
+    end
+    return list
+end
+
 local function FrameSpecs(unitKey)
     local list = {
         { type = "toggle", root = "unit", key = "enabled", label = L["Enable this unit frame"] },
         { type = "text", label = L["Blizzard's own frame does not come back on its own after disabling; /reload is needed"] },
         { type = "header", label = L["Position and size"] },
-        { type = "text", label = L["Coordinates are the frame center relative to the screen center. You can also drag it in Edit Mode."] ..
-                                 L["Click into a number box and use the mouse wheel to nudge it (Shift for ×10)."] },
-        { type = "numbers", root = "frame", label = L["Position"], fields = { { key = "x", label = "X" }, { key = "y", label = "Y" } } },
-        { type = "numbers", root = "frame", label = L["Size"], fields = { { key = "w", label = L["Width"] }, { key = "h", label = L["Height"] } } },
-        { type = "slider", root = "frame", key = "scale", label = L["Scale (%)"], min = 50, max = 200, step = 1 },
-        { type = "text", label = L["100 is the original size, multiplied by the global scale on the General tab. Everything on the frame scales with it, including the resource and mana bars anchored below; the frame grows around its center, so the position stays put."] },
     }
-    -- 錨定在別的單位框上（frame.anchor，存檔裡有這張表的單位才有：「某某的目標」→ 主框、寵物 → 玩家；
-    -- 貼法預設值帶一份，樣式可以另外帶自己的——頭像卡的寵物框）。
-    -- 接在「位置」那一列後面：開著的時候位置由宿主決定，上面那組 X／Y 只是備用。
+    for _, spec in ipairs(PositionSpecs(unitKey)) do tinsert(list, spec) end
+    tinsert(list, { type = "numbers", root = "frame", label = L["Size"], fields = { { key = "w", label = L["Width"] }, { key = "h", label = L["Height"] } } })
+    tinsert(list, { type = "slider", root = "frame", key = "scale", label = L["Scale (%)"], min = 50, max = 200, step = 1 })
+    tinsert(list, { type = "text", label = L["100 is the original size, multiplied by the global scale on the General tab. Everything on the frame scales with it, including the resource and mana bars anchored below; the frame grows around its center, so the position stays put."] })
     local udb = ns.GetUnitDB(unitKey)
-    local anchor = udb and udb.frame and udb.frame.anchor
-    if type(anchor) == "table" then
-        local at
-        for i, spec in ipairs(list) do
-            if spec.type == "numbers" and spec.label == L["Position"] then at = i + 1 break end
-        end
-        local rows = {
-            { type = "toggle", root = "frame", sub = "anchor", key = "on",
-              label = L["Follow %s"]:format(ns.UNIT_LABELS[anchor.to] or anchor.to) },
-            { type = "text", label = L["Each frame sticks to its matching frame and moves with it, so layout and style changes there carry over. The position above is only used when this is off or that unit is disabled. Dragging adjusts the offset."] },
-            { type = "dropdown", root = "frame", sub = "anchor", key = "side", label = L["Attach side"],
-              items = { { text = L["Right side"], value = "RIGHT" }, { text = L["Left side"], value = "LEFT" },
-                        { text = L["Top side"], value = "TOP" }, { text = L["Bottom side"], value = "BOTTOM" } } },
-            { type = "numbers", root = "frame", sub = "anchor", label = L["Offset"],
-              fields = { { key = "x", label = "X" }, { key = "y", label = "Y" } } },
-        }
-        for i, spec in ipairs(rows) do tinsert(list, (at or #list + 1) + i - 1, spec) end
-    end
     -- ⚠ 「啟用此單位框」與它的說明永遠是表單的頭兩列（使用者指定）：其他東西一律插在它們後面。
     --   放在樣式那一節底下的話，那個勾選看起來像是樣式的一部分。
     local at = 3
@@ -1035,6 +1229,8 @@ local function BuildPanel(unitKey, elementKey)
 
     local ctx = {
         get = function(spec)
+            -- spec 自己帶 get／set 的（「錨定到」下拉：值不是單一欄位、寫的時候要換算）優先
+            if spec.get then return spec.get() end
             local root = (spec.root == "unit" and udb)
                 or (spec.root == "frame" and udb.frame)
                 or udb.elements
@@ -1042,6 +1238,7 @@ local function BuildPanel(unitKey, elementKey)
             return t and t[spec.key]
         end,
         set = function(spec, v)
+            if spec.set then spec.set(v) return end
             local root = (spec.root == "unit" and udb)
                 or (spec.root == "frame" and udb.frame)
                 or udb.elements
@@ -1073,7 +1270,9 @@ local function BuildPanel(unitKey, elementKey)
     return { frame = content, refreshers = refreshers, height = height + 24,
              rows = rows,
              textCount = TEXT_PANEL_LISTS[elementKey] and TextCountOf(unitKey, elementKey) or nil,
-             enabledAtBuild = enabledAtBuild }
+             enabledAtBuild = enabledAtBuild,
+             -- 框架表單的位置那一節照「錨不錨、錨誰」長（見 PositionSpecs）：記下來，變了就重建
+             anchorSig = elementKey == "frame" and AnchorSig(unitKey) or nil }
 end
 
 ------------------------------------------------------------
@@ -1335,6 +1534,11 @@ ns.RegisterCallback("SettingsApplied", "unitTabPanels", function(unitKey)
     local udb = ns.GetUnitDB(unitKey)
     if fp and fp.enabledAtBuild ~= nil and udb and fp.enabledAtBuild ~= (udb.enabled and true or false) then
         changed = true
+    end
+    -- 框架表單：錨定的目標換了（下拉、恢復預設、匯入…）⇒ 位置那一節要換一組列。
+    -- 走延一幀的重建：這裡常常還在下拉／按鈕自己的處理器裡，不能當場拆它的父框
+    if not changed and fp and fp.anchorSig and fp.anchorSig ~= AnchorSig(unitKey) then
+        ns.Options.RebuildUnitPanel(unitKey, "frame", true)
     end
     if not changed then return end
     InvalidatePanels(unitKey)

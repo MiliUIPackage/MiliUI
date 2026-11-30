@@ -72,6 +72,8 @@ local PRESERVE = {
 
     -- 框：位置、縮放、多格排列方向
     { "frame", "x" }, { "frame", "y" }, { "frame", "scale" },
+    -- 不錨定時貼畫面的哪一點（x／y 是從這兩個點量的，跟著 x／y 一起留）
+    { "frame", "point" }, { "frame", "relPoint" },
     { "frame", "growth" }, { "frame", "hSpacing" },
     -- 多格單位自動步距時玩家設的「剩下的空隙」（步距本身照框與光環列自動算，見 ns.AutoStackStep）
     { "frame", "autoSpacing" }, { "frame", "stackGap" },
@@ -135,15 +137,18 @@ local PRESERVE = {
 Styles.PRESERVE = PRESERVE
 
 -- 樣式自己帶的 frame.anchor（[單位][樣式]）。沒列的＝用預設值那一份（Core/DB.lua 的 ANCHOR_PAIRS
--- 從預設位置換算的；寵物 → 玩家是 LEFT、x -10、y 0），預設值也沒有的單位就是不錨定（走 frame.x/y）。
+-- 從預設位置換算的），預設值也沒有的單位就是不錨定（走 frame.x/y）。Styles.Build 照這張表蓋上去。
 --
--- 頭像卡的寵物框：貼在玩家框左側。寵物卡寬 160（經典 120），照經典的畫面座標擺會往右
--- 多長 20、蓋住玩家框左端的頭像（實際回報）⇒ 改成右緣貼玩家框左緣，玩家框搬家也跟著走。
---   x = -10：兩框之間留 10（＝經典預設版面的間距：玩家左緣 -400、寵物右緣 -410）
---   y = -4 ：LEFT 是頂緣對齊；寵物卡高 36、玩家卡高 44 ⇒ 往下 (44 - 36) / 2 = 4，垂直置中
+-- 寵物框：三種樣式都明寫一份、而且都是 DB.PET_ANCHOR（右緣中點貼玩家框左緣中點、留 10）。
+--   頭像卡的寵物卡寬 160（經典 120），照經典的畫面座標擺會往右多長 20、蓋住玩家框左端的頭像（實際回報）
+--   ⇒ 右緣貼玩家框左緣，玩家框搬家也跟著走。點選中點對中點 ⇒ 框高不同（卡 36 對 44、精簡條）也垂直置中。
 -- frame.x/y 不動：關掉錨定、或玩家框沒啟用時退回原本的畫面座標。
 local STYLE_ANCHOR = {
-    pet = { card = { on = true, to = "player", side = "LEFT", x = -10, y = -4 } },
+    pet = {
+        classic = DB.PET_ANCHOR,
+        slim    = DB.PET_ANCHOR,
+        card    = DB.PET_ANCHOR,
+    },
 }
 -- 預設值帶的那份（只讀、不要改它）；false＝這個單位預設不錨定。算一次就留著：預設值不會在執行期變
 local defaultAnchor = {}
@@ -156,23 +161,25 @@ local function DefaultAnchor(unitKey)
     end
     return a or nil
 end
--- styleId 是 nil（從沒套過樣式）＝經典＝預設值那份
+-- styleId 是 nil（從沒套過樣式）＝經典
 local function StyleAnchor(unitKey, styleId)
     local byUnit = STYLE_ANCHOR[unitKey]
-    return byUnit and styleId and byUnit[styleId] or DefaultAnchor(unitKey)
+    return byUnit and byUnit[styleId or "classic"] or DefaultAnchor(unitKey)
 end
 local function SameAnchor(a, b)
     if type(a) ~= "table" or type(b) ~= "table" then return false end
+    local ap, ar = DB.AnchorPoints(a)
+    local bp, br = DB.AnchorPoints(b)
     return (a.on and true or false) == (b.on and true or false)
-        and a.to == b.to and a.side == b.side and a.x == b.x and a.y == b.y
+        and a.to == b.to and ap == bp and ar == br and a.x == b.x and a.y == b.y
 end
 
 -- 把 src（玩家存檔）在保留清單上的值深拷貝進 dst（樣式那份）。dst 原地改、也回傳。
 -- dstAnchor：dst 這個樣式自己帶的 frame.anchor（Styles.Build 給的那份，沒有就 nil）。
 --   存檔裡的 anchor 若還**等於它目前樣式帶的那份**（玩家沒拖過、沒關掉），那是上一個樣式的
 --   版面不是玩家的選擇 ⇒ 不保留，換回 dst 樣式自己的（沒有就拿掉，回到 frame.x/y）。
---   不這樣的話，頭像卡 → 經典會把「貼玩家框左側、往下 4」帶進經典，位置差 4；
---   反過來經典 → 頭像卡也一樣（沒動過的預設貼法不算玩家的選擇，換成頭像卡自己那份）。
+--   不這樣的話，某個樣式帶的貼法會被當成玩家的選擇、帶進下一個樣式（以前頭像卡的寵物框
+--   「左側、往下 4」帶回經典就差 4）。比對看 point／relPoint（DB.AnchorPoints，舊存檔的 side 也讀得懂）。
 -- 預覽孿生試穿時每次重建前都會再叫一次（Options/Preview.lua 的 Rebuild）：
 -- 試穿期間拖曳孿生、改顏色寫的是存檔，孿生要跟著反映。
 function Styles.CopyPreserved(dst, src, unitKey, dstStyle)
@@ -560,8 +567,6 @@ local function CardPet(u)
     local W, H = CARD_PET_W, CARD_PET_H
     local px, bx, bw = CardColumns(W, H, false)   -- 0, 38, 122
     Put(u.frame, { w = W, h = H })
-    -- 貼在玩家框左側（理由與數字見 STYLE_ANCHOR）
-    u.frame.anchor = DeepCopy(STYLE_ANCHOR.pet.card)
     if els.portrait then
         Put(els.portrait, { enabled = true, x = px, y = 0, w = H, h = H,
                             bg = { r = PORTRAIT_BG.r, g = PORTRAIT_BG.g, b = PORTRAIT_BG.b, a = 1 },
@@ -674,6 +679,9 @@ function Styles.Build(unitKey, styleId)
     end
     local fn = BUILDERS[styleId]
     if fn then fn(u, unitKey) end
+    -- 樣式自己帶的貼法（寵物框貼玩家框左側，理由與數字見 STYLE_ANCHOR）
+    local own = STYLE_ANCHOR[unitKey] and STYLE_ANCHOR[unitKey][styleId]
+    if own then u.frame.anchor = DeepCopy(own) end
     return u
 end
 

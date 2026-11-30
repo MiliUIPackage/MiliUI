@@ -3,7 +3,9 @@
 -- 單一帳號設定檔。預設值轉譯自使用者原本調好的版面，邊框改為全域 1px 細框。
 --
 -- 座標語意：
---   units.<key>.frame.x/y = 框架「中心」相對 UIParent 中心的偏移（解析度無關）
+--   units.<key>.frame.x/y = 框的 frame.point 那一點相對畫面（UIParent）frame.relPoint 那一點的偏移；
+--                           兩個點預設 CENTER＝「框中心相對畫面中心」（v30 前只有這一種）
+--   units.<key>.frame.anchor = 錨定在別的單位框上（on／to／point／relPoint／x／y，見 Core/UnitFrame.lua）
 --   units.<key>.frame.scale = 整框縮放百分比；w/h 仍寫「未縮放」的尺寸，
 --                           畫面上的實際大小是 w×scale%（中心不動）
 --   global.scale          = 全域縮放百分比，**乘**在每個框自己的 scale 上
@@ -80,6 +82,10 @@ local ICON_LEVEL = 21
 ------------------------------------------------------------
 local function frameDef(o)
     if o.scale == nil then o.scale = 100 end
+    -- 不錨定時的畫面位置：框的 point 貼畫面的 relPoint，位移 x/y（見下面錨定那一節）。
+    -- 預設兩個 CENTER＝「框中心相對畫面中心」，跟加這兩個欄位以前一樣
+    if o.point == nil then o.point = "CENTER" end
+    if o.relPoint == nil then o.relPoint = "CENTER" end
     if o.visShowCombat == nil then o.visShowCombat = false end
     if o.visShowTarget == nil then o.visShowTarget = false end
     if o.visShowEnemy == nil then o.visShowEnemy = false end
@@ -100,24 +106,29 @@ local function frameDef(o)
 end
 
 ------------------------------------------------------------
--- 「某某的目標」錨定在主框上（frame.anchor，機制見 Core/UnitFrame.lua）
+-- 錨定（frame.anchor，機制見 Core/UnitFrame.lua）與畫面位置（frame.x/y/point/relPoint）的換算
 --
--- 這五個框的位置本來是各自的畫面座標；v23 起預設貼在主框上，主框搬家、改尺寸、換樣式
--- 都會跟著走。貼法**不是另外挑一組數字**，而是從兩個框的畫面座標換算出來的
--- （DB.ComputeAnchor）：預設值與舊設定檔的遷移走同一支，換算前後畫面上的位置相同。
+-- 「某某的目標」五個框與寵物框預設貼在主框上，主框搬家、改尺寸、換樣式都會跟著走。
+-- 貼法**不是另外挑一組數字**，而是從兩個框的畫面矩形換算出來的（DB.ComputeAnchor／DB.AnchorBetween）：
+-- 預設值、舊設定檔的遷移、設定頁「錨定到」切換走同一套，換算前後畫面上的位置相同。
 --
--- 換算（座標都是「框中心相對畫面中心」，尺寸要乘上各自的縮放才是畫面上的大小）：
---   先算兩個矩形的四邊，再看它在主框的哪一側 ⇒ side；位移照 ns.ANCHOR_SIDES 那組點算：
---     RIGHT  自己左上 對 主框右上：x = 自己左 − 主框右，y = 自己頂 − 主框頂
---     LEFT   自己右上 對 主框左上：x = 自己右 − 主框左，y = 自己頂 − 主框頂
---     TOP    自己左下 對 主框左上：x = 自己左 − 主框左，y = 自己底 − 主框頂
---     BOTTOM 自己左上 對 主框左下：x = 自己左 − 主框左，y = 自己頂 − 主框底
---   四側搭配任意位移可以表示任何相對位置，所以挑哪一側只影響「主框改尺寸時哪一邊跟著走」。
--- 兩種情況算得出位移、但 **on = false（不錨定）**：
+-- 座標系：一律是「相對畫面中心」的 UIParent 單位（x 往右、y 往上），尺寸要乘上各自的縮放才是畫面上的大小。
+-- 一個點在矩形裡的位置用 (FX, FY) 表示：左／下 0、中 0.5、右／上 1。所以
+--   SetPoint(point, 宿主, relPoint, x, y)  ⇔  自己的 point 那一點 ＝ 宿主的 relPoint 那一點 ＋ (x, y)
+--   ⇒ x = (自己左 + 寬 × FX(point)) − (宿主左 + 宿主寬 × FX(relPoint))，y 同理
+-- 不錨定時宿主就是整個畫面（左 −畫面寬/2、底 −畫面高/2），frame.point／relPoint 預設 CENTER ⇒ 跟以前
+-- 「框中心相對畫面中心」一模一樣（兩個 CENTER 時畫面寬高在式子裡互相抵掉，不必知道畫面多大）。
+--
+-- 換算出來的貼法挑哪一組點：看自己在宿主的哪一側（以前的 side），左右兩側頂緣對齊、上下兩側左緣對齊：
+--   在右側  自己左上 對 宿主右上     在左側  自己右上 對 宿主左上
+--   在上方  自己左下 對 宿主左上     在下方  自己左上 對 宿主左下
+--   四側搭配任意位移可以表示任何相對位置，所以挑哪一側只影響「宿主改尺寸時哪一邊跟著走」。
+-- 兩種情況算得出位移、但遷移／預設值給的是 **on = false（不錨定）**：
 --   * 兩個框離得很遠（空隙超過 ANCHOR_MAX_GAP）—— 看起來是刻意分開擺的，主框搬家不該拖著它走
 --   * 多格對多格（首領的目標 → 首領）而兩邊的排列方向或步距不同 —— 錨定是第 n 格貼第 n 格，
 --     排法不同的話第 2 格以後會跑位
--- frame.x/y 一律不動：關掉錨定、或主框沒啟用時退回原本的位置。
+-- 設定頁是玩家自己選的，一律 on（見 Options/Tab_Unit.lua 的錨定那一節）。
+-- frame.x/y 在錨定中不動：關掉錨定、或宿主沒生出來時退回原本的位置。
 ------------------------------------------------------------
 local ANCHOR_PAIRS = {
     { "targettarget", "target" },
@@ -125,11 +136,154 @@ local ANCHOR_PAIRS = {
     { "focustarget", "focus" },
     { "pettarget", "pet" },
     { "bosstarget", "boss" },
-    -- 寵物 → 玩家（v28）：預設位置就在玩家框左邊 10，玩家框搬家／換樣式時跟著走
+    -- 寵物 → 玩家（v29）：預設貼法不走換算，用 DB.PET_ANCHOR（見下）
     { "pet", "player" },
 }
 
--- 舊設定檔補 frame.anchor（v23、v28 共用）：照玩家**現在**兩個框的位置換算出等價的貼法，
+-- 寵物框的貼法（預設值與三種樣式都是這一份，見 Core/Styles.lua 的 STYLE_ANCHOR）：
+-- 右緣中點貼玩家框的左緣中點、留 10 ⇒ 垂直置中，框高跟玩家框不一樣（頭像卡 36 對 44）也一樣置中，
+-- 不必像以前的「左側＝頂緣對齊」那樣另帶 y −4。10＝經典預設版面的間距（玩家左緣 −400、寵物右緣 −410）。
+DB.PET_ANCHOR = { on = true, to = "player", point = "RIGHT", relPoint = "LEFT", x = -10, y = 0 }
+
+-- 舊存檔的 side（v29 以前只有四側）→ point, relPoint。v30 遷移、執行期讀到沒遷移的表（匯入字串…）共用
+DB.LEGACY_SIDES = {
+    RIGHT  = { "TOPLEFT",    "TOPRIGHT" },
+    LEFT   = { "TOPRIGHT",   "TOPLEFT" },
+    TOP    = { "BOTTOMLEFT", "TOPLEFT" },
+    BOTTOM = { "TOPLEFT",    "BOTTOMLEFT" },
+}
+
+local VALID_POINT = {
+    TOPLEFT = true, TOP = true, TOPRIGHT = true, LEFT = true, CENTER = true,
+    RIGHT = true, BOTTOMLEFT = true, BOTTOM = true, BOTTOMRIGHT = true,
+}
+DB.VALID_POINT = VALID_POINT
+
+-- anchor 表的兩個點；缺欄位照舊 side 讀，連 side 都沒有就當以前的預設（右側）
+function DB.AnchorPoints(a)
+    local legacy = DB.LEGACY_SIDES[type(a) == "table" and a.side or "RIGHT"] or DB.LEGACY_SIDES.RIGHT
+    local p = type(a) == "table" and VALID_POINT[a.point] and a.point or legacy[1]
+    local r = type(a) == "table" and VALID_POINT[a.relPoint] and a.relPoint or legacy[2]
+    return p, r
+end
+
+-- 不錨定時的兩個點（frame.point／relPoint；缺欄位＝CENTER，跟加這兩個欄位以前一樣）
+function DB.ScreenPoints(f)
+    local p = type(f) == "table" and VALID_POINT[f.point] and f.point or "CENTER"
+    local r = type(f) == "table" and VALID_POINT[f.relPoint] and f.relPoint or "CENTER"
+    return p, r
+end
+
+local function FX(p)
+    if p:find("LEFT") then return 0 end
+    if p:find("RIGHT") then return 1 end
+    return 0.5
+end
+local function FY(p)
+    if p:find("TOP") then return 1 end
+    if p:find("BOTTOM") then return 0 end
+    return 0.5
+end
+DB.PointFX, DB.PointFY = FX, FY
+
+-- 矩形 = { l, b, w, h }（相對畫面中心）。點的位置
+local function PointAt(rect, p)
+    return rect[1] + rect[3] * FX(p), rect[2] + rect[4] * FY(p)
+end
+
+-- 自己的矩形 rect 要用 point 貼宿主矩形 host 的 relPoint：位移是多少
+function DB.OffsetFor(rect, point, host, relPoint)
+    local ax, ay = PointAt(rect, point)
+    local bx, by = PointAt(host, relPoint)
+    return ax - bx, ay - by
+end
+
+-- 反過來：照 point／relPoint／位移放上去之後，自己（寬 w 高 h）的矩形
+function DB.PlaceRect(w, h, point, host, relPoint, x, y)
+    local bx, by = PointAt(host, relPoint)
+    return { bx + (x or 0) - w * FX(point), by + (y or 0) - h * FY(point), w, h }
+end
+
+-- 整個畫面的矩形（pw／ph＝UIParent 的寬高）
+function DB.ScreenRect(pw, ph)
+    return { -pw / 2, -ph / 2, pw, ph }
+end
+
+-- 這個框（設定表 f）在畫面上的縮放與尺寸。g ＝ 全域縮放（倍率）
+local function FrameScaleOf(f, g)
+    local s = g * (tonumber(f.scale) or 100) / 100
+    if s <= 0 then s = 1 end
+    return s, (tonumber(f.w) or 100) * s, (tonumber(f.h) or 30) * s
+end
+DB.FrameScaleOf = FrameScaleOf
+
+-- 不錨定時這個框的矩形（frame.x/y/point/relPoint）。pw／ph 可以省略：兩個點都是 CENTER 時用不到
+function DB.ScreenFrameRect(f, g, pw, ph)
+    local _, vw, vh = FrameScaleOf(f, g)
+    local p, r = DB.ScreenPoints(f)
+    return DB.PlaceRect(vw, vh, p, DB.ScreenRect(pw or 0, ph or 0), r, tonumber(f.x) or 0, tonumber(f.y) or 0)
+end
+
+-- 預設版面裡最遠的一組是「目標的目標的目標」在「目標的目標」上方 84（中間隔著光環列），取 160 留餘裕
+local ANCHOR_MAX_GAP = 160
+
+local function Round2(v) return math.floor(v * 100 + 0.5) / 100 end
+DB.Round2 = Round2
+
+-- 兩個矩形 → 等價的貼法（point, relPoint, x, y）與兩框之間的空隙。挑點的規則見這一節開頭
+function DB.AnchorBetween(me, host)
+    local L, B, vw, vh = me[1], me[2], me[3], me[4]
+    local R, T = L + vw, B + vh
+    local hL, hB, hvw, hvh = host[1], host[2], host[3], host[4]
+    local hR, hT = hL + hvw, hB + hvh
+    local dcx, dcy = (L + R) / 2 - (hL + hR) / 2, (T + B) / 2 - (hT + hB) / 2
+    local gapX = math.max(L - hR, hL - R, 0)
+    local gapY = math.max(B - hT, hB - T, 0)
+    local horizontal
+    if gapX > 0 or gapY > 0 then
+        horizontal = gapX >= gapY
+    else
+        -- 兩個矩形疊在一起：看中心差在哪個方向比較大（各自除以兩框的平均邊長）
+        horizontal = math.abs(dcx) / ((vw + hvw) / 2) >= math.abs(dcy) / ((vh + hvh) / 2)
+    end
+    local side
+    if horizontal then side = dcx >= 0 and "RIGHT" or "LEFT"
+    else side = dcy >= 0 and "TOP" or "BOTTOM" end
+    local pts = DB.LEGACY_SIDES[side]
+    local x, y = DB.OffsetFor(me, pts[1], host, pts[2])
+    return pts[1], pts[2], Round2(x), Round2(y), math.max(gapX, gapY)
+end
+
+-- 多格單位的步距（畫面單位）：直排是 spacing、橫排是框寬＋空隙，都乘縮放（同 ns.ApplyFramePosition）
+local function StackStep(f, s)
+    local growth = f.growth or "DOWN"
+    if growth == "RIGHT" or growth == "LEFT" then
+        return ((tonumber(f.w) or 100) + (tonumber(f.hSpacing) or 10)) * s
+    end
+    return (tonumber(f.spacing) or 47) * s
+end
+
+-- me／host：兩個框的 frame 設定表（都是不錨定的畫面座標）；multi：兩邊都是一份設定多個框的單位。
+-- pw／ph（選用）：畫面寬高，只有 frame.point／relPoint 不是 CENTER 時才用得到（遷移與預設值都是 CENTER）
+function DB.ComputeAnchor(me, host, hostKey, globalScale, multi, pw, ph)
+    if type(me) ~= "table" or type(host) ~= "table" then return nil end
+    local g = (tonumber(globalScale) or 100) / 100
+    if g <= 0 then g = 1 end
+    local s = FrameScaleOf(me, g)
+    local hs = FrameScaleOf(host, g)
+    local point, relPoint, x, y, gap = DB.AnchorBetween(DB.ScreenFrameRect(me, g, pw, ph),
+                                                        DB.ScreenFrameRect(host, g, pw, ph))
+    local on = gap <= ANCHOR_MAX_GAP
+    if on and multi then
+        if (me.growth or "DOWN") ~= (host.growth or "DOWN")
+                or math.abs(StackStep(me, s) - StackStep(host, hs)) > 0.5 then
+            on = false
+        end
+    end
+    return { on = on, to = hostKey, point = point, relPoint = relPoint, x = x, y = y }
+end
+
+-- 舊設定檔補 frame.anchor（v23、v29 共用）：照玩家**現在**兩個框的位置換算出等價的貼法，
 -- 畫面位置不變。已經有 anchor 表的不動；缺單位／缺欄位拿預設值補進來算（MergeDefaults 接著補的就是那些值）
 local function MigrateAnchors(profile, hostOf)
     local units = profile.units
@@ -141,7 +295,7 @@ local function MigrateAnchors(profile, hostOf)
         if type(df) ~= "table" then return nil end
         if type(f) ~= "table" then return df end
         local v = {}
-        for _, k in ipairs({ "x", "y", "w", "h", "scale", "growth", "spacing", "hSpacing" }) do
+        for _, k in ipairs({ "x", "y", "w", "h", "scale", "growth", "spacing", "hSpacing", "point", "relPoint" }) do
             if f[k] ~= nil then v[k] = f[k] else v[k] = df[k] end
         end
         return v
@@ -157,63 +311,6 @@ local function MigrateAnchors(profile, hostOf)
             end
         end
     end
-end
--- 預設版面裡最遠的一組是「目標的目標的目標」在「目標的目標」上方 84（中間隔著光環列），取 160 留餘裕
-local ANCHOR_MAX_GAP = 160
-
--- 回傳畫面上的矩形（左、右、頂、底、寬、高）與縮放。g ＝ 全域縮放（倍率）
-local function FrameRect(f, g)
-    local s = g * (tonumber(f.scale) or 100) / 100
-    if s <= 0 then s = 1 end
-    local vw, vh = (tonumber(f.w) or 100) * s, (tonumber(f.h) or 30) * s
-    local x, y = tonumber(f.x) or 0, tonumber(f.y) or 0
-    return x - vw / 2, x + vw / 2, y + vh / 2, y - vh / 2, vw, vh, s
-end
-
--- 多格單位的步距（畫面單位）：直排是 spacing、橫排是框寬＋空隙，都乘縮放（同 ns.ApplyFramePosition）
-local function StackStep(f, s)
-    local growth = f.growth or "DOWN"
-    if growth == "RIGHT" or growth == "LEFT" then
-        return ((tonumber(f.w) or 100) + (tonumber(f.hSpacing) or 10)) * s
-    end
-    return (tonumber(f.spacing) or 47) * s
-end
-
-local function Round2(v) return math.floor(v * 100 + 0.5) / 100 end
-
--- me／host：兩個框的 frame 設定表；multi：兩邊都是一份設定多個框的單位
-function DB.ComputeAnchor(me, host, hostKey, globalScale, multi)
-    if type(me) ~= "table" or type(host) ~= "table" then return nil end
-    local g = (tonumber(globalScale) or 100) / 100
-    if g <= 0 then g = 1 end
-    local L, R, T, B, vw, vh, s = FrameRect(me, g)
-    local hL, hR, hT, hB, hvw, hvh, hs = FrameRect(host, g)
-    local dcx, dcy = (L + R) / 2 - (hL + hR) / 2, (T + B) / 2 - (hT + hB) / 2
-    local gapX = math.max(L - hR, hL - R, 0)
-    local gapY = math.max(B - hT, hB - T, 0)
-    local horizontal
-    if gapX > 0 or gapY > 0 then
-        horizontal = gapX >= gapY
-    else
-        -- 兩個矩形疊在一起：看中心差在哪個方向比較大（各自除以兩框的平均邊長）
-        horizontal = math.abs(dcx) / ((vw + hvw) / 2) >= math.abs(dcy) / ((vh + hvh) / 2)
-    end
-    local side, x, y
-    if horizontal then
-        if dcx >= 0 then side, x, y = "RIGHT", L - hR, T - hT
-        else side, x, y = "LEFT", R - hL, T - hT end
-    else
-        if dcy >= 0 then side, x, y = "TOP", L - hL, B - hT
-        else side, x, y = "BOTTOM", L - hL, T - hB end
-    end
-    local on = math.max(gapX, gapY) <= ANCHOR_MAX_GAP
-    if on and multi then
-        if (me.growth or "DOWN") ~= (host.growth or "DOWN")
-                or math.abs(StackStep(me, s) - StackStep(host, hs)) > 0.5 then
-            on = false
-        end
-    end
-    return { on = on, to = hostKey, side = side, x = Round2(x), y = Round2(y) }
 end
 
 -- 標準文字元件預設
@@ -1248,7 +1345,7 @@ function DB.BuildDefaults()
                 enabled = false,
                 frame = frameDef{ x = -427, y = 187, w = 90, h = 22, growth = "DOWN", spacing = 93,
                                   hSpacing = 10, fadeOutOfRange = true, visGroup = "party",
-                                  anchor = { on = true, to = "party", side = "RIGHT", x = 4, y = 0 } },
+                                  anchor = { on = true, to = "party", point = "TOPLEFT", relPoint = "TOPRIGHT", x = 4, y = 0 } },
                 elements = {
                     hpbar = { enabled = true, x = 0, y = 0, w = 90, h = 16, level = 4,
                               texts = {   -- 座標相對血條 TOPLEFT
@@ -1518,12 +1615,18 @@ function DB.BuildDefaults()
         if u and u.frame then u.frame.dispelHighlight = false end
     end
     -- 「某某的目標」預設貼在主框上：貼法從上面寫的預設位置換算（見 ANCHOR_PAIRS 上面的說明）。
-    -- 寵物 → 玩家也是同一支。預設版面每一組都在 ANCHOR_MAX_GAP 之內、首領兩排的排法相同 ⇒ 全部 on
+    -- 預設版面每一組都在 ANCHOR_MAX_GAP 之內、首領兩排的排法相同 ⇒ 全部 on。
+    -- 寵物 → 玩家不走換算：換算會挑「左側＝頂緣對齊」，寵物框高跟玩家框不同的樣式就不置中，
+    -- 改用寫死的 DB.PET_ANCHOR（右緣中點貼左緣中點），三種樣式也都是這一份
     for _, pair in ipairs(ANCHOR_PAIRS) do
         local me, host = defaults.units[pair[1]], defaults.units[pair[2]]
         if me and host then
-            me.frame.anchor = DB.ComputeAnchor(me.frame, host.frame, pair[2], defaults.global.scale,
-                ns.MULTI_UNIT_KEYS and ns.MULTI_UNIT_KEYS[pair[1]] and ns.MULTI_UNIT_KEYS[pair[2]])
+            if pair[1] == "pet" then
+                me.frame.anchor = ns.MiliUIDB.DeepCopy(DB.PET_ANCHOR)
+            else
+                me.frame.anchor = DB.ComputeAnchor(me.frame, host.frame, pair[2], defaults.global.scale,
+                    ns.MULTI_UNIT_KEYS and ns.MULTI_UNIT_KEYS[pair[1]] and ns.MULTI_UNIT_KEYS[pair[2]])
+            end
         end
     end
     return defaults
@@ -2256,6 +2359,34 @@ local PROFILE_MIGRATIONS = {
     -- 已經有 anchor 表的（套了頭像卡的寵物框，樣式自己帶，見 Core/Styles.lua 的 STYLE_ANCHOR）不動。
     [29] = function(profile)
         MigrateAnchors(profile, { pet = "player" })
+    end,
+
+    -- v30（2026-11-30）：錨定改成任意兩個點（使用者定案：每個單位都能選貼哪個框、用雙九宮格選點）。
+    --   frame.anchor 的 side（四側）→ point／relPoint，無損：DB.LEGACY_SIDES 就是舊版執行期用的那四組點，
+    --   x／y 不變 ⇒ 畫面位置一模一樣。frame.point／relPoint（不錨定時貼畫面的哪一點）交給 MergeDefaults 補 CENTER，
+    --   等於以前的行為，這裡不必寫。
+    --   寵物框值閘：貼法還是舊預設（左側、x −10、y 0）或舊頭像卡那份（左側、x −10、y −4）的，
+    --   換成新的 DB.PET_ANCHOR（右緣中點貼左緣中點 ⇒ 垂直置中）。經典樣式兩框等高，位置不變；
+    --   精簡條／頭像卡寵物框比玩家框矮，會從頂緣對齊變成置中（這正是要改的）。玩家拖過、關掉、換過目標的不碰。
+    --   不是表的 anchor（舊版不該出現，防呆）不碰。冪等：已經沒有 side 的表跳過轉換，值閘比的是轉換後的點。
+    [30] = function(profile)
+        local units = profile.units
+        if type(units) ~= "table" then return end
+        for _, udb in pairs(units) do
+            local a = type(udb) == "table" and type(udb.frame) == "table" and udb.frame.anchor
+            if type(a) == "table" and a.side ~= nil then
+                local pts = DB.LEGACY_SIDES[a.side] or DB.LEGACY_SIDES.RIGHT
+                if a.point == nil then a.point = pts[1] end
+                if a.relPoint == nil then a.relPoint = pts[2] end
+                a.side = nil
+            end
+        end
+        local pet = type(units.pet) == "table" and type(units.pet.frame) == "table" and units.pet.frame.anchor
+        if type(pet) == "table" and pet.on and pet.to == "player"
+                and pet.point == "TOPRIGHT" and pet.relPoint == "TOPLEFT"
+                and tonumber(pet.x) == -10 and (tonumber(pet.y) == 0 or tonumber(pet.y) == -4) then
+            for k, v in pairs(DB.PET_ANCHOR) do pet[k] = v end
+        end
     end,
 }
 

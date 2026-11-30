@@ -85,11 +85,18 @@ function ns.AttachDrag(handle, frame, getFDB, onMoved, applyPoint)
             applyPoint(nx, ny)
             return
         end
-        -- 錨定在別的單位框上（getFDB 回的是 frame.anchor，見 ns.DragDB）：拖的是貼上去之後的位移
+        -- 錨定在別的單位框上（getFDB 回的是 frame.anchor，見 ns.DragDB；只有 anchor 表有 to）：
+        -- 拖的是貼上去之後的位移
         local fdb = getFDB()
-        if fdb and fdb.side and ns.AnchorHost then
+        if fdb and fdb.to ~= nil and ns.AnchorHost then
             local host = ns.AnchorHost(frame, fdb)
             if host and ns.SetAnchoredPoint(frame, fdb, host, nx, ny) then return end
+        end
+        -- 不錨定：照 frame.point／relPoint 貼畫面（跟 ns.ApplyFramePosition 同一套點，不然拖的時候會跳）。
+        -- 位移一樣是畫面單位，游標差值直接累加就對
+        if ns.SetScreenPoint then
+            ns.SetScreenPoint(frame, fdb, nx, ny)
+            return
         end
         local s = frame:GetScale()
         if not s or s <= 0 then s = 1 end

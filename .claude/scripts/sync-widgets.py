@@ -36,6 +36,7 @@ VERBATIM = [
     "ContextMenu.lua",
     "Controls.lua",
     "Window.lua",
+    "AnchorPicker.lua",
     "BlizzOptions.lua",
     "README.md",
 ]
