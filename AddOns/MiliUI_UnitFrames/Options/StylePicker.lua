@@ -1,12 +1,22 @@
 ------------------------------------------------------------
--- 樣式快速選擇（設定頁那一節）
+-- 樣式快速選擇（設定頁那一節 ＋ 彈出的樣式庫）
 --
 -- 「單位 → 框架」表單最上面一節（Options/Tab_Unit.lua 的 FrameSpecs 插進來），只有
--- Core/Styles.lua 支援的單位有：
---   樣式卡每列三張、多的往下換列 → 點一下＝試穿（只有畫面上的預覽孿生換樣子，見 Options/Preview.lua 的
---   SetOverride），再點同一張＝脫掉
---   下一列：套用範圍下拉 ＋「套用」（primary）＋「復原上一次」（normal）
---   再下一列：灰字說明
+-- Core/Styles.lua 支援的單位有。2026-11-30 起這一節在表單裡**只佔一列**（十張卡攤在表單裡
+-- 要捲兩頁才看得到下面的設定）：
+--   表單那一列：目前樣式的小示意圖＋名字（沒套過＝「自訂」）、靠右「更換樣式」「復原上一次」
+--   樣式庫（「更換樣式」開的獨立視窗，貼在設定視窗旁邊）：
+--     樣式卡每列三張、多的往下換列 → 點一下＝試穿（只有畫面上的預覽孿生換樣子，見 Options/Preview.lua 的
+--     SetOverride），再點同一張＝脫掉
+--     下一列：套用範圍下拉 ＋「套用樣式」（primary）＋「關閉」（normal）
+--     再下一列：灰字說明
+--   樣式庫一關＝脫掉試穿（看不到卡片卻還穿著，看起來像設定被改了）。表單那一列被藏起來
+--   （換單位／換 chip／換分頁／關設定視窗／套用後表單重建）樣式庫就跟著關，不另外訂事件。
+--
+-- ⚠ 樣式庫掛 UIParent、strata FULLSCREEN、不開 toplevel：設定視窗是 toplevel（子孫的 strata 在繪製上
+--   失效、點一下會 Raise），同 strata 的兩扇視窗前後會亂，要疊在它上面就得跨 strata
+--   （.claude/notes/wow-toplevel-flattens-child-strata.md）。「要不要搬位置」的彈窗掛在樣式庫底下
+--   （FULLSCREEN_DIALOG），才不會被樣式庫蓋住。
 --
 -- 卡片上半是**示意圖**，不是實際繪製：用 Styles.Build 算出來的頭像／血條／能量條矩形，
 -- 等比例縮小後拿幾塊純色貼圖拼骨架（所以目標側會自己鏡像、經典的能量條會錯開那一截）。
@@ -48,7 +58,10 @@ end
 ------------------------------------------------------------
 local CARD_GAP  = 6        -- 卡與卡之間
 local CARD_PAD  = 5        -- 卡片內距
-local SCH_H     = 34       -- 示意圖高度
+local SCH_H     = 40       -- 樣式庫卡片的示意圖高度
+local COLS      = 3        -- 樣式庫每列幾張
+local CARD_W    = 124      -- 樣式庫卡片寬
+local MINI_W, MINI_H = 54, 20   -- 表單那一列的小示意圖
 local NAME_GAP  = 4        -- 示意圖與名字之間
 local TAG_GAP   = 1        -- 名字與「目前」之間
 local FILL_IDLE  = { 0.115, 0.115, 0.115, 1 }   -- 同 Widgets 的 WIDGET_FILL
@@ -95,14 +108,14 @@ local function Rect(parent, sub, x, y, w, h, r, g, b)
     return tex
 end
 
--- 畫進 sch（schW × SCH_H）。s ＝ 三張卡共用的縮放（三種樣式的相對大小才看得出來）。
+-- 畫進 sch（schW × schH）。s ＝ 整組卡共用的縮放（各樣式的相對大小才看得出來）。
 -- 血條 72%、能量條 60% 的填充：看起來是「條」而不是一塊色塊。
 -- 顏色全部從職業色推（血條＝職業色、能量條＝壓暗一半），頭像是中性灰。
-local function DrawSkeleton(sch, sk, s, schW)
+local function DrawSkeleton(sch, sk, s, schW, schH)
     local px = P.Pixel(1)
     local ar, ag, ab = W.Accent()
     local ox = (schW - (sk.r - sk.l) * s) / 2
-    local oy = -(SCH_H - (sk.t - sk.b) * s) / 2
+    local oy = -(schH - (sk.t - sk.b) * s) / 2
     for i, it in ipairs(sk.items) do
         -- 每塊用三個子層（底／填充／邊框），整張最多三塊 ⇒ -7 … 1，落在 -8 … 7 之內
         local sub = -7 + (i - 1) * 3
@@ -147,164 +160,319 @@ local function MeasureLine(fs)
     return (h and h > 0) and h or 14
 end
 
-local function CardsRow(unitKey)
-    return function(parent, x, y, width)
-        local cardW = math.floor((width - 2 * CARD_GAP) / 3)
-        local schW = cardW - 2 * CARD_PAD
+-- 一個單位的整組卡：建在 parent 裡、從 parent 的 TOPLEFT 排起。回傳 總高, refresh
+local function BuildCards(parent, unitKey)
+    local cardW = CARD_W
+    local schW = cardW - 2 * CARD_PAD
 
-        -- 三種樣式的骨架與共用縮放
-        local skels, maxW, maxH = {}, 1, 1
-        for i, def in ipairs(Styles.LIST) do
-            local sk = Skeleton(Styles.Build(unitKey, def.id))
-            skels[i] = sk
-            maxW = math.max(maxW, sk.r - sk.l)
-            maxH = math.max(maxH, sk.t - sk.b)
-        end
-        local s = math.min(schW / maxW, SCH_H / maxH)
-
-        local cards = {}
-        local nameH, tagH = 0, 0
-        for i, def in ipairs(Styles.LIST) do
-            local card = CreateFrame("Button", nil, parent, "BackdropTemplate")
-            card.styleId = def.id
-            W.Stylize(card, FILL_IDLE, { 0, 0, 0, 1 })
-
-            local sch = CreateFrame("Frame", nil, card)
-            sch:SetPoint("TOPLEFT", card, "TOPLEFT", CARD_PAD, -CARD_PAD)
-            sch:SetSize(schW, SCH_H)
-            DrawSkeleton(sch, skels[i], s, schW)
-
-            -- 名字：放不下就換行（歐語的「Klassisches Porträt」在 100 寬裡要兩行），
-            -- 三張卡用同一個高度，列才會齊
-            local name = card:CreateFontString(nil, "OVERLAY")
-            name:SetFontObject(W.fontNormal)
-            name:SetWidth(cardW - 8)
-            name:SetJustifyH("CENTER")
-            name:SetJustifyV("TOP")
-            name:SetWordWrap(true)
-            name:SetNonSpaceWrap(true)
-            local lineH = MeasureLine(name)
-            name:SetText(def.label)
-            local h = name:GetStringHeight()
-            if not h or h <= 0 then h = lineH * 2 end   -- 量不到就留兩行，寧可鬆也不要截
-            nameH = math.max(nameH, h)
-            card.nameFS = name
-
-            local tag = card:CreateFontString(nil, "OVERLAY")
-            tag:SetFontObject(W.fontSmall)
-            tag:SetJustifyH("CENTER")
-            tagH = math.max(tagH, MeasureLine(tag))
-            tag:SetText(L["Current"])
-            tag:Hide()
-            card.tag = tag
-
-            card:SetScript("OnEnter", function(self) PaintCard(self, true) end)
-            card:SetScript("OnLeave", function(self) PaintCard(self, false) end)
-            card:SetScript("OnClick", function(self)
-                if InCombatLockdown() then
-                    Say(L["Can't change settings during combat"])
-                    return
-                end
-                -- 再點一次試穿中的那張＝脫掉
-                if ns.Preview.OverrideTag(unitKey) == self.styleId then
-                    ns.Preview.ClearOverride(unitKey)
-                else
-                    local tbl = Styles.Compose(unitKey, self.styleId)
-                    if tbl then ns.Preview.SetOverride(unitKey, tbl, self.styleId) end
-                end
-            end)
-            cards[i] = card
-        end
-
-        nameH = math.ceil(nameH)
-        tagH = math.ceil(tagH)
-        local cardH = CARD_PAD + SCH_H + NAME_GAP + nameH + TAG_GAP + tagH + CARD_PAD
-        -- 每列三張，多的往下換列（列距同卡距）
-        local rows = math.ceil(#cards / 3)
-        for i, card in ipairs(cards) do
-            P.Size(card, cardW, cardH)
-            local col, row = (i - 1) % 3, math.floor((i - 1) / 3)
-            card:SetPoint("TOPLEFT", parent, "TOPLEFT", x + col * (cardW + CARD_GAP),
-                          y - 4 - row * (cardH + CARD_GAP))
-            card.nameFS:SetHeight(nameH)
-            card.nameFS:SetPoint("TOP", card, "TOP", 0, -(CARD_PAD + SCH_H + NAME_GAP))
-            card.tag:SetPoint("TOP", card.nameFS, "BOTTOM", 0, -TAG_GAP)
-        end
-
-        local function Refresh()
-            local trying = ns.Preview.OverrideTag(unitKey)
-            local udb = ns.GetUnitDB(unitKey)
-            local cur = udb and udb.style
-            for _, card in ipairs(cards) do
-                card.trying = (trying == card.styleId)
-                card.tag:SetShown(cur == card.styleId)
-                PaintCard(card, card:IsVisible() and card:IsMouseOver())
-            end
-        end
-        Refresh()
-        live[cards[1]] = Refresh
-        return rows * cardH + (rows - 1) * CARD_GAP + 8, Refresh
+    -- 各樣式的骨架與共用縮放
+    local skels, maxW, maxH = {}, 1, 1
+    for i, def in ipairs(Styles.LIST) do
+        local sk = Skeleton(Styles.Build(unitKey, def.id))
+        skels[i] = sk
+        maxW = math.max(maxW, sk.r - sk.l)
+        maxH = math.max(maxH, sk.t - sk.b)
     end
-end
+    local s = math.min(schW / maxW, SCH_H / maxH)
 
-------------------------------------------------------------
--- 範圍＋套用＋復原
-------------------------------------------------------------
-local BTN_H = 22
--- 「要不要連位置一起搬」的彈窗：建一次重用，這次要套用的東西放 placeArgs
-local placePopup, placeArgs
+    local cards = {}
+    local nameH, tagH = 0, 0
+    for i, def in ipairs(Styles.LIST) do
+        local card = CreateFrame("Button", nil, parent, "BackdropTemplate")
+        card.styleId = def.id
+        W.Stylize(card, FILL_IDLE, { 0, 0, 0, 1 })
 
-local function ActionRow(unitKey)
-    return function(parent, x, y, width)
-        local items = {
-            { text = L["This unit only"], value = "unit" },
-            { text = L["All units"], value = "all" },
-        }
-        local dd = W.CreateDropdown(parent, 140, items, function(v) scope = v end)
-        -- 照最寬的那項撐寬，上限是整列
-        dd:SetMaxWidth(width)
-        dd:SetSelectedValue(scope)
+        local sch = CreateFrame("Frame", nil, card)
+        sch:SetPoint("TOPLEFT", card, "TOPLEFT", CARD_PAD, -CARD_PAD)
+        sch:SetSize(schW, SCH_H)
+        DrawSkeleton(sch, skels[i], s, schW, SCH_H)
 
-        -- 按鈕寬＝字寬 ＋ 20、最少 60（FitButton）。量過九個語系：中韓「下拉＋兩顆」一列放得下
-        -- （繁中 190 + 12 + 60 + 6 + 85 = 353 ≤ 366），歐語的下拉撐到 200～256 一定換列
-        local apply = W.CreateButton(parent, L["Apply style"], "primary", 60, BTN_H)
-        local aw = W.FitButton(apply, 60, BTN_H)
-        local undoBtn = W.CreateButton(parent, L["Undo last"], "normal", 60, BTN_H)
-        local uw = W.FitButton(undoBtn, 60, BTN_H)
+        -- 名字：放不下就換行（歐語的「Klassisches Porträt」要兩行），
+        -- 整組卡用同一個高度，列才會齊
+        local name = card:CreateFontString(nil, "OVERLAY")
+        name:SetFontObject(W.fontNormal)
+        name:SetWidth(cardW - 8)
+        name:SetJustifyH("CENTER")
+        name:SetJustifyV("TOP")
+        name:SetWordWrap(true)
+        name:SetNonSpaceWrap(true)
+        local lineH = MeasureLine(name)
+        name:SetText(def.label)
+        local h = name:GetStringHeight()
+        if not h or h <= 0 then h = lineH * 2 end   -- 量不到就留兩行，寧可鬆也不要截
+        nameH = math.max(nameH, h)
+        card.nameFS = name
 
-        -- 一列放得下就「下拉在左、兩顆按鈕靠右」；放不下（歐語下拉撐寬之後）按鈕換到下一列、
-        -- 一樣靠右。高度在建表時就定死（這一列的字不會在之後變）
-        local ddW = dd.width or 140
-        local oneLine = ddW + 12 + aw + 6 + uw <= width
-        dd:SetPoint("LEFT", parent, "TOPLEFT", x, y - 15)
-        local by = oneLine and (y - 15) or (y - 15 - 28)
-        undoBtn:SetPoint("RIGHT", parent, "TOPLEFT", x + width, by)
-        apply:SetPoint("RIGHT", undoBtn, "LEFT", -6, 0)
+        local tag = card:CreateFontString(nil, "OVERLAY")
+        tag:SetFontObject(W.fontSmall)
+        tag:SetJustifyH("CENTER")
+        tagH = math.max(tagH, MeasureLine(tag))
+        tag:SetText(L["Current"])
+        tag:Hide()
+        card.tag = tag
 
-        apply:SetScript("OnClick", function()
-            local id = ns.Preview.OverrideTag(unitKey)
-            if not id then return end
+        card:SetScript("OnEnter", function(self) PaintCard(self, true) end)
+        card:SetScript("OnLeave", function(self) PaintCard(self, false) end)
+        card:SetScript("OnClick", function(self)
             if InCombatLockdown() then
                 Say(L["Can't change settings during combat"])
                 return
             end
-            local keys = (scope == "all") and Styles.UNITS or { unitKey }
-            -- 有些樣式是為特定位置設計的（對戰＝畫面上方中央）：套用前問一次要不要連位置一起搬，
-            -- 選「搬」才動位置；按 Esc 關掉＝什麼都不做
-            if Styles.HasPlacement(id, keys) then
-                if not placePopup then
-                    placePopup = W.CreateChoicePopup(ns.Options.panel, 380,
-                        L["This style is designed for the top centre of the screen. Move the player and target frames there?"], {
-                            { text = L["Move them"],     onClick = function() if placeArgs then Styles.ApplyMany(placeArgs.keys, placeArgs.id, { place = true }) end end },
-                            { text = L["Keep position"], onClick = function() if placeArgs then Styles.ApplyMany(placeArgs.keys, placeArgs.id) end end },
-                        })
+            -- 再點一次試穿中的那張＝脫掉
+            if ns.Preview.OverrideTag(unitKey) == self.styleId then
+                ns.Preview.ClearOverride(unitKey)
+            else
+                local tbl = Styles.Compose(unitKey, self.styleId)
+                if tbl then ns.Preview.SetOverride(unitKey, tbl, self.styleId) end
+            end
+        end)
+        cards[i] = card
+    end
+
+    nameH = math.ceil(nameH)
+    tagH = math.ceil(tagH)
+    local cardH = CARD_PAD + SCH_H + NAME_GAP + nameH + TAG_GAP + tagH + CARD_PAD
+    -- 每列 COLS 張，多的往下換列（列距同卡距）
+    local rows = math.ceil(#cards / COLS)
+    for i, card in ipairs(cards) do
+        P.Size(card, cardW, cardH)
+        local col, row = (i - 1) % COLS, math.floor((i - 1) / COLS)
+        card:SetPoint("TOPLEFT", parent, "TOPLEFT", col * (cardW + CARD_GAP), -row * (cardH + CARD_GAP))
+        card.nameFS:SetHeight(nameH)
+        card.nameFS:SetPoint("TOP", card, "TOP", 0, -(CARD_PAD + SCH_H + NAME_GAP))
+        card.tag:SetPoint("TOP", card.nameFS, "BOTTOM", 0, -TAG_GAP)
+    end
+
+    local function Refresh()
+        local trying = ns.Preview.OverrideTag(unitKey)
+        local udb = ns.GetUnitDB(unitKey)
+        local cur = udb and udb.style
+        for _, card in ipairs(cards) do
+            card.trying = (trying == card.styleId)
+            card.tag:SetShown(cur == card.styleId)
+            PaintCard(card, card:IsVisible() and card:IsMouseOver())
+        end
+    end
+    return rows * cardH + (rows - 1) * CARD_GAP, Refresh
+end
+
+------------------------------------------------------------
+-- 樣式庫（獨立視窗）
+------------------------------------------------------------
+local BTN_H   = 22
+local GAL_PAD = 12
+local GAL_GAP = 6          -- 與設定視窗之間
+local GAL_W   = GAL_PAD * 2 + COLS * CARD_W + (COLS - 1) * CARD_GAP
+
+local gallery               -- 建一次重用；.unit ＝ 現在開給哪個單位
+-- 「要不要連位置一起搬」的彈窗：建一次重用，這次要套用的東西放 placeArgs
+local placePopup, placeArgs
+
+local function CloseGallery(unitKey)
+    if gallery and gallery:IsShown() and (not unitKey or gallery.unit == unitKey) then gallery:Hide() end
+end
+
+local function ApplyAndClose(keys, id, opts)
+    Styles.ApplyMany(keys, id, opts)
+    CloseGallery()
+end
+
+local function BuildGallery()
+    local g = W.CreateFrame("MiliUIUF_StyleGallery", UIParent, GAL_W, 200)
+    g:SetFrameStrata("FULLSCREEN")
+    g:SetClampedToScreen(true)
+    g:SetBackdropBorderColor(W.Accent(1))
+    g:Hide()
+    g.sets = {}             -- [unitKey] = { frame, height, refresh }
+
+    local inner = GAL_W - 2 * GAL_PAD
+    g.title = W.CreateSectionTitle(g, L["Choose a style"], inner)
+    g.title:SetPoint("TOPLEFT", GAL_PAD, -8)
+
+    local dd = W.CreateDropdown(g, 140, {
+        { text = L["This unit only"], value = "unit" },
+        { text = L["All units"], value = "all" },
+    }, function(v) scope = v end)
+    dd:SetMaxWidth(inner)
+    dd:SetSelectedValue(scope)
+
+    local apply = W.CreateButton(g, L["Apply style"], "primary", 60, BTN_H)
+    local aw = W.FitButton(apply, 60, BTN_H)
+    local close = W.CreateButton(g, CLOSE, "normal", 60, BTN_H)
+    local cw = W.FitButton(close, 60, BTN_H)
+    -- 一列放得下就「下拉在左、兩顆按鈕靠右」；放不下（歐語下拉撐寬之後）按鈕換到下一列
+    g.oneLine = (dd.width or 140) + 12 + aw + 6 + cw <= inner
+    g.dd, g.apply, g.close = dd, apply, close
+
+    local note = g:CreateFontString(nil, "OVERLAY")
+    note:SetFontObject(W.fontSmall)
+    note:SetWidth(inner)
+    note:SetJustifyH("LEFT")
+    note:SetText(L["Click a style to try it on the preview frames; nothing is saved until you press Apply. A style sets sizes, element positions, texts and icons. It keeps your frame position, scale, visibility rules, colours and aura filters."])
+    g.note = note
+
+    apply:SetScript("OnClick", function()
+        local unitKey = g.unit
+        local id = unitKey and ns.Preview.OverrideTag(unitKey)
+        if not id then return end
+        if InCombatLockdown() then
+            Say(L["Can't change settings during combat"])
+            return
+        end
+        local keys = (scope == "all") and Styles.UNITS or { unitKey }
+        -- 有些樣式是為特定位置設計的（對戰＝畫面上方中央）：套用前問一次要不要連位置一起搬，
+        -- 選「搬」才動位置；按 Esc 關掉＝什麼都不做
+        if Styles.HasPlacement(id, keys) then
+            if not placePopup then
+                placePopup = W.CreateChoicePopup(g, 380,
+                    L["This style is designed for the top centre of the screen. Move the player and target frames there?"], {
+                        { text = L["Move them"],     onClick = function() if placeArgs then ApplyAndClose(placeArgs.keys, placeArgs.id, { place = true }) end end },
+                        { text = L["Keep position"], onClick = function() if placeArgs then ApplyAndClose(placeArgs.keys, placeArgs.id) end end },
+                    })
+            end
+            placeArgs = { keys = keys, id = id }
+            placePopup:Show()
+            return
+        end
+        ApplyAndClose(keys, id)
+    end)
+    close:SetScript("OnClick", function() g:Hide() end)
+
+    function g.Refresh()
+        local set = g.unit and g.sets[g.unit]
+        if set then set.refresh() end
+        dd:SetSelectedValue(scope)
+        apply:SetEnabled(g.unit ~= nil and ns.Preview.OverrideTag(g.unit) ~= nil)
+    end
+    live[g] = g.Refresh
+
+    -- 關掉＝脫掉試穿（套用成功時 Styles 已經先脫了，這裡是空轉）
+    g:SetScript("OnHide", function(self)
+        if placePopup then placePopup:Hide() end
+        if self.unit then ns.Preview.ClearOverride(self.unit) end
+    end)
+
+    -- 蓋住預覽孿生時 3D 頭像會穿透過來，跟設定視窗一樣登記成遮擋來源
+    if ns.WatchOccluder then ns.WatchOccluder(g) end
+    return g
+end
+
+-- 貼在設定視窗旁邊：哪一邊空位多放哪一邊；兩邊都放不下時夾在螢幕內（會疊到設定視窗上，
+-- 樣式庫的 strata 比較高所以看得到）
+local function PlaceGallery(g)
+    local panel = ns.Options.panel
+    g:ClearAllPoints()
+    if not panel then
+        g:SetPoint("CENTER")
+        return
+    end
+    local l, r = panel:GetLeft(), panel:GetRight()
+    local sw = UIParent:GetWidth()
+    if l and r and sw and (sw - r) < l then
+        g:SetPoint("TOPRIGHT", panel, "TOPLEFT", -GAL_GAP, 0)
+    else
+        g:SetPoint("TOPLEFT", panel, "TOPRIGHT", GAL_GAP, 0)
+    end
+end
+
+-- 開給這個單位（已經開給它＝關掉）
+local function ToggleGallery(unitKey)
+    gallery = gallery or BuildGallery()
+    local g = gallery
+    if g:IsShown() and g.unit == unitKey then
+        g:Hide()
+        return
+    end
+    g:Hide()                 -- 換單位：先照舊單位收尾（脫掉它的試穿）
+    for _, set in pairs(g.sets) do set.frame:Hide() end
+    local set = g.sets[unitKey]
+    if not set then
+        local holder = CreateFrame("Frame", nil, g)
+        holder:SetPoint("TOPLEFT", g, "TOPLEFT", GAL_PAD, -38)
+        local h, refresh = BuildCards(holder, unitKey)
+        holder:SetSize(GAL_W - 2 * GAL_PAD, h)
+        set = { frame = holder, height = h, refresh = refresh }
+        g.sets[unitKey] = set
+    end
+    set.frame:Show()
+    g.unit = unitKey
+
+    -- 由上往下：標題 38、卡片、動作列（一列 30／兩列 58）、灰字
+    local y = -38 - set.height - 8
+    g.dd:ClearAllPoints()
+    g.dd:SetPoint("LEFT", g, "TOPLEFT", GAL_PAD, y - 15)
+    local by = g.oneLine and (y - 15) or (y - 15 - 28)
+    g.close:ClearAllPoints()
+    g.close:SetPoint("RIGHT", g, "TOPRIGHT", -GAL_PAD, by)
+    g.apply:ClearAllPoints()
+    g.apply:SetPoint("RIGHT", g.close, "LEFT", -6, 0)
+    y = y - (g.oneLine and 30 or 58)
+    g.note:ClearAllPoints()
+    g.note:SetPoint("TOPLEFT", g, "TOPLEFT", GAL_PAD, y - 4)
+    local noteH = g.note:GetStringHeight()
+    if not noteH or noteH <= 0 then noteH = 48 end
+    P.Height(g, -y + 4 + math.ceil(noteH) + GAL_PAD)
+
+    PlaceGallery(g)
+    g:Show()
+    g.Refresh()
+end
+
+------------------------------------------------------------
+-- 表單那一列：目前樣式＋更換／復原
+------------------------------------------------------------
+local LABELS            -- [樣式 id] = 顯示名
+local function StyleLabel(id)
+    if not LABELS then
+        LABELS = {}
+        for _, def in ipairs(Styles.LIST) do LABELS[def.id] = def.label end
+    end
+    return id and LABELS[id] or nil
+end
+
+local function CurrentRow(unitKey)
+    return function(parent, x, y, width)
+        local ROW_H = 30
+        -- 小示意圖：每個樣式一張，用到才建（frame 刪不掉，換樣式時藏舊的、亮新的）
+        local minis = {}
+        local function Mini(id)
+            if minis[id] == nil then
+                local sk = Skeleton(Styles.Build(unitKey, id))
+                local sw, sh = sk.r - sk.l, sk.t - sk.b
+                if sw <= 0 or sh <= 0 then
+                    minis[id] = false
+                else
+                    local f = CreateFrame("Frame", nil, parent)
+                    f:SetSize(MINI_W, MINI_H)
+                    f:SetPoint("LEFT", parent, "TOPLEFT", x, y - ROW_H / 2)
+                    DrawSkeleton(f, sk, math.min(MINI_W / sw, MINI_H / sh), MINI_W, MINI_H)
+                    minis[id] = f
                 end
-                placeArgs = { keys = keys, id = id }
-                placePopup:Show()
+            end
+            return minis[id] or nil
+        end
+
+        local undoBtn = W.CreateButton(parent, L["Undo last"], "normal", 60, BTN_H)
+        local uw = W.FitButton(undoBtn, 60, BTN_H)
+        local change = W.CreateButton(parent, L["Change style"], "normal", 60, BTN_H)
+        local chw = W.FitButton(change, 60, BTN_H)
+        undoBtn:SetPoint("RIGHT", parent, "TOPLEFT", x + width, y - ROW_H / 2)
+        change:SetPoint("RIGHT", undoBtn, "LEFT", -6, 0)
+
+        local name = parent:CreateFontString(nil, "OVERLAY")
+        name:SetFontObject(W.fontNormal)
+        name:SetJustifyH("LEFT")
+        name:SetWordWrap(false)
+
+        change:SetScript("OnClick", function()
+            if InCombatLockdown() then
+                Say(L["Can't change settings during combat"])
                 return
             end
-            Styles.ApplyMany(keys, id)
+            ToggleGallery(unitKey)
         end)
+        -- 這一列被藏起來（換單位／換 chip／換分頁／關設定視窗／表單重建）＝樣式庫跟著收
+        change:HookScript("OnHide", function() CloseGallery(unitKey) end)
         undoBtn:SetScript("OnClick", function()
             if InCombatLockdown() then
                 Say(L["Can't change settings during combat"])
@@ -314,13 +482,24 @@ local function ActionRow(unitKey)
         end)
 
         local function Refresh()
-            dd:SetSelectedValue(scope)
-            apply:SetEnabled(ns.Preview.OverrideTag(unitKey) ~= nil)
+            local udb = ns.GetUnitDB(unitKey)
+            local cur = udb and udb.style
+            local label = StyleLabel(cur)
+            if not label then cur = nil end
+            local shown = cur and Mini(cur)
+            for _, f in pairs(minis) do
+                if f then f:SetShown(f == shown) end
+            end
+            name:ClearAllPoints()
+            local left = x + (shown and (MINI_W + 8) or 0)
+            name:SetPoint("LEFT", parent, "TOPLEFT", left, y - ROW_H / 2)
+            name:SetWidth(math.max(20, x + width - uw - 6 - chw - 8 - left))
+            name:SetText(label or L["Custom"])
             undoBtn:SetEnabled(Styles.CanUndo())
         end
         Refresh()
-        live[apply] = Refresh
-        return oneLine and 30 or 58, Refresh
+        live[change] = Refresh
+        return ROW_H, Refresh
     end
 end
 
@@ -330,9 +509,7 @@ end
 function Picker.Specs(unitKey)
     local list = {
         { type = "header", label = L["Style"] },
-        { type = "custom", label = "", build = CardsRow(unitKey) },
-        { type = "custom", label = "", build = ActionRow(unitKey) },
-        { type = "text", label = L["Click a style to try it on the preview frames; nothing is saved until you press Apply. A style sets sizes, element positions, texts and icons. It keeps your frame position, scale, visibility rules, colours and aura filters."] },
+        { type = "custom", label = "", build = CurrentRow(unitKey) },
     }
     -- 停用中的單位沒有預覽孿生（Options/Preview.lua 的 OpenTwinsFor）：試穿沒有畫面，要講一聲。
     -- 啟用開關一動，Tab_Unit 的 SettingsApplied 會重建這份表單（enabledAtBuild）
