@@ -3,7 +3,7 @@
 --
 -- 「單位 → 框架」表單最上面一節（Options/Tab_Unit.lua 的 FrameSpecs 插進來），只有
 -- Core/Styles.lua 支援的單位有：
---   一列三張樣式卡 → 點一下＝試穿（只有畫面上的預覽孿生換樣子，見 Options/Preview.lua 的
+--   樣式卡每列三張、多的往下換列 → 點一下＝試穿（只有畫面上的預覽孿生換樣子，見 Options/Preview.lua 的
 --   SetOverride），再點同一張＝脫掉
 --   下一列：套用範圍下拉 ＋「套用」（primary）＋「復原上一次」（normal）
 --   再下一列：灰字說明
@@ -219,9 +219,13 @@ local function CardsRow(unitKey)
         nameH = math.ceil(nameH)
         tagH = math.ceil(tagH)
         local cardH = CARD_PAD + SCH_H + NAME_GAP + nameH + TAG_GAP + tagH + CARD_PAD
+        -- 每列三張，多的往下換列（列距同卡距）
+        local rows = math.ceil(#cards / 3)
         for i, card in ipairs(cards) do
             P.Size(card, cardW, cardH)
-            card:SetPoint("TOPLEFT", parent, "TOPLEFT", x + (i - 1) * (cardW + CARD_GAP), y - 4)
+            local col, row = (i - 1) % 3, math.floor((i - 1) / 3)
+            card:SetPoint("TOPLEFT", parent, "TOPLEFT", x + col * (cardW + CARD_GAP),
+                          y - 4 - row * (cardH + CARD_GAP))
             card.nameFS:SetHeight(nameH)
             card.nameFS:SetPoint("TOP", card, "TOP", 0, -(CARD_PAD + SCH_H + NAME_GAP))
             card.tag:SetPoint("TOP", card.nameFS, "BOTTOM", 0, -TAG_GAP)
@@ -239,7 +243,7 @@ local function CardsRow(unitKey)
         end
         Refresh()
         live[cards[1]] = Refresh
-        return cardH + 8, Refresh
+        return rows * cardH + (rows - 1) * CARD_GAP + 8, Refresh
     end
 end
 
@@ -247,6 +251,8 @@ end
 -- 範圍＋套用＋復原
 ------------------------------------------------------------
 local BTN_H = 22
+-- 「要不要連位置一起搬」的彈窗：建一次重用，這次要套用的東西放 placeArgs
+local placePopup, placeArgs
 
 local function ActionRow(unitKey)
     return function(parent, x, y, width)
@@ -283,6 +289,20 @@ local function ActionRow(unitKey)
                 return
             end
             local keys = (scope == "all") and Styles.UNITS or { unitKey }
+            -- 有些樣式是為特定位置設計的（對戰＝畫面上方中央）：套用前問一次要不要連位置一起搬，
+            -- 選「搬」才動位置；按 Esc 關掉＝什麼都不做
+            if Styles.HasPlacement(id, keys) then
+                if not placePopup then
+                    placePopup = W.CreateChoicePopup(ns.Options.panel, 380,
+                        L["This style is designed for the top centre of the screen. Move the player and target frames there?"], {
+                            { text = L["Move them"],     onClick = function() if placeArgs then Styles.ApplyMany(placeArgs.keys, placeArgs.id, { place = true }) end end },
+                            { text = L["Keep position"], onClick = function() if placeArgs then Styles.ApplyMany(placeArgs.keys, placeArgs.id) end end },
+                        })
+                end
+                placeArgs = { keys = keys, id = id }
+                placePopup:Show()
+                return
+            end
             Styles.ApplyMany(keys, id)
         end)
         undoBtn:SetScript("OnClick", function()
