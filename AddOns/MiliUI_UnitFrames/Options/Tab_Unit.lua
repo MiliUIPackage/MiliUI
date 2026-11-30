@@ -493,6 +493,23 @@ local function FrameSpecs(unitKey)
     tinsert(list, { type = "text", label = L["Fills the frame rectangle with translucent black and a 1px border in your class color."] })
     tinsert(list, { type = "slider", root = "frame", key = "panelAlpha", label = L["Backdrop opacity"], min = 0, max = 1, step = 0.05 })
 
+    -- 框後面的墨跡（Core/Ink.lua）。值就是水墨樣式的 id；四款水墨樣式會打開，其他樣式也能自己加。
+    -- 朱色只有朱墨用：表單的 requires 只支援勾選、只看真假，比不了「ink 是不是 zhu」⇒ 不閘，用一行灰字講
+    tinsert(list, { type = "header", label = L["Ink"] })
+    tinsert(list, { type = "dropdown", root = "frame", key = "ink", label = L["Ink"], items = {
+        { text = L["None"],          value = "none" },
+        { text = L["Ink splash"],    value = "splash" },
+        { text = L["Ink wash"],      value = "wash" },
+        { text = L["Vermilion ink"], value = "zhu" },
+        { text = L["Single stroke"], value = "stroke" },
+    } })
+    tinsert(list, { type = "text", label = L["Brush-stroke art behind the frame. The four ink styles turn it on; it can be added to any other style too."] })
+    tinsert(list, { type = "slider", root = "frame", key = "inkAlpha", label = L["Ink opacity"], min = 0, max = 1, step = 0.05 })
+    -- 透明度走上面的滑桿，色票不給 alpha（兩個地方調同一件事會互相打架）
+    tinsert(list, { type = "color", root = "frame", key = "inkColor", label = L["Ink color"], hasAlpha = false })
+    tinsert(list, { type = "color", root = "frame", key = "inkAccent", label = L["Accent color"], hasAlpha = false })
+    tinsert(list, { type = "text", label = L["Only Vermilion ink uses the accent color."] })
+
     tinsert(list, { type = "header", label = L["Mouseover"] })
     tinsert(list, { type = "toggle", root = "frame", key = "highlight",
                     label = L["Highlight border"] })
@@ -912,6 +929,12 @@ local function PortraitSpecs()
         { type = "header", label = L["Position and size"] },
         PosSize("portrait"),
         { type = "header", label = L["Style"] },
+        -- 形狀與外框（Elements/Portrait.lua）：水墨樣式是圓形＋圓相。圓形一律畫 2D，所以放在「方式」前面
+        { type = "dropdown", sub = "portrait", key = "shape", label = L["Shape"],
+          items = { { text = L["Square"], value = "square" }, { text = L["Circle"], value = "circle" } } },
+        { type = "dropdown", sub = "portrait", key = "ring", label = L["Ring"],
+          items = { { text = L["None"], value = "none" }, { text = L["Ensō ring"], value = "enso" } } },
+        { type = "text", label = L["Circle portraits always use the 2D image: 3D models can't be clipped to a circle."] },
         { type = "dropdown", sub = "portrait", key = "mode", label = L["Mode"],
           items = { { text = L["3D model"], value = "3d" }, { text = L["2D image"], value = "2d" } } },
         { type = "toggle", sub = "portrait", key = "fallback2D", label = L["Fall back to 2D"] },

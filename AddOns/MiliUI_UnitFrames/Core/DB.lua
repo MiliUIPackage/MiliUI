@@ -79,7 +79,14 @@ local ICON_LEVEL = 21
 --   dispelHighlight   身上有魔法／詛咒／疾病／中毒／流血減益（敵方：激怒）時，
 --                     框體畫一圈該類型顏色的邊框（Elements/DispelHighlight.lua）
 --   targetHighlight   這個單位是你的目標時畫一圈邊框（預設只有首領框開；目標框不給）
+--   ink               框後面的毛筆墨跡（Core/Ink.lua）："none"｜"splash"｜"wash"｜"zhu"｜"stroke"
+--   inkAlpha／inkColor／inkAccent  墨跡的不透明度、墨色（圓相頭像框也用它）、朱色（只有朱墨用）
 ------------------------------------------------------------
+-- 墨色與朱色的預設值：frameDef 拿複本、Core/Ink.lua 與 Elements/Portrait.lua 缺鍵時退回這兩張（唯讀、不要改它）
+DB.INK_COLOR  = { r = 0.055, g = 0.055, b = 0.063, a = 1 }
+DB.INK_ACCENT = { r = 0.72, g = 0.15, b = 0.12, a = 1 }
+local function CopyColor(c) return { r = c.r, g = c.g, b = c.b, a = c.a } end
+
 local function frameDef(o)
     if o.scale == nil then o.scale = 100 end
     -- 不錨定時的畫面位置：框的 point 貼畫面的 relPoint，位移 x/y（見下面錨定那一節）。
@@ -106,6 +113,12 @@ local function frameDef(o)
     -- 新鍵由 MergeDefaults 補、預設關，不必遷移
     if o.panel == nil then o.panel = false end
     if o.panelAlpha == nil then o.panelAlpha = 0.6 end
+    -- 框後面的墨跡（水墨四款樣式會打開，其他樣式也可以自己開，Core/Ink.lua 的 ns.ApplyInk）。
+    -- 新鍵由 MergeDefaults 補、預設不畫，不必遷移
+    if o.ink == nil then o.ink = "none" end
+    if o.inkAlpha == nil then o.inkAlpha = 0.92 end
+    if o.inkColor == nil then o.inkColor = CopyColor(DB.INK_COLOR) end
+    if o.inkAccent == nil then o.inkAccent = CopyColor(DB.INK_ACCENT) end
     return o
 end
 
@@ -573,7 +586,9 @@ function DB.BuildDefaults()
                                  bg = { r = 0.165, g = 0.165, b = 0.165, a = 0 }, level = 3,
                                  modelAlpha = 1, zoom = 1, rotation = 0,       -- 正面朝鏡頭（度）
                                  modelOffsetX = 0, modelOffsetY = 0,      -- 設定面板顯示 ×100
-                                 fallback2D = false },
+                                 fallback2D = false,
+                                 -- 形狀與外框（水墨樣式：圓形＋圓相，Elements/Portrait.lua）；新鍵由 MergeDefaults 補
+                                 shape = "square", ring = "none" },
                     hpbar = { enabled = true, x = 0, y = 0, w = 200, h = 50, level = 4, bgLevel = 2, lossAlpha = 0.9,
                               texts = {   -- 座標相對血條 TOPLEFT（血條在 0,0）
                                   textDef{ pattern = "[curhp] || ", x = -42, y = -2, w = 200, h = 50, size = 10,
@@ -701,7 +716,9 @@ function DB.BuildDefaults()
                                  bg = { r = 0.165, g = 0.165, b = 0.165, a = 0 }, level = 3,
                                  modelAlpha = 1, zoom = 1, rotation = 0,       -- 正面朝鏡頭（度）
                                  modelOffsetX = 0, modelOffsetY = 0,      -- 設定面板顯示 ×100
-                                 fallback2D = false },   -- 副本小怪 3D 取不到時是否退 2D
+                                 fallback2D = false,   -- 副本小怪 3D 取不到時是否退 2D
+                                 -- 形狀與外框（水墨樣式：圓形＋圓相，Elements/Portrait.lua）；新鍵由 MergeDefaults 補
+                                 shape = "square", ring = "none" },
                     hpbar = { enabled = true, x = 0, y = 0, w = 200, h = 50, level = 4, bgLevel = 2, lossAlpha = 0.9,
                               texts = {   -- 座標相對血條 TOPLEFT（血條在 0,0）
                                   textDef{ pattern = "[curhp] || ", x = -42, y = -2, w = 200, h = 50, size = 10,
@@ -1062,7 +1079,9 @@ function DB.BuildDefaults()
                                  bg = { r = 0.165, g = 0.165, b = 0.165, a = 0 }, level = 3,
                                  modelAlpha = 1, zoom = 1, rotation = 0,
                                  modelOffsetX = 0, modelOffsetY = 0,
-                                 fallback2D = false },
+                                 fallback2D = false,
+                                 -- 形狀與外框（水墨樣式：圓形＋圓相，Elements/Portrait.lua）；新鍵由 MergeDefaults 補
+                                 shape = "square", ring = "none" },
                     hpbar = { enabled = true, x = 0, y = 0, w = 119, h = 40, level = 4, bgLevel = 2, lossAlpha = 0.9,
                               texts = {   -- 座標相對血條 TOPLEFT（血條在 0,0）
                                   textDef{ pattern = "[perchp]%", x = 0, y = 15, w = 120, h = 40,
@@ -1251,7 +1270,9 @@ function DB.BuildDefaults()
                                  bg = { r = 0.165, g = 0.165, b = 0.165, a = 0 }, level = 3,
                                  modelAlpha = 1, zoom = 1, rotation = 0,
                                  modelOffsetX = 0, modelOffsetY = 0,
-                                 fallback2D = false },
+                                 fallback2D = false,
+                                 -- 形狀與外框（水墨樣式：圓形＋圓相，Elements/Portrait.lua）；新鍵由 MergeDefaults 補
+                                 shape = "square", ring = "none" },
                     hpbar = { enabled = true, x = 0, y = 0, w = 168, h = 36, level = 4, bgLevel = 2, lossAlpha = 0.9,
                               texts = {   -- 座標相對血條 TOPLEFT（血條在 0,0）：右側、垂直置中
                                   textDef{ pattern = "[perchp]%", x = -2, y = 0, w = 168, h = 36, size = 13,
@@ -1397,7 +1418,9 @@ function DB.BuildDefaults()
                 elements = {
                     portrait = { enabled = true, x = 37, y = 50, w = 66, h = 66, mode = "3d",
                                  bg = { r = 0, g = 0, b = 0, a = 0 },
-                                 modelAlpha = 1, zoom = 1, rotation = 0, level = 0, fallback2D = false },
+                                 modelAlpha = 1, zoom = 1, rotation = 0, level = 0, fallback2D = false,
+                                 -- 形狀與外框（水墨樣式：圓形＋圓相，Elements/Portrait.lua）；新鍵由 MergeDefaults 補
+                                 shape = "square", ring = "none" },
                     hpbar = { enabled = true, x = 36, y = 0, w = 184, h = 14, level = 4,
                               texts = {   -- 座標相對血條 TOPLEFT（血條在 36,0）
                                   textDef{ pattern = "[perchp]%", x = 0, y = 10, w = 184, h = 22, size = 16,

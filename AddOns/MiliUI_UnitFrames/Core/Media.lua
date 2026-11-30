@@ -126,6 +126,38 @@ function M.PaintGlow(list, w, r, g, b, a)
     end
 end
 
+------------------------------------------------------------
+-- 水墨樣式的貼圖（潑墨／水墨／朱墨／一筆，Core/Ink.lua 與 Core/Styles.lua）
+--
+-- 白色剪影＋alpha，遊戲裡 SetVertexColor 上色（墨色、朱色都是設定值，不在圖裡）。
+-- 貼圖與下面的數字都由技能 miliui-ink-textures 的腳本產生，不要手改。
+--
+-- M.INK[樣式 id]（frame.ink 的值）：墨跡怎麼貼到框上（Core/Ink.lua 的 Geometry）
+--   files   一到兩張貼圖；朱墨兩層（底層 ink-wash 上朱色、上層 ink-wash-core 上墨色）
+--   hx／ex  貼圖裡「起筆（頭像中心）」與「血條遠端」的 x（0..1，從左往右）；ex 之後那段是拖出血條外的筆尾
+--   my      「名字行頂 ～ 能量條底」那一帶的中線落在貼圖的哪個 y（0..1，從上往下）
+--   aspect  貼圖的高 ÷ 寬
+--   k       垂直拉伸：原比例畫上去主幹太細、蓋不住名字＋兩條，所以壓扁的反方向拉高
+-- M.INK_ENSO：圓相頭像框（正方形）
+--   inner   內緣半徑 ÷ 半邊：圓形頭像的半徑要蓋到這裡，內緣毛邊才不會露出底下的空隙
+--   outer   筆觸外緣 ÷ 半邊：圓相凸出頭像 R × (outer ÷ inner − 1)，排版拿它讓位
+------------------------------------------------------------
+-- 由 .claude/skills/miliui-ink-textures/scripts/build.py 產生；重產貼圖後整段照貼
+M.INK = {
+    splash = { files = { MEDIA_PATH .. "ink-splash.png" },
+               hx = 0.2054, ex = 0.6022, my = 0.4975, aspect = 0.3301, k = 1.15 },
+    wash   = { files = { MEDIA_PATH .. "ink-wash.png" },
+               hx = 0.0869, ex = 0.7007, my = 0.4206, aspect = 0.2051, k = 1.15 },
+    zhu    = { files = { MEDIA_PATH .. "ink-wash.png", MEDIA_PATH .. "ink-wash-core.png" },
+               hx = 0.0869, ex = 0.7007, my = 0.4206, aspect = 0.2051, k = 1.15 },
+    stroke = { files = { MEDIA_PATH .. "ink-stroke.png" },
+               hx = 0.0494, ex = 0.7146, my = 0.4453, aspect = 0.0742, k = 1.7 },
+}
+M.INK_ENSO = { file = MEDIA_PATH .. "ink-enso.png", inner = 0.7000, outer = 0.9701 }
+
+-- 圓形遮罩（圓形頭像、樣式庫示意圖的圓頭像）：暴雪原生頭像框用的那一張
+M.CIRCLE_MASK = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
+
 -- 登記到 LSM 用的顯示名。加前綴是因為 LSM **撞名會被拒絕**，而且失敗是靜默的；
 -- 套組其他插件也登記同一個名字＝同一張圖，誰先到都一樣
 local LSM_NAME = "MiliUI Satin"

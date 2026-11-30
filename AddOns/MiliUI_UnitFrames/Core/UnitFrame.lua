@@ -805,7 +805,7 @@ end
 -- 實際 frame level 一律經 ns.OverlayLevel 加上 OVERLAY_LEVEL_BASE —— 設定值不動、設定檔不用遷移。
 -- 施法條在文字之上 ⇒ 唱法時字墊在施法條半透明的底色下面（透出約兩成），就是「被蓋住」。
 local HIGHLIGHT_LEVEL = 19
--- 驅散光暈（holder 在它下面一層）。在框體外、只有底板（level 0）在它底下；
+-- 驅散光暈（holder 在它下面一層）。在框體外、只有底板與墨跡（level 0，Core/Ink.lua）在它底下；
 -- 框體內的條跟它不重疊，所以多低都不會被條擋到
 ns.DISPEL_HIGHLIGHT_LEVEL = 2
 -- ⚠ 21 是寫死的：設定檔裡的覆蓋層 level 都是相對它存的，改了等於整層重排
@@ -839,6 +839,8 @@ end
 --     使用者 2026-12-01 指定掛牌與橫幅要框進來）。頭像卡／徽章／對戰的頭像在條旁邊隔 2，是另一塊；
 --     沒外框的是浮在框上的模型（經典首領框的頭像整個在框上方 50），都不收。
 --     掛牌／橫幅的施法條剛好蓋住頭像＋條，收進來之後它在框體內，唱法時細線不會被吃掉。
+--     **圓形頭像一律不收**（就算玩家打開外框）：圓形頭像跟條之間隔著圓相，不是同一塊
+--     （水墨四款，使用者指定光暈與滑鼠框只框條；圓相與框後面的墨跡也都是畫、不是框體）。
 --   * 文字只收**有底板（entry.box）、跟條等高、而且排在條旁邊**的（名冊的名字塊；使用者 2026-12-01 指定）。
 --     「旁邊」＝跟條（＋頭像）左右重疊不超過 2。疊在條上、只凸出一點點的小牌不收（掛牌的「%」牌：
 --     收了整個框往外撐 4，那一側的光暈跟條之間空一條，實機回報）；從條上方凸出去的名牌（掛牌、
@@ -890,9 +892,9 @@ local function BodyBounds(uf)
     end
     -- 兩條都關掉就退回框架矩形，至少還有東西可以貼
     if not l then l, t, r, b = 0, 0, uf.db.frame.w or 0, -(uf.db.frame.h or 0) end
-    -- 有外框、貼著條的頭像（矩形相交或共用邊；理由見上面）
+    -- 有外框、貼著條的頭像（矩形相交或共用邊；理由見上面）。圓形頭像不收（同上）
     local p = uf.db.elements and uf.db.elements.portrait
-    if type(p) == "table" and p.enabled ~= false and p.border == true then
+    if type(p) == "table" and p.enabled ~= false and p.border == true and p.shape ~= "circle" then
         local x1, y1 = p.x or 0, p.y or 0
         local x2, y2 = x1 + (p.w or 0), y1 - (p.h or 0)
         if x1 <= r and l <= x2 and y2 <= t and b <= y1 then
@@ -1148,6 +1150,8 @@ end
 function ns.BuildElements(uf)
     -- 框的底板跟著元件一起重畫（真實框與預覽孿生都走這裡）；炸了不擋元件
     xpcall(ns.ApplyPanel, ns.ReportError, uf)
+    -- 框後面的墨跡（Core/Ink.lua）同上
+    xpcall(ns.ApplyInk, ns.ReportError, uf)
     for _, def in ipairs(ns.ElementOrder) do
         local edb = uf.db.elements and uf.db.elements[def.name]
         if edb then

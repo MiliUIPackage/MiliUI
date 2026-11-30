@@ -20,6 +20,7 @@
 --
 -- 卡片上半是**示意圖**，不是實際繪製：用 Styles.Build 算出來的頭像／血條／能量條矩形，
 -- 等比例縮小後拿幾塊純色貼圖拼骨架（所以目標側會自己鏡像、經典的能量條會錯開那一截）。
+-- 水墨樣式多畫一層灰色的墨跡（墊在骨架底下）與圓形頭像＋圓相，見 Skeleton／DrawSkeleton。
 -- 真正的預覽是畫面上的孿生。
 --
 -- 三態（.claude/skills/miliui-color-states）：卡片沒有身分色，走 Widgets 的中性那套 ——
@@ -68,14 +69,18 @@ local FILL_IDLE  = { 0.115, 0.115, 0.115, 1 }   -- 同 Widgets 的 WIDGET_FILL
 local FILL_HOVER = { 0.23, 0.23, 0.23, 1 }      -- 同 normal 按鈕的滑過
 
 -- 一個樣式的骨架：頭像／血條／能量條的矩形（元件座標，相對框 TOPLEFT、往下為負），
--- 照元件層級由下往上排（跟畫面上的疊法一樣：經典的頭像夾在能量條與血條之間）
+-- 照元件層級由下往上排（跟畫面上的疊法一樣：經典的頭像夾在能量條與血條之間）。
+-- 水墨樣式另外帶墨跡的矩形（ink，Core/Ink.lua 的 Geometry，跟畫面上貼的同一支）與頭像的圓形／圓相：
+-- 四款的條排法一樣，不畫墨跡的話四張卡長得一模一樣。墨跡與圓相**不算進** l/t/r/b
+-- （縮放照舊只看條與頭像，墨跡伸出去的部分裁掉，見 DrawSkeleton）
 local function Skeleton(u)
     local els = u and u.elements or {}
     local items = {}
     local function add(kind, e, level)
         if type(e) == "table" and e.enabled ~= false and (e.w or 0) > 0 and (e.h or 0) > 0 then
             items[#items + 1] = { kind = kind, x = e.x or 0, y = e.y or 0, w = e.w, h = e.h,
-                                  level = e.level or level, order = #items }
+                                  level = e.level or level, order = #items,
+                                  circle = e.shape == "circle", ring = e.ring == "enso", ringFlip = e.ringFlip and true or false }
         end
     end
     add("mp", els.mpbar, 0)
@@ -97,7 +102,8 @@ local function Skeleton(u)
     local hp, pt = els.hpbar, els.portrait
     local sandwich = type(hp) == "table" and type(pt) == "table" and pt.enabled ~= false
         and (hp.bgLevel or hp.level or 4) < (pt.level or 3)
-    return { items = items, l = l or 0, t = t or 0, r = r or 1, b = b or -1, sandwich = sandwich }
+    local ink = ns.Ink and ns.Ink.Geometry(u) or nil
+    return { items = items, l = l or 0, t = t or 0, r = r or 1, b = b or -1, sandwich = sandwich, ink = ink }
 end
 
 local function Rect(parent, sub, x, y, w, h, r, g, b)
@@ -108,14 +114,56 @@ local function Rect(parent, sub, x, y, w, h, r, g, b)
     return tex
 end
 
+-- 一張貼圖畫在 (X, Y, w, h)（parent 座標，y 往下為負），伸出 parent（schW × schH）的部分用貼圖座標裁掉：
+-- 墨跡與圓相會伸出骨架範圍，不能畫到隔壁卡。parent 也開了 SetClipsChildren，這裡是雙保險
+-- （不賭引擎對 frame 自己的貼圖裁不裁）。flip＝水平翻轉（目標側）
+local function CroppedTex(parent, layer, sub, file, X, Y, w, h, flip, schW, schH, r, g, b)
+    if w <= 0 or h <= 0 then return nil end
+    local x1, x2 = math.max(X, 0), math.min(X + w, schW)
+    local y1, y2 = math.min(Y, 0), math.max(Y - h, -schH)          -- 上緣、下緣（往下為負）
+    if x2 <= x1 or y1 <= y2 then return nil end
+    local u1, u2 = (x1 - X) / w, (x2 - X) / w
+    local v1, v2 = (Y - y1) / h, (Y - y2) / h
+    if flip then u1, u2 = 1 - u1, 1 - u2 end
+    local tex = ns.Media.NoSnap(parent:CreateTexture(nil, layer, nil, sub))
+    tex:SetTexture(file)
+    tex:SetTexCoord(u1, u2, v1, v2)
+    tex:SetVertexColor(r, g, b, 1)
+    tex:SetPoint("TOPLEFT", parent, "TOPLEFT", x1, y1)
+    tex:SetSize(x2 - x1, y1 - y2)
+    return tex
+end
+
+-- 示意圖的墨與圓相：卡片底是深色（0.115），真的墨色（近黑）看不見 ⇒ 墨一律畫中灰、圓相淺灰；
+-- 朱墨的底層照預設的朱色（Core/DB.lua 的 DB.INK_ACCENT）
+local INK_GRAY, RING_GRAY = 0.42, 0.75
+
 -- 畫進 sch（schW × schH）。s ＝ 整組卡共用的縮放（各樣式的相對大小才看得出來）。
 -- 血條 72%、能量條 60% 的填充：看起來是「條」而不是一塊色塊。
 -- 顏色全部從職業色推（血條＝職業色、能量條＝壓暗一半），頭像是中性灰。
+-- 卡片（樣式庫）與表單那一列的小示意圖都是建一次就留著，這支對同一個 sch 只會叫一次（貼圖不重建）
 local function DrawSkeleton(sch, sk, s, schW, schH)
     local px = P.Pixel(1)
     local ar, ag, ab = W.Accent()
     local ox = (schW - (sk.r - sk.l) * s) / 2
     local oy = -(schH - (sk.t - sk.b) * s) / 2
+    local overflow = sk.ink ~= nil
+    for _, it in ipairs(sk.items) do
+        if it.kind == "portrait" and it.ring then overflow = true end
+    end
+    -- 墨跡與圓相會伸出骨架範圍：示意圖區裁掉超出的部分（見 CroppedTex）
+    if overflow then sch:SetClipsChildren(true) end
+    -- 墨跡畫在骨架**底下**（BACKGROUND；朱墨兩層 sublevel 0／1，朱色在下）
+    local g = sk.ink
+    if g then
+        local X = ox + (g.left - sk.l) * s
+        local Y = oy - (sk.t - g.top) * s
+        for i, layer in ipairs(g.layers) do
+            local c = layer.color == "accent" and ns.DB.INK_ACCENT or nil
+            CroppedTex(sch, "BACKGROUND", i - 1, layer.file, X, Y, g.w * s, g.h * s, g.flip, schW, schH,
+                       c and c.r or INK_GRAY, c and c.g or INK_GRAY, c and c.b or INK_GRAY)
+        end
+    end
     for i, it in ipairs(sk.items) do
         -- 每塊用三個子層（底／填充／邊框），整張最多三塊 ⇒ -7 … 1，落在 -8 … 7 之內
         local sub = -7 + (i - 1) * 3
@@ -123,7 +171,22 @@ local function DrawSkeleton(sch, sk, s, schW, schH)
         local Y = oy - (sk.t - it.y) * s
         local w, h = it.w * s, it.h * s
         local iw, ih = w - 2 * px, h - 2 * px
-        if it.kind == "portrait" then
+        if it.kind == "portrait" and it.circle then
+            -- 圓形頭像：整塊套同一張圓形遮罩（Elements/Portrait.lua 用的那張），不畫方框
+            local disc = Rect(sch, sub, X, Y, w, h, 0.30, 0.30, 0.30)
+            local mask = sch:CreateMaskTexture()
+            mask:SetTexture(ns.Media.CIRCLE_MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+            mask:SetPoint("TOPLEFT", sch, "TOPLEFT", X, Y)
+            mask:SetSize(math.max(w, 0.01), math.max(h, 0.01))
+            disc:AddMaskTexture(mask)
+            -- 圓相：同畫面上的算法（2R ÷ inner 見方、中心對齊頭像中心），用掉邊框那一個子層
+            if it.ring then
+                local enso = ns.Media.INK_ENSO
+                local side = math.min(w, h) / enso.inner
+                CroppedTex(sch, "ARTWORK", sub + 2, enso.file, X + w / 2 - side / 2, Y - h / 2 + side / 2,
+                           side, side, it.ringFlip, schW, schH, RING_GRAY, RING_GRAY, RING_GRAY)
+            end
+        elseif it.kind == "portrait" then
             Rect(sch, sub, X + px, Y - px, iw, ih, 0.30, 0.30, 0.30)
         else
             -- 經典的三明治：血條沒有自己的底（頭像從缺血那段透出來）
@@ -134,11 +197,13 @@ local function DrawSkeleton(sch, sk, s, schW, schH)
             local frac = (it.kind == "hp") and 0.72 or 0.6
             Rect(sch, sub + 1, X + px, Y - px, iw * frac, ih, ar * k, ag * k, ab * k)
         end
-        -- 1px 黑邊畫成四條（不是整塊鋪黑再內縮：三明治的血條那樣會把底下的頭像整塊蓋黑）
-        Rect(sch, sub + 2, X, Y, w, px, 0, 0, 0)
-        Rect(sch, sub + 2, X, Y - h + px, w, px, 0, 0, 0)
-        Rect(sch, sub + 2, X, Y, px, h, 0, 0, 0)
-        Rect(sch, sub + 2, X + w - px, Y, px, h, 0, 0, 0)
+        -- 1px 黑邊畫成四條（不是整塊鋪黑再內縮：三明治的血條那樣會把底下的頭像整塊蓋黑）。圓形頭像不畫
+        if not (it.kind == "portrait" and it.circle) then
+            Rect(sch, sub + 2, X, Y, w, px, 0, 0, 0)
+            Rect(sch, sub + 2, X, Y - h + px, w, px, 0, 0, 0)
+            Rect(sch, sub + 2, X, Y, px, h, 0, 0, 0)
+            Rect(sch, sub + 2, X + w - px, Y, px, h, 0, 0, 0)
+        end
     end
 end
 

@@ -60,6 +60,11 @@ Styles.LIST = {
     { id = "token",     label = L["Portrait token"] },
     { id = "panel",     label = L["Panel"] },
     { id = "segmented", label = L["Segmented bar"] },
+    -- 水墨四款（框後面墊一張毛筆墨跡，Core/Ink.lua）；順序之後使用者自己排
+    { id = "splash",    label = L["Ink splash"] },
+    { id = "wash",      label = L["Ink wash"] },
+    { id = "zhu",       label = L["Vermilion ink"] },
+    { id = "stroke",    label = L["Single stroke"] },
 }
 local KNOWN = {}
 for _, def in ipairs(Styles.LIST) do KNOWN[def.id] = true end
@@ -67,6 +72,13 @@ for _, def in ipairs(Styles.LIST) do KNOWN[def.id] = true end
 -- 目標側：頭像卡的頭像放右邊（跟玩家框鏡像，兩個框面對面）。首領框也算（預設在畫面右邊）
 local TARGET_SIDE = { target = true, focus = true, boss = true }
 Styles.TARGET_SIDE = TARGET_SIDE
+
+-- 水墨四款（樣式 id 也是 frame.ink 的值，排法見下面「水墨」那一節）。
+-- 頭像在右的單位比目標側多一個寵物（理由見那一節）
+local INK_IDS = { "splash", "wash", "zhu", "stroke" }
+local INK_STYLE = {}
+for _, id in ipairs(INK_IDS) do INK_STYLE[id] = true end
+local INK_RIGHT = { target = true, focus = true, boss = true, pet = true }
 
 ------------------------------------------------------------
 -- 保留清單：套用（與試穿）時從玩家現有設定複製回來的欄位
@@ -114,6 +126,8 @@ local PRESERVE = {
     { "frame", "oocShowWhenHurt" }, { "frame", "oocShowWithTarget" },
     -- 框：滑鼠／選中／驅散高亮
     { "frame", "highlight" }, { "frame", "targetHighlight" }, { "frame", "dispelHighlight" },
+    -- 框：墨跡的不透明度與顏色（玩家選的色，換樣式不洗掉）。墨跡開不開（frame.ink）是長相、由樣式給，不在這裡
+    { "frame", "inkAlpha" }, { "frame", "inkColor" }, { "frame", "inkAccent" },
 
     -- 血條：上色
     { "elements", "hpbar", "colorMethod" }, { "elements", "hpbar", "bgColorMethod" },
@@ -162,6 +176,7 @@ Styles.PRESERVE = PRESERVE
 -- 樣式自己帶的 frame.anchor（[單位][樣式]）。沒列的＝用預設值那一份（Core/DB.lua 的 ANCHOR_PAIRS
 -- 從預設位置換算的），預設值也沒有的單位就是不錨定（走 frame.x/y）。Styles.Build 照這張表蓋上去。
 --
+-- 水墨四款另有調整（寵物框間距、「某某的目標」讓開圓相），見下面的 InkAnchor 與 OwnAnchor。
 -- 寵物框：三種樣式都明寫一份、而且都是 DB.PET_ANCHOR（右緣中點貼玩家框左緣中點、留 10）。
 --   頭像卡的寵物卡寬 160（經典 120），照經典的畫面座標擺會往右多長 20、蓋住玩家框左端的頭像（實際回報）
 --   ⇒ 右緣貼玩家框左緣，玩家框搬家也跟著走。點選中點對中點 ⇒ 框高不同（卡 36 對 44、精簡條）也垂直置中。
@@ -177,6 +192,11 @@ local STYLE_ANCHOR = {
         token = { on = true, to = "party", point = "TOP", relPoint = "BOTTOM", x = 0, y = -4 },
     },
 }
+-- 水墨四款的寵物框：頭像在右（理由見「水墨」那一節），一樣右緣中點貼玩家框左緣中點，間距拉到 20：
+--   玩家圓相往左凸出 9 ＋ 寵物圓相往右凸出 6 ＋ 留 5 ＝ 20（凸出量見 INK_OUT_BIG／INK_OUT_NARROW）
+for _, id in ipairs(INK_IDS) do
+    STYLE_ANCHOR.pet[id] = { on = true, to = "player", point = "RIGHT", relPoint = "LEFT", x = -20, y = 0 }
+end
 -- 預設值帶的那份（只讀、不要改它）；false＝這個單位預設不錨定。算一次就留著：預設值不會在執行期變
 local defaultAnchor = {}
 local function DefaultAnchor(unitKey)
@@ -188,10 +208,47 @@ local function DefaultAnchor(unitKey)
     end
     return a or nil
 end
+
+-- 水墨四款的「某某的目標」：從預設貼法（DefaultAnchor）出發，只有**宿主的頭像在右（INK_RIGHT）、
+-- 而且預設貼在宿主右側**（relPoint 含 RIGHT）的，x 再往外推 INK_ANCHOR_PUSH，讓開宿主往右凸出的圓相：
+--   目標的目標 → 目標右側 10 ⇒ 22；首領的目標 → 首領右側 2 ⇒ 14；專注的目標 → 專注右側 5 ⇒ 17
+--   寵物的目標預設貼在寵物**上方**（relPoint TOPLEFT）⇒ 不動。目標的目標的目標貼在目標的目標上方、
+--   隊伍的目標的宿主頭像在左 ⇒ 不在這張表裡，照預設。
+-- 12 ＝ 大框圓相凸出 9 ＋ 3。專注是窄框、只凸出 6，沿用同一個數（多留 3）。
+-- 跟預設值一樣算一次就留著（四款共用同一份）；false＝這個單位不調整
+local INK_ANCHOR_PUSH = 12
+local INK_ANCHOR_HOST = { targettarget = "target", focustarget = "focus", bosstarget = "boss", pettarget = "pet" }
+local inkAnchor = {}
+local function InkAnchor(unitKey)
+    local a = inkAnchor[unitKey]
+    if a == nil then
+        a = false
+        local host = INK_ANCHOR_HOST[unitKey]
+        local d = host and INK_RIGHT[host] and DefaultAnchor(unitKey)
+        if d and d.to == host then
+            local _, rel = DB.AnchorPoints(d)
+            if rel:find("RIGHT", 1, true) then
+                a = DeepCopy(d)
+                a.x = (tonumber(d.x) or 0) + INK_ANCHOR_PUSH
+            end
+        end
+        inkAnchor[unitKey] = a
+    end
+    return a or nil
+end
+
+-- 樣式自己帶的貼法：STYLE_ANCHOR 明寫的，或水墨四款調整過的；都沒有＝nil（跟著預設值）
+local function OwnAnchor(unitKey, styleId)
+    local byUnit = STYLE_ANCHOR[unitKey]
+    local own = byUnit and byUnit[styleId or "classic"]
+    if own then return own end
+    if INK_STYLE[styleId] then return InkAnchor(unitKey) end
+    return nil
+end
+-- 這個樣式實際用的貼法（**唯一來源**：Styles.Build 寫進去的、CopyPreserved 判斷「舊樣式帶的貼法」都問這支）。
 -- styleId 是 nil（從沒套過樣式）＝經典
 local function StyleAnchor(unitKey, styleId)
-    local byUnit = STYLE_ANCHOR[unitKey]
-    return byUnit and byUnit[styleId or "classic"] or DefaultAnchor(unitKey)
+    return OwnAnchor(unitKey, styleId) or DefaultAnchor(unitKey)
 end
 local function SameAnchor(a, b)
     if type(a) ~= "table" or type(b) ~= "table" then return false end
@@ -1867,6 +1924,142 @@ local TOKEN_PT_HOST = {
 }
 
 ------------------------------------------------------------
+-- 水墨（splash 潑墨／wash 水墨／zhu 朱墨／stroke 一筆）
+--
+-- 參考 GW2UI 的「框後面墊一大團墨」：框後面一張毛筆墨跡（frame.ink ＝ 樣式 id，Core/Ink.lua 照條與頭像的
+-- 位置算矩形），頭像是圓形 2D 圖＋一圈圓相（Elements/Portrait.lua）。四款的條排法一模一樣，差別只有墨跡。
+-- 頭像側：玩家／隊伍在左；目標／專注／首領／寵物在右（INK_RIGHT）。寵物也放右邊：寵物框貼在玩家框左邊，
+-- 頭像在右、筆尾往左拖，才不會整條拖進玩家框。墨跡與圓相照頭像側翻轉（ringFlip）。
+-- 圓相凸出頭像 R × (outer ÷ inner − 1) ＝ R × (0.9701 ÷ 0.7 − 1) ≈ 0.386R（Core/Media.lua 的 M.INK_ENSO），
+-- 條那一欄讓開它再留 3（隊伍留 2）：
+--   大框 220 × 46（玩家／目標／首領）：頭像 46（R 23，凸出 8.9 ≈ 9）、條欄 162 ＝ 220 − 46 − 9 − 3
+--     名字行 14（-7..-21）、血條 12（-22..-34）、能量條 5（-33..-38，共用 1px）
+--     31 ＝ 14 ＋ 1 ＋ 12 ＋ 5 − 1，上下置中 (46 − 31) / 2 ＝ 7.5 取 7
+--   窄框 150 × 32（專注／寵物）：頭像 32（R 16，凸出 6.2 ≈ 6）、條欄 109 ＝ 150 − 32 − 6 − 3
+--     名字行 12（-4..-16）、血條 9（-17..-26）、能量條 3（-25..-28）；24 ＝ 12 ＋ 1 ＋ 9 ＋ 3 − 1，(32 − 24) / 2 ＝ 4
+--   隊伍 160 × 30：頭像 30（R 15，凸出 5.8 ≈ 6）在左、條欄 122 從 38 起（30 ＋ 6 ＋ 2）
+--     名字行 12（-2..-14）、血條 10（-15..-25）、能量條 4（-24..-28）；26 ＝ 12 ＋ 1 ＋ 10 ＋ 4 − 1，(30 − 26) / 2 ＝ 2
+-- 名字靠頭像那一側；百分比在名字那一行的遠側（掛在血條文字上，y 為正）；大框的目前血量壓在條裡、靠頭像那一側。
+-- 墨跡與圓形頭像都不進視覺框體（Core/UnitFrame.lua 的 BodyBounds）：光暈、滑鼠框與選取框只框條。
+-- 圓相凸出框頂與框底 ⇒ 框上方的減益列往上讓（大框 y = 10、隊伍 7、首領見 InkBossFix），
+-- 目標框底下的增益列往下讓。
+------------------------------------------------------------
+local INK_OUT_BIG    = 9      -- 23 × 0.386 ＝ 8.87
+local INK_OUT_NARROW = 6      -- 16 × 0.386 ＝ 6.17
+local INK_OUT_PARTY  = 6      -- 15 × 0.386 ＝ 5.79
+
+-- 頭像 x、條欄 x、條欄寬。gap ＝ 頭像與條欄之間（圓相凸出 ＋ 留白）
+local function InkColumns(W, PH, gap, right)
+    local bw = W - PH - gap
+    if right then return W - PH, 0, bw end
+    return 0, PH + gap, bw
+end
+
+-- 圓形 2D 頭像＋圓相（深色底一樣套圓形遮罩，沒抓到圖時是一顆深色的圓）。不畫方框
+local function InkPortrait(els, x, size, right)
+    if els.portrait then
+        Put(els.portrait, { enabled = true, x = x, y = 0, w = size, h = size, mode = "2d",
+                            shape = "circle", ring = "enso", ringFlip = right, border = false,
+                            bg = { r = PORTRAIT_BG.r, g = PORTRAIT_BG.g, b = PORTRAIT_BG.b, a = 1 }, level = 3 })
+    end
+end
+
+local function InkBig(u, unitKey, id)
+    local els = u.elements
+    local narrow = NARROW[unitKey] == true
+    local right = INK_RIGHT[unitKey] == true
+    local W, H = narrow and 150 or 220, narrow and 32 or 46
+    -- 大框：玩家 0,58,162／目標與首領 174,0,162；窄框（專注與寵物，頭像在右）118,0,109
+    local px, bx, bw = InkColumns(W, H, (narrow and INK_OUT_NARROW or INK_OUT_BIG) + 3, right)
+    local ny, T = narrow and -4 or -7, narrow and 12 or 14     -- 名字那一行的 y 與高
+    local HP, MP = narrow and 9 or 12, narrow and 3 or 5
+    local hy = ny - T - 1                                      -- 血條頂：名字行底再空 1（-22／-17）
+    Put(u.frame, { w = W, h = H, ink = id })
+    InkPortrait(els, px, H, right)
+    local far  = right and "LEFT" or "RIGHT"                   -- 遠離頭像那一側
+    local near = right and "RIGHT" or "LEFT"
+    -- 百分比：名字那一行的遠側（相對血條 TOPLEFT 往上 T ＋ 1 ⇒ 15／13），離條邊 1
+    local hpTexts = {
+        TextDef{ pattern = "[perchp]%", x = right and 1 or -1, y = T + 1, w = bw, h = T, size = narrow and 10 or 12,
+                 justifyH = far, justifyV = "MIDDLE" },
+    }
+    if not narrow then
+        -- 目前血量壓在條裡、靠頭像那一側（離條邊 3）。窄框的條只有 9 高，不放
+        tinsert(hpTexts, 1, TextDef{ pattern = "[curhp]", x = right and -3 or 3, y = 0, w = bw, h = HP, size = 10,
+                                     justifyH = near, justifyV = "MIDDLE", color = GRAY_TEXT })
+    end
+    Put(els.hpbar, { x = bx, y = hy, w = bw, h = HP, barAlpha = 1, texts = hpTexts })
+    -- 能量條疊在血條最下面那 1px 上（-33／-25）；層級墊到 2（墨跡在 0，見 Core/Ink.lua）
+    Put(els.mpbar, { x = bx, y = hy - HP + 1, w = bw, h = MP, texts = {}, level = 2 })
+    -- 名字靠頭像那一側、離條邊 1；寬讓出遠側的「100%」（12 號約 38 ＋ 留 6 ＝ 44；窄框 10 號約 30 ＋ 4 ＝ 34）
+    --   大框：玩家 58 ＋ 1 ＝ 59 起；目標右緣 162 − 1 ＝ 161 ⇒ x ＝ 161 − 118 ＝ 43
+    --   窄框（頭像在右）：右緣 109 − 1 ＝ 108 ⇒ x ＝ 108 − 75 ＝ 33
+    local nameW = bw - (narrow and 34 or 44)                   -- 118／75
+    els.texts = {
+        TextDef{ pattern = NameOf(unitKey), x = right and (bx + bw - 1 - nameW) or (bx + 1), y = ny, w = nameW, h = T,
+                 size = narrow and 10 or 12, justifyH = near, justifyV = "MIDDLE" },
+        StatusText(unitKey, bx, hy, bw, HP, narrow and 10 or 11),
+    }
+    -- 施法條蓋住名字行＋兩條（不蓋頭像）：高 T ＋ 1 ＋ HP ＋ MP − 1（31／24）。專注走 FocusCastbar（浮在框上方）。
+    -- 觀察按鈕（目標）浮在右邊頭像的右上角，同頭像卡：x ＝ 220 − 25 ＋ 5 ⇒ 凸出框外 5
+    BigTail(u, unitKey, W, H, { cx = bx, cw = bw, cy = ny, ch = T + HP + MP,
+                                inspectX = W - INSPECT_SIZE + 5, inspectY = 5 })
+    if unitKey == "pet" then
+        -- 快樂度表情（永恆版）：BigTail 放在框左邊外側，那裡是寵物框往左拖出去的筆尾 ⇒
+        -- 改放頭像左下角內側，15×15：x ＝ 118 ＋ 1、y ＝ -(32 − 15 − 1) ＝ -16
+        Icon(els, "happiness", px + 1, -(H - 15 - 1), 15)
+    end
+    -- 圓相凸出框頂 9：框上方的減益列（玩家／目標）往上讓到 9 ＋ 1 ＝ 10。
+    -- 專注的兩排本來就在框下方；首領在 Styles.Build 的 BossFix 之後另外讓（InkBossFix）。
+    -- 寵物不動：減益（y ＝ 1、寬 6 × 19 ＋ 5 ＝ 119）到 x 119 為止，圓相（中心 134、外緣半徑 22.2）
+    -- 在那裡只高出框頂 0.3；再往上讓會壓到貼在寵物框上方 22 的寵物的目標
+    if unitKey == "player" or unitKey == "target" then
+        Aura(els, "debuffs", { y = INK_OUT_BIG + 1 })
+    end
+    -- 目標框底下的增益列（BigTail 放在框底往下 4、寬 199 ⇒ 伸到右邊頭像底下）同理往下讓開圓相：
+    -- -(46 ＋ 9 ＋ 1) ＝ -56。玩家的增益在框下那疊之下（-73），碰不到
+    if unitKey == "target" then
+        Aura(els, "buffs", { y = -(H + INK_OUT_BIG + 1) })
+    end
+end
+
+local function InkParty(u, id)
+    local els = u.elements
+    local W, H = P_W, 30
+    local px, bx, bw = InkColumns(W, H, INK_OUT_PARTY + 2, false)   -- 0, 38, 122
+    local ny, T, HP, MP = -2, 12, 10, 4
+    local hy = ny - T - 1                                          -- -15
+    Put(u.frame, { w = W, h = H, ink = id })
+    InkPortrait(els, px, H, false)
+    Put(els.hpbar, { x = bx, y = hy, w = bw, h = HP, barAlpha = 1,
+                     texts = {
+                         -- 百分比：名字那一行的右端（相對血條往上 13）
+                         TextDef{ pattern = "[perchp]%", x = -1, y = T + 1, w = bw, h = T, size = 10,
+                                  justifyH = "RIGHT", justifyV = "MIDDLE" },
+                     } })
+    Put(els.mpbar, { x = bx, y = hy - HP + 1, w = bw, h = MP, texts = {}, level = 2 })   -- -24
+    -- 職責 12 見方在名字那一行最左 (38, -2)；名字 38 ＋ 14 ＝ 52 起、寬 122 − 14 − 34 ＝ 74 ⇒ 到 126，
+    -- 百分比（10 號「100%」約 30 寬）從 159 往左到 129
+    els.texts = {
+        TextDef{ pattern = "[name]", x = bx + 14, y = ny, w = bw - 14 - 34, h = T, size = 11, justifyV = "MIDDLE" },
+        StatusText("party", bx, hy, bw, HP, 10),
+    }
+    Icon(els, "role", bx, ny, 12)
+    -- 隊長與團標收進頭像的兩個角（同頭像卡）；施法條蓋住名字行＋兩條（高 12 ＋ 10 ＋ 4 ＝ 26）
+    PartyTail(u, H, { cx = bx, cw = bw, cy = ny, ch = T + HP + MP, inPortrait = H })
+    -- 圓相凸出框頂 6：減益列往上讓到 6 ＋ 1 ＝ 7，格距跟著多 3（PartyTail 的減益在 4）
+    Aura(els, "debuffs", { y = INK_OUT_PARTY + 1 })
+    u.frame.spacing = u.frame.spacing + (INK_OUT_PARTY + 1 - 4)
+end
+
+-- 首領：BossFix 把減益放在框上方 y ＝ 4、格距照那個位置算。圓相凸出框頂 9 ⇒ 減益搬到 10、
+-- 格距多 10 − 4 ＝ 6（下一格的減益列跟著往上 6）。施法條在框下方、只到條欄右緣 162，碰不到右端的圓相（165 起）
+local function InkBossFix(u)
+    Aura(u.elements, "debuffs", { y = INK_OUT_BIG + 1 })
+    u.frame.spacing = u.frame.spacing + (INK_OUT_BIG + 1 - 4)
+end
+
+------------------------------------------------------------
 -- 「某某的目標」的小號版本（目標的目標／目標的目標的目標／專注的目標／寵物的目標／隊伍的目標／首領的目標）
 --
 -- 這些框沒有頭像與施法條，寬度維持各自經典的寬（120／120／70／120／90／120）——它們是貼在主框
@@ -1899,6 +2092,8 @@ local function MiniBuild(u, unitKey, host)
     end
     local BW = W - 2 * inset
     u.frame.panel = host.frame.panel and true or false
+    -- 主框是水墨 ⇒ 這裡也墊同一款墨跡。這些框沒有頭像：Core/Ink.lua 走「貼圖左緣對齊條」那條路
+    u.frame.ink = host.frame.ink or "none"
     -- 主框的名字有底板（頁籤）⇒ 名字照樣裝底板，貼著血條頂（跟條共用 1px）
     local box, boxAccent
     for _, t in ipairs(host.elements.texts or {}) do
@@ -2082,8 +2277,15 @@ local BUILDERS = {
         else SlimBig(u, unitKey) end
     end,
 }
+-- 水墨四款：同一套排法，frame.ink 帶樣式 id（首領另有 InkBossFix，見 Styles.Build）
+for _, id in ipairs(INK_IDS) do
+    BUILDERS[id] = function(u, unitKey)
+        if unitKey == "party" then InkParty(u, id) else InkBig(u, unitKey, id) end
+    end
+end
 -- 專注目標的經典版面沒有頭像元件；這幾個樣式要一個
 local FOCUS_NEEDS_PORTRAIT = { card = true, banner = true, badge = true, token = true, plaque = true }
+for _, id in ipairs(INK_IDS) do FOCUS_NEEDS_PORTRAIT[id] = true end
 
 -- 一張完整的單位設定表（跟 BuildDefaults().units[unitKey] 同形狀、全新的表）。
 -- 不含玩家的保留欄位；要套保留清單用 Styles.Compose。
@@ -2113,11 +2315,15 @@ function Styles.Build(unitKey, styleId)
         local fn = BUILDERS[styleId]
         if fn then
             fn(u, unitKey)
-            if unitKey == "boss" then BossFix(u) end
+            if unitKey == "boss" then
+                BossFix(u)
+                -- 水墨：BossFix 排完之後再讓開圓相（減益列與格距）
+                if INK_STYLE[styleId] then InkBossFix(u) end
+            end
         end
     end
-    -- 樣式自己帶的貼法（寵物框貼玩家框左側，理由與數字見 STYLE_ANCHOR）
-    local own = STYLE_ANCHOR[unitKey] and STYLE_ANCHOR[unitKey][styleId]
+    -- 樣式自己帶的貼法（寵物框貼玩家框左側、水墨讓開圓相，理由與數字見 STYLE_ANCHOR／InkAnchor）
+    local own = OwnAnchor(unitKey, styleId)
     if own then u.frame.anchor = DeepCopy(own) end
     -- 樣式自己帶的欄位（見 STYLE_FORCE）
     for _, f in ipairs(StyleForce(unitKey, styleId) or {}) do PathSet(u, f, f.v) end
