@@ -839,9 +839,10 @@ end
 --     使用者 2026-12-01 指定掛牌與橫幅要框進來）。頭像卡／徽章／對戰的頭像在條旁邊隔 2，是另一塊；
 --     沒外框的是浮在框上的模型（經典首領框的頭像整個在框上方 50），都不收。
 --     掛牌／橫幅的施法條剛好蓋住頭像＋條，收進來之後它在框體內，唱法時細線不會被吃掉。
---   * 文字只收**有底板（entry.box）、高度落在條的範圍內、而且貼著條**的（名冊：名字塊排在條旁邊、
---     跟條等高；使用者 2026-12-01 指定）。從條上方凸出去的名牌（掛牌、名牌標籤）是掛在框上的牌子，
---     收進來整個框會被撐高一截，不收。
+--   * 文字只收**有底板（entry.box）、跟條等高、而且排在條旁邊**的（名冊的名字塊；使用者 2026-12-01 指定）。
+--     「旁邊」＝跟條（＋頭像）左右重疊不超過 2。疊在條上、只凸出一點點的小牌不收（掛牌的「%」牌：
+--     收了整個框往外撐 4，那一側的光暈跟條之間空一條，實機回報）；從條上方凸出去的名牌（掛牌、
+--     名牌標籤）也不收，收了整個框會被撐高一截。
 --   * 文字的 FontString 矩形跟字面對不起來（首領名字 18pt 塞在 14 高的框裡），
 --     拿它當邊界一樣會從字上劃過。
 --   * 光環、團標、召喚物本來就**故意**突出框體。
@@ -901,7 +902,7 @@ local function BodyBounds(uf)
             if y2 < b then b = y2 end
         end
     end
-    -- 有底板、跟條等高而且貼著條的文字塊（理由見上面）。比的是條（＋頭像）的範圍，不是一路擴大後的
+    -- 有底板、跟條等高而且排在條旁邊的文字塊（理由見上面）。比的是條（＋頭像）的範圍，不是一路擴大後的
     local els = uf.db.elements
     if type(els) == "table" and ns.TEXT_LISTS and ns.TextListDB then
         local bl, bt, br, bb = l, t, r, b
@@ -915,7 +916,9 @@ local function BodyBounds(uf)
                     if type(tx) == "table" and tx.box and tx.enabled ~= false then
                         local x1, y1 = ox + (tx.x or 0), oy + (tx.y or 0)
                         local x2, y2 = x1 + (tx.w or 0), y1 - (tx.h or 0)
-                        if y1 <= bt and y2 >= bb and x1 <= br and bl <= x2 then
+                        local fullHeight = math.abs(y1 - bt) <= 1 and math.abs(y2 - bb) <= 1
+                        local overlap = math.min(x2, br) - math.max(x1, bl)     -- 負的＝中間有縫
+                        if fullHeight and overlap >= 0 and overlap <= 2 then
                             if x1 < l then l = x1 end
                             if x2 > r then r = x2 end
                         end
