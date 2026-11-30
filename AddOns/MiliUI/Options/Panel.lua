@@ -627,7 +627,9 @@ local function CreatePanel()
 
     local aboutFooter = aboutContent:CreateFontString(nil, "OVERLAY")
     aboutFooter:SetFontObject(W.fontSmall)
-    aboutFooter:SetPoint("TOPLEFT", urlBox, "BOTTOMLEFT", 0, -24)
+    -- 錨在全選鈕底下，不是複製框底下：按鈕是共用層另外掛在框下方的（不在框的範圍裡），
+    -- 錨在框上頁尾會跟按鈕疊在一起。底下 RefreshAbout 的高度用 totalHeight，本來就含按鈕。
+    aboutFooter:SetPoint("TOPLEFT", urlBox.button or urlBox, "BOTTOMLEFT", 0, -24)
     aboutFooter:SetText("|cff999999若有任何問題歡迎在米利UI套組頁面下方留言討論|r")
 
     -- 「套組設定」小節：表單引擎排在自己的框裡，框錨在頁尾下方（引擎吃絕對座標，
