@@ -39,4 +39,4 @@ metadata:
 
 **文字一律單行、名字自動縮字**（2026-11-30，使用者回報頭像卡目標名字折成兩行；未實機）：`Elements/Texts.lua` 的文字框以前 `SetNonSpaceWrap(true)`、框夠高就折行，改成 `SetWordWrap(false)`（放不下引擎截斷加…）。含 `[name]`／`[firstname]`／`[fullname]`／`[surname]` 的條目先縮字級（最多到 70%、不低於 8）再截斷；量寬用獨立量尺（畫面上那顆寫過秘密字串後量寬永遠是秘密），**秘密名字不縮、直接截斷**。使用者的要求：MUF 盡量全部顯示、真的不行才 …；Tooltip 一律全部顯示（面板本來就照名字量寬、超過 MAX_W 才折行不截斷（MAX_W 同日使用者指定 440→480），只有身分受限單位的秘密名字是單行截斷）。
 
-**寵物框也能貼在玩家框上**（2026-11-30，DB v28，使用者問「寵物錨定怎麼沒有選項」；未實機）：`ANCHOR_PAIRS` 加 `pet → player`，預設換算結果是 LEFT、x −10、y 0。v23 與 v28 共用 `MigrateAnchors(profile, hostOf)`。鏈變成 寵物的目標 → 寵物 → 玩家。
+**寵物框也能貼在玩家框上**（2026-11-30，DB v29——v28 被同一天另一個 session 的「寵物增益列間距」用掉；那個 session 同時做了頭像卡自帶的 `STYLE_ANCHOR`，我這邊改成「樣式沒列的就用預設值那份錨定」，沒動過的預設貼法換樣式時跟著樣式走；使用者問「寵物錨定怎麼沒有選項」；未實機）：`ANCHOR_PAIRS` 加 `pet → player`，預設換算結果是 LEFT、x −10、y 0。v23 與 v28 共用 `MigrateAnchors(profile, hostOf)`。鏈變成 寵物的目標 → 寵物 → 玩家。

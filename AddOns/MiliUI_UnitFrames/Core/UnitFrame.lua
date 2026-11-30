@@ -399,7 +399,8 @@ end
 -- 錨定在別的單位框上（frame.anchor）
 --
 -- frame.anchor = { on, to = 另一個單位的 DB key, side = "RIGHT"｜"LEFT"｜"TOP"｜"BOTTOM", x, y }
---   * 只有預設值帶這張表的單位才有這個功能（目前：隊伍的目標 → 隊伍）。**永遠是表**，
+--   * 存檔裡有這張表的單位才有這個功能：預設值帶的（「某某的目標」→ 主框），以及樣式帶的
+--     （頭像卡的寵物框 → 玩家框左側，見 Core/Styles.lua 的 STYLE_ANCHOR）。**永遠是表**，
 --     「不錨定」是 on = false —— 寫成 anchor = false 的話下次登入 MergeDefaults 會把整張表補回來。
 --   * 多格對多格是「第 n 格貼第 n 格」（stackIndex 對 ns.KEY_TOKENS 的第 n 個），所以宿主的
 --     格距、方向、樣式怎麼改，這一排都自己跟著走，不必再算一次 growth／spacing。

@@ -494,7 +494,7 @@ function Preview.Rebuild(unitKey)
     -- 試穿中：保留欄位（位置、縮放、顯示條件、顏色…）每次重建前從存檔重抄一次，
     -- 試穿期間拖曳孿生或改顏色寫的是存檔，孿生要跟著反映（見檔頭「試穿」那節）
     if overrides[unitKey] and ns.Styles then
-        ns.Styles.CopyPreserved(overrides[unitKey], ns.GetUnitDB(unitKey))
+        ns.Styles.CopyPreserved(overrides[unitKey], ns.GetUnitDB(unitKey), unitKey, overrideTags[unitKey])
     end
     for _, uf in ipairs(list) do
         uf.db = TwinDB(unitKey)

@@ -95,7 +95,7 @@ local DB, Lay, Vis = ns.DB, ns.Layout, ns.Visibility
 ------------------------------------------------------------
 local d = DB.BuildDefaults().profile
 local fc = d.focuscast
-check("預設：有這張表、關著（2026-10-16 改口）", type(fc) == "table" and fc.enabled == false)
+check("預設：有這張表、開著（2026-11-30 改回預設開，不遷移）", type(fc) == "table" and fc.enabled == true)
 check("預設：錨在施法條上方（這條的下緣貼施法條的上緣）", type(fc.anchor) == "table" and fc.anchor.to == "castbar"
     and fc.anchor.point == "BOTTOM" and fc.anchor.relPoint == "TOP")
 check("預設：寬 0（跟核心技能第一列）、高 20、套組材質 MiliUI Satin", fc.width == 0 and fc.height == 20 and fc.texture == "MiliUI Satin")
@@ -118,11 +118,11 @@ eq("DefaultFor 高度", DB.DefaultFor("bar", "focuscast", "height"), 20)
 eq("DefaultFor 錨定目標", DB.DefaultFor("bar", "focuscast", "anchor").to, "castbar")
 check("DefaultFor 位置是複本", DB.DefaultFor("bar", "focuscast", "pos") ~= p.focuscast.pos)
 
--- 舊存檔（沒有這張表）：合併預設值補上（開著）；其他面板的值不動
+-- 舊存檔（沒有這張表）：合併預設值補上（開著，2026-11-30 起預設開）；其他面板的值不動
 do
     local old = { theme = { font = "x" }, castbar = { enabled = false, height = 33 }, resources = { width = 123 }, bars = {} }
     DB.MergeDefaults(old, DB.BuildDefaults().profile)
-    check("舊存檔：補上 focuscast（關著、錨施法條）", type(old.focuscast) == "table" and old.focuscast.enabled == false
+    check("舊存檔：補上 focuscast（開著、錨施法條）", type(old.focuscast) == "table" and old.focuscast.enabled == true
         and old.focuscast.anchor.to == "castbar")
     check("舊存檔：施法條的值不動", old.castbar.enabled == false and old.castbar.height == 33)
 end
@@ -147,7 +147,7 @@ eq("施法中 → 1", Vis.EvaluatePanel("focuscast", { hideWhenNotCasting = true
 eq("不隱藏 → 1", Vis.EvaluatePanel("focuscast", { hideWhenNotCasting = false }, s, 1, false), 1)
 eq("hideWhenNotCasting 沒存 ＝ 預設隱藏", Vis.EvaluatePanel("focuscast", {}, s, 1, false), 0)
 eq("核心技能的淡出不帶過來", Vis.EvaluatePanel("focuscast", { hideWhenNotCasting = false }, s, 0.3, false), 1)
--- PanelAlpha：問的是 ns.FocusCastbar.IsActive，不是玩家施法條（預設關，這一段先打開）
+-- PanelAlpha：問的是 ns.FocusCastbar.IsActive，不是玩家施法條（明寫打開，不靠預設值）
 p.focuscast.enabled = true
 ns.EditMode = { active = false }
 ns.Castbar = { IsActive = function() return true end }
