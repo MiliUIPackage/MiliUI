@@ -1,0 +1,109 @@
+"""MiliUI_UnitFrames 形狀樣式的遮罩與小圖（Media/shape-*.png）。全部是幾何、沒有亂數，跑幾次都一樣。
+
+    python3 .claude/skills/miliui-uf-shape-textures/scripts/shapes.py
+    python3 .claude/skills/wow-png-shrink/scripts/shrink_png.py AddOns/MiliUI_UnitFrames/Media/shape-*.png --apply
+
+端蓋遮罩（slant-end／pill-end）的用法：掛在條（或頭像、文字底板）的**一端**，大小＝端蓋的寬 × 條高，
+SetTexture(檔, "CLAMPTOWHITE", "CLAMPTOWHITE") ⇒ 遮罩範圍外一律保留。兩端各掛一張（另一端用 SetTexCoord 翻），
+兩張遮罩取交集就是整條的形狀 —— 條多長斜角／圓頭都不會被拉變形（一整張遮罩拉伸的話會）。
+"""
+import os
+
+import numpy as np
+from PIL import Image
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.abspath(os.path.join(HERE, "..", "..", "..", "..", "AddOns", "MiliUI_UnitFrames", "Media"))
+SS = 8      # 超取樣倍率（邊緣抗鋸齒）
+
+
+def save_alpha(a, name, size):
+    """a：0..1 的覆蓋率（超取樣尺寸）→ 縮到 size、白色剪影＋alpha"""
+    im = Image.fromarray((np.clip(a, 0, 1) * 255).astype(np.uint8), "L").resize(size, Image.BOX)
+    out = Image.new("RGBA", size, (255, 255, 255, 0))
+    out.putalpha(im)
+    out.save(os.path.join(OUT, name))
+    print(name, size)
+
+
+def slant_end():
+    """「/」平行四邊形的**左端**：左上那個三角形透明。寬＝k·h（斜邊在端蓋裡從左下走到右上）。
+    右端＝SetTexCoord(1, 0, 1, 0)（轉 180°）；鏡像的「\\」：左端 (0, 1, 1, 0)、右端 (1, 0, 0, 1)"""
+    W, H = 64, 128
+    y, x = (np.mgrid[0:H * SS, 0:W * SS] + 0.5) / SS
+    keep = x / W >= 1 - y / H            # 斜邊右下方保留
+    save_alpha(keep.astype(np.float32), "shape-slant-end.png", (W, H))
+
+
+def pill_end():
+    """膠囊的**左端**：半圓。寬＝h/2（半徑），圓心在端蓋右緣中點。右端＝SetTexCoord(1, 0, 0, 1)"""
+    W, H = 64, 128
+    y, x = (np.mgrid[0:H * SS, 0:W * SS] + 0.5) / SS
+    keep = (x - W) ** 2 + (y - H / 2) ** 2 <= (H / 2) ** 2
+    keep |= x >= W
+    save_alpha(keep.astype(np.float32), "shape-pill-end.png", (W, H))
+
+
+def segmask(den):
+    """分格的 REPEAT 遮罩（同 MiliUI_CooldownManager 的 segmask）：左邊不透明、右端 1/den 透明。
+    遮罩寬＝一格的節距（格寬＋格距），SetTexture(檔, "REPEAT", "CLAMPTOWHITE") 往右重複 ⇒ 每個節距挖掉同一截"""
+    W, H = 256, 8
+    a = np.ones((H, W), np.float32)
+    a[:, int(round(W * (1 - 1 / den))):] = 0
+    im = Image.fromarray((a * 255).astype(np.uint8), "L")
+    out = Image.new("RGBA", (W, H), (255, 255, 255, 0))
+    out.putalpha(im)
+    out.save(os.path.join(OUT, f"shape-segmask-{den}.png"))
+    print(f"shape-segmask-{den}.png", (W, H))
+
+
+HEART = [".XX.XX.",
+         "XXXXXXX",
+         "XXXXXXX",
+         ".XXXXX.",
+         "..XXX..",
+         "...X..."]
+
+
+def heart():
+    """像素愛心（白色剪影，遊戲裡上色）。每格放大 8 倍、最近點縮放：雙線性取樣下邊緣只糊半格"""
+    n = 8
+    a = np.zeros((len(HEART) * n, len(HEART[0]) * n), np.float32)
+    for j, row in enumerate(HEART):
+        for i, ch in enumerate(row):
+            if ch == "X":
+                a[j * n:(j + 1) * n, i * n:(i + 1) * n] = 1
+    pad = np.zeros((a.shape[0] + 2 * n, a.shape[1] + 2 * n), np.float32)   # 四周留一格透明（邊緣取樣不拉線）
+    pad[n:-n, n:-n] = a
+    im = Image.fromarray((pad * 255).astype(np.uint8), "L")
+    out = Image.new("RGBA", im.size, (255, 255, 255, 0))
+    out.putalpha(im)
+    out.save(os.path.join(OUT, "shape-heart.png"))
+    print("shape-heart.png", im.size)
+
+
+def soft_shadow():
+    """柔和陰影（膠囊條、圓頭像底下）：黑色、模糊的**正圓**。圖的四邊各留 PAD 給模糊。
+    遊戲裡三段拼：左半（tc 0..0.5）、中段（tc 0.5 那一欄拉伸）、右半（0.5..1），每段高＝元件高 × (1 ＋ 2·PAD)，
+    左右兩段寬各＝那個高的一半 ⇒ 條多長圓頭都不變形；圓頭像就只用左右兩半（中段寬 0）。
+    PAD 要跟 Core/Shapes.lua 的 SHADOW_PAD 同一個數"""
+    from PIL import ImageDraw, ImageFilter
+    W, H, PAD = 128, 128, 0.5
+    big = Image.new("L", (W * 4, H * 4), 0)
+    ih = H * 4 / (1 + 2 * PAD)
+    pad = ih * PAD
+    ImageDraw.Draw(big).rounded_rectangle([pad, pad, W * 4 - pad, H * 4 - pad], radius=ih / 2, fill=255)
+    big = big.filter(ImageFilter.GaussianBlur(ih * 0.28))
+    im = big.resize((W, H), Image.LANCZOS)
+    out = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    out.putalpha(im)
+    out.save(os.path.join(OUT, "shape-shadow-soft.png"))
+    print("shape-shadow-soft.png", (W, H), "PAD", PAD)
+
+
+if __name__ == "__main__":
+    slant_end()
+    pill_end()
+    segmask(8)
+    heart()
+    soft_shadow()

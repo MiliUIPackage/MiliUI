@@ -580,6 +580,12 @@ local function TextCountOf(unitKey, listName)
     return arr and #arr or 0
 end
 
+-- 文字底板的樣式（Elements/Texts.lua）：一般（半透明黑底＋1px 邊）／斜切（斜切樣式的名牌）
+local BOX_STYLE_ITEMS = {
+    { text = L["Plain"],   value = "plain" },
+    { text = L["Slanted"], value = "slant" },
+}
+
 local function TextListSpecs(list, unitKey, listName)
     local sub, sub2 = listName, nil
     if listName ~= "texts" then sub2 = "texts" end
@@ -597,6 +603,20 @@ local function TextListSpecs(list, unitKey, listName)
         tinsert(list, { type = "color", sub = sub, sub2 = sub2, index = i, key = "color", label = L["Color"] })
         tinsert(list, { type = "toggle", sub = sub, sub2 = sub2, index = i, key = "box", label = L["Backing box"] })
         tinsert(list, { type = "toggle", sub = sub, sub2 = sub2, index = i, key = "boxAccent", label = L["Class-colored box border"] })
+        -- 底板樣式（Elements/Texts.lua 的 boxStyle）：沒勾底板時沒有作用。表單的 requires 只支援勾選
+        -- （共用層 Libs/MiliUIWidgets/Controls.lua），下拉閘不了 ⇒ 緊接在底板兩個勾選後面，讀得出是它們的一部分。
+        -- 舊條目沒有這個鍵（nil ＝ 一般），下拉要顯示「一般」⇒ 自己帶 get／set
+        tinsert(list, { type = "dropdown", label = L["Box style"], items = BOX_STYLE_ITEMS,
+                        get = function()
+                            local arr = TextArray(unitKey, listName)
+                            local e = arr and arr[i]
+                            return (type(e) == "table" and e.boxStyle) or "plain"
+                        end,
+                        set = function(v)
+                            local arr = TextArray(unitKey, listName)
+                            local e = arr and arr[i]
+                            if type(e) == "table" then e.boxStyle = v end
+                        end })
         tinsert(list, { type = "button", label = "", text = L["Delete"], color = "red",
                         confirm = L["Delete text %d?"]:format(i),
                         onClick = function()
@@ -825,6 +845,17 @@ ns.RegisterCallback("SettingsApplied", "unitTabSwatches", function()
     end
 end)
 
+-- 條的形狀、陰影（Core/Shapes.lua）；頭像的陰影共用同一份
+local BAR_SHAPE_ITEMS = {
+    { text = L["Rectangle"], value = "rect" },
+    { text = L["Slanted"],   value = "slant" },
+    { text = L["Capsule"],   value = "pill" },
+}
+local SHADOW_ITEMS = {
+    { text = L["None"], value = "none" },
+    { text = L["Soft"], value = "soft" },
+}
+
 local function BarSpecs(name, isHP, unitKey)
     local list = {
         { type = "toggle", sub = name, key = "enabled", label = L["Show"] },
@@ -848,6 +879,11 @@ local function BarSpecs(name, isHP, unitKey)
         { type = "slider", sub = name, key = "level", label = L["Foreground layer"], min = 0, max = 15, step = 1 },
         { type = "slider", sub = name, key = "bgLevel", label = L["Background layer"], min = 0, max = 15, step = 1 },
         { type = "text", label = L["With the background below the portrait layer and the foreground above it, the 3D portrait sits inside the health bar and the model shows through the missing-health area."] },
+        -- 形狀與陰影（Core/Shapes.lua）：斜切／膠囊的條兩端掛端蓋、邊框改畫襯底；陰影任何形狀都可以開。
+        -- 斜切的鏡像（shapeFlip，「\」）由樣式給、不開放：在這裡自己選斜切的是「/」
+        { type = "header", label = L["Style"] },
+        { type = "dropdown", sub = name, key = "shape", label = L["Shape"], items = BAR_SHAPE_ITEMS },
+        { type = "dropdown", sub = name, key = "shadow", label = L["Shadow"], items = SHADOW_ITEMS },
         { type = "header", label = L["Border"] },
         { type = "toggle", sub = name, key = "border", label = L["Show border"] },
     }
@@ -931,9 +967,13 @@ local function PortraitSpecs()
         { type = "header", label = L["Style"] },
         -- 形狀與外框（Elements/Portrait.lua）：水墨樣式是圓形＋圓相。圓形一律畫 2D，所以放在「方式」前面
         { type = "dropdown", sub = "portrait", key = "shape", label = L["Shape"],
-          items = { { text = L["Square"], value = "square" }, { text = L["Circle"], value = "circle" } } },
+          items = { { text = L["Square"], value = "square" }, { text = L["Circle"], value = "circle" },
+                    { text = L["Slanted"], value = "slant" } } },
+        -- 白圈（膠囊樣式）只對圓形頭像有作用
         { type = "dropdown", sub = "portrait", key = "ring", label = L["Ring"],
-          items = { { text = L["None"], value = "none" }, { text = L["Ensō ring"], value = "enso" } } },
+          items = { { text = L["None"], value = "none" }, { text = L["Ensō ring"], value = "enso" },
+                    { text = L["White ring"], value = "white" } } },
+        { type = "dropdown", sub = "portrait", key = "shadow", label = L["Shadow"], items = SHADOW_ITEMS },
         { type = "text", label = L["Circle portraits always use the 2D image: 3D models can't be clipped to a circle."] },
         { type = "dropdown", sub = "portrait", key = "mode", label = L["Mode"],
           items = { { text = L["3D model"], value = "3d" }, { text = L["2D image"], value = "2d" } } },

@@ -284,8 +284,11 @@ local function Build(uf, edb)
     ns.ArmPingReceiver(uf, f, uf.unitKey == "player" and "player-resource" or "unit")
 
     local texture = Media.BarTexture(ns.db.global.barTexture)
+    -- 形狀（斜切／膠囊，Core/Shapes.lua）：矩形的 1px 邊框改成墊在底下的襯底，內容不內縮（鋪滿元件矩形，
+    -- 襯底每邊外擴 1 實體像素露出來當邊框）。內縮的話上下邊會變成 2px、斜邊／圓頭卻沒有邊
+    local shaped = ns.Shapes.IsShaped(edb.shape)
     -- 內縮量必須等於邊框「實際畫出來」的厚度，見 Media.BorderInset 的說明
-    local inset = (edb.border ~= false) and Media.BorderInset() or 0
+    local inset = (edb.border ~= false and not shaped) and Media.BorderInset() or 0
 
     -- 內容一律裝在內縮的 clip 框裡：治療預估/吸收盾往右延伸時被 clip 框裁掉，
     -- 永遠蓋不到外圈 1px 邊框（不然血沒滿時右邊框會被 overlay 吃掉）
@@ -574,8 +577,8 @@ local function Build(uf, edb)
     end
 
     -- 邊框層級 = 元件層級 +1；邊框 1px 在外緣、bar/overlay 都內縮 1px，
-    -- 彼此不重疊，所以不需要墊高到 overlay 之上
-    if edb.border ~= false then
+    -- 彼此不重疊，所以不需要墊高到 overlay 之上。有形狀的條不畫矩形邊框（改畫襯底，見下面）
+    if edb.border ~= false and not shaped then
         if not f.borderFrame then
             f.borderFrame = CreateFrame("Frame", nil, f, "BackdropTemplate")
             f.borderFrame:SetAllPoints(f)
@@ -585,6 +588,36 @@ local function Build(uf, edb)
         f.borderFrame:Show()
     elseif f.borderFrame then
         f.borderFrame:Hide()
+    end
+
+    ------------------------------------------------------------
+    -- 形狀（Core/Shapes.lua）：條矩形裡畫的**每一張**貼圖都掛端蓋，漏一張缺血那段就露方角。
+    -- 各張在不同的框上（clip、獨立底色框、各個 StatusBar、溢盾光暈框、最大生命值損失段、刻度線框），
+    -- Shapes.Mask 照每張貼圖的 GetParent 各建一組遮罩。f.bar 用 Shapes.Regions 整個掃：填充貼圖＋漸染材質的疊層
+    -- （Libs/MiliUIMedia.lua 的 MM.OmbrePaint，掛在條自己身上；第一次上色才建，見 ApplyColors 的補掛）。
+    -- 刻度線照樣掛（線的兩端落在斜邊／圓頭外面就被裁掉）。襯底與陰影畫在元件框底下的子框，不在 clip 裡（會被裁掉）。
+    -- 矩形條也跑一次：剛從斜切換回矩形時把遮罩拿掉、襯底藏起來
+    ------------------------------------------------------------
+    local targets = { f.bgInClip, f.bgSeparate, f.loss, f.overShieldGlow, f.overShieldGlowR }
+    ns.Shapes.Regions(f.bar, targets)
+    for _, key in ipairs({ "shieldbar", "shieldbarR", "healAbsorbBar", "incbar" }) do
+        local sb = f[key]
+        if sb then targets[#targets + 1] = sb:GetStatusBarTexture() end
+    end
+    if f.maxLoss then
+        targets[#targets + 1] = f.maxLoss.fill
+        targets[#targets + 1] = f.maxLoss.divider
+    end
+    for _, t in ipairs(f.ticks or {}) do targets[#targets + 1] = t end
+    -- 底色在獨立框（bgLevel）時，0 層的條退回畫在那個框上；clip 會裁掉外擴的襯底，不能當宿主
+    ns.Shapes.ApplyBar(f, edb, targets, edb.bgLevel and f.bgFrame or nil)
+    -- 漸染疊層要等第一次上色才建：記一下，ApplyColors 上完色補掛一次
+    f.shapeOmbrePending = shaped and Media.IsOmbre() or nil
+    -- 吸收盾獨立細條在條的上／下緣外側，不在條的矩形裡：照它自己的矩形套同一個形狀
+    if f.absorbStrip then
+        f.absorbStripArt = f.absorbStripArt or {}
+        ns.Shapes.Mask(f.absorbStripArt, f.absorbStrip, shaped and edb.shape or "rect", edb.shapeFlip,
+                       { f.absorbStrip:GetStatusBarTexture() }, ns.P.Scale(edb.absorbBarHeight or 4))
     end
 
     f:Show()
@@ -605,8 +638,17 @@ local function ApplyColors(uf, f, edb)
         -- 玩家框的填充預設只有 0.5（要透出 3D 頭像），沿用的話紅色會被模型吃掉一半
         local tc = edb.threatColor or { r = 1, g = 0.1, b = 0.1, a = 0.8 }
         tex:SetVertexColor(tc.r, tc.g, tc.b, tc.a or 0.8)
+        -- 框的裝飾裡 color = "unit" 的那幾塊跟著填充**實際上的**色走（Core/Shapes.lua 的 ns.ApplyDecor）
+        if uf.decorUnit then ns.Shapes.TintUnitDecor(uf, tc.r, tc.g, tc.b) end
     else
         Media.PaintBar(tex, r, g, b, a)      -- 選了漸染材質就畫雙色漸層，否則就是 SetVertexColor
+        -- 同上：同一組 r,g,b（可能是秘密值，只傳不讀），不另外算一次
+        if uf.decorUnit then ns.Shapes.TintUnitDecor(uf, r, g, b) end
+    end
+    -- 有形狀的條＋漸染材質：疊層是剛剛那次 PaintBar 才建的，補掛端蓋（Build 之後只做一次）
+    if f.shapeOmbrePending then
+        f.shapeOmbrePending = nil
+        ns.Shapes.Extend(f.shapeArt, ns.Shapes.Regions(f.bar))
     end
     -- 治療預估：預設白色 25% 的「幽靈層」——壓在暗化層上呈淡亮灰，跟真實血量（職業色）
     -- 一眼可分；跟血條同色的話會像血條淡淡延伸，扣血區就看不出是扣的（實測被嫌）。

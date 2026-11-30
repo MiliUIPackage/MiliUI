@@ -5,7 +5,7 @@ muf_dump.lua，逐筆比對 Styles.Build 的輸出。
 
 --styles 不給 ＝ base 的 Styles.LIST 裡全部的樣式（新加的樣式 base 沒有，自然不比）。
 --ignore：這次刻意新增的預設鍵（例如 ink,inkAlpha,shape,ring），比對前從兩邊拿掉。
-墨跡幾何（ink）與光暈範圍（bodies、below）一律不比：它們是新功能的輸出，不是「原有版面」。
+墨跡幾何（ink）、光暈範圍（bodies、below）與形狀常數（shapes）一律不比：它們是新功能的輸出，不是「原有版面」。
 印出 "changed: none" 才算過；有差異會列出 (樣式, 單位) 與第一個不同的路徑。
 """
 import argparse
@@ -19,9 +19,10 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = subprocess.check_output(["git", "-C", HERE, "rev-parse", "--show-toplevel"], text=True).strip()
 ADDON = "AddOns/MiliUI_UnitFrames"
-FILES = ["Core/Media.lua", "Core/DB.lua", "Core/Styles.lua", "Core/UnitFrame.lua", "Core/Ink.lua", "Elements/Texts.lua"]
+FILES = ["Core/Media.lua", "Core/DB.lua", "Core/Styles.lua", "Core/UnitFrame.lua", "Core/Ink.lua", "Core/Shapes.lua",
+         "Elements/Texts.lua"]
 UNITS = "player,target,targettarget,targettargettarget,focus,focustarget,pet,pettarget,party,partytarget,boss,bosstarget"
-SKIP = {"ink", "bodies", "below"}
+SKIP = {"ink", "bodies", "below", "shapes"}
 
 
 def dump(root, styles):

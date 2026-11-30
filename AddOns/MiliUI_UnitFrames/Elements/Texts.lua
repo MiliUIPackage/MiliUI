@@ -171,7 +171,13 @@ local function BuildOne(uf, frames, anchor, entry, index)
     -- （entry.boxPadL 再多讓左邊，給壓在底板左端的小圖示）。邊框預設是全域邊框色，
     -- entry.boxAccent＝自己的職業色（HUD 皮的那圈邊）。底板跟文字同一層（覆蓋層），
     -- 所以只適合放在不壓條的位置（條的上方、旁邊）。
+    -- entry.boxStyle（nil／"plain"＝上面那種；"slant"＝斜切樣式的名牌，Core/Shapes.lua）：
+    --   底板掛斜切端蓋（照文字框的矩形，entry.boxFlip ＝ 鏡像「\」）、**不畫邊框**；
+    --   左端（鏡像時右端）一條 Shapes.STRIPE_W 寬的強調色斜條（boxAccent 開著用自己的職業色，否則邊框色），
+    --   一樣掛斜切端蓋：斜條的矩形寬 ＝ 端蓋寬 ＋ 4，兩端各掛一張 ⇒ 兩條平行斜邊、水平距離 4。
+    --   字在斜條那一側多讓「端蓋寬 ＋ boxPadL」（斜切的這兩個內距都算在斜條那一側，鏡像時在右）。
     local padL, padR = 0, 0
+    local slantBox = entry.box and entry.boxStyle == "slant"
     if entry.box then
         if not f.boxBg then
             f.boxBg = Media.NoSnap(f:CreateTexture(nil, "BACKGROUND"))
@@ -181,14 +187,57 @@ local function BuildOne(uf, frames, anchor, entry, index)
         end
         f.boxBg:SetColorTexture(0, 0, 0, tonumber(entry.boxAlpha) or 0.68)
         f.boxBg:Show()
-        Media.ApplyBorder(f.boxBorder, entry.boxAccent and ns.AccentColor() or nil)
-        f.boxBorder:Show()
+        if slantBox then
+            f.boxBorder:Hide()
+        else
+            Media.ApplyBorder(f.boxBorder, entry.boxAccent and ns.AccentColor() or nil)
+            f.boxBorder:Show()
+        end
         -- 內距預設 3；entry.boxPad 可以改（置中的數字小籤給 0：框只比字寬一點，再內縮就被截成「1…」）
         padR = ns.P.Scale(tonumber(entry.boxPad) or 3)
         padL = padR + ns.P.Scale(tonumber(entry.boxPadL) or 0)
     elseif f.boxBg then
         f.boxBg:Hide()
         f.boxBorder:Hide()
+    end
+    -- 斜切底板的端蓋與斜條（不是斜切就把端蓋拿掉、斜條藏起來）
+    local boxH = ns.P.Scale(entry.h or 12)
+    if f.boxBg then
+        f.boxArt = f.boxArt or {}
+        ns.Shapes.Mask(f.boxArt, f, slantBox and "slant" or "rect", entry.boxFlip, { f.boxBg }, boxH)
+    end
+    if slantBox then
+        local Shapes = ns.Shapes
+        local cw = Shapes.CapWidth("slant", boxH)
+        local flip = entry.boxFlip and true or false
+        if not f.boxStripe then
+            -- 底板在 BACKGROUND 0、斜條在它上面一個 sublevel，字在 ARTWORK
+            f.boxStripe = Media.NoSnap(f:CreateTexture(nil, "BACKGROUND", nil, 1))
+            f.boxStripe:SetTexture(Media.WHITE8X8)
+            f.boxStripeArt = {}
+        end
+        local st = f.boxStripe
+        st:ClearAllPoints()
+        if flip then
+            st:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, 0)
+            st:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 0)
+        else
+            st:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
+            st:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 0, 0)
+        end
+        st:SetWidth(cw + ns.P.Scale(Shapes.STRIPE_W))
+        local c = entry.boxAccent and ns.AccentColor() or (ns.db.global.borderColor or { r = 0, g = 0, b = 0, a = 1 })
+        st:SetVertexColor(c.r or 0, c.g or 0, c.b or 0, c.a or 1)
+        Shapes.Mask(f.boxStripeArt, st, "slant", flip, { st }, boxH)
+        st:Show()
+        -- 字讓開斜條那一端：上面算好的 padL ＝ 內距 ＋ boxPadL，再加端蓋寬；鏡像時整份搬到右邊、左邊只留內距
+        if flip then
+            padL, padR = padR, padL + cw
+        else
+            padL = padL + cw
+        end
+    elseif f.boxStripe then
+        f.boxStripe:Hide()
     end
     f.boxPad = (padL + padR > 0) and (padL + padR) or nil
     fs:ClearAllPoints()

@@ -3,7 +3,7 @@
 -- 用法（在插件資料夾裡跑，或第一個參數給插件路徑）：
 --   lua muf_dump.lua <AddOns/MiliUI_UnitFrames> <樣式,樣式…> <單位,單位…>
 --
--- 跑的是**實際的**程式：Core/Media、DB、Styles、UnitFrame（BodyBounds／FollowSpan）、Ink、Elements/Texts。
+-- 跑的是**實際的**程式：Core/Media、DB、Styles、UnitFrame（BodyBounds／FollowSpan）、Ink、Shapes（斜率與陰影常數）、Elements/Texts。
 -- 魔獸的 API 一律用「什麼都回自己」的假物件頂著（只為了讓檔案載得進來；我們只呼叫純設定表運算的函式）。
 -- 新的 Core 檔如果有純運算要給出圖用，加進下面的 FILES。
 local root, styles, units = arg[1], arg[2], arg[3]
@@ -35,7 +35,8 @@ ns.MULTI_UNIT_KEYS = { party = true, boss = true, partytarget = true, bosstarget
 ns.INDIRECT_UNIT_KEYS = {}
 ns.frames = {}
 
-local FILES = { "Core/Media.lua", "Core/DB.lua", "Core/Styles.lua", "Core/UnitFrame.lua", "Core/Ink.lua", "Elements/Texts.lua" }
+local FILES = { "Core/Media.lua", "Core/DB.lua", "Core/Styles.lua", "Core/UnitFrame.lua", "Core/Ink.lua", "Core/Shapes.lua",
+                "Elements/Texts.lua" }
 -- 載入期間 ns 上別的檔案才建的表（ns.Events…）也回假物件；載完拿掉，之後查不到就是 nil
 setmetatable(ns, { __index = function() return any end })
 for _, file in ipairs(FILES) do
@@ -118,6 +119,11 @@ for sid in styles:gmatch("[^,]+") do
                           castbar = e.castbar and { x = e.castbar.x, y = e.castbar.y, w = e.castbar.w, h = e.castbar.h },
                           anchor = u.frame.anchor }
             if ns.Ink and ns.Ink.Geometry then rec.ink = ns.Ink.Geometry(u) end
+            -- 形狀樣式的常數（Core/Shapes.lua）：出圖照同一組數字畫端蓋、襯底、陰影（舊版本沒有這支就不帶）
+            if ns.Shapes and ns.Shapes.SLANT_K then
+                rec.shapes = { k = ns.Shapes.SLANT_K, pad = ns.Shapes.SHADOW_PAD, dy = ns.Shapes.SHADOW_DY,
+                               alpha = ns.Shapes.SHADOW_ALPHA, stripe = ns.Shapes.STRIPE_W }
+            end
             if uk == "player" then
                 rec.below = { manabar = BelowRect(u, "manabar", 1), classpower = BelowRect(u, "classpower", 1) }
                 rec.bodies = Bodies(u)

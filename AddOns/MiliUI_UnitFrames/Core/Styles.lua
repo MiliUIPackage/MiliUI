@@ -54,6 +54,9 @@ Styles.LIST = {
     { id = "wash",      label = L["Ink wash"] },
     { id = "zhu",       label = L["Vermilion ink"] },
     { id = "stroke",    label = L["Single stroke"] },
+    -- 形狀兩款（端蓋遮罩把條、頭像、名牌切成斜切／膠囊，Core/Shapes.lua）；接在水墨後面（2026-12-01）
+    { id = "slant",     label = L["Slanted"] },
+    { id = "pill",      label = L["Capsule"] },
     { id = "nameline", label = L["Nameline"] },
     { id = "banner",   label = L["Banner portrait"] },
     { id = "twin",     label = L["Twin bars"] },
@@ -2060,6 +2063,258 @@ local function InkBossFix(u)
 end
 
 ------------------------------------------------------------
+-- 斜切（slant）
+--
+-- 「/」平行四邊形的頭像、速度線、名牌、血條、能量條（Core/Shapes.lua 的端蓋遮罩），所有斜邊**平行**：
+-- 同一個 K ＝ Shapes.SLANT_K ＝ 0.36，端蓋寬 ＝ K × 高。間距一律用水平距離算——頭像的右緣是一條斜線
+--   x_r(y) ＝ PW − K·y      （y：從框頂往下量的距離；PW ＝ 頭像矩形寬 ＝ 可見頂邊的右端）
+-- 每一塊的**底左角** ＝ x_r(那一塊的底) ＋ 間距 ⇒ 它的左斜邊跟頭像右緣平行、水平距離處處是那個間距。
+-- 下面的區間寫成「y 往下為正」，元件座標是負的。
+--   大框 220 × 46（玩家／目標／首領）：頭像矩形寬 58（可見頂邊 16.56..58、底邊 0..41.44：58 − K·46 ＝ 41.44）
+--     速度線（frame.decor，跟血條同色）y 12..46，左斜邊 ＝ x_r ＋ 4、水平寬 3 ⇒ 矩形 x 45.44、寬 3 ＋ K·34 ＝ 15.24
+--     名牌（名字的底板，boxStyle slant）y 3..18，底左角 x_r(18) ＋ 11 ＝ 62.52、寬 118
+--     血條 y 21..36，底左角 x_r(36) ＋ 11 ＝ 56.04 取 56、寬 164（到框右緣）
+--     能量條 y 38..43（跟血條空 2），底左角 x_r(43) ＋ 11 ＝ 53.52、寬 140
+--   窄框 150 × 32（專注／寵物）：頭像 26 ＋ K·32 ＝ 37.52（x_r(y) ＝ 37.52 − K·y）；速度線 y 6..32、左斜邊 x_r ＋ 3、寬 2；
+--     血條 y 4..18、能量條 y 20..24（間距 9）；沒有名牌：名字與百分比壓在血條裡
+--   隊伍 160 × 30：頭像 24 ＋ K·30 ＝ 34.8；速度線 y 6..30；血條 y 4..17、能量條 y 19..23（間距 9）；職責＋名字＋百分比壓在血條裡
+-- 頭像側：玩家／寵物／隊伍在左；目標／專注／首領在右（TARGET_SIDE）：所有矩形 x' ＝ W − x − w、形狀鏡像成「\」
+-- （shapeFlip），文字對齊左右互換（near／far，同水墨）。
+-- 斜切頭像與速度線都不進視覺框體（Core/UnitFrame.lua 的 BodyBounds）：光暈、滑鼠框只框兩條。
+-- 每一塊都在框矩形內 ⇒ 光環列、格距、錨定都不用讓。
+-- 團標：名字在條上方那一行（名牌）⇒ 不放條欄正中（會壓到名牌，技能 miliui-uf-style-workflow 的 2.7），
+-- 改跨在頭像可見頂邊的正中（目標側同理，在觀察鈕左邊、碰不到）。
+------------------------------------------------------------
+local function SlantPortrait(els, x, w, h, flip)
+    if els.portrait then
+        -- 外框＝斜切的襯底（Elements/Portrait.lua：border ＝ true 才畫），不畫方框；一律 2D（PlayerModel 不能加遮罩）
+        Put(els.portrait, { enabled = true, x = x, y = 0, w = w, h = h, mode = "2d",
+                            shape = "slant", shapeFlip = flip, ring = "none", border = true,
+                            bg = { r = PORTRAIT_BG.r, g = PORTRAIT_BG.g, b = PORTRAIT_BG.b, a = 1 }, level = 3 })
+    end
+end
+
+local function SlantBig(u, unitKey)
+    local K = ns.Shapes.SLANT_K
+    local els = u.elements
+    local narrow = NARROW[unitKey] == true
+    local right = TARGET_SIDE[unitKey] == true
+    local W, H = narrow and 150 or 220, narrow and 32 or 46
+    local PW = narrow and (26 + K * H) or 58                    -- 37.52／58
+    local function XR(y) return PW - K * y end                  -- 頭像右緣在往下 y 那一列的 x
+    local function X(x, w) return right and (W - x - w) or x end
+    local far  = right and "LEFT" or "RIGHT"
+    local near = right and "RIGHT" or "LEFT"
+    local gap = narrow and 9 or 11                              -- 頭像右緣 → 條／名牌的底左角
+    Put(u.frame, { w = W, h = H })
+    SlantPortrait(els, X(0, PW), PW, H, right)
+
+    -- 速度線：y 12..46（窄框 6..32）、左斜邊 x_r ＋ 4（窄框 3）、水平寬 3（窄框 2）
+    --   矩形 x ＝ x_r(框底) ＋ 4 ＝ 45.44（窄框 26 ＋ 3 ＝ 29）、寬 ＝ 3 ＋ K·34 ＝ 15.24（窄框 2 ＋ K·26 ＝ 11.36）
+    -- 層級 3：在驅散光暈（2）之上——速度線的左半落在條外面那一圈光暈裡，同層的話前後不保證；
+    -- 頭像也在 3，但兩者水平隔 4、不重疊（2026-12-01 驗收時從 2 提上來）
+    local dTop, dw0 = narrow and 6 or 12, narrow and 2 or 3
+    local dH = H - dTop
+    local dx = XR(H) + (narrow and 3 or 4)
+    local dw = dw0 + K * dH
+    u.frame.decor = { { x = X(dx, dw), y = -dTop, w = dw, h = dH, shape = "slant", flip = right,
+                        color = "unit", level = 3 } }
+
+    -- 兩條：底左角 x_r(條底) ＋ gap。血條寬到框右緣（56.04 取 56 ⇒ 164；窄框 40.04 取 40 ⇒ 110）
+    local hTop, HP = narrow and 4 or 21, narrow and 14 or 15
+    local hx = math.floor(XR(hTop + HP) + gap)
+    local bw = W - hx
+    local mTop, MP = narrow and 20 or 38, narrow and 4 or 5
+    local mx = XR(mTop + MP) + gap                              -- 53.52／37.88
+    local mw = narrow and 100 or 140
+    -- 字離斜邊：端蓋寬 ＋ 4（大框 K·15 ＋ 4 ＝ 9.4、窄框 K·14 ＋ 4 ＝ 9.04）；遠端（斜邊在下半）讓 端蓋寬 ＋ 2
+    local pad, padFar = K * HP + 4, K * HP + 2
+    local hpTexts
+    if narrow then
+        hpTexts = {
+            TextDef{ pattern = "[perchp]%", x = right and padFar or -padFar, y = 0, w = bw, h = HP, size = 10,
+                     justifyH = far, justifyV = "MIDDLE" },
+        }
+    else
+        hpTexts = {
+            -- 目前血量在條裡、靠頭像那一側
+            TextDef{ pattern = "[curhp]", x = right and -pad or pad, y = 0, w = bw, h = HP, size = 10,
+                     justifyH = near, justifyV = "MIDDLE", color = GRAY_TEXT },
+            -- 百分比在名牌那一行的遠端：相對血條頂往上 20、高 20（框 y 1..21），離框邊 2
+            TextDef{ pattern = "[perchp]%", x = right and 2 or -2, y = 20, w = bw, h = 20, size = 17,
+                     justifyH = far, justifyV = "MIDDLE" },
+        }
+    end
+    Put(els.hpbar, { x = X(hx, bw), y = -hTop, w = bw, h = HP, barAlpha = 1,
+                     shape = "slant", shapeFlip = right, texts = hpTexts })
+    -- 能量條層級墊到 2（同水墨；它底下的襯底子框在 1，Core/Shapes.lua 的 ApplyBar）
+    Put(els.mpbar, { x = X(mx, mw), y = -mTop, w = mw, h = MP, texts = {}, level = 2,
+                     shape = "slant", shapeFlip = right })
+
+    if narrow then
+        -- 名字壓在血條裡、靠頭像那一側；寬讓出遠端的「100%」（10 號約 26 ＋ 遠端內距 ＋ 留 3 ⇒ 36）
+        local nameW = bw - pad - 36
+        local bx = X(hx, bw)
+        els.texts = {
+            TextDef{ pattern = NameOf(unitKey), x = right and (bx + bw - pad - nameW) or (bx + pad), y = -hTop,
+                     w = nameW, h = HP, size = 10.5, justifyH = near, justifyV = "MIDDLE" },
+            StatusText(unitKey, bx, -hTop, bw, HP, 10),
+        }
+    else
+        -- 名牌：y 3..18、底左角 x_r(18) ＋ 11 ＝ 62.52、寬 110（右端頂 172.52）。遠端的百分比 17 號：
+        -- 滿血「100%」約 41 寬、左緣約 220 − 2 − 41 ＝ 177 ⇒ 跟名牌留 4.5（驗收時從 118／18 號改小：滿血會疊 3～6）
+        -- 字的內距（Elements/Texts.lua）：斜條那一側 ＝ 3 ＋ boxPadL 3 ＋ 端蓋寬 K·15 ＝ K·15 ＋ 6
+        local nx, nw = XR(18) + gap, 110
+        els.texts = {
+            TextDef{ pattern = NameOf(unitKey), x = X(nx, nw), y = -3, w = nw, h = 15, size = 12,
+                     justifyH = near, justifyV = "MIDDLE",
+                     box = true, boxAccent = true, boxStyle = "slant", boxFlip = right, boxPadL = 3 },
+            StatusText(unitKey, X(hx, bw), -hTop, bw, HP, 11),
+        }
+    end
+
+    -- 施法條：大框蓋住名牌＋兩條（y 3..43、x 56..220），窄框（寵物）蓋住兩條（4..24）；專注走 FocusCastbar。
+    -- 觀察鈕（目標）浮在右邊頭像的右上角（同頭像卡：x ＝ 220 − 25 ＋ 5）。
+    -- 團標跨在頭像可見頂邊（K·H..PW ＝ 16.56..58）的正中：(16.56 ＋ 58) ÷ 2 − 10 ＝ 27.28（目標 172.72，觀察鈕從 200 起）
+    local cy, ch = narrow and -hTop or -3, narrow and (mTop + MP - hTop) or 40
+    BigTail(u, unitKey, W, H, { cx = X(hx, bw), cw = bw, cy = cy, ch = ch,
+                                rtx = X((K * H + PW) / 2 - 10, 20),
+                                inspectX = W - INSPECT_SIZE + 5, inspectY = 5 })
+end
+
+local function SlantParty(u)
+    local K = ns.Shapes.SLANT_K
+    local els = u.elements
+    local W, H = P_W, 30
+    local PW = 24 + K * H                                       -- 34.8
+    local function XR(y) return PW - K * y end
+    Put(u.frame, { w = W, h = H })
+    SlantPortrait(els, 0, PW, H, false)
+    -- 速度線 y 6..30、矩形 x ＝ x_r(30) ＋ 3 ＝ 27、寬 2 ＋ K·24 ＝ 10.64
+    local dTop = 6
+    local dH = H - dTop
+    local dw = 2 + K * dH
+    u.frame.decor = { { x = XR(H) + 3, y = -dTop, w = dw, h = dH, shape = "slant", flip = false,
+                        color = "unit", level = 3 } }
+    -- 血條 y 4..17：x_r(17) ＋ 9 ＝ 37.68、寬 122（到 159.68）；能量條 y 19..23：x_r(23) ＋ 9 ＝ 35.52、寬 112
+    local hTop, HP = 4, 13
+    local hx, bw = XR(hTop + HP) + 9, 122
+    local mTop, MP = 19, 4
+    local mx, mw = XR(mTop + MP) + 9, 112
+    local padFar = K * HP + 2
+    Put(els.hpbar, { x = hx, y = -hTop, w = bw, h = HP, barAlpha = 1, shape = "slant", shapeFlip = false,
+                     texts = {
+                         TextDef{ pattern = "[perchp]%", x = -padFar, y = 0, w = bw, h = HP, size = 10,
+                                  justifyH = "RIGHT", justifyV = "MIDDLE" },
+                     } })
+    Put(els.mpbar, { x = mx, y = -mTop, w = mw, h = MP, texts = {}, level = 2, shape = "slant", shapeFlip = false })
+    -- 職責 12 見方在血條裡最左：讓開斜邊（血條頂的左端在 hx ＋ K·13 ＝ 42.36）再留 1 ⇒ 43.36，垂直置中 4 ＋ 0.5；
+    -- 名字接在後面（＋ 14），寬讓出遠端的「100%」（36）
+    local rx = hx + K * HP + 1
+    local nx = rx + 14
+    els.texts = {
+        TextDef{ pattern = "[name]", x = nx, y = -hTop, w = bw - (nx - hx) - 36, h = HP, size = 10.5,
+                 justifyV = "MIDDLE" },
+        StatusText("party", hx, -hTop, bw, HP, 10),
+    }
+    Icon(els, "role", rx, -(hTop + (HP - 12) / 2), 12)
+    -- 隊長與團標收進頭像的兩個角（同水墨）；施法條蓋住兩條（4..23）
+    PartyTail(u, H, { cx = hx, cw = bw, cy = -hTop, ch = mTop + MP - hTop, inPortrait = H })
+    -- inPortrait 是照方形頭像擺的，斜切頭像的左上與右下是切掉的三角 ⇒ 兩個圖示改放進可見的平行四邊形裡：
+    --   左斜邊 x_l(y) ＝ K(30 − y)、右斜邊 x_r(y) ＝ 24 ＋ K(30 − y)（y 往下為正）
+    --   隊長 10 見方 y 1..11：左緣要 ≥ x_l(1) ＝ 10.44 ⇒ x 12（右緣 22 ＜ x_r(11) ＝ 30.84）
+    --   團標 14 見方 y 15..29：x ≥ x_l(15) ＝ 5.4、x ＋ 14 ≤ x_r(29) ＝ 24.36 ⇒ x 8
+    Icon(els, "leader", 12, -1, 10)
+    Icon(els, "raidtarget", 8, -15, 14)
+end
+
+------------------------------------------------------------
+-- 膠囊（pill）
+--
+-- 圓頭像（2D、白圈、柔和陰影）壓在膠囊血條的左端上面（頭像層級 5 ＞ 血條 4），能量條是底下一條細膠囊。
+-- 頭像側同斜切：玩家／寵物／隊伍在左、目標／專注／首領在右（TARGET_SIDE；圓形左右對稱，形狀不用鏡像）。
+--   大框 220 × 46：頭像 46；血條 x 28（0.62 × 46 ＝ 28.52 取 28，左圓頭藏在頭像底下）y 21..35、寬 192 到框右緣；
+--     能量條 x 50 y 38..42、寬 150；名字 x 52 y 2..19（13 號），寬到 216（目標側靠右對齊到 168）
+--   窄框 150 × 32：頭像 32；名字 x 38 y 0..12；血條 x 20（0.62 × 32 ＝ 19.84）y 14..25、寬 130；能量條 x 36 y 27..30、寬 100
+--   隊伍 160 × 32：同窄框、寬 160（血條 140、能量條 110）；職責 12 見方放名字前面
+-- 百分比在血條裡的遠端、讓開圓頭（x ＝ 條高 ÷ 2 ＝ 半徑）；大框的目前血量在血條裡、讓開頭像（46 − 28 ＋ 6 ＝ 24）。
+-- 白圈外擴 2（窄框 1.5）凸出框頂框底：減益列在框上方 4、增益列在框下方 4 起，都碰不到。
+-- 圓形頭像不進視覺框體（光暈只框兩條）。團標：名字那一行在條上方 ⇒ 不放條欄正中，改跨在頭像右上
+-- （x ＝ 46 − 15 ＝ 31 ⇒ 31..51，名字從 52 起；目標側 169..189，名字到 168、觀察鈕從 200 起）。
+------------------------------------------------------------
+local function PillPortrait(els, x, size, ringW)
+    if els.portrait then
+        -- 層級 5：壓在血條（4）左圓頭上面；白圈與陰影畫在頭像自己的框上（Elements/Portrait.lua）
+        Put(els.portrait, { enabled = true, x = x, y = 0, w = size, h = size, mode = "2d",
+                            shape = "circle", ring = "white", ringWidth = ringW, shadow = "soft", border = false,
+                            bg = { r = PORTRAIT_BG.r, g = PORTRAIT_BG.g, b = PORTRAIT_BG.b, a = 1 }, level = 5 })
+    end
+end
+
+local function PillBig(u, unitKey)
+    local els = u.elements
+    local narrow = NARROW[unitKey] == true
+    local right = TARGET_SIDE[unitKey] == true
+    local W, H = narrow and 150 or 220, narrow and 32 or 46
+    local function X(x, w) return right and (W - x - w) or x end
+    local far  = right and "LEFT" or "RIGHT"
+    local near = right and "RIGHT" or "LEFT"
+    Put(u.frame, { w = W, h = H })
+    PillPortrait(els, X(0, H), H, narrow and 1.5 or 2)
+    local hx, hTop, HP = narrow and 20 or 28, narrow and 14 or 21, narrow and 11 or 14
+    local bw = W - hx                                           -- 192／130
+    local mx, mTop, MP, mw = narrow and 36 or 50, narrow and 27 or 38, narrow and 3 or 4, narrow and 100 or 150
+    local nx, nTop, NH = mx + 2, narrow and 0 or 2, narrow and 12 or 17     -- 名字 52／38
+    local nameW = W - nx - (narrow and 2 or 4)                  -- 164（到 216）／110
+    local hpTexts = {
+        TextDef{ pattern = "[perchp]%", x = right and HP / 2 or -HP / 2, y = 0, w = bw, h = HP,
+                 size = narrow and 9.5 or 11, justifyH = far, justifyV = "MIDDLE" },
+    }
+    if not narrow then
+        tinsert(hpTexts, 1, TextDef{ pattern = "[curhp]", x = right and -(H - hx + 6) or (H - hx + 6), y = 0, w = bw, h = HP,
+                                     size = 9.5, justifyH = near, justifyV = "MIDDLE", color = GRAY_TEXT })
+    end
+    Put(els.hpbar, { x = X(hx, bw), y = -hTop, w = bw, h = HP, barAlpha = 1,
+                     shape = "pill", shadow = "soft", texts = hpTexts })
+    -- 能量條層級墊到 2（它底下的襯底子框在 1，Core/Shapes.lua 的 ApplyBar）
+    Put(els.mpbar, { x = X(mx, mw), y = -mTop, w = mw, h = MP, texts = {}, level = 2, shape = "pill" })
+    els.texts = {
+        TextDef{ pattern = NameOf(unitKey), x = X(nx, nameW), y = -nTop, w = nameW, h = NH,
+                 size = narrow and 10.5 or 13, justifyH = near, justifyV = "MIDDLE" },
+        StatusText(unitKey, X(hx, bw), -hTop, bw, HP, narrow and 10 or 11),
+    }
+    -- 施法條蓋住名字行＋兩條、不蓋頭像：x 50..220、y 2..42（窄框寵物 36..150、0..30）；專注走 FocusCastbar
+    BigTail(u, unitKey, W, H, { cx = X(mx, W - mx), cw = W - mx, cy = -nTop, ch = mTop + MP - nTop,
+                                rtx = X(H - 15, 20),
+                                inspectX = W - INSPECT_SIZE + 5, inspectY = 5 })
+end
+
+local function PillParty(u)
+    local els = u.elements
+    local W, H = P_W, 32
+    PillPortrait(els, 0, H, 1.5)
+    local hx, hTop, HP = 20, 14, 11
+    local bw = W - hx                                           -- 140
+    local mx, mTop, MP, mw = 36, 27, 3, 110
+    Put(u.frame, { w = W, h = H })
+    Put(els.hpbar, { x = hx, y = -hTop, w = bw, h = HP, barAlpha = 1, shape = "pill", shadow = "soft",
+                     texts = {
+                         TextDef{ pattern = "[perchp]%", x = -HP / 2, y = 0, w = bw, h = HP, size = 9.5,
+                                  justifyH = "RIGHT", justifyV = "MIDDLE" },
+                     } })
+    Put(els.mpbar, { x = mx, y = -mTop, w = mw, h = MP, texts = {}, level = 2, shape = "pill" })
+    -- 職責 12 見方在名字那一行最前面 (38, 0)；名字 38 ＋ 14 ＝ 52 起、寬到 158
+    els.texts = {
+        TextDef{ pattern = "[name]", x = mx + 16, y = 0, w = W - (mx + 16) - 2, h = 12, size = 10.5,
+                 justifyV = "MIDDLE" },
+        StatusText("party", hx, -hTop, bw, HP, 10),
+    }
+    Icon(els, "role", mx + 2, 0, 12)
+    -- 隊長與團標收進頭像的兩個角；施法條蓋住名字行＋兩條（0..30）、不蓋頭像
+    PartyTail(u, H, { cx = mx, cw = W - mx, cy = 0, ch = mTop + MP, inPortrait = H })
+end
+
+------------------------------------------------------------
 -- 「某某的目標」的小號版本（目標的目標／目標的目標的目標／專注的目標／寵物的目標／隊伍的目標／首領的目標）
 --
 -- 這些框沒有頭像與施法條，寬度維持各自經典的寬（120／120／70／120／90／120）——它們是貼在主框
@@ -2094,11 +2349,12 @@ local function MiniBuild(u, unitKey, host)
     u.frame.panel = host.frame.panel and true or false
     -- 主框是水墨 ⇒ 這裡也墊同一款墨跡。這些框沒有頭像：Core/Ink.lua 走「貼圖左緣對齊條」那條路
     u.frame.ink = host.frame.ink or "none"
-    -- 主框的名字有底板（頁籤）⇒ 名字照樣裝底板，貼著血條頂（跟條共用 1px）
-    local box, boxAccent
+    -- 主框的名字有底板（頁籤）⇒ 名字照樣裝底板，貼著血條頂（跟條共用 1px）。
+    -- 底板的樣式（斜切樣式的名牌：boxStyle／boxFlip，Elements/Texts.lua）一起照抄
+    local box, boxAccent, boxStyle, boxFlip
     for _, t in ipairs(host.elements.texts or {}) do
         if t.box and type(t.pattern) == "string" and t.pattern:find("[name", 1, true) then
-            box, boxAccent = true, t.boxAccent
+            box, boxAccent, boxStyle, boxFlip = true, t.boxAccent, t.boxStyle, t.boxFlip
         end
     end
     local T, HP = -(hhp.y or 0), hhp.h          -- 血條上方那一行的高、血條高
@@ -2136,14 +2392,28 @@ local function MiniBuild(u, unitKey, host)
         hpTexts[1] = TextDef{ pattern = "[perchp]%", x = above and -1 or -3, y = ty + T, w = BW, h = th, size = pctSize,
                               justifyH = "RIGHT", justifyV = "MIDDLE" }
     end
+    -- 條的形狀與陰影（斜切／膠囊，Core/Shapes.lua）照抄主框：一排看過去是同一套條。主框的裝飾（frame.decor）不帶
     Put(els.hpbar, { x = inset, y = hhp.y or 0, w = BW, h = HP, barAlpha = 1, texts = hpTexts,
-                     ticks = (tonumber(hhp.ticks) or 0) >= 2 and 4 or 0 })
-    Put(els.mpbar, { x = inset, y = hmp.y or 0, w = BW, h = hmp.h, texts = {}, level = hmp.level })
+                     ticks = (tonumber(hhp.ticks) or 0) >= 2 and 4 or 0,
+                     shape = hhp.shape, shapeFlip = hhp.shapeFlip, shadow = hhp.shadow })
+    Put(els.mpbar, { x = inset, y = hmp.y or 0, w = BW, h = hmp.h, texts = {}, level = hmp.level,
+                     shape = hmp.shape, shapeFlip = hmp.shapeFlip, shadow = hmp.shadow })
+    -- 斜切：兩條的左斜邊接成同一條線（大框也是這樣排，見 SlantBig）。gap ＝ 血條底到能量條頂（往下為正）
+    --   「/」：能量條在下、往左下延伸 ⇒ 血條往右挪 K ×（gap ＋ 能量條高），能量條留在 inset
+    --   「\」（鏡像）：往右下延伸 ⇒ 能量條往右挪 K ×（血條高 ＋ gap），血條留在 inset
+    if hhp.shape == "slant" and hmp.shape == "slant" and ns.Shapes then
+        local K = ns.Shapes.SLANT_K
+        local gap = ((hhp.y or 0) - (hhp.h or 0)) - (hmp.y or 0)
+        local d = hhp.shapeFlip and K * (HP + gap) or K * (gap + (hmp.h or 0))
+        local bar = hhp.shapeFlip and els.mpbar or els.hpbar
+        bar.x, bar.w = bar.x + d, bar.w - d
+    end
     if box then
         -- 底板：寬到 76 為止（窄框整個框寬）、高＝那一行 ＋ 1（壓在血條最上面那 1px 上）
         els.texts = {
             TextDef{ pattern = "[name]", x = 0, y = ty, w = math.min(W, 76), h = th + 1, size = 10,
-                     justifyH = "CENTER", justifyV = "MIDDLE", box = true, boxAccent = boxAccent },
+                     justifyH = "CENTER", justifyV = "MIDDLE", box = true, boxAccent = boxAccent,
+                     boxStyle = boxStyle, boxFlip = boxFlip },
         }
     else
         local nx = inset + (above and 1 or 3)
@@ -2276,6 +2546,12 @@ local BUILDERS = {
         elseif unitKey == "player" or unitKey == "target" then VersusBig(u, unitKey)
         else SlimBig(u, unitKey) end
     end,
+    slant = function(u, unitKey)
+        if unitKey == "party" then SlantParty(u) else SlantBig(u, unitKey) end
+    end,
+    pill = function(u, unitKey)
+        if unitKey == "party" then PillParty(u) else PillBig(u, unitKey) end
+    end,
 }
 -- 水墨四款：同一套排法，frame.ink 帶樣式 id（首領另有 InkBossFix，見 Styles.Build）
 for _, id in ipairs(INK_IDS) do
@@ -2284,7 +2560,8 @@ for _, id in ipairs(INK_IDS) do
     end
 end
 -- 專注目標的經典版面沒有頭像元件；這幾個樣式要一個
-local FOCUS_NEEDS_PORTRAIT = { card = true, banner = true, badge = true, token = true, plaque = true }
+local FOCUS_NEEDS_PORTRAIT = { card = true, banner = true, badge = true, token = true, plaque = true,
+                               slant = true, pill = true }
 for _, id in ipairs(INK_IDS) do FOCUS_NEEDS_PORTRAIT[id] = true end
 
 -- 一張完整的單位設定表（跟 BuildDefaults().units[unitKey] 同形狀、全新的表）。

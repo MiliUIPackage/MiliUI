@@ -1,6 +1,8 @@
 ------------------------------------------------------------
 -- 頭像：3D PlayerModel；拿不到就不畫（明確選 2D 模式才畫 2D）
--- 圓形頭像（shape = "circle"，水墨樣式）一律畫 2D、套圓形遮罩，外面可以再加一圈圓相（ring = "enso"）
+-- 圓形頭像（shape = "circle"，水墨／膠囊樣式）一律畫 2D、套圓形遮罩，外面可以再加一圈圓相（ring = "enso"）或白圈（ring = "white"）
+-- 斜切頭像（shape = "slant"，斜切樣式）同理一律畫 2D、掛斜切端蓋（Core/Shapes.lua），外框改畫斜切的襯底
+-- 任何形狀都可以墊一層柔和陰影（shadow = "soft"）
 --
 -- 12.1 副本裡的敵人／首領是受限身分，SetUnit 拿不到模型。首領戰有合法後門：
 -- Encounter Journal 的 EJ_GetCreatureInfo(index, encounterID) 回的 displayInfo 是明文
@@ -158,8 +160,8 @@ local function HealBlankModels()
     for _, uf in pairs(ns.frames) do
         local f = uf.elements and uf.elements.portrait
         local edb = uf.db and uf.db.elements and uf.db.elements.portrait
-        -- 圓形頭像一律走 2D（見 Update），模型永遠是空的，不算「空白」
-        if f and f.model and edb and edb.enabled ~= false and edb.mode == "3d" and edb.shape ~= "circle"
+        -- 不是方形的頭像一律走 2D（見 Update），模型永遠是空的，不算「空白」
+        if f and f.model and edb and edb.enabled ~= false and edb.mode == "3d" and (edb.shape or "square") == "square"
            and uf:IsVisible() then
             local fid = f.model.GetModelFileID and f.model:GetModelFileID()
             if fid == nil then    -- 還是空的才重畫，已載入的不動（避免串流時反覆重載）
@@ -312,9 +314,11 @@ local function Build(uf, edb)
     -- 底下、邊框由血條畫，頭像自己再畫一圈會從半透明的填充透出來。頭像卡樣式
     -- （Core/Styles.lua）的頭像在條外面，才需要自己的邊框。
     -- 疊在模型之上（模型在 edb.level），同血條邊框的畫法（Media.ApplyBorder 走 P.Pixel）
-    -- 圓形頭像不畫（方框套在圓上只會露出四個角；圓形的外框是下面的圓相）
-    local circle = edb.shape == "circle"
-    if edb.border == true and not circle then
+    -- 圓形／斜切頭像不畫（方框套在圓上只會露出四個角；圓形的外框是下面的圓相／白圈，斜切的外框是襯底）
+    local shape = edb.shape or "square"
+    local circle = shape == "circle"
+    local slant = shape == "slant"
+    if edb.border == true and shape == "square" then
         if not f.borderFrame then
             f.borderFrame = CreateFrame("Frame", nil, f, "BackdropTemplate")
             f.borderFrame:SetAllPoints(f)
@@ -373,6 +377,47 @@ local function Build(uf, edb)
         f.circleOn = false
     end
 
+    -- 斜切頭像（斜切樣式）：底色與 2D 圖掛斜切端蓋（Core/Shapes.lua；頭像在右的框 shapeFlip ＝ 鏡像「\」）。
+    -- 不是斜切就拿掉（Mask 對 "rect" 是全部拿掉）
+    local h = ns.P.Scale(edb.h or 10)
+    f.shapeArt = f.shapeArt or {}
+    ns.Shapes.Mask(f.shapeArt, f, slant and "slant" or "rect", edb.shapeFlip, { f.bg, f.tex2d }, h)
+    -- 襯底與陰影畫在頭像自己的框上（BACKGROUND −7／−8，底色在 0）：
+    --   斜切＋外框（border = true）⇒ 每邊外擴一圈邊框粗細的斜切襯底當外框（粗細、顏色同方形頭像的邊框：
+    --     全域邊框粗細，edb.borderColor 沒設就是全域邊框色，預設黑）
+    --   shadow = "soft" ⇒ 柔和陰影（圓形：寬＝高 ⇒ 中段寬 0 ＝ 正圓）
+    local t = (slant and edb.border == true) and Media.BorderInset() or 0
+    if t > 0 or edb.shadow == "soft" then
+        local g = ns.db.global
+        ns.Shapes.Backing(f.shapeArt, f, {
+            region = f, w = ns.P.Scale(edb.w or 10), h = h, shape = slant and "slant" or "rect", flip = edb.shapeFlip,
+            t = t, color = edb.borderColor or g.borderColor, shadow = edb.shadow == "soft",
+        })
+    else
+        ns.Shapes.ClearBacking(f.shapeArt)
+    end
+
+    -- 白圈（ring = "white"，膠囊樣式）：白色純色貼圖套圓形遮罩，每邊比頭像大 ringWidth（預設 2），墊在頭像底色下面
+    -- （BACKGROUND −6：陰影 −8 ＜ 白圈 −6 ＜ 底色 0）⇒ 露出來的那一圈就是白圈。只對圓形頭像有意義
+    if circle and edb.ring == "white" then
+        local rw = ns.P.Scale(tonumber(edb.ringWidth) or 2)
+        if not f.whiteRing then
+            f.whiteRing = Media.NoSnap(f:CreateTexture(nil, "BACKGROUND", nil, -6))
+            f.whiteRing:SetTexture(Media.WHITE8X8)
+            f.whiteRingMask = f:CreateMaskTexture()
+            f.whiteRingMask:SetTexture(Media.CIRCLE_MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+            f.whiteRingMask:SetAllPoints(f.whiteRing)
+            f.whiteRing:AddMaskTexture(f.whiteRingMask)
+        end
+        f.whiteRing:ClearAllPoints()
+        f.whiteRing:SetPoint("TOPLEFT", f, "TOPLEFT", -rw, rw)
+        f.whiteRing:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", rw, -rw)
+        f.whiteRing:SetVertexColor(1, 1, 1, 1)
+        f.whiteRing:Show()
+    elseif f.whiteRing then
+        f.whiteRing:Hide()
+    end
+
     -- 圓相（ink-enso.png，水墨樣式）：圓形頭像外面一圈毛筆畫的圓。
     -- 頭像半徑 R ＝ 短邊 ÷ 2 要蓋到圓相的內緣（M.INK_ENSO.inner ＝ 內緣半徑 ÷ 半邊），
     -- 所以圓相畫成 2R ÷ inner 見方、中心對齊頭像中心 ⇒ 凸出頭像 R × (outer ÷ inner − 1) ≈ 0.386R。
@@ -428,9 +473,9 @@ local function Update(uf, edb, bucket)
     -- UNIT_PORTRAIT_UPDATE（portrait 桶）在 3D 模式下沒事要做，一律不清 key。
     if bucket == "model" and not InCombatLockdown() then f.modelKey = nil end
 
-    -- 圓形頭像一律走下面的 2D：PlayerModel 不能套遮罩，3D 模型畫在圓裡會露出方形的邊
+    -- 不是方形的頭像（圓形、斜切）一律走下面的 2D：PlayerModel 不能套遮罩，3D 模型畫在圓裡／斜切裡會露出方形的邊
     -- （模型照規矩 ClearModel 不 Hide，見 2D 那一段）
-    if edb.mode == "3d" and edb.shape ~= "circle" then
+    if edb.mode == "3d" and (edb.shape or "square") == "square" then
         -- ⚠ PlayerModel 在**隱藏時會丟掉模型**（實地追出來的：載入畫面隱藏框架後，
         -- 對隱藏的 model 呼叫 SetUnit 會落空、之後 Show 出來就是永久空白——這正是
         -- 「一個目標沒模型之後，所有目標都沒模型」的成因）。
@@ -551,7 +596,7 @@ local function Update(uf, edb, bucket)
         return
     end
 
-    -- 明確選 2D 模式（或圓形頭像）才畫 2D。
+    -- 明確選 2D 模式（或不是方形的頭像）才畫 2D。
     -- ⚠ 清空而不是 Hide：這個檔案上方立過規矩「model 永遠保持 Show，拿不到就
     -- ClearModel()，絕不 Hide」—— 對隱藏中的 model 呼叫 SetUnit 會落空，之後
     -- Show 出來就永久空白。清空的 model 不畫任何東西，視覺結果跟 Hide 一樣。

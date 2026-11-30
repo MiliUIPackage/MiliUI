@@ -504,6 +504,12 @@ local function ApplyScrim(uf)
                     local base = OVERLAY_ELEMENTS[name] and ns.OverlayLevel(edb.level) or edb.level
                     local sc = ScrimFor(uf, name, ef, base + (SCRIM_LIFT[name] or DEFAULT_LIFT))
                     sc.tex:SetAlpha(strength)
+                    -- 斜切／膠囊的條（Core/Shapes.lua）：暗色層照條的形狀裁，不然兩端露出方角。
+                    -- 沒有 shape 鍵的元件（施法條）是 nil ⇒ "rect"＝拿掉遮罩
+                    if ns.Shapes then
+                        sc.shapeArt = sc.shapeArt or {}
+                        ns.Shapes.Mask(sc.shapeArt, ef, edb.shape, edb.shapeFlip, { sc.tex }, ns.P.Scale(edb.h or 10))
+                    end
                     sc:Show()
                 end
             end

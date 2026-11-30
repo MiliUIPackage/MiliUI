@@ -844,6 +844,8 @@ end
 --     掛牌／橫幅的施法條剛好蓋住頭像＋條，收進來之後它在框體內，唱法時細線不會被吃掉。
 --     **圓形頭像一律不收**（就算玩家打開外框）：圓形頭像跟條之間隔著圓相，不是同一塊
 --     （水墨四款，使用者指定光暈與滑鼠框只框條；圓相與框後面的墨跡也都是畫、不是框體）。
+--     **斜切頭像同理不收**（斜切樣式：頭像與條之間隔著速度線，外框是斜的、貼不上矩形的細線）——只收方形的。
+--     框的裝飾（frame.decor，速度線）也是畫，不收。
 --   * 文字只收**有底板（entry.box）、跟條等高、而且排在條旁邊**的（名冊的名字塊；使用者 2026-12-01 指定）。
 --     「旁邊」＝跟條（＋頭像）左右重疊不超過 2。疊在條上、只凸出一點點的小牌不收（掛牌的「%」牌：
 --     收了整個框往外撐 4，那一側的光暈跟條之間空一條，實機回報）；從條上方凸出去的名牌（掛牌、
@@ -896,9 +898,9 @@ local function BodyBounds(uf)
     end
     -- 兩條都關掉就退回框架矩形，至少還有東西可以貼
     if not l then l, t, r, b = 0, 0, uf.db.frame.w or 0, -(uf.db.frame.h or 0) end
-    -- 有外框、貼著條的頭像（矩形相交或共用邊；理由見上面）。圓形頭像不收（同上）
+    -- 有外框、貼著條的頭像（矩形相交或共用邊；理由見上面）。只收方形（圓形、斜切不收，同上）
     local p = uf.db.elements and uf.db.elements.portrait
-    if type(p) == "table" and p.enabled ~= false and p.border == true and p.shape ~= "circle" then
+    if type(p) == "table" and p.enabled ~= false and p.border == true and (p.shape or "square") == "square" then
         local x1, y1 = p.x or 0, p.y or 0
         local x2, y2 = x1 + (p.w or 0), y1 - (p.h or 0)
         if x1 <= r and l <= x2 and y2 <= t and b <= y1 then
@@ -1162,6 +1164,8 @@ function ns.BuildElements(uf)
     xpcall(ns.ApplyPanel, ns.ReportError, uf)
     -- 框後面的墨跡（Core/Ink.lua）同上
     xpcall(ns.ApplyInk, ns.ReportError, uf)
+    -- 框的裝飾（frame.decor，斜切樣式的速度線，Core/Shapes.lua）同上。unit 色等下面血條上色時才跟上
+    xpcall(ns.ApplyDecor, ns.ReportError, uf)
     for _, def in ipairs(ns.ElementOrder) do
         local edb = uf.db.elements and uf.db.elements[def.name]
         if edb then
