@@ -113,6 +113,8 @@ local function FitName(f, entry, text)
     local base = entry.size or 12
     local size = base
     local avail = f:GetWidth()
+    -- 有底板的條目字往內縮（見 BuildOne）：可用寬度要扣掉兩邊的內距
+    if f.boxPad and not ns.IsSecret(avail) and type(avail) == "number" then avail = avail - f.boxPad end
     if text ~= nil and not ns.IsSecret(text) and text ~= ""
         and not ns.IsSecret(avail) and type(avail) == "number" and avail > 0 then
         local w = MeasureAt(text, base, entry.flags)
@@ -165,6 +167,32 @@ local function BuildOne(uf, frames, anchor, entry, index)
     end
 
     local fs = f.fontstring
+    -- 底板（entry.box，預設沒有）：文字框的矩形鋪半透明黑底＋1px 邊框，字左右各內縮 3
+    -- （entry.boxPadL 再多讓左邊，給壓在底板左端的小圖示）。邊框預設是全域邊框色，
+    -- entry.boxAccent＝自己的職業色（HUD 皮的那圈邊）。底板跟文字同一層（覆蓋層），
+    -- 所以只適合放在不壓條的位置（條的上方、旁邊）。
+    local padL, padR = 0, 0
+    if entry.box then
+        if not f.boxBg then
+            f.boxBg = Media.NoSnap(f:CreateTexture(nil, "BACKGROUND"))
+            f.boxBg:SetAllPoints(f)
+            f.boxBorder = CreateFrame("Frame", nil, f, "BackdropTemplate")
+            f.boxBorder:SetAllPoints(f)
+        end
+        f.boxBg:SetColorTexture(0, 0, 0, tonumber(entry.boxAlpha) or 0.68)
+        f.boxBg:Show()
+        Media.ApplyBorder(f.boxBorder, entry.boxAccent and ns.AccentColor() or nil)
+        f.boxBorder:Show()
+        padR = ns.P.Scale(3)
+        padL = padR + ns.P.Scale(tonumber(entry.boxPadL) or 0)
+    elseif f.boxBg then
+        f.boxBg:Hide()
+        f.boxBorder:Hide()
+    end
+    f.boxPad = (padL + padR > 0) and (padL + padR) or nil
+    fs:ClearAllPoints()
+    fs:SetPoint("TOPLEFT", f, "TOPLEFT", padL, 0)
+    fs:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -padR, 0)
     Media.SetFont(fs, entry.size, entry.flags, ns.db.global.font)
     fs:SetJustifyH(entry.justifyH or "LEFT")
     fs:SetJustifyV(Media.JustifyV(entry.justifyV))

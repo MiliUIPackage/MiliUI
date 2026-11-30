@@ -542,6 +542,37 @@ local function Build(uf, edb)
         f.absorbStrip:Hide()
     end
 
+    -- 刻度線（edb.ticks＝把條切成幾格，預設 0 不畫）：固定位置的 1px 直線，跟血量無關、不碰秘密值。
+    -- 層級同邊框（元件 +1）：壓在填充上、文字（覆蓋層）之下。線寬走 P.Pixel、貼圖關像素貼齊
+    local segs = math.floor(tonumber(edb.ticks) or 0)
+    if segs >= 2 then
+        if not f.tickFrame then
+            f.tickFrame = CreateFrame("Frame", nil, f)
+            f.tickFrame:SetAllPoints(f)
+            f.ticks = {}
+        end
+        f.tickFrame:SetFrameLevel((edb.level or 4) + 1)
+        local barW = ns.P.Scale(edb.w or 10)
+        local px = ns.P.Pixel(1)
+        for i = 1, segs - 1 do
+            local t = f.ticks[i]
+            if not t then
+                t = Media.NoSnap(f.tickFrame:CreateTexture(nil, "OVERLAY"))
+                t:SetColorTexture(0, 0, 0, 0.75)
+                f.ticks[i] = t
+            end
+            t:SetWidth(px)
+            t:ClearAllPoints()
+            t:SetPoint("TOP", f, "TOPLEFT", barW * i / segs, -inset)
+            t:SetPoint("BOTTOM", f, "BOTTOMLEFT", barW * i / segs, inset)
+            t:Show()
+        end
+        for i = segs, #f.ticks do f.ticks[i]:Hide() end
+        f.tickFrame:Show()
+    elseif f.tickFrame then
+        f.tickFrame:Hide()
+    end
+
     -- 邊框層級 = 元件層級 +1；邊框 1px 在外緣、bar/overlay 都內縮 1px，
     -- 彼此不重疊，所以不需要墊高到 overlay 之上
     if edb.border ~= false then

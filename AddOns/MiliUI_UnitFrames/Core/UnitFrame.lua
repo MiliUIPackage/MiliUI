@@ -844,6 +844,39 @@ end
 -- 驅散類型高亮貼同一個視覺框體（兩圈邊框要重合，驅散色才蓋得住滑鼠高亮）
 ns.BodyBounds = BodyBounds
 
+-- 自己的職業色（HUD 皮的那圈邊）。player token 不受 12.1 身分限制
+local accent
+function ns.AccentColor()
+    if not accent then
+        local c = ns.playerClass and C_ClassColor and C_ClassColor.GetClassColor(ns.playerClass)
+        accent = c and { r = c.r, g = c.g, b = c.b, a = 1 } or { r = 1, g = 1, b = 1, a = 1 }
+    end
+    return accent
+end
+
+-- 框的底板（frame.panel，預設關）：整個框矩形鋪半透明黑底＋1px 自己職業色的邊，就是套組的 HUD 皮。
+-- 層級 0：在所有元件底下（元件層級從 0 起，開底板的樣式要把能量條墊到 2，見 Core/Styles.lua 的面板）
+function ns.ApplyPanel(uf)
+    local fdb = uf.db.frame
+    if not fdb.panel then
+        if uf.panel then uf.panel:Hide() end
+        return
+    end
+    local p = uf.panel
+    if not p then
+        p = CreateFrame("Frame", nil, uf, "BackdropTemplate")
+        p:SetAllPoints(uf)
+        p:EnableMouse(false)
+        p.bg = Media.NoSnap(p:CreateTexture(nil, "BACKGROUND"))
+        p.bg:SetAllPoints(p)
+        uf.panel = p
+    end
+    p:SetFrameLevel(0)
+    p.bg:SetColorTexture(0, 0, 0, tonumber(fdb.panelAlpha) or 0.6)
+    Media.ApplyBorder(p, ns.AccentColor())
+    p:Show()
+end
+
 function ns.ApplyHighlight(uf)
     local on = uf.db.frame.highlight ~= false
     uf.highlightOn = on
@@ -981,6 +1014,8 @@ end
 -- 建構元件（冪等；設定變更後整組重跑）
 ------------------------------------------------------------
 function ns.BuildElements(uf)
+    -- 框的底板跟著元件一起重畫（真實框與預覽孿生都走這裡）；炸了不擋元件
+    xpcall(ns.ApplyPanel, ns.ReportError, uf)
     for _, def in ipairs(ns.ElementOrder) do
         local edb = uf.db.elements and uf.db.elements[def.name]
         if edb then

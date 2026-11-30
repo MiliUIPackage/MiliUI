@@ -488,6 +488,11 @@ local function FrameSpecs(unitKey)
                     label = L["Stay visible while you have a target"] })
     tinsert(list, { type = "text", label = L["With both on and out-of-combat transparency at 0, the frame only shows in combat, with a target, or while health is not full."] })
 
+    tinsert(list, { type = "header", label = L["Backdrop"] })
+    tinsert(list, { type = "toggle", root = "frame", key = "panel", label = L["Backdrop panel"] })
+    tinsert(list, { type = "text", label = L["Fills the frame rectangle with translucent black and a 1px border in your class color."] })
+    tinsert(list, { type = "slider", root = "frame", key = "panelAlpha", label = L["Backdrop opacity"], min = 0, max = 1, step = 0.05 })
+
     tinsert(list, { type = "header", label = L["Mouseover"] })
     tinsert(list, { type = "toggle", root = "frame", key = "highlight",
                     label = L["Highlight border"] })
@@ -573,6 +578,8 @@ local function TextListSpecs(list, unitKey, listName)
         tinsert(list, { type = "dropdown", sub = sub, sub2 = sub2, index = i, key = "justifyH", label = L["Horizontal align"], items = Specs.JUSTIFY_H_ITEMS })
         tinsert(list, { type = "dropdown", sub = sub, sub2 = sub2, index = i, key = "justifyV", label = L["Vertical align"], items = Specs.JUSTIFY_V_ITEMS })
         tinsert(list, { type = "color", sub = sub, sub2 = sub2, index = i, key = "color", label = L["Color"] })
+        tinsert(list, { type = "toggle", sub = sub, sub2 = sub2, index = i, key = "box", label = L["Backing box"] })
+        tinsert(list, { type = "toggle", sub = sub, sub2 = sub2, index = i, key = "boxAccent", label = L["Class-colored box border"] })
         tinsert(list, { type = "button", label = "", text = L["Delete"], color = "red",
                         confirm = L["Delete text %d?"]:format(i),
                         onClick = function()
@@ -835,6 +842,9 @@ local function BarSpecs(name, isHP, unitKey)
                 break
             end
         end
+        tinsert(list, { type = "header", label = L["Tick marks"] })
+        tinsert(list, { type = "slider", sub = name, key = "ticks", label = L["Segments"], min = 0, max = 20, step = 1 })
+        tinsert(list, { type = "text", label = L["Splits the bar into this many equal segments with thin lines. 0 = no lines."] })
         tinsert(list, { type = "header", label = L["Missing health"] })
         tinsert(list, { type = "slider", sub = name, key = "lossAlpha", label = L["Missing health darkening"], min = 0, max = 1, step = 0.05 })
         tinsert(list, { type = "text", label = L["Lays translucent black over the missing-health area. Without it, frames with a 3D portrait give no visible health edge. 0 = no darkening."] })

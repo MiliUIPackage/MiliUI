@@ -102,6 +102,10 @@ local function frameDef(o)
     if o.highlight == nil then o.highlight = true end
     if o.dispelHighlight == nil then o.dispelHighlight = true end
     if o.targetHighlight == nil then o.targetHighlight = false end
+    -- 框的底板（HUD 皮：半透明黑底＋1px 自己職業色的邊，Core/UnitFrame.lua 的 ns.ApplyPanel）。
+    -- 新鍵由 MergeDefaults 補、預設關，不必遷移
+    if o.panel == nil then o.panel = false end
+    if o.panelAlpha == nil then o.panelAlpha = 0.6 end
     return o
 end
 
