@@ -121,6 +121,8 @@ L["\"Default\" follows your client language, so Chinese and Korean render proper
 L["Default (follows client language)"] = "Padrão (segue o idioma do cliente)"
 L["Border"] = "Borda"
 L["Border thickness"] = "Espessura"
+L["Glow size"] = "Tamanho do brilho"
+L["Breathing glow"] = "Brilho pulsante"
 L["0 = no border. Shared by every unit frame, health bar and power bar."] = "0 = sem borda. Comum a todas as molduras de unidade, barras de vida e de recurso."
 L["Border color"] = "Cor da borda"
 L["Numbers and animation"] = "Números e animação"

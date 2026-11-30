@@ -116,6 +116,8 @@ L["\"Default\" follows your client language, so Chinese and Korean render proper
 L["Default (follows client language)"] = "預設（跟著客戶端語系）"
 L["Border"] = "邊框"
 L["Border thickness"] = "邊框粗細"
+L["Glow size"] = "光暈寬度"
+L["Breathing glow"] = "呼吸效果"
 L["0 = no border. Shared by every unit frame, health bar and power bar."] = "0 = 不畫邊框。所有單位框、血條、能量條共用。"
 L["Border color"] = "邊框顏色"
 L["Numbers and animation"] = "數字與動畫"

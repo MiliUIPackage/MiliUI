@@ -5,7 +5,7 @@ metadata:
   node_type: memory
   type: project
   originSessionId: 7687a40a-9665-4a80-8ab5-d8ddb9ec65ee
-  modified: 2026-10-20T19:20:22.175Z
+  modified: 2026-11-30T18:12:33.826Z
 ---
 
 **MiliUI_UnitFrames**（2026-08-15 起，現 v1.4.8）：取代 Stuf 的自製單位框架，只支援 12.1+，秘密值
@@ -60,8 +60,8 @@ Boss1-5Target/Totem`），namespace `_G.MiliUIUF`。
   （`ApplyElementBase` 擺的那個 frame，含邊框）TOPLEFT，條搬到哪文字跟到哪；條停用或元件框不存在 ⇒ 那條的文字一起藏。
   三個清單的文字框**全掛在覆蓋層 holder `uf.elements.texts` 底下**、只改錨點（不改 parent：層級要走
   `ns.OverlayLevel`、不吃條的 alpha）。存放 `uf.textFrames`（框層）／`uf.barTextFrames.hpbar|mpbar`，外部一律
-  經 `ns.TextFramesOf(uf, list)`／`ns.TextListDB(els, list)`、清單名走 `ns.TEXT_LISTS`。接觸面：施法條遮字
-  （`coveredTextIdx` 存 `{ list, i }`）、`ApplyHitArea`、`/muf debug`，條的文字座標都先加回條的 x/y 換成框座標。
+  經 `ns.TextFramesOf(uf, list)`／`ns.TextListDB(els, list)`、清單名走 `ns.TEXT_LISTS`。接觸面：
+  `ApplyHitArea`、`/muf debug`，條的文字座標都先加回條的 x/y 換成框座標（施法條蓋字 v31 起靠層級，不再碰文字框）。
   設定頁：血條／能量條分頁尾端各一節「文字」，每條有刪除、清單尾端有「新增文字」；面板快取各記自己清單的條數，
   `SettingsApplied` 三個比一遍、變了才重建。
 
@@ -72,7 +72,8 @@ targettargettarget 都沒加**，要加就三個一起）。
 
 ## DB 遷移
 
-`Core/Init.lua` 的 `DB_VERSION = 22`（v19＝顯示條件，見 [[project-miliui-uf-visibility-gate]]；v22＝文字搬進條），
+`Core/Init.lua` 的 `DB_VERSION = 31`（v19＝顯示條件，見 [[project-miliui-uf-visibility-gate]]；v22＝文字搬進條；
+v31＝驅散改框外光暈、刪 dispelHighlightSize、首領施法條縫 1→2，見下面「驅散類型高亮」），
 遷移表在 `Core/DB.lua` 的 `PROFILE_MIGRATIONS`。`DB.Init` 有 downgrade clamp，`DB.EachElement(db, name, fn)` 是走訪工具。
 - **v22 文字搬家**：每條框層文字用 `Tags.GetBuckets(pattern)` 分類（**不比字面**——會被改過、翻譯過、帶色），
   只有 health 桶 → `hpbar.texts`、只有 power 桶 → `mpbar.texts`、兩個都有或都沒有 → 留在框層；x/y 扣條的 x/y，
@@ -350,28 +351,43 @@ y=323 spacing 80）——⚠ 首領那組座標是照使用者的寬螢幕調的
 是叫出寵物時專精比 `UNIT_PET` 晚到的補救點，force 派送。
 **尚未驗證**：載具期間有沒有誤塗、`GetSpecializationInfoByID` 載入期回不回得出名字。
 
-## 驅散類型高亮（dispelHighlight，2026-09-15）
+## 驅散類型高亮（dispelHighlight，2026-09-15；v31 改框外光暈）
 
-友方有魔法／詛咒／疾病／中毒／流血減益 → 框體畫一圈該類型色邊框；敵方改看激怒。蓋過滑鼠高亮
-（滑鼠 19、驅散 20，`ns.DISPEL_HIGHLIGHT_LEVEL`）。實作 `Elements/DispelHighlight.lua`。
-- **覆蓋層在所有邊框之上（2026-10-18 定案）**：文字／觀察鈕／小圖示的 frame level 一律走
-  `ns.OverlayLevel(level)` ＝ 21 ＋ 設定值（文字 10／11 < 觀察鈕 17 < 小圖示 21，相對順序不變、
-  設定檔不用遷移）。起因：疾病等驅散邊框與首領框的選取邊框壓到觀察鈕和血量文字。
-  **施法條不在覆蓋層**（留在 12，邊框底下，唱法時驅散邊框要看得到）；「施法條遮住名字／血量數字」
-  改由施法條顯示時把版面矩形蓋到的文字 SetAlpha(0)、淡出時跟著淡回（`SetCoveredAlpha`，Build 時算
-  一次 `coveredTextIdx`）。用 alpha 不用 Hide：名字文字上掛著 ping 接收器。
-- **每種類型一個 `AddAuraSlot`**（`candidateFilters.includeDispelTypes` 只放那一種），邊框用四條
-  `SetColorTexture` 貼圖直接畫在 slot 按鈕上，顏色建立時就知道 ⇒ 不用 `AddDispelTypeTexture`、
+友方有魔法／詛咒／疾病／中毒／流血減益 → 框體**外面**亮一圈該類型色的光暈（會呼吸）；敵方改看激怒。
+實作 `Elements/DispelHighlight.lua`。
+- **三種框線提示都在視覺框體外（2026-12-01 定案，DB v31）**：滑鼠高亮／選取邊框是從框體外緣往外長的
+  細線（`ns.PlaceOutsideBody`，層級 19）；驅散是框外光暈（`Media.BuildOuterGlow`，八格 `glow-edge.png`
+  ＝MCDM `shadow-edge.png` 複本），層級壓到 2（只在底板之上），框外的光環列／施法條／名字都疊在它前面。
+  視覺框體＝血條＋能量條，**開了底板（frame.panel）就把框架矩形也收進來**（底板／儀表樣式的施法條
+  等於框架矩形，不收的話唱法時會把細線整圈吃掉）。
+- **施法條回到覆蓋層、靠層級蓋字**：`ns.OverlayLevel(level)` ＝ 21 ＋ 設定值（文字 10／11 < 施法條 12 <
+  觀察鈕 17 < 小圖示 21）。唱法時字墊在 0.8 底色下透出約兩成＝「被蓋住」。超出距離遮罩照**實際**層級抬
+  （`Core/Visibility.lua` 的 OVERLAY_ELEMENTS）。
+  歷史：10-18 文字／觀察鈕抬到邊框之上（驅散 20、選取 19 壓到它們）；當時邊框畫在框體內，施法條若也抬上去
+  唱法時會吃掉邊框，於是施法條留在 12、蓋到的文字改 SetAlpha(0)（`SetCoveredAlpha`）——玩家看到「字直接消失」
+  （11-28 回報）。三條規則（文字>邊框、邊框>施法條、施法條>文字）在層級上繞成圈，12-01 把邊框移到框外才解開。
+  ⚠ 那次紀錄寫「使用者定案：不能接受」其實是使用者問「這能改嗎」，被記重了。
+- 已知取捨：名條／刊頭／掛牌／大數字／橫幅／徽章／對戰這幾款的玩家／目標／寵物，施法條往上蓋住名字列、
+  跨過框體上緣 ⇒ 唱法時頂邊的細線與光暈在施法條後面。首領施法條離框 2px（v31 從 1 挪到 2，BossFix
+  `-(H + 2)`），剛好放得下 2px 選取邊框。
+- **呼吸動畫掛在 AuraButton 子樹外面**：holder 的父層再包一層 `st.pulse`，Alpha 動畫群組 BOUNCE
+  （亮→暗 0.6 秒、最暗 0.3；使用者要「稍快」）。holder 自己的 alpha 留給敵我分流，兩者相乘。
+  探針 `_MiliGlowProbe`（2026-12-01）：子樹裡 initializeFrame 建的動畫群組脫戰回報 IsPlaying=true，
+  戰鬥中讀取就 forbidden（停不了、改不了）；外層框的動畫戰鬥中照跑、沒有封鎖 ⇒ 用外層。開關 `dispelGlowPulse`。
+- **每種類型一個 `AddAuraSlot`**（`candidateFilters.includeDispelTypes` 只放那一種），光暈貼圖直接建在
+  slot 按鈕上（畫在按鈕矩形外面），顏色建立時就知道 ⇒ 不用 `AddDispelTypeTexture`、
   `initializeFrame` 零 `CreateColor`。`includeDispelTypes` 不在身分閘裡。不用 BackdropTemplate（按鈕子樹的
-  腳本不跑，九宮格排不起來）。
+  腳本不跑，九宮格排不起來）。寬度 `dispelGlowSize`（版面單位、P.Scale，預設 6）；舊的
+  `dispelHighlightSize` v31 刪掉。設定頁「測試」走同一支 BuildOuterGlow＋同一支呼吸。
 - 顏色：五種減益＝經典減益類型色，激怒＝名條那邊用的暴雪預設；`DEBUFF_TYPE_*_COLOR` 是引擎表
   GlobalColor 定義的，查 `https://wago.tools/db2/GlobalColor/csv`。
 - **敵我分流切 alpha 不切 Hide**（holder 底下有受保護的 intrinsic，戰鬥中藏它會跳封鎖），依
   `cache.attackable`。
-- 顏色與邊寬烘進按鈕，簽章變了只能換容器 ⇒ `Preview.IsOpen()` 時只標 dirty 不建；戰鬥中延到 REGEN。
+- 顏色與光暈寬度烘進按鈕，簽章變了只能換容器 ⇒ `Preview.IsOpen()` 時只標 dirty 不建；戰鬥中延到 REGEN。
 - 五個 slot 同層 ⇒ 多種類型同時在身上時誰在上面不保證。
 **尚未驗證**：首領戰中是否照亮、激怒在敵方目標上的 dispelName 是否真是 "Enrage"、
-`SetFrameLevel` 在 initializeFrame 內是否被接受。
+`SetFrameLevel` 在 initializeFrame 內是否被接受；**v31 的框外光暈、呼吸、細線外移、施法條蓋字全部未實機**
+（光暈貼圖畫在 slot 按鈕矩形外面有沒有被裁、寬度 6 與呼吸速度順不順眼）。
 
 ## 填充方向（fillDirection，2026-09-15）
 

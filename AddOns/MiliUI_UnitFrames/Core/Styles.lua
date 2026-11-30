@@ -1980,7 +1980,9 @@ end
 -- 首領一直在施法，施法條不能蓋在框上（會擋住名字與血量）⇒ 放框的**下方**，寬＝條那一欄。
 -- 減益（只看自己的，預設開）在框的上方、右緣對齊框右緣往左長（growth RLBT：x／y 釘右下角）；
 -- 增益（預設關）在框左邊外側往左長（RLTB：x 釘整排右緣）；團標在框左邊外側垂直置中，增益再往左讓開。
--- 格距：框高 ＋ 施法條（1 ＋ 14）＋ 下一格的減益列（4 ＋ 18）＋ 層數與空隙 6 ⇒ 框高 ＋ 43
+-- 施法條跟框留 2px 縫：選取邊框（預設 2px）往框外長，要整條落在縫裡（施法條在覆蓋層、比邊框高）。
+-- 格距：框高 ＋ 施法條（2 ＋ 14）＋ 下一格的減益列（4 ＋ 18）＋ 層數與空隙 5 ⇒ 框高 ＋ 43
+-- （v31 縫從 1 加到 2 時沒動格距，空隙從 6 讓出 1，首領框的位置不變）
 ------------------------------------------------------------
 local BOSS_CB_H = 14
 local function BossFix(u)
@@ -1988,10 +1990,10 @@ local function BossFix(u)
     local W, H = u.frame.w, u.frame.h
     local hp = els.hpbar
     local cx, cw = hp.x or 0, hp.w or W
-    u.frame.spacing = H + 1 + BOSS_CB_H + 4 + 18 + 6
+    u.frame.spacing = H + 2 + BOSS_CB_H + 4 + 18 + 5
     local cb = els.castbar
     if cb then
-        Put(cb, { x = cx, y = -(H + 1), w = cw, h = BOSS_CB_H })
+        Put(cb, { x = cx, y = -(H + 2), w = cw, h = BOSS_CB_H })
         Put(cb.icon,  { x = 0, y = 0, w = BOSS_CB_H, h = BOSS_CB_H })
         Put(cb.spell, { x = BOSS_CB_H + 3, y = 0, w = math.max(20, cw - BOSS_CB_H - 3 - 44), h = BOSS_CB_H,
                         size = 10, justifyH = "LEFT", justifyV = "MIDDLE" })

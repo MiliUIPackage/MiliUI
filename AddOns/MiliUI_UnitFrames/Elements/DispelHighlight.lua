@@ -1,9 +1,15 @@
 ------------------------------------------------------------
 -- 驅散類型高亮
 --
--- 友方單位身上有魔法／詛咒／疾病／中毒／流血減益時，框體畫一圈該類型顏色的邊框；
--- 敵方單位改看激怒。長相跟滑鼠移過的高亮一樣（同一個視覺框體、同一種細邊），
--- 層級壓在它上面。開關在每單位的 frame.dispelHighlight，顏色與粗細在全域。
+-- 友方單位身上有魔法／詛咒／疾病／中毒／流血減益時，框體外面亮一圈該類型顏色的光暈；
+-- 敵方單位改看激怒。光暈貼同一個視覺框體（血條＋能量條），整圈畫在框體**外面**、
+-- 內緣最濃往外淡掉（Media.BuildOuterGlow）。開關在每單位的 frame.dispelHighlight，
+-- 顏色與光暈寬度在全域。
+--
+-- 層級壓到最底（ns.DISPEL_HIGHLIGHT_LEVEL ＝ 2，只在底板之上）：光暈在框體外、跟條不重疊，
+-- 框外的光環列、施法條、觀察鈕、名字一律疊在它前面，它不會蓋到任何東西。
+-- 2026-12-01 以前是畫在框體內的 2px 邊框、層級 20：施法條蓋在框上的單位唱法時會把邊框
+-- 吃掉，施法條只好留在邊框底下、改用透明度藏字（玩家看到的是字直接消失）。
 --
 -- ⚠⚠ 12.1 插件讀不到「身上有沒有這種減益」，所以這裡**一次都不問**：
 --   每一種類型一個 AddAuraSlot（candidateFilters.includeDispelTypes 只放那一種），
@@ -14,9 +20,12 @@
 --
 -- 限制（都是上面那個做法的必然結果，不是沒做完）：
 --   * 同時中好幾種時，五個 slot 的按鈕疊在同一個層級，誰畫在上面不保證。
---     要固定順序得給每種類型一個層級，而滑鼠高亮 19 與小圖示 21 中間只剩 20 一格。
---   * 不能閃爍：按鈕子樹裡的 OnUpdate／動畫不會跑（onUpdateMode 被關掉並往下傳）。
---   * 顏色與粗細在初始化時烘進按鈕，之後整棵子樹碰不得 ⇒ 改了只能換一顆新容器，
+--   * 按鈕子樹裡的 OnUpdate 不跑（onUpdateMode 被關掉並往下傳）。動畫群組只能在 initializeFrame 裡建，
+--     戰鬥中連 IsPlaying 都讀不到（forbidden）——戰鬥中停不了，換速度也只能整顆容器重建。
+--     「會呼吸的光暈」因此掛在子樹**外面**：holder 外再包一層我們自己的 frame（st.pulse），
+--     動畫群組跑在那一層的 alpha 上，子樹照常吃父層 alpha。2026-12-01 探針實測（_MiliGlowProbe 的 C）：
+--     戰鬥中照樣在跑、沒有封鎖；設定一改就能 Play／Stop，不必換容器。
+--   * 顏色與寬度在初始化時烘進按鈕，之後整棵子樹碰不得 ⇒ 改了只能換一顆新容器，
 --     而舊容器刪不掉（frame 無法銷毀，只能藏著）。所以設定面板開著時先不重建，
 --     等真實框重新顯示才建（顏色拖曳每一格都會套一次設定）。
 --
@@ -66,7 +75,38 @@ for key in pairs(FALLBACK) do
     CANDIDATES[key] = { includeDispelTypes = { [key] = true } }
 end
 
-local LEVEL = ns.DISPEL_HIGHLIGHT_LEVEL or 20
+local LEVEL = ns.DISPEL_HIGHLIGHT_LEVEL or 2
+
+-- 呼吸：亮 → 暗 PULSE_PERIOD 秒、BOUNCE 來回（一個週期 2 倍，1.2 秒）。最暗不到 0，警示不會整個消失。
+-- 使用者看過探針的 0.9（週期 1.8 秒）之後要「稍快」：它是負面狀態的警示，不是裝飾
+local PULSE_PERIOD = 0.6
+local PULSE_LOW = 0.3
+
+-- 動畫群組掛在我們自己的 frame 上（不是 AuraButton 子樹裡）：Play／Stop／IsPlaying 戰鬥中都能用
+local function NewPulse(frame)
+    local ag = frame:CreateAnimationGroup()
+    local a = ag:CreateAnimation("Alpha")
+    a:SetFromAlpha(1)
+    a:SetToAlpha(PULSE_LOW)
+    a:SetDuration(PULSE_PERIOD)
+    a:SetSmoothing("IN_OUT")
+    ag:SetLooping("BOUNCE")
+    return ag
+end
+
+-- 停下來時動畫的 alpha 自動還原成 1（沒有 SetToFinalAlpha）
+local function SetPulse(ag, on)
+    if not ag then return end
+    if on then
+        if not ag:IsPlaying() then ag:Play() end
+    elseif ag:IsPlaying() then
+        ag:Stop()
+    end
+end
+
+local function PulseOn()
+    return ns.db.global.dispelGlowPulse ~= false
+end
 
 local function ColorOf(key)
     local t = ns.db.global.dispelColors
@@ -75,14 +115,14 @@ local function ColorOf(key)
 end
 DH.ColorOf = ColorOf
 
--- 邊寬換算走 Media.BorderInset，跟滑鼠高亮同一套（對齊實體像素）
-local function Inset()
-    return Media.BorderInset(ns.db.global.dispelHighlightSize or 2)
+-- 光暈寬度（版面單位）。它是尺寸不是髮絲線 ⇒ 走 P.Scale（跟著 UI 縮放），不走 P.Pixel
+local function GlowWidth()
+    return ns.P.Scale(tonumber(ns.db.global.dispelGlowSize) or 6)
 end
 
--- 烘進按鈕的東西：顏色與邊寬。邊寬用換算後的值，UI 縮放變了也算數。
-local function Signature(inset)
-    local parts = { tostring(inset) }
+-- 烘進按鈕的東西：顏色與光暈寬度。寬度用換算後的值，UI 縮放變了也算數。
+local function Signature(width)
+    local parts = { tostring(width) }
     for _, key in ipairs(DH.TYPE_ORDER) do
         parts[#parts + 1] = ("%.3f,%.3f,%.3f,%.3f"):format(ColorOf(key))
     end
@@ -100,7 +140,7 @@ local function IsOn(uf)
 end
 
 ------------------------------------------------------------
--- 貼到視覺框體（跟滑鼠高亮同一個矩形，兩圈邊框才會重合）
+-- holder 貼視覺框體（跟滑鼠高亮同一個矩形）；光暈畫在它外面一圈
 ------------------------------------------------------------
 local function PlaceOnBody(f, uf)
     local l, t, r, b = ns.BodyBounds(uf)
@@ -113,50 +153,31 @@ end
 ------------------------------------------------------------
 -- slot 按鈕的外觀 —— 只能在 initializeFrame 內呼叫（之後整棵子樹 forbidden）
 --
--- 四條貼圖拼邊框，不用 BackdropTemplate：它靠 OnSizeChanged 排九宮格，而按鈕子樹裡
--- 的腳本不跑。左右兩條上下各讓出一個邊寬，半透明時四個角才不會疊兩次變深。
+-- 八張貼圖拼框外光暈（Media.BuildOuterGlow），不用 BackdropTemplate：它靠 OnSizeChanged
+-- 排九宮格，而按鈕子樹裡的腳本不跑。
 -- 這裡跑在暴雪的 frame 建立堆疊裡（執行一定是被污染的），所以一次 CreateColor 都
 -- 不做，顏色是呼叫端先算好的四個數字。
 ------------------------------------------------------------
-local function InitSlotButton(button, container, inset, r, g, b, a)
-    -- 整片蓋在單位框上：吃到滑鼠的話中減益期間點不到框（補師點框施法直接失效）、
+local function InitSlotButton(button, container, width, r, g, b, a)
+    -- 按鈕整片蓋在單位框上：吃到滑鼠的話中減益期間點不到框（補師點框施法直接失效）、
     -- 滑鼠高亮與提示也出不來。三道都下，任一支哪天被鎖住還有另外兩道
     pcall(button.EnableMouse, button, false)
     pcall(button.SetMouseClickEnabled, button, false)
     pcall(button.SetMouseMotionEnabled, button, false)
     -- 位置與層級各自隔離：哪天其中一個被鎖起來，代價是「位置／層級不對」，
-    -- 不是整圈邊框沒畫（按鈕預設就是容器 +1 ＝ LEVEL，層級失敗照樣對）
+    -- 不是整圈光暈沒畫（按鈕預設就是容器 +1 ＝ LEVEL，層級失敗照樣對）
     pcall(function()
         button:ClearAllPoints()
         button:SetAllPoints(container)
     end)
     pcall(button.SetFrameLevel, button, LEVEL)
 
-    local function Edge()
-        local tex = Media.NoSnap(button:CreateTexture(nil, "OVERLAY"))   -- 1px 邊：關像素貼齊
-        tex:SetColorTexture(r, g, b, a)
-        return tex
-    end
-    local top = Edge()
-    top:SetPoint("TOPLEFT", button, "TOPLEFT", 0, 0)
-    top:SetPoint("TOPRIGHT", button, "TOPRIGHT", 0, 0)
-    top:SetHeight(inset)
-    local bottom = Edge()
-    bottom:SetPoint("BOTTOMLEFT", button, "BOTTOMLEFT", 0, 0)
-    bottom:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", 0, 0)
-    bottom:SetHeight(inset)
-    local left = Edge()
-    left:SetPoint("TOPLEFT", button, "TOPLEFT", 0, -inset)
-    left:SetPoint("BOTTOMLEFT", button, "BOTTOMLEFT", 0, inset)
-    left:SetWidth(inset)
-    local right = Edge()
-    right:SetPoint("TOPRIGHT", button, "TOPRIGHT", 0, -inset)
-    right:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", 0, inset)
-    right:SetWidth(inset)
+    -- 按鈕本身（框體範圍）什麼都不畫，光暈全在它外面
+    Media.BuildOuterGlow(button, width, r, g, b, a)
 end
 
 -- 建立順序照 Elements/Auras.lua：SetUnit 在 slot 之前、SetEnabled 最後
-local function BuildContainer(uf, holder, types, filter, inset)
+local function BuildContainer(uf, holder, types, filter, width)
     local c = CreateFrame("AuraContainer", nil, holder, "CustomAuraContainerTemplate")
     c:SetFrameLevel(holder:GetFrameLevel())
     c:SetAllPoints(holder)
@@ -168,7 +189,7 @@ local function BuildContainer(uf, holder, types, filter, inset)
             candidateFilters = CANDIDATES[key],
             initializeFrame = function(button)
                 -- ⚠ 一定要隔離：錯誤逃出去會打斷暴雪那一整批 frame 建立
-                xpcall(InitSlotButton, ns.ReportError, button, c, inset, r, g, b, a)
+                xpcall(InitSlotButton, ns.ReportError, button, c, width, r, g, b, a)
             end,
         })
     end
@@ -201,9 +222,16 @@ local function EnsureState(uf)
     local st = uf.dispelHL
     if st then return st end
     st = { entries = {}, builds = 0 }
+    -- 呼吸層：holder 的父層。holder 自己的 alpha 留給敵我分流（DH.Update），兩個 alpha 相乘
+    local pulse = CreateFrame("Frame", nil, uf)
+    pulse:SetAllPoints(uf)
+    pulse:SetFrameLevel(LEVEL - 1)
+    pulse:EnableMouse(false)
+    st.pulse = pulse
+    st.pulseAG = NewPulse(pulse)
     for _, kind in ipairs(KINDS) do
-        local h = CreateFrame("Frame", nil, uf)
-        -- holder 與容器本身什麼都不畫，跟滑鼠高亮同層沒關係；畫東西的按鈕在 LEVEL
+        local h = CreateFrame("Frame", nil, pulse)
+        -- holder 與容器本身什麼都不畫；畫東西的按鈕在 LEVEL（框外光暈，壓在最底）
         h:SetFrameLevel(LEVEL - 1)
         h:EnableMouse(false)
         h:HookScript("OnShow", function() ns.Defer(OnHolderShow, uf, kind) end)
@@ -235,11 +263,11 @@ local function TryBuild(uf)
     st.builtSig = st.wantSig
     st.builds = st.builds + 1
 
-    local inset = Inset()
+    local width = GlowWidth()
     local ok, err = pcall(function()
-        st.entries.debuff = { container = BuildContainer(uf, st.debuff, DEBUFF_TYPES, "HARMFUL", inset),
+        st.entries.debuff = { container = BuildContainer(uf, st.debuff, DEBUFF_TYPES, "HARMFUL", width),
                               tag = uf.unit .. "/dispel" }
-        st.entries.enrage = { container = BuildContainer(uf, st.enrage, ENRAGE_TYPES, "HELPFUL", inset),
+        st.entries.enrage = { container = BuildContainer(uf, st.enrage, ENRAGE_TYPES, "HELPFUL", width),
                               tag = uf.unit .. "/enrage" }
     end)
     if not ok then
@@ -263,6 +291,7 @@ function DH.Apply(uf)
             for _, e in pairs(st.entries) do kit.Quiet(e.container) end
             st.debuff:Hide()
             st.enrage:Hide()
+            SetPulse(st.pulseAG, false)
         end
         return
     end
@@ -271,11 +300,12 @@ function DH.Apply(uf)
     -- 位置每次都重下：holder 是自己的普通 frame，改了血條／能量條的位置尺寸就要跟
     PlaceOnBody(st.debuff, uf)
     PlaceOnBody(st.enrage, uf)
-    st.wantSig = Signature(Inset())
+    st.wantSig = Signature(GlowWidth())
     if st.builtSig ~= st.wantSig then st.dirty = true end
     TryBuild(uf)
     st.debuff:Show()
     st.enrage:Show()
+    SetPulse(st.pulseAG, PulseOn())
     DH.Update(uf)
 end
 
@@ -330,21 +360,24 @@ end)
 
 ------------------------------------------------------------
 -- 設定頁「測試」：面板開著時真實框是藏的，輪播六種顏色在預覽孿生上
--- （孿生沒有光環容器，這裡是一圈普通邊框＋類型名稱，純展示）
+-- （孿生沒有光環容器；光暈走跟真實框同一支 Media.BuildOuterGlow、同一個層級與矩形，
+-- 只差在它是我們自己的 frame、可以換色，另外加一行類型名稱）
 ------------------------------------------------------------
 local TEST_STEP = 0.8
 local testTicker
 local testFrames = {}
 
--- 連按、或換一個單位再按：上一輪的計時器與邊框都要收掉，不然前一個單位的
--- 邊框會一直掛著（計時器被取消了，沒人去藏它）
+-- 連按、或換一個單位再按：上一輪的計時器與光暈都要收掉，不然前一個單位的
+-- 光暈會一直掛著（計時器被取消了，沒人去藏它）
 local function StopTest()
     if testTicker then
         testTicker:Cancel()
         testTicker = nil
     end
     for i = #testFrames, 1, -1 do
-        testFrames[i]:Hide()
+        local f = testFrames[i]
+        f:Hide()
+        f.labelHost:Hide()
         testFrames[i] = nil
     end
 end
@@ -357,19 +390,28 @@ function DH.Test(unitKey, seconds)
     local frames = testFrames
     P.EachTwin(function(uf, key)
         if key ~= unitKey then return end
+        local width = GlowWidth()
         local f = uf.dispelTest
         if not f then
-            f = CreateFrame("Frame", nil, uf, "BackdropTemplate")
+            f = CreateFrame("Frame", nil, uf)
             f:EnableMouse(false)
-            f.label = f:CreateFontString(nil, "OVERLAY")
-            f.label:SetPoint("BOTTOM", f, "TOP", 0, 2)
+            f.glow = Media.BuildOuterGlow(f, width, 1, 1, 1, 1)
+            f.pulse = NewPulse(f)       -- 跟真實框同一支呼吸（真實框掛在 holder 外那層，這裡就是 f 自己）
+            -- 名稱要讀得到：光暈壓在最底，字另外掛一層在覆蓋層的最上面；
+            -- 掛 uf 不掛 f，字才不會跟著呼吸
+            f.labelHost = CreateFrame("Frame", nil, uf)
+            f.labelHost:SetAllPoints(f)
+            f.label = f.labelHost:CreateFontString(nil, "OVERLAY")
             uf.dispelTest = f
         end
         f:SetFrameLevel(LEVEL)
+        f.labelHost:SetFrameLevel(ns.OverlayLevel(22))
+        f.label:ClearAllPoints()
+        f.label:SetPoint("BOTTOM", f, "TOP", 0, width + 2)
         PlaceOnBody(f, uf)
-        f:SetBackdrop({ edgeFile = Media.WHITE8X8, edgeSize = Inset() })
-        Media.NoSnapBackdrop(f)
+        f.width = width
         f.label:SetFont(Media.Font(ns.db.global.font), 12, "OUTLINE")
+        SetPulse(f.pulse, PulseOn())
         frames[#frames + 1] = f
     end)
     if #frames == 0 then return end
@@ -381,10 +423,11 @@ function DH.Test(unitKey, seconds)
         local key = DH.TYPE_ORDER[(step - 1) % #DH.TYPE_ORDER + 1]
         local r, g, b, a = ColorOf(key)
         for _, f in ipairs(frames) do
-            f:SetBackdropBorderColor(r, g, b, a)
+            Media.PaintGlow(f.glow, f.width, r, g, b, a)
             f.label:SetText(TYPE_LABELS[key])
             f.label:SetTextColor(r, g, b)
             f:Show()
+            f.labelHost:Show()
         end
     end
     Paint()

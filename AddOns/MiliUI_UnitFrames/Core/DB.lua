@@ -53,10 +53,10 @@ local function satedBlacklist()
 end
 
 -- 小圖示（團標／隊長／休息戰鬥／PvP）的層級：覆蓋層裡最高的一階（文字 10／11 <
--- 觀察鈕 17 < 小圖示 21）。它們是浮在框上的徽章，壓過其他覆蓋層元件。
--- ⚠ 這是覆蓋層**內部**的相對值：文字／觀察鈕／小圖示實際的 frame level 都經
+-- 施法條 12 < 觀察鈕 17 < 小圖示 21）。它們是浮在框上的徽章，壓過其他覆蓋層元件。
+-- ⚠ 這是覆蓋層**內部**的相對值：文字／施法條／觀察鈕／小圖示實際的 frame level 都經
 -- Core/UnitFrame.lua 的 ns.OverlayLevel 再加 OVERLAY_LEVEL_BASE（21），整層一律高於
--- 滑鼠高亮（19）與驅散高亮（20）邊框。
+-- 滑鼠高亮與選取邊框（19）；驅散光暈在框體外、層級 2，本來就在所有東西底下。
 local ICON_LEVEL = 21
 
 ------------------------------------------------------------
@@ -346,10 +346,9 @@ DB.TextDef = textDef
 -- 專注／寵物／首領的施法條不疊在頭像上，維持 1.0 且不畫亮點。
 local function bigCastbar(own)
     return {
-        -- 施法條是暫時蓋住框內容的覆蓋層，唱法時本來就該把底下的名字／血量數字遮住。
-        -- 2026-10-18 起這不靠層級（文字已墊到邊框之上，施法條留在邊框底下，驅散邊框唱法時
-        -- 才看得到）：施法條顯示時自己把版面上蓋到的文字調透明（Castbar.lua 的 SetCoveredAlpha）。
-        -- 12 仍要高於所有條（0–6）與超出距離暗色層（最高 9）。
+        -- 施法條是暫時蓋住框內容的覆蓋層，唱法時本來就該把底下的名字／血量數字遮住：
+        -- 12 是覆蓋層內的相對值（文字 10／11 < 施法條 12 < 觀察鈕 17），實際層級經 ns.OverlayLevel
+        -- 墊到邊框之上。邊框與驅散光暈都畫在框體外面，跟這條不重疊（見 Core/UnitFrame.lua）。
         -- 高度 = 血條的 50：施法條蓋的是血條／頭像那塊，再高就會在
         -- 魔力條沒墊到的那一側露出去（玩家的魔力條右移 8、目標左移 8）
         enabled = true, x = 0, y = 0, w = 200, h = 50, level = 12,
@@ -479,9 +478,11 @@ function DB.BuildDefaults()
             -- 粗一格：兩個同時出現時要分得出哪一個是「選中」
             targetHighlightColor = white(1),
             targetHighlightSize  = 2,
-            -- 驅散類型高亮（開關在每單位的 frame.dispelHighlight）。
-            -- 預設比滑鼠高亮粗一格：它是警示，1px 的深藍／紫壓在黑邊框上不容易看到。
-            dispelHighlightSize = 2,
+            -- 驅散類型高亮（開關在每單位的 frame.dispelHighlight）：框外一圈光暈的寬度（版面單位）。
+            -- v31 以前是框內 2px 邊框（dispelHighlightSize，v31 遷移刪掉）。
+            dispelGlowSize = 6,
+            -- 光暈一明一暗（使用者要的「會呼吸的發光」，2026-12-01）。動畫掛在光環容器外面那層
+            dispelGlowPulse = true,
             -- 五種減益是團隊框常見的那組經典減益類型色（流血另補一個洋紅）；
             -- 激怒跟名條沿用暴雪預設的那個紅：暴雪的 DEBUFF_DISPLAY_INFO 沒有 Enrage
             -- 那一格，退到 None ＝ DEBUFF_TYPE_NONE_COLOR（#CC0000，wago.tools GlobalColor 查的）。
@@ -1464,13 +1465,14 @@ function DB.BuildDefaults()
                                  x = 36, y = 0, w = 184, h = 14, size = 13,
                                  justifyH = "CENTER", justifyV = "MIDDLE", level = 10 },
                     },
-                    -- y = -24：能量條底在 -23，施法條**不跟它共用邊線**、留 1px 縫。
+                    -- y = -25：能量條底在 -23，施法條**不跟它共用邊線**、留 2px 縫。
                     -- 血條／能量條互疊 1px 是故意的（共用邊線），但施法條不能跟進：
-                    -- 目標邊框／滑鼠高亮／驅散邊框貼的是血條＋能量條、層級 19/20 高於施法條
-                    --（見 Core/UnitFrame.lua 的 BodyBounds），貼在 -22 時白框底線正好畫在
-                    -- 施法條與圖示的上邊線那一列，唱法時看起來是白框劃過施法條（v21 遷移）。
+                    -- 選取邊框／滑鼠高亮是從血條＋能量條的外緣往外長的細線（見 Core/UnitFrame.lua
+                    -- 的 PlaceOutsideBody），2px 的白框要整條落在縫裡；施法條在覆蓋層、比細線高，
+                    -- 縫不夠就會在唱法時把白框底線吃掉一截。（v21 從 -22 挪到 -24：那時邊框畫在框體內、
+                    -- 層級高於施法條，-22 會從施法條上邊線劃過；v31 隨邊框外移再挪到 -25。）
                     castbar = {
-                        enabled = true, x = 36, y = -24, w = 184, h = 14, level = 12,
+                        enabled = true, x = 36, y = -25, w = 184, h = 14, level = 12,
                         timeFormat = "remainTotal", showInterruptState = true,
                         showCompleteFlash = true, fadeTime = 0.5, interruptHold = 0.4,
                         showSpark = false, barAlpha = 1, showInterruptReady = true, showImportantCast = true,
@@ -2390,6 +2392,28 @@ local PROFILE_MIGRATIONS = {
                 and pet.point == "TOPRIGHT" and pet.relPoint == "TOPLEFT"
                 and tonumber(pet.x) == -10 and (tonumber(pet.y) == 0 or tonumber(pet.y) == -4) then
             for k, v in pairs(DB.PET_ANCHOR) do pet[k] = v end
+        end
+    end,
+
+    -- v31（2026-12-01）：選取邊框／滑鼠高亮改畫在框體外、驅散高亮改成框外光暈
+    --（見 Core/UnitFrame.lua 的 HIGHLIGHT_LEVEL 上面那段；施法條回到覆蓋層、用層級蓋住文字）。
+    --   * global.dispelHighlightSize（框內邊框的粗細）不再使用 ⇒ 刪掉；新的 dispelGlowSize 交給 MergeDefaults 補。
+    --     意義換了（粗細 1～4 → 光暈寬度），不換算，一律從新預設開始。
+    --   * 首領施法條跟框體的縫 1 → 2：2px 的選取邊框往外長之後要放得下。
+    --     值閘：經典 y == -24（框高 32）、其餘樣式 y == -(框高 + 1)（Core/Styles.lua 的 BossFix），
+    --     都只往下挪 1；自己調過 y 或框高的不碰。
+    [31] = function(profile)
+        if type(profile.global) == "table" then profile.global.dispelHighlightSize = nil end
+        local units = profile.units
+        local boss = type(units) == "table" and units.boss
+        local els = type(boss) == "table" and boss.elements
+        local cb = type(els) == "table" and els.castbar
+        if type(cb) ~= "table" or type(cb.y) ~= "number" then return end
+        local h = tonumber(type(boss.frame) == "table" and boss.frame.h)
+        if cb.y == -24 and (h == nil or h == 32) then
+            cb.y = -25
+        elseif h and cb.y == -(h + 1) then
+            cb.y = -(h + 2)
         end
     end,
 }

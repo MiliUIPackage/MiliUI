@@ -9,11 +9,11 @@
 -- 條搬到哪，條的文字跟到哪；條停用（或元件框不存在）時那條的文字一起藏。
 --
 -- 三個清單的文字框**全部掛在同一個覆蓋層 holder（uf.elements.texts）底下**，只有錨點
--- 不同：層級一律走 ns.OverlayLevel（墊到滑鼠／選取／驅散邊框之上），也不吃條的 alpha。
+-- 不同：層級一律走 ns.OverlayLevel（墊到滑鼠／選取邊框之上），也不吃條的 alpha。
 -- 改 parent 的話這兩件事都會跟著條走，條的 level 0–6 會把文字壓到邊框底下。
 --
 -- 存放：框層 uf.textFrames[i]；條 uf.barTextFrames[清單名][i]。
--- 外部（施法條遮字、/muf debug）一律經 ns.TextFramesOf(uf, 清單名) 拿，不要自己猜表名。
+-- 外部（/muf debug、ApplyHitArea）一律經 ns.TextFramesOf(uf, 清單名) 拿，不要自己猜表名。
 ------------------------------------------------------------
 local _, ns = ...
 
@@ -150,7 +150,7 @@ local function BuildOne(uf, frames, anchor, entry, index)
     f:SetSize(ns.P.Scale(entry.w or 100), ns.P.Scale(entry.h or 12))
     f:ClearAllPoints()
     f:SetPoint("TOPLEFT", anchor, "TOPLEFT", ns.P.Scale(entry.x or 0), ns.P.Scale(entry.y or 0))
-    -- 覆蓋層：墊到滑鼠／選取／驅散邊框之上（見 Core/UnitFrame.lua 的 ns.OverlayLevel）
+    -- 覆蓋層：墊到滑鼠／選取邊框之上（見 Core/UnitFrame.lua 的 ns.OverlayLevel）
     f:SetFrameLevel(ns.OverlayLevel(entry.level or 10))
 
     -- 玩家框：含 [name] 的文字條目掛「名字接收器」——字形範圍內一般 ping、其餘資源 ping。

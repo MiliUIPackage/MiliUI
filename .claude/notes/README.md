@@ -164,6 +164,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [feedback-zhtw-blizzard-terms.md](feedback-zhtw-blizzard-terms.md) | zhTW 用暴雪官方詞彙：focus 是「專注目標」不是「焦點」，後者只留給輸入焦點 |
 | [feedback-plan-opus-verify-workflow.md](feedback-plan-opus-verify-workflow.md) | 較大的功能走「寫 plan → Opus 子代理在 worktree 實作 → 驗收 → commit＋merge」；push 另等指示，遠端叫 `MiliUIPackage` |
 | [feedback-watermark-mock-heights.md](feedback-watermark-mock-heights.md) | 浮水印／裝飾圖案先用 Pillow 草稿畫各種面板高度（含最矮的）看過再定常數；剪影＋程式上色、最小尺寸規則 |
+| [feedback-organic-strokes-ai-not-procedural.md](feedback-organic-strokes-ai-not-procedural.md) | 毛筆／水墨這類有機筆觸：形狀用 AI 生圖＋腳本後製，純程序算的筆畫收尾被嫌突兀 |
 | [feedback-merge-worktree-branch.md](feedback-merge-worktree-branch.md) | worktree 分支 commit 完就 merge 進 master（遊戲只載入本體）；commit 與 merge 同一串指令、回報前查 `branch --no-merged master` 為空；不要 cherry-pick |
 | [feedback-skin-copy-ellesmereui.md](feedback-skin-copy-ellesmereui.md) | MiliUI_Skin 的範圍／掛點／不碰清單照成熟同類實作（本機 tmp 的 EllesmereUI），樣式套我們的；契約照舊、lint 白名單只開就位確認；功能放 MiliUI/Enhance |
 | [feedback-probe-addon-place-directly.md](feedback-probe-addon-place-directly.md) | 暫時的探針插件直接放進本體 `Interface/AddOns`（worktree 寫不進去就暫存區寫好再 `cp -R`），`_` 開頭不進版控；輸出要有可全選複製的視窗 |
@@ -257,7 +258,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-tinyinspect-secret-guid.md](project-tinyinspect-secret-guid.md) | TinyInspect 秘密 GUID —— 讀不到就退回比對 unit token |
 
 <!-- notes-index:start -->
-## 全部筆記（自動產生，共 185 篇）
+## 全部筆記（自動產生，共 186 篇）
 
 由 `python3 .claude/scripts/notes-index.py` 從各篇 frontmatter 的 `description` 產生；`sync-notes.sh` 匯出後會自動重寫。上面的分組索引是人手整理的，這裡保證不漏篇。
 
@@ -457,6 +458,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [feedback-merge-worktree-branch.md](feedback-merge-worktree-branch.md) | worktree 分支 commit 完就主動 merge 進 master（遊戲只載入本體，不合沒辦法驗）；用 merge 不要 cherry-pick；merge 完照 CLAUDE.md 直接 push（2026-10 起） |
 | [feedback-no-toc-version-bump.md](feedback-no-toc-version-bump.md) | 不準主動 bump 任何插件 .toc 的 ## Version（Cell、MiliUI_* 全部），也不要開 chore bump commit；使用者有自己的插件處理版本號，發新版有自己的打算 |
 | [feedback-options-toggle-description.md](feedback-options-toggle-description.md) | 設定介面守則——勾選框（及任何控件）的說明一律放在下一行的灰色小字（Controls 的 type=\"text\"），不要接在勾選框右邊（toggle 的 hint） |
+| [feedback-organic-strokes-ai-not-procedural.md](feedback-organic-strokes-ai-not-procedural.md) | 毛筆／水墨這類有機筆觸的材質，形狀用 AI 生圖（白底黑墨）＋腳本後製；純程序算的筆畫收尾被嫌突兀 |
 | [feedback-plan-opus-verify-workflow.md](feedback-plan-opus-verify-workflow.md) | 較大的功能走「我寫 plan → Opus 子代理在 worktree 實作 → 我驗收 → commit 並 merge 進 master」，push 另外等使用者說 |
 | [feedback-preview-shares-real-paint-code.md](feedback-preview-shares-real-paint-code.md) | 設定頁的預覽／樣本要用畫面上那個元件的同一批函式（零件、版面、繪製），呼叫順序與疊層也要一模一樣，不另寫一份——使用者要拿預覽順便檢查樣式與上色有沒有錯 |
 | [feedback-probe-addon-place-directly.md](feedback-probe-addon-place-directly.md) | 給使用者的暫時探針／測試插件要直接放進遊戲本體的 Interface/AddOns，不要叫使用者自己複製 |

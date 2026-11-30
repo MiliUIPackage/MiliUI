@@ -60,88 +60,14 @@ ns.CastbarFormatTime = FormatTime      -- 預覽孿生共用同一個 formatter
 -- 單條施法條物件
 ------------------------------------------------------------
 ------------------------------------------------------------
--- 施法條蓋到的文字：唱法時透明，淡出時跟著回來
+-- 施法條蓋住底下的名字與血量數字：**靠層級**
 --
--- 施法條要遮住底下的名字與血量數字，但**不是靠層級**：文字一律在滑鼠／選取／驅散邊框
--- 之上（ns.OverlayLevel），施法條若也抬到那上面，唱法時整圈驅散邊框就被遮掉（使用者
--- 定案 2026-10-18：不能接受）。所以施法條留在邊框底下，改由它自己把蓋到的文字調成透明。
--- 哪幾條算「蓋到」在 Build 時用版面矩形算一次（coveredTextIdx），顯示時只掃那幾條。
--- 用 alpha 不用 Hide：名字文字上掛著玩家框的 ping 接收器，藏起來它就從 frame stack 消失。
---
--- 文字分三個清單（框層／血條／能量條，見 Elements/Texts.lua）。coveredTextIdx 的每一項是
--- { list = 清單名, i = 索引 }，框一律經 ns.TextFramesOf 現查，不存框的參照：
--- 新增條目之後那條的框要等文字元件下一次 Build 才生得出來。
+-- 施法條跟文字一樣在覆蓋層（ns.OverlayLevel），而且排在文字之上（文字 10／11 < 施法條 12），
+-- 唱法時字墊在半透明的底色下面、透出約兩成，就是「被蓋住」。施法條移到框外就自然不蓋。
+-- 滑鼠高亮／選取邊框／驅散光暈都畫在框體外面（見 Core/UnitFrame.lua 的 HIGHLIGHT_LEVEL 上面
+-- 那段），跟蓋在框上的施法條不重疊，所以施法條可以比它們高。
+-- （10-18 到 12-01 之間施法條留在邊框底下、改成把蓋到的文字整個調透明，玩家看到的是字直接消失。）
 ------------------------------------------------------------
-local function SetCoveredAlpha(f, a)
-    local uf, idx = f.uf, f.coveredTextIdx
-    if not (uf and idx) then return end
-    for k = 1, #idx do
-        local ref = idx[k]
-        local frames = ns.TextFramesOf(uf, ref.list)
-        local t = frames and frames[ref.i]
-        if t then t:SetAlpha(a) end
-    end
-end
-
--- 收條：全部還原，不只 coveredTextIdx —— 顯示期間版面可能重算過，舊名單上的要一起放回來
-local function RestoreCoveredTexts(f)
-    local uf = f.uf
-    if not uf then return end
-    for _, list in ipairs(ns.TEXT_LISTS) do
-        local frames = ns.TextFramesOf(uf, list)
-        if frames then
-            for _, t in pairs(frames) do t:SetAlpha(1) end
-        end
-    end
-end
-
--- 文字條目的字大約落在哪（上緣、下緣，條目自己的座標系）：照垂直對齊取一行字高。
--- 「蓋到」看的是字實際落在哪，不是整個文字框：預設的文字框常常是 200×50 只為了對齊，
--- 字只占其中一行，拿整個框去比會把施法條外面的字也藏掉（實際回報 2026-11-28：
--- 能量條的「目前／最大」數字在施法條下緣外面，唱法時卻跟著消失）。
--- 字高就抓字級（不加行距）：預設的能量數字貼著施法條下緣外側，多抓 2px 就會被算成蓋到。
--- 會換行的長字串估不準，寧可少算不多算。
-local function TextRect(t)
-    local top = t.y or 0
-    local h = t.h or 12
-    local line = math.min(h, t.size or 12)
-    local jv = t.justifyV or "TOP"
-    if jv == "BOTTOM" then
-        top = top - (h - line)
-    elseif jv == "MIDDLE" then
-        top = top - (h - line) / 2
-    end
-    return top, top - line
-end
-
-local function ComputeCoveredTexts(f, uf, edb)
-    local list
-    local els = uf.db.elements
-    -- 兩邊都是「TOPLEFT 對框架 TOPLEFT，往下為負」的版面單位（同 BodyBounds）
-    local ax1, ay1 = edb.x or 0, edb.y or 0
-    local ax2, ay2 = ax1 + (edb.w or 200), ay1 - (edb.h or 20)
-    for _, name in ipairs(ns.TEXT_LISTS) do
-        local texts, bar = ns.TextListDB(els, name)
-        -- 條停用時它的文字整個藏著，不算蓋到
-        if texts and not (bar and bar.enabled == false) then
-            -- 條的文字座標相對條 ⇒ 先加回條的 x/y 換成框座標再比
-            local ox, oy = 0, 0
-            if bar then ox, oy = bar.x or 0, bar.y or 0 end
-            for i, t in ipairs(texts) do
-                if type(t) == "table" and t.enabled ~= false then
-                    local ty1, ty2 = TextRect(t)
-                    local bx1, by1 = ox + (t.x or 0), oy + ty1
-                    local bx2, by2 = bx1 + (t.w or 100), oy + ty2
-                    if bx1 < ax2 and ax1 < bx2 and by2 < ay1 and ay2 < by1 then
-                        list = list or {}
-                        list[#list + 1] = { list = name, i = i }
-                    end
-                end
-            end
-        end
-    end
-    f.coveredTextIdx = list
-end
 
 local function HideBar(f)
     f.active = false
@@ -348,7 +274,6 @@ local function FadeOnUpdate(f)
         f:Hide()
     else
         f:SetAlpha((1 - t / dur) * (f.baseAlpha or 1))
-        SetCoveredAlpha(f, t / dur)        -- 條淡出、字淡入
     end
 end
 
@@ -505,7 +430,6 @@ local function StartDisplay(f)
     f.castGUID = isCast and cCastID or nil     -- UnitCastingInfo 第 7 個回傳是 castID
     f.castNotInterruptible = notInt
     f:SetAlpha(f.baseAlpha or 1)              -- 上一次淡出可能留下低 alpha
-    SetCoveredAlpha(f, 0)                     -- 淡出中重新開唱：frame 還顯示著、OnShow 不會再觸發
     f.icon:SetTexture(texture)
     f.spellText:SetText(name)
     f.timeText:SetText("")
@@ -773,9 +697,6 @@ local function Build(uf, edb)
         f.unit = uf.unit
         f.castUnit = uf.unit
         f.displayToken = 0
-        -- 蓋到的文字跟著條的顯示上下（預覽的假施法也是直接 Show，走這裡）
-        f:HookScript("OnShow", function(self) SetCoveredAlpha(self, 0) end)
-        f:HookScript("OnHide", RestoreCoveredTexts)
 
         f.bgTex = Media.NoSnap(f:CreateTexture(nil, "BACKGROUND"))   -- 跟邊框相接：關像素貼齊
         f.bgTex:SetAllPoints(f)
@@ -895,8 +816,9 @@ local function Build(uf, edb)
     -- ⚠ 不要叫 L：檔案層的 `local L = ns.L` 是語系表，這裡取名 L 會把它遮掉，
     -- 之後任何人想在 Build 裡查一次語系表就會拿到一個數字然後炸掉。
     -- （這裡刻意不把 L[...] 的樣子寫出來 —— 語系對齊檢查會把註解裡的當成真的 key。）
-    -- 層級留在邊框（19／20）底下：遮文字不靠層級，見上面 SetCoveredAlpha
-    local lvl = edb.level or 6
+    -- 覆蓋層：在文字之上，唱法時把底下的名字／血量數字蓋住（見檔頭「靠層級」那段）。
+    -- 子框的 +1～+4 一樣跟著墊上去
+    local lvl = ns.OverlayLevel(edb.level or 6)
     f:SetSize(edb.w or 200, edb.h or 20)
     f:ClearAllPoints()
     f:SetPoint("TOPLEFT", uf, "TOPLEFT", edb.x or 0, edb.y or 0)
@@ -973,11 +895,6 @@ local function Build(uf, edb)
     f.showInterruptReady = edb.showInterruptReady and true or false
     f.showImportantCast = edb.showImportantCast and true or false
     f.uf = uf                       -- 職業色要讀 uf.cache（BaseColor）
-    ComputeCoveredTexts(f, uf, edb)
-    if f:IsShown() then             -- 顯示中重排（預覽、唱法時改設定）：照新名單重套
-        RestoreCoveredTexts(f)
-        SetCoveredAlpha(f, 0)
-    end
     f.classColorBar = edb.classColorBar and true or false
     f.textOverlay:SetFrameLevel(lvl + 3)
     ApplyTextStyle(f.spellText, edb.spell or {}, f)

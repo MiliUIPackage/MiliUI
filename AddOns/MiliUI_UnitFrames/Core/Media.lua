@@ -50,6 +50,82 @@ M.OVERSHIELD_TEXTURE  = MEDIA_PATH .. "overshield"
 M.OVERSHIELD_R_TEXTURE = MEDIA_PATH .. "overshield_reversed"
 M.DEFAULT_TEXTURE = M.TEXTURES.satin
 
+------------------------------------------------------------
+-- 框外光暈（驅散類型高亮，Elements/DispelHighlight.lua）
+--
+-- 貼圖 Media/glow-edge.png ＝ MiliUI_CooldownManager 的 Media/shadow-edge.png 原檔複製
+-- （技能 miliui-cdm-shape-masks 的腳本畫的；白色、只有 alpha 漸層 ⇒ SetVertexColor 染色）。
+-- 128×16 八格，順序與朝向照暴雪 SharedXML/Backdrop.lua 的 textureUVs，排法同 MCDM 的
+-- Core/Shape.lua（邊緣陰影）：四個角固定 w 見方、四條直邊夾在兩角之間沿長度拉長，
+-- **八張全部畫在 host 矩形外面那一圈**，內緣最濃、往外淡掉，host 本身不蓋任何東西。
+--
+-- 不套 BackdropTemplate、自己建八張貼圖：驅散高亮建在 AuraButton 的 initializeFrame 裡，
+-- 那裡不能掛 script，BackdropTemplate 靠 OnSizeChanged 排九宮格。這支只做
+-- CreateTexture／SetTexture／SetTexCoord／SetVertexColor／SetSize／SetPoint，不讀任何值、
+-- 不 CreateColor —— initializeFrame 裡可以叫。
+------------------------------------------------------------
+M.GLOW_EDGE_TEXTURE = MEDIA_PATH .. "glow-edge.png"
+
+local GLOW_CS, GLOW_CE = 0.0625, 0.9375
+local GLOW_UV = {
+    TopLeftCorner     = { 0.5078125, GLOW_CS, 0.5078125, GLOW_CE, 0.6171875, GLOW_CS, 0.6171875, GLOW_CE },
+    TopRightCorner    = { 0.6328125, GLOW_CS, 0.6328125, GLOW_CE, 0.7421875, GLOW_CS, 0.7421875, GLOW_CE },
+    BottomLeftCorner  = { 0.7578125, GLOW_CS, 0.7578125, GLOW_CE, 0.8671875, GLOW_CS, 0.8671875, GLOW_CE },
+    BottomRightCorner = { 0.8828125, GLOW_CS, 0.8828125, GLOW_CE, 0.9921875, GLOW_CS, 0.9921875, GLOW_CE },
+    TopEdge           = { 0.2578125, GLOW_CE, 0.3671875, GLOW_CE, 0.2578125, GLOW_CS, 0.3671875, GLOW_CS },
+    BottomEdge        = { 0.3828125, GLOW_CE, 0.4921875, GLOW_CE, 0.3828125, GLOW_CS, 0.4921875, GLOW_CS },
+    LeftEdge          = { 0.0078125, GLOW_CS, 0.0078125, GLOW_CE, 0.1171875, GLOW_CS, 0.1171875, GLOW_CE },
+    RightEdge         = { 0.1328125, GLOW_CS, 0.1328125, GLOW_CE, 0.2421875, GLOW_CS, 0.2421875, GLOW_CE },
+}
+-- 角：{ 名稱, 自己的哪一點, 貼 host 的哪一點 } —— 角整塊落在 host 外側的那個象限
+local GLOW_CORNERS = {
+    { "TopLeftCorner",     "BOTTOMRIGHT", "TOPLEFT" },
+    { "TopRightCorner",    "BOTTOMLEFT",  "TOPRIGHT" },
+    { "BottomLeftCorner",  "TOPRIGHT",    "BOTTOMLEFT" },
+    { "BottomRightCorner", "TOPLEFT",     "BOTTOMRIGHT" },
+}
+-- 直邊：{ 名稱, TOPLEFT 錨哪個角, 那個角的哪一點, BOTTOMRIGHT 錨哪個角, 那個角的哪一點 }
+local GLOW_EDGES = {
+    { "TopEdge",    "TopLeftCorner",    "TOPRIGHT",   "TopRightCorner",    "BOTTOMLEFT" },
+    { "BottomEdge", "BottomLeftCorner", "TOPRIGHT",   "BottomRightCorner", "BOTTOMLEFT" },
+    { "LeftEdge",   "TopLeftCorner",    "BOTTOMLEFT", "BottomLeftCorner",  "TOPRIGHT" },
+    { "RightEdge",  "TopRightCorner",   "BOTTOMLEFT", "BottomRightCorner", "TOPRIGHT" },
+}
+
+-- host 外面一圈寬 w（版面單位）的光暈。回傳八張貼圖的陣列（給 PaintGlow 換色用）。
+function M.BuildOuterGlow(host, w, r, g, b, a)
+    local corner, list = {}, {}
+    local function Piece(name)
+        local t = host:CreateTexture(nil, "BACKGROUND")
+        t:SetTexture(M.GLOW_EDGE_TEXTURE)
+        t:SetTexCoord(unpack(GLOW_UV[name]))
+        t:SetVertexColor(r, g, b, a or 1)
+        M.NoSnap(t)
+        list[#list + 1] = t
+        return t
+    end
+    for _, c in ipairs(GLOW_CORNERS) do
+        local t = Piece(c[1])
+        t:SetSize(w, w)
+        t:SetPoint(c[2], host, c[3], 0, 0)
+        corner[c[1]] = t
+    end
+    for _, e in ipairs(GLOW_EDGES) do
+        local t = Piece(e[1])
+        t:SetPoint("TOPLEFT", corner[e[2]], e[3], 0, 0)
+        t:SetPoint("BOTTOMRIGHT", corner[e[4]], e[5], 0, 0)
+    end
+    return list
+end
+
+-- 換色／換寬（只給我們自己的 frame 用：AuraButton 子樹建完就碰不得）
+function M.PaintGlow(list, w, r, g, b, a)
+    for i, t in ipairs(list) do
+        t:SetVertexColor(r, g, b, a or 1)
+        if i <= #GLOW_CORNERS then t:SetSize(w, w) end
+    end
+end
+
 -- 登記到 LSM 用的顯示名。加前綴是因為 LSM **撞名會被拒絕**，而且失敗是靜默的；
 -- 套組其他插件也登記同一個名字＝同一張圖，誰先到都一樣
 local LSM_NAME = "MiliUI Satin"

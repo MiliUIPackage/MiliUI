@@ -787,22 +787,29 @@ end
 -- 滑鼠移過高亮
 --
 -- 一圈細邊框，層級要壓過光環容器的 holder（12），不然滑到有光環的框上時高亮會被
--- 光環蓋掉一角。EnableMouse(false)：它整片蓋在框體上，吃到滑鼠就會把單位框的點擊擋掉。
+-- 光環蓋掉一角。EnableMouse(false)：它蓋在框上，吃到滑鼠就會把單位框的點擊擋掉。
 ------------------------------------------------------------
--- 高過使用者能調的上限（條的層級滑桿是 0-15），邊框才不會被條遮掉。
--- 也壓得過光環按鈕最高的文字層（holder 12 → 容器 13 → 按鈕 14 → 文字 17）。
--- ⚠ 驅散類型高亮（Elements/DispelHighlight.lua）要蓋過滑鼠高亮，所以 滑鼠 19 < 驅散 20。
+-- 三種「框住整個框」的提示都畫在視覺框體（血條＋能量條）的**外面**（2026-12-01 定案）：
+--   * 滑鼠高亮、選取邊框：細線，從框體邊緣往外長自己的粗細（ns.PlaceOutsideBody）。
+--   * 驅散類型：框外的光暈（Elements/DispelHighlight.lua），層級壓到最底，誰都可以疊在它前面。
+-- 這樣三者都跟框體內的東西不重疊 ⇒ 施法條可以回到覆蓋層、用層級把底下的名字與血量數字
+-- 蓋住，邊框與光暈在唱法時照樣完整。（10-18 到 12-01 之間是反過來：邊框畫在框體內、
+-- 施法條只好留在邊框底下，蓋到的文字改成整個透明，玩家看到的是「字直接消失」。）
 --
--- 覆蓋層：文字／觀察按鈕／小圖示**一律墊在所有邊框之上**（使用者定案 2026-10-18：
--- 疾病等驅散邊框、首領框的選取邊框、滑鼠高亮都不准壓到文字與觀察鈕）。這幾個元件設定裡
--- 的 level 是覆蓋層**內部**的相對順序（文字 10／11 < 觀察鈕 17 < 小圖示 21），實際
--- frame level 一律經 ns.OverlayLevel 加上 OVERLAY_LEVEL_BASE —— 設定值不動、設定檔不用遷移。
--- ⚠ 施法條**不在**覆蓋層：它留在邊框底下（12，子框到 16），唱法時驅散邊框才看得到。
--- 「施法條要遮住底下的名字與血量數字」改由施法條自己把蓋到的文字調透明
---（Elements/Castbar.lua 的 SetCoveredAlpha），不靠層級。
+-- 細線的層級高過使用者能調的上限（條的層級滑桿是 0-15）與光環按鈕最高的文字層
+-- （holder 12 → 容器 13 → 按鈕 14 → 文字 17）：框外靠得很近的光環列不會壓到線。
+--
+-- 覆蓋層：文字／施法條／觀察按鈕／小圖示**一律墊在細線之上**（使用者定案 2026-10-18：
+-- 選取邊框、滑鼠高亮都不准壓到文字與觀察鈕）。這幾個元件設定裡的 level 是覆蓋層
+-- **內部**的相對順序（文字 10／11 < 施法條 12（子框到 16）< 觀察鈕 17 < 小圖示 21），
+-- 實際 frame level 一律經 ns.OverlayLevel 加上 OVERLAY_LEVEL_BASE —— 設定值不動、設定檔不用遷移。
+-- 施法條在文字之上 ⇒ 唱法時字墊在施法條半透明的底色下面（透出約兩成），就是「被蓋住」。
 local HIGHLIGHT_LEVEL = 19
-ns.DISPEL_HIGHLIGHT_LEVEL = 20
-ns.OVERLAY_LEVEL_BASE = ns.DISPEL_HIGHLIGHT_LEVEL + 1
+-- 驅散光暈（holder 在它下面一層）。在框體外、只有底板（level 0）在它底下；
+-- 框體內的條跟它不重疊，所以多低都不會被條擋到
+ns.DISPEL_HIGHLIGHT_LEVEL = 2
+-- ⚠ 21 是寫死的：設定檔裡的覆蓋層 level 都是相對它存的，改了等於整層重排
+ns.OVERLAY_LEVEL_BASE = 21
 function ns.OverlayLevel(level)
     return ns.OVERLAY_LEVEL_BASE + (level or 0)
 end
@@ -820,8 +827,8 @@ end
 -- 等於視覺框體。其餘元件都不收，各有各的理由：
 --   * 施法條**沒在唱法時是隱藏的**（見 Elements/Castbar.lua）。把它保留的位置收進來，
 --     九成時間高亮底下就多出一條空的長條，反而變鬆。首領框的施法條在能量條下方
---     留 1px 縫（y = -24；舊的 -22 跟能量條共用邊線，白框底線會畫在施法條與圖示的
---     上邊線那一列，v21 遷移挪開），唱法時它整條掛在高亮外面，讀起來仍然乾淨。
+--     留 2px 縫（y = -25），剛好放得下往外長的 2px 選取邊框；施法條在覆蓋層、比細線高，
+--     縫不夠的話唱法時會把白框底線吃掉一截（v21 從 -22 挪到 -24、v31 再挪到 -25）。
 --     （順帶一提，專注／目標的目標的施法條本來就在**框外上方**、寵物與專注的目標那條
 --     甚至比框還寬 —— 收進來會鬆掉一大塊。）
 --   * 3D 頭像是浮在框上的模型，首領框的頭像整個在框上方 50。
@@ -847,10 +854,31 @@ local function BodyBounds(uf)
     end
     -- 兩條都關掉就退回框架矩形，至少還有東西可以貼
     if not l then return 0, 0, uf.db.frame.w or 0, -(uf.db.frame.h or 0) end
+    -- 開了底板（frame.panel，鋪滿框架矩形、自己有一圈職業色邊）⇒ 底板就是看得到的框，
+    -- 一起收進來：細線與光暈貼在底板外面，而不是夾在底板裡、條的旁邊。
+    -- 這幾款樣式（底板、儀表）的施法條剛好等於框架矩形，收進來之後它整條在框體內，
+    -- 唱法時不會把細線吃掉（v31 一起看過的，2026-12-01）
+    if uf.db.frame.panel then
+        local fw, fh = uf.db.frame.w or 0, uf.db.frame.h or 0
+        if 0 < l then l = 0 end
+        if 0 > t then t = 0 end
+        if fw > r then r = fw end
+        if -fh < b then b = -fh end
+    end
     return l, t, r, b
 end
--- 驅散類型高亮貼同一個視覺框體（兩圈邊框要重合，驅散色才蓋得住滑鼠高亮）
+-- 驅散光暈也貼同一個視覺框體（光暈畫在它外面一圈）
 ns.BodyBounds = BodyBounds
+
+-- 把 f 擺成「框體往外撐 edge」的矩形：backdrop 的邊（edgeSize ＝ edge）就整條落在框體外面，
+-- 內緣貼齊條的外緣。edge 要跟 SetBackdrop 的 edgeSize 是同一個值（Media.BorderInset 換算後的）。
+function ns.PlaceOutsideBody(f, uf, edge)
+    local l, t, r, b = BodyBounds(uf)
+    edge = edge or 0
+    f:ClearAllPoints()
+    f:SetPoint("TOPLEFT", uf, "TOPLEFT", Scale(l) - edge, Scale(t) + edge)
+    f:SetPoint("BOTTOMRIGHT", uf, "TOPLEFT", Scale(r) + edge, Scale(b) - edge)
+end
 
 -- 自己的職業色（HUD 皮的那圈邊）。player token 不受 12.1 身分限制
 local accent
@@ -900,14 +928,12 @@ function ns.ApplyHighlight(uf)
         uf.highlight = hl
     end
     -- ⚠ 錨點每次都要重下，不能只在建立時做一次：改了任何一條 bar 的位置／尺寸，
-    -- 視覺框體就跟著變了
-    local l, t, r, b = BodyBounds(uf)
-    hl:ClearAllPoints()
-    hl:SetPoint("TOPLEFT", uf, "TOPLEFT", Scale(l), Scale(t))
-    hl:SetPoint("BOTTOMRIGHT", uf, "TOPLEFT", Scale(r), Scale(b))
+    -- 視覺框體就跟著變了。線畫在框體外面（見 HIGHLIGHT_LEVEL 上面那段）
     local g = ns.db.global
+    local edge = Media.BorderInset(g.highlightSize or 1)
+    ns.PlaceOutsideBody(hl, uf, edge)
     local c = g.highlightColor or { r = 1, g = 1, b = 1, a = 0.7 }
-    hl:SetBackdrop({ edgeFile = Media.WHITE8X8, edgeSize = Media.BorderInset(g.highlightSize or 1) })
+    hl:SetBackdrop({ edgeFile = Media.WHITE8X8, edgeSize = edge })
     Media.NoSnapBackdrop(hl)
     hl:SetBackdropBorderColor(c.r, c.g, c.b, c.a or 0.7)
     hl:Hide()      -- 顯示與否由 OnEnter/OnLeave 決定
@@ -954,13 +980,11 @@ function ns.ApplyTargetHighlight(uf)
         th:EnableMouse(false)
         uf.targetHL = th
     end
-    local l, t, r, b = BodyBounds(uf)
-    th:ClearAllPoints()
-    th:SetPoint("TOPLEFT", uf, "TOPLEFT", Scale(l), Scale(t))
-    th:SetPoint("BOTTOMRIGHT", uf, "TOPLEFT", Scale(r), Scale(b))
     local g = ns.db.global
+    local edge = Media.BorderInset(g.targetHighlightSize or 2)
+    ns.PlaceOutsideBody(th, uf, edge)
     local c = g.targetHighlightColor or { r = 1, g = 1, b = 1, a = 1 }
-    th:SetBackdrop({ edgeFile = Media.WHITE8X8, edgeSize = Media.BorderInset(g.targetHighlightSize or 2) })
+    th:SetBackdrop({ edgeFile = Media.WHITE8X8, edgeSize = edge })
     Media.NoSnapBackdrop(th)
     th:SetBackdropBorderColor(c.r, c.g, c.b, c.a or 1)
     th:Show()

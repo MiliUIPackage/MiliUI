@@ -121,6 +121,8 @@ L["\"Default\" follows your client language, so Chinese and Korean render proper
 L["Default (follows client language)"] = "기본값 (클라이언트 언어에 맞춤)"
 L["Border"] = "테두리"
 L["Border thickness"] = "테두리 두께"
+L["Glow size"] = "광채 너비"
+L["Breathing glow"] = "숨쉬는 광채"
 L["0 = no border. Shared by every unit frame, health bar and power bar."] = "0이면 테두리가 없습니다. 모든 유닛 프레임, 생명력 바, 자원 바에 함께 적용됩니다."
 L["Border color"] = "테두리 색상"
 L["Numbers and animation"] = "숫자와 애니메이션"

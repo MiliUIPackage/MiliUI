@@ -121,6 +121,8 @@ L["\"Default\" follows your client language, so Chinese and Korean render proper
 L["Default (follows client language)"] = "По умолчанию (по языку клиента)"
 L["Border"] = "Рамка"
 L["Border thickness"] = "Толщина рамки"
+L["Glow size"] = "Ширина свечения"
+L["Breathing glow"] = "Пульсирующее свечение"
 L["0 = no border. Shared by every unit frame, health bar and power bar."] = "0 = без рамки. Общая для всех портретов юнитов, полос здоровья и ресурса."
 L["Border color"] = "Цвет рамки"
 L["Numbers and animation"] = "Числа и анимация"

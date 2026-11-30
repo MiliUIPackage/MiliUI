@@ -77,8 +77,9 @@ local CONTROLS = {
 
     -- 驅散類型高亮（Elements/DispelHighlight.lua）。key 是引擎的 dispelName，不要改
     { type = "header", label = L["Debuff type highlight"] },
-    -- 標籤不沿用上面的「高亮粗細」：那個 key 在法文等語系譯成「滑鼠移過的粗細」
-    { type = "slider", key = "dispelHighlightSize", label = L["Border thickness"], min = 1, max = 4, step = 1 },
+    -- 框外光暈的寬度（v31 以前是框內邊框的粗細 dispelHighlightSize）
+    { type = "slider", key = "dispelGlowSize", label = L["Glow size"], min = 2, max = 16, step = 1 },
+    { type = "toggle", key = "dispelGlowPulse", label = L["Breathing glow"] },
     { type = "color", sub = "dispelColors", key = "Magic",   label = L["Magic"] },
     { type = "color", sub = "dispelColors", key = "Curse",   label = L["Curse"] },
     { type = "color", sub = "dispelColors", key = "Disease", label = L["Disease"] },

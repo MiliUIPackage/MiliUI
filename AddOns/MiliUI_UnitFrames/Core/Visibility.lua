@@ -438,6 +438,13 @@ local SCRIM_LIFT = {
 -- 從 -13 改成 -14（設定面板就能改）重疊就沒了。
 local DEFAULT_LIFT = 1
 
+-- 設定裡的 level 是覆蓋層內部相對值的元件（實際 frame level ＝ ns.OverlayLevel(level)）。
+-- 遮罩要照**實際**層級抬，不然會落到元件自己底下、什麼都蓋不到。
+-- 文字／觀察鈕／小圖示也在覆蓋層，但它們不鋪遮罩（文字不是 level 數字的元件、觀察鈕走 alpha）
+local OVERLAY_ELEMENTS = {
+    castbar = true,
+}
+
 -- 遮罩掛成該元件的子物件 ⇒ 元件一藏，遮罩自動跟著藏（施法條沒在唱時不會留黑塊）。
 local function ScrimFor(uf, name, target, level)
     uf.oorScrims = uf.oorScrims or {}
@@ -494,8 +501,8 @@ local function ApplyScrim(uf)
                     SetElementAlpha(ef, fade)   -- 不規則圖示：走 alpha，不蓋方塊
                 else
                     seen[name] = true
-                    local sc = ScrimFor(uf, name, ef,
-                                        edb.level + (SCRIM_LIFT[name] or DEFAULT_LIFT))
+                    local base = OVERLAY_ELEMENTS[name] and ns.OverlayLevel(edb.level) or edb.level
+                    local sc = ScrimFor(uf, name, ef, base + (SCRIM_LIFT[name] or DEFAULT_LIFT))
                     sc.tex:SetAlpha(strength)
                     sc:Show()
                 end
