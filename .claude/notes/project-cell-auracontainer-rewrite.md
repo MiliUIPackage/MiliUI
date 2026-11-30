@@ -482,3 +482,11 @@ buff 矩形／色塊多一個 `glowTiming`（`"none"`／`"aura"`／`"pandemic"`�
 ## 發光區段推廣到所有有發光的指示器（2026-09-29，未實機驗證）
 
 `glowSection`（容器路：buff icon／icons、buff rect／block、buff bar／bars、四條內建冷卻列，三個時機）／`glowSection:manual`（手動路：debuff icon／icons、debuff bar／bars、blocks、debuff rect／block，無損刷新項反灰、存了 pandemic 開頁改 aura），同一顆 widget 實例，`SetDBValue(g, timing, allowPandemic)`。不套的：`glow` 型、targetedSpells、raidDebuffs 逐法術發光。預設值全部改「一般」＋時機「無」（`Indicator_Defaults`、治療者在 `Indicator_DefaultSpells`、**內建冷卻列在 `Layout_Defaults.lua`**）。手動路：BarIcon 沒開倒數字時用 `BarIcon_OnUpdate_Glow` 補 tick；Bar 的 OnHide 用 HookScript（`Cell.CreateStatusBar` 已 SetScript）；列型用 `I.Glow_SetTimingForChildren` 轉發；`IsPreview` 讀自己再讀父框。**12.1 內建冷卻列的預覽子框是 BorderIcon（SetupGlow 空函式），預覽看不到發光，實機才有**。
+
+## 快速施法（Utilities/QuickCast.lua）也改走容器（2026-11-30，未實機）
+
+外圈／內圈／增益發光原本是手動掃描，光環受限時整個跳過 → 戰鬥中沒有倒數。現在每顆按鈕一個自有 host ＋ 一個 AuraContainer、
+三個 `AddAuraSlot`（outer／inner 用 `HELPFUL|PLAYER`、glow 用 `HELPFUL`，都靠 `includeSpellIDs`），Cooldown 在 initializeFrame 裡建好交 `SetDurationCooldown`。
+- **設定存的是施放 ID、includeSpellIDs 要光環 ID**（先見 409311 → 410089）：`QC_AURA_IDS` 對照表＋脫戰時用名字學到的 ID 存 `CellDB["quickCastAuraIds"]`，學到新的就重建。
+- 設定（法術／顏色／大小）變了＝簽章變了＝丟掉舊容器重建；換人只 `SetUnit`＋彈 host。戰鬥中一律延到 PLAYER_REGEN_ENABLED。
+- 放棄的：內圈在外圈沒亮時放大填滿、增益發光隨剩餘時間變淡（都要讀秘密）。設定頁的預覽按鈕仍走手動假計時。
