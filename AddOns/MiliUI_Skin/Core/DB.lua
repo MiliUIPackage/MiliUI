@@ -117,6 +117,12 @@ local function BuildDefaults()
             mapster             = true,
             appearancetooltip   = true,
         },
+        -- 永恆版背包列的正式服樣式（Bars/BagsBar.lua）：圓形背包鈕＋收納箭頭。
+        -- 編輯模式點「背包」的設定視窗裡勾選；collapsed 是收納箭頭目前的狀態。
+        bagsBar = {
+            retailStyle = true,
+            collapsed   = false,
+        },
         -- ⚠ `extras`（角色面板的自建功能：屬性清單的排序／收合／隱藏／配色、稱號搜尋、畫面顯示屬性）
         --   2026-10-15 整組搬到 MiliUI_QoL（`MiliUI_QoL_DB.charSheet`）。這裡**不再補預設值**，
         --   但舊存檔裡的 `db.extras` 留著不刪——QoL 第一次載入時從這張表搬走（它只讀不寫）。

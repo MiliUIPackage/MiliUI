@@ -110,6 +110,9 @@ ThirdParty\RaiderIO.lua
 ThirdParty\Mapster.lua
 ThirdParty\AppearanceTooltip.lua
 
+# 永恆版背包列的正式服樣式（圓形背包鈕＋收納箭頭）。不是換皮配方、不走 Engine，檔頭有說明
+Bars\BagsBar.lua
+
 # 共用設定介面：Env 要在 Widgets 之前，而且它讀宿主的語系／字型／職業色
 Libs\MiliUIWidgets\Env.lua
 Libs\MiliUIWidgets\Widgets.lua

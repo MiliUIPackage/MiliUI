@@ -126,3 +126,6 @@ L["Implicitly protected (skinned anyway):"] = "隐式保护的容器（照样换
 L["Deferred until out of combat:"] = "脱战后才会处理:"
 L["Backdrop drawn as a child frame:"] = "背景改用子框绘制（没走贴图那条路）:"
 L["Region backdrops:"] = "贴图背景:"
+
+-- 永恒版背包栏（Bars/BagsBar.lua）：编辑模式“背包”设置窗口里的复选框
+L["Retail style (round buttons + collapse arrow)"] = "正式服样式（圆形＋收纳箭头）"

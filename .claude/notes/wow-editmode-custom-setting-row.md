@@ -10,7 +10,7 @@ metadata:
 版面**。要加設定就是「介面借它的、值自己存」：把一個自己的框掛進
 `EditModeSystemSettingsDialog.Settings`。
 
-**How to apply（`MiliUI/Enhance/EditMode_BagsAlpha.lua` 是現成範例）：**
+**How to apply（`MiliUI_QoL/Modules/BarFade.lua`（下拉＋滑桿）與 `MiliUI_Skin/Bars/BagsBar.lua`（勾選框）是現成範例；兩支都掛同一個視窗，layoutIndex 分別用 100、101 與 120）：**
 
 1. `Settings` 是 `VerticalLayoutFrame`：自己的列給 `layoutIndex`（暴雪那幾條是 1..N，
    取 100 就排在後面），Show/Hide 決定參不參與排版，**不用自己 SetPoint**

@@ -53,6 +53,7 @@ Modules\ItemUpgrade_PreviewIcon.lua
 Modules\ColorPicker_Tools.lua
 Modules\MacroFrame_Tools.lua
 Modules\FriendsList_ClassColor.lua
+Modules\BarFade.lua
 
 Libs\MiliUIWidgets\Env.lua
 Libs\MiliUIWidgets\Widgets.lua

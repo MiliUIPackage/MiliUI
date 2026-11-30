@@ -62,7 +62,6 @@ Enhance\MplusAdventureGuide_Masque.lua
 Enhance\MasqueBlizzBars_HideBarArt.lua
 Enhance\MasqueBlizzBars_ForeverBars.lua
 Enhance\LegacyAddons.lua
-Enhance\EditMode_BagsAlpha.lua
 Enhance\TaintLog.lua
 Enhance\DebugMode.lua
 Enhance\RaiderIO_UnitMenu.lua

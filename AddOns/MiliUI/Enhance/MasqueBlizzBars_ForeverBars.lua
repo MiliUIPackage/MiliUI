@@ -86,10 +86,10 @@ end
 
 local bagsAdded = false     -- 背包鈕現在是不是在 Masque 群組裡
 
--- 外框、分隔線、方形遮罩都交給 EditMode_BagsAlpha 統一管（正式服樣式也會要求收掉）。
+-- 外框、分隔線、方形遮罩都交給 MiliUI_Skin 的 Bars/BagsBar.lua 統一管（正式服樣式也會要求收掉）。
 -- 永恆的方形遮罩是照暴雪外框的圓角切的，換了樣式之後交給 Masque 的遮罩。
 local function UpdateBagsArt()
-    local api = MiliUI_BagsAlpha
+    local api = MiliUI_BagsBar
     if not api then return end
     local skinned = bagsAdded and GroupEnabled(bagsGroup)
     if api.SetArtHidden then api.SetArtHidden("masque", skinned) end
@@ -142,7 +142,7 @@ local function SetupBags(Masque)
     bagsGroup:SetName(NAMES.bags)
 
     bagsGroup:RegisterCallback(UpdateBagsArt, "Disabled")
-    local api = MiliUI_BagsAlpha
+    local api = MiliUI_BagsBar
     if api then api.OnRetailStyle = SyncBags end
     SyncBags(api and api.IsRetailStyle and api.IsRetailStyle() or false)
 end
