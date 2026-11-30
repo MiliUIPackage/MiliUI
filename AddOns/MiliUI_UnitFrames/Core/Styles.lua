@@ -294,6 +294,39 @@ local function Icon(els, name, x, y, w, h)
 end
 
 ------------------------------------------------------------
+-- 框外側小圖示的位置（觀察按鈕、PvP）——每款樣式共用，不要各寫各的
+--
+-- 框的四周各有主：
+--   右邊外側：目標的目標貼在目標框右緣外 10（frame.anchor 的預設）⇒ 目標框右邊外側**不能放東西**
+--             （實機回報：觀察按鈕 25 寬放在右邊外側，整顆壓在目標的目標上）。
+--   左邊外側：寵物框貼在玩家框左緣外 10 ⇒ 玩家框左邊外側不能放東西。
+--   上方是減益列與團標、下方是增益列（玩家框是資源條那一疊）。
+-- 所以：
+--   觀察按鈕（只有目標框有）放**左邊**外側、垂直置中；頭像在右端的樣式另外指定（浮在頭像右上角，
+--   只凸出框外 5，碰不到隔 10 的目標的目標）。
+--   PvP：玩家放**右邊**外側；目標放左邊外側，觀察按鈕也在左邊時排在它外面。
+------------------------------------------------------------
+local INSPECT_SIZE, PVP_SIZE = 25, 28
+-- o.inspectX／o.inspectY＝這款樣式自己指定觀察按鈕；o.pvpX／o.pvpY 同理
+local function OuterIcons(u, unitKey, W, H, o)
+    o = o or {}
+    local els = u.elements
+    local ix = o.inspectX or -(INSPECT_SIZE + 3)
+    if els.inspect then
+        Put(els.inspect, { x = ix, y = o.inspectY or -(H - INSPECT_SIZE) / 2, w = INSPECT_SIZE, h = INSPECT_SIZE })
+    end
+    local px
+    if unitKey == "player" then
+        px = W + 2
+    elseif els.inspect and ix < 0 then
+        px = ix - 2 - PVP_SIZE          -- 觀察按鈕的外面
+    else
+        px = -(PVP_SIZE + 2)
+    end
+    Icon(els, "pvp", o.pvpX or px, o.pvpY or -math.max(0, (H - PVP_SIZE) / 2), PVP_SIZE)
+end
+
+------------------------------------------------------------
 -- 精簡條（slim）
 --
 -- 沒有頭像；血條不透明；能量條是血條正下方緊貼的一條細條（x 相同、不錯位），
@@ -451,16 +484,10 @@ local function SlimBig(u, unitKey)
         -- 團標：水平置中 (200 - 20) / 2 = 90 ⇒ 90～110，在名字（到 89）右邊；y = 12 ⇒ 跨在框頂上、
         -- 下緣 -8（同頭像卡；經典 y = 10）
         Icon(els, "raidtarget", (W - 20) / 2, 12, 20)
-        -- PvP：經典在框左（玩家）／右（目標）裡面、28 高；精簡條只有 27 高、右邊外側又是觀察鈕，
-        -- 一律搬到框左邊外側：28 寬、右緣離框 2 ⇒ x = -30。
-        -- y = -4：上緣讓開狀態圖示（-8..6、下緣 -4）；下緣 -32，在框底 -27 與魔力小條上緣
-        -- （框底再往下 6 ＝ -33）之間
-        Icon(els, "pvp", -30, -4, 28)
     end
 
-    -- 觀察按鈕（只有目標框有）：經典在框右上角、往下伸到 -20，精簡條上會壓住百分比 ⇒
-    -- 搬到框右邊外側：x = 200 + 3 = 203；25 高、y = 1 ⇒ 下緣 -24，在框高 27 之內
-    if els.inspect then Put(els.inspect, { x = W + 3, y = 1, w = 25, h = 25 }) end
+    -- 觀察按鈕與 PvP：框外側，位置規則見上面的 OuterIcons
+    if not NARROW[unitKey] then OuterIcons(u, unitKey, W, H) end
 end
 
 local function SlimParty(u)
@@ -613,11 +640,10 @@ local function CardBig(u, unitKey)
         -- 團標：條那一段的正中、跨在框頂（y = 12 ⇒ 下緣 -8；名字 13 號在 35 高的條裡置中，
         -- 字面上緣約 -11，不碰）。玩家 46 + (154 - 20) / 2 = 113；目標 (154 - 20) / 2 = 67
         Icon(els, "raidtarget", bx + (bw - 20) / 2, 12, 20)
-        -- PvP：框左邊外側、垂直置中 (44 - 28) / 2 = 8（玩家的頭像在左，放裡面會蓋住頭像）
-        Icon(els, "pvp", -30, -(H - 28) / 2, 28)
     end
-    -- 觀察按鈕（目標）：經典位置 (180, 5) 剛好浮在右邊頭像的右上角，跟經典一樣蓋在框角上
-    if els.inspect then Put(els.inspect, { x = 180, y = 5, w = 25, h = 25 }) end
+    -- 觀察按鈕（目標）：經典位置 (180, 5) 剛好浮在右邊頭像的右上角，跟經典一樣蓋在框角上（凸出框外 5）。
+    -- PvP 照 OuterIcons 的規則（玩家在右邊外側、目標在左邊外側）
+    if not NARROW[unitKey] then OuterIcons(u, unitKey, W, H, { inspectX = 180, inspectY = 5 }) end
 end
 
 -- 寵物：比玩家小一號的卡，尺寸比照隊伍框那一級（頭像在左，跟玩家同側）
@@ -722,7 +748,7 @@ end
 --   o.cx／o.cw   條那一欄的左緣與寬（頭像在旁邊的樣式不是整個框寬）；施法條與團標的水平範圍
 --   o.cy／o.ch   施法條蓋住的那一段（預設整個框高）
 --   o.rtx        團標的 x（預設在那一欄正中）
---   o.inspectX／o.inspectY  觀察按鈕（預設框右邊外側）
+--   o.inspectX／o.inspectY／o.pvpX／o.pvpY  觀察按鈕與 PvP（預設照 OuterIcons 的規則）
 ------------------------------------------------------------
 -- 蓋在框上的施法條，任意矩形：圖示 = 高 - 8（最大 20）、垂直置中；法術名接在圖示後面，
 -- 寬到秒數的字（約 40 寬、靠右留 4）之前。small＝窄框／隊伍（字縮一號）
@@ -767,9 +793,8 @@ local function BigTail(u, unitKey, W, H, o)
         Icon(els, "happiness", -17, -(H - 15) / 2, 15)
     else
         Icon(els, "raidtarget", o.rtx or (cx + (cw - 20) / 2), 12, 20)
-        Icon(els, "pvp", -30, -math.max(0, (H - 28) / 2), 28)
+        OuterIcons(u, unitKey, W, H, o)
     end
-    if els.inspect then Put(els.inspect, { x = o.inspectX or (W + 3), y = o.inspectY or 1, w = 25, h = 25 }) end
 end
 
 -- 隊伍：光環上下兩排（圖示 19：8 × 19 ＋ 7 ＝ 159 ＝ 160 − 1）、格距容得下兩排、施法條蓋在框上、
@@ -1236,7 +1261,11 @@ local function VersusBig(u, unitKey)
                  size = 11, justifyH = outer, justifyV = "MIDDLE" },
         StatusText(unitKey, bx, -T, bw, HP, 11),
     }
-    BigTail(u, unitKey, W, H, { cx = bx, cw = bw })
+    -- 兩個框朝中央那一側只隔 16，放不下外側圖示：
+    --   目標的觀察按鈕浮在右端頭像的右上角（凸出框外 5）；
+    --   PvP 都放在自己頭像的正上方（玩家 x = 3、目標 x = 242 + 3，下緣離框頂 4）
+    BigTail(u, unitKey, W, H, { cx = bx, cw = bw, inspectX = W - 20, inspectY = 5,
+                                pvpX = px + (H - PVP_SIZE) / 2, pvpY = PVP_SIZE + 4 })
 end
 
 -- 套用「對戰」時把玩家／目標搬到畫面上方中央（玩家選了才搬）：框的上緣中點貼畫面上緣中點，
@@ -1555,19 +1584,25 @@ local function TokenBig(u, unitKey)
     local H
     if narrow then H = TokenCore(u, unitKey, W, T, 7, 3, -20, 80, true)
     else H = TokenCore(u, unitKey, W, T, 8, 4, -20, 96, false) end
-    BigTail(u, unitKey, W, H, { rtx = 2, inspectY = -T })
+    -- 觀察按鈕／PvP：照 OuterIcons 的左右規則，垂直對齊頭像頂
+    BigTail(u, unitKey, W, H, { rtx = 2, inspectY = -T, pvpY = -T })
     -- 施法條：浮在牌上方、水平置中（FocusCastbar：高 14、下緣離框頂 2）
     if els.castbar then
         local cw = narrow and TOKEN_CB_W.narrow or TOKEN_CB_W.big
         FocusCastbar(els.castbar, cw)
         els.castbar.x = -(cw - W) / 2
     end
-    -- 框上方的減益列讓到施法條之上（專注目標的兩排本來就在框下方）
-    if unitKey ~= "focus" then Aura(els, "debuffs", { y = 20 }) end
+    -- 框上方的減益列讓到施法條之上（專注目標的兩排本來就在框下方）。
+    -- 寵物例外：寵物的目標貼在寵物框上方 22，減益再往上會壓到它 ⇒ 兩排都放框下方（減益在上、增益在下）
+    if unitKey == "pet" then
+        Aura(els, "debuffs", { y = -(H + 4) })
+        Aura(els, "buffs",   { y = -(H + 4) - 19 - 4 })
+    elseif unitKey ~= "focus" then
+        Aura(els, "debuffs", { y = 20 })
+    end
     if not narrow then
         -- 團標收進頭像左上角內側（框頂是名字與施法條）
         Icon(els, "raidtarget", 2, -(T + 2), 16)
-        Icon(els, "pvp", -30, -T, 28)
     end
 end
 
@@ -1695,12 +1730,14 @@ local function MiniBuild(u, unitKey, host)
     else
         Aura(els, "buffs", { y = -(H + 1) })
     end
-    -- 團標：水平置中、跨在框頂上（下緣進框 6～8），大小維持經典
+    -- 團標：框**右邊外側**、對著名字與兩條那一段垂直置中，大小維持經典。
+    -- 不放框頂正中：名字在條上方那一行的樣式，標記會直接壓在名字上（實機回報）。
+    -- 這些框都貼在主框的右邊或上方，自己的右邊外側是空的。
     local rt = els.icons and els.icons.raidtarget
     if rt then
         local size = rt.w or 15
-        -- 文字那一行不在框頂（頭像方塊：條在整張牌的最底下）時跟著那一行走
-        Icon(els, "raidtarget", (W - size) / 2, (above and ty or 0) + 8, size)
+        local top = above and ty or 0               -- 那一段的頂（頭像方塊：條在整張牌的最底下）
+        Icon(els, "raidtarget", W + 2, top - ((H + top) - size) / 2, size)
     end
 end
 
