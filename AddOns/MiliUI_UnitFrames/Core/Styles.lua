@@ -209,6 +209,14 @@ local STYLE_FORCE = {
     party  = { token  = { { "frame", "growth", v = "RIGHT" },
                           { "frame", "hSpacing", v = 8 } } },
 }
+-- 觀察按鈕（只有目標框有）：按鈕得放在框**左邊**外側的樣式一律先關掉（使用者定案：想要的人自己開）。
+-- 頭像在右端的樣式（頭像卡／徽章／對戰）按鈕浮在頭像角上，照常留著。開關平常在保留清單裡，
+-- 所以走這張表：玩家自己打開的（存檔不等於這裡帶的 false）換樣式時會留著，重新套用同一款則回到關。
+STYLE_FORCE.target = {}
+for _, id in ipairs({ "slim", "nameline", "banner", "twin", "bignum", "block",
+                      "tab", "roster", "token", "panel", "segmented" }) do
+    STYLE_FORCE.target[id] = { { "elements", "inspect", "enabled", v = false } }
+end
 local function StyleForce(unitKey, styleId)
     local byUnit = STYLE_FORCE[unitKey]
     return byUnit and byUnit[styleId or "classic"] or nil
