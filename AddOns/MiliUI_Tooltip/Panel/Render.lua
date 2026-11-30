@@ -410,12 +410,16 @@ local function FitWidth(panel, ctx, view)
     local m = ctx.m
     local indent, need = IconIndent(ctx, view), 0
     local function consider(w) if w > need then need = w end end
-    for _, item in ipairs(view.header or {}) do
+    -- 第一行要讓開關閉鈕（RenderView 畫標題時扣掉的那一截，見 DrawClose）：量寬也要算，
+    -- 不然名字剛好是最寬的那一行時會被 × 擠到折行
+    local closeW = (ctx.tip ~= nil and ctx.tip == _G.ItemRefTooltip) and m.closeSize or 0
+    for i, item in ipairs(view.header or {}) do
         local style = StyleOf(ctx, item.style)
+        local extra = indent + ((i == 1) and closeW or 0)
         if item.secret then
-            consider(SecretWidth(ctx, style) + indent)
+            consider(SecretWidth(ctx, style) + extra)
         elseif item.text then
-            consider(math.min(Panel.Measure(item.text, style), m.maxW) + indent)
+            consider(math.min(Panel.Measure(item.text, style), m.maxW) + extra)
         elseif item.badges and #item.badges > 0 then
             consider(Panel.Measure(BadgeText(item.badges), style) + indent)
         elseif item.rows then
