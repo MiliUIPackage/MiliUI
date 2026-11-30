@@ -15,7 +15,9 @@ local function Build(uf, edb)
     ns.ArmPingReceiver(uf, f, uf.unitKey == "player" and "player-resource" or "unit")
 
     local texture = Media.BarTexture(ns.db.global.barTexture)
-    local inset = (edb.border ~= false) and Media.BorderInset() or 0
+    -- 形狀（斜切／膠囊）：內容鋪滿元件矩形、邊框改畫襯底（理由同 Elements/Health.lua）
+    local shaped = ns.Shapes.IsShaped(edb.shape)
+    local inset = (edb.border ~= false and not shaped) and Media.BorderInset() or 0
 
     -- 背景兩種擺法（同血條）：沒設 bgLevel → 貼在 f 自己的 BACKGROUND 層（保證在 bar 之下）；
     -- 有設 bgLevel → 獨立框。不能一律獨立框又同層，繪製順序不保證
@@ -59,7 +61,7 @@ local function Build(uf, edb)
 
     -- 邊框層級 = 元件層級 +1。預設版面裡 mp 條(0) 壓在頭像(2) 底下、
     -- 只露出右下 8px 的錯位邊，邊框層級一高過頭像就會從半透明血條底下透出來
-    if edb.border ~= false then
+    if edb.border ~= false and not shaped then
         if not f.borderFrame then
             f.borderFrame = CreateFrame("Frame", nil, f, "BackdropTemplate")
             f.borderFrame:SetAllPoints(f)
@@ -70,6 +72,13 @@ local function Build(uf, edb)
     elseif f.borderFrame then
         f.borderFrame:Hide()
     end
+
+    -- 形狀（Core/Shapes.lua）：兩張底色＋填充（f.bar 整個掃，含漸染疊層）都掛端蓋；襯底與陰影墊在最底下。
+    -- 能量條常在 0 層（經典），沒有更低的層 ⇒ 退回畫在底色所在的框上，靠 sublevel 墊在底色下面
+    local targets = { f.bgOnSelf, f.bgSeparate }
+    ns.Shapes.Regions(f.bar, targets)
+    ns.Shapes.ApplyBar(f, edb, targets, edb.bgLevel and f.bgFrame or f)
+    f.shapeOmbrePending = shaped and Media.IsOmbre() or nil
 
     f:Show()
 end
@@ -98,6 +107,11 @@ local function Update(uf, edb, bucket)
     local frac = uf.cache.fracmp
     local r, g, b, a = Colors.Get(edb.colorMethod, uf, edb, frac, "barColor", "barAlpha")
     ns.Media.PaintBar(f.bar:GetStatusBarTexture(), r, g, b, a)  -- 貼圖 API 吃秘密色（class 法）；漸染材質在這裡畫雙色
+    -- 有形狀的條＋漸染材質：疊層是剛剛那次 PaintBar 才建的，補掛端蓋（Build 之後只做一次）
+    if f.shapeOmbrePending then
+        f.shapeOmbrePending = nil
+        ns.Shapes.Extend(f.shapeArt, ns.Shapes.Regions(f.bar))
+    end
     r, g, b, a = Colors.Get(edb.bgColorMethod, uf, edb, frac, "bgColor", "bgAlpha")
     f.bg:SetVertexColor(r, g, b, a)
 end

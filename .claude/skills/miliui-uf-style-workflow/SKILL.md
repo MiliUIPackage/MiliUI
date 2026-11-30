@@ -124,7 +124,7 @@ python3 .claude/skills/miliui-uf-style-workflow/scripts/regress.py --base master
   暗色背景還看不看得到、最小的框擠不擠。**出圖給使用者看**（使用者明講這兩張圖很棒）。
 - `regress.py`：拿 base 版本的程式跑同一份資料，逐筆比 `Styles.Build`。原有樣式一筆都不該變（`changed: none`）；
   這次刻意新增的預設鍵用 `--ignore` 排除。
-- 原理：`muf_dump.lua` 用本機 Lua 5.5 載入真的 `Core/Media、DB、Styles、UnitFrame、Ink` 與 `Elements/Texts`，
+- 原理：`muf_dump.lua` 用本機 Lua 5.5 載入真的 `Core/Media、DB、Styles、UnitFrame、Ink、Shapes` 與 `Elements/Texts`，
   魔獸 API 全用「什麼都回自己」的假物件頂著，只呼叫純設定表運算的函式（`Styles.Build`、`BodyBounds`、`FollowSpan`、`Ink.Geometry`）。
   新的 Core 檔有純運算要給出圖用就加進 `FILES`（兩支腳本各一份清單）。限制：文字是近似字型、3D 模型畫成灰塊、光環只畫第一排、
   數值是假資料；**它證明的是數字與規則，不是最終觀感**——觀感還是要實機。

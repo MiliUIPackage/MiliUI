@@ -150,6 +150,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-miliui-unit-frame.md](project-miliui-unit-frame.md) | MiliUI_UnitFrames（v1.4.8）十個單位框；MergeDefaults 兩道閘（刪條目記 false、版本號不回收）；疊加層走全域 API、計算器 getter 先落地；模型永遠 Show、父框秘密 alpha 不繼承；ENCOUNTER_START 時 boss token 還不存在；只看自己單位的事件綁 token；提示走 GameTooltip_SetDefaultAnchor；符文數字二選一別再改 |
 | [project-miliui-uf-party-styles.md](project-miliui-uf-party-styles.md) | 隊伍框架 party1-4（預設關、stackIndex 與 bossIndex 分工、換人比 GUID）；樣式快速選擇＝一包設定值（PRESERVE 保留清單、試穿走 Preview.SetOverride、快照只留一層）；樣式版面數字未實機 |
 | [project-miliui-uf-ink-styles.md](project-miliui-uf-ink-styles.md) | 水墨四款樣式（潑墨／水墨／朱墨／一筆）：框後面墊 Gemini 墨跡（Core/Ink.lua 的 Geometry 純函式）、圓形頭像強制 2D＋圓相、光暈只框條（含魔力小條）、錨定推開；未實機 |
+| [project-miliui-uf-shape-styles.md](project-miliui-uf-shape-styles.md) | 形狀樣式八款分三批：Core/Shapes.lua 的端蓋遮罩、襯底、三段陰影、frame.decor、斜切底板；1a 斜切／膠囊的數字與未實機 |
 | [wow-ping-unit-detection.md](wow-ping-unit-detection.md) | ping 標記＝鏡射暴雪精簡團隊框上的 pingIconFrame（hooksecurefunc ShowPing／ClearPing）；UNIT_PING_PIN_ADDED 插件收不到、聊天文字做法已移除；前提是 CompactRaidFrameManager 不解事件 |
 | [project-miliui-tooltip.md](project-miliui-tooltip.md) | MiliUI_Tooltip：取代 TinyTooltip 的自製滑鼠提示；taint 接觸面清單、接管清單含 FriendsTooltip 與 `MiliUITip_API.Adopt`；戰鬥中秘密 token 與 Leatrix 殘留兩次破案的規則 |
 | [project-miliui-uf-visibility-gate.md](project-miliui-uf-visibility-gate.md) | 顯示條件用兩層閘框（DB v19 顯示時機 OR＋限制優先）：外層 `RegisterStateDriver` 戰鬥中照樣切、內層只剩副本；超出距離預設疊暗色不降 alpha；血量不滿不淡出走曲線、模型要 SetIgnoreParentAlpha |
@@ -167,6 +168,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [feedback-watermark-mock-heights.md](feedback-watermark-mock-heights.md) | 浮水印／裝飾圖案先用 Pillow 草稿畫各種面板高度（含最矮的）看過再定常數；剪影＋程式上色、最小尺寸規則 |
 | [feedback-organic-strokes-ai-not-procedural.md](feedback-organic-strokes-ai-not-procedural.md) | 毛筆／水墨這類有機筆觸：形狀用 AI 生圖＋腳本後製，純程序算的筆畫收尾被嫌突兀 |
 | [feedback-uf-offline-preview.md](feedback-uf-offline-preview.md) | 動 MUF 樣式／版面一律先跑離線出圖（實際 Styles.Build／BodyBounds 的對照圖＋照錨定的整個畫面）給使用者看、regress.py 比原有樣式；流程照技能 miliui-uf-style-workflow |
+| [feedback-texture-size-256.md](feedback-texture-size-256.md) | 插件貼圖預設 256 寬（250KB 太大）；先量畫面實際寬度、1 倍／2 倍顯示比 PSNR 再決定 |
 | [feedback-merge-worktree-branch.md](feedback-merge-worktree-branch.md) | worktree 分支 commit 完就 merge 進 master（遊戲只載入本體）；commit 與 merge 同一串指令、回報前查 `branch --no-merged master` 為空；不要 cherry-pick |
 | [feedback-skin-copy-ellesmereui.md](feedback-skin-copy-ellesmereui.md) | MiliUI_Skin 的範圍／掛點／不碰清單照成熟同類實作（本機 tmp 的 EllesmereUI），樣式套我們的；契約照舊、lint 白名單只開就位確認；功能放 MiliUI/Enhance |
 | [feedback-probe-addon-place-directly.md](feedback-probe-addon-place-directly.md) | 暫時的探針插件直接放進本體 `Interface/AddOns`（worktree 寫不進去就暫存區寫好再 `cp -R`），`_` 開頭不進版控；輸出要有可全選複製的視窗 |
@@ -260,7 +262,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-tinyinspect-secret-guid.md](project-tinyinspect-secret-guid.md) | TinyInspect 秘密 GUID —— 讀不到就退回比對 unit token |
 
 <!-- notes-index:start -->
-## 全部筆記（自動產生，共 188 篇）
+## 全部筆記（自動產生，共 190 篇）
 
 由 `python3 .claude/scripts/notes-index.py` 從各篇 frontmatter 的 `description` 產生；`sync-notes.sh` 匯出後會自動重寫。上面的分組索引是人手整理的，這裡保證不漏篇。
 
@@ -433,6 +435,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-miliui-uf-ink-styles.md](project-miliui-uf-ink-styles.md) | MUF 水墨四款樣式（潑墨 splash／水墨 wash／朱墨 zhu／一筆 stroke，2026-12-01）——框後面墊 Gemini 墨跡、圓形 2D 頭像＋圓相；墨跡幾何、光暈範圍、錨定推開、未實機的地方 |
 | [project-miliui-uf-party-styles.md](project-miliui-uf-party-styles.md) | MiliUI_UnitFrames 隊伍框架（party1-4，預設關）與樣式快速選擇（經典頭像／精簡條／頭像卡）的架構要點與待驗證 |
 | [project-miliui-uf-refresh-journal.md](project-miliui-uf-refresh-journal.md) | MiliUI_UnitFrames「換目標後名字停在上一個單位」的診斷設計（/muf debug 的重畫時間線、看門狗只記不修）與另一支頭像引擎的對照；根因至今未在實機抓到 |
+| [project-miliui-uf-shape-styles.md](project-miliui-uf-shape-styles.md) | MUF 形狀樣式（2026-12-01 使用者從八款草稿裡全選）：分三批做；1a 共用地基 Core/Shapes.lua（端蓋遮罩、襯底、三段陰影、frame.decor、斜切底板）＋斜切 slant、膠囊 pill；後續批次與未實機的地方 |
 | [project-miliui-uf-visibility-gate.md](project-miliui-uf-visibility-gate.md) | MiliUI_UnitFrames 的顯示條件走「兩層閘框」（外層 RegisterStateDriver 巨集條件、內層 Lua 只剩副本類型，DB v19 顯示時機 OR＋限制優先）；整框透明度單一出口與脫戰淡出的兩個例外（有目標／血量不滿走曲線，秘密 alpha 模型不繼承） |
 | [project-miliui-uf-visual-bounds.md](project-miliui-uf-visual-bounds.md) | MiliUI_UnitFrames 的「視覺框體」不等於框架矩形——魔力條露出去的那截才是對齊基準；露出框外的元件各自要有自己的 ping 接收器與暗色遮罩 |
 | [project-miliui-unit-frame.md](project-miliui-unit-frame.md) | MiliUI_UnitFrames（v1.4.8）— 架構、十個單位框、DB 遷移兩道閘、血條疊加層／頭像／施法條／光環／資源條的定案與陷阱、各功能的待驗證清單 |
@@ -466,6 +469,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [feedback-preview-shares-real-paint-code.md](feedback-preview-shares-real-paint-code.md) | 設定頁的預覽／樣本要用畫面上那個元件的同一批函式（零件、版面、繪製），呼叫順序與疊層也要一模一樣，不另寫一份——使用者要拿預覽順便檢查樣式與上色有沒有錯 |
 | [feedback-probe-addon-place-directly.md](feedback-probe-addon-place-directly.md) | 給使用者的暫時探針／測試插件要直接放進遊戲本體的 Interface/AddOns，不要叫使用者自己複製 |
 | [feedback-skin-copy-ellesmereui.md](feedback-skin-copy-ellesmereui.md) | MiliUI_Skin 新視窗的做法照抄 EllesmereUI（範圍／掛點／不碰清單／時機），外觀套我們的樣式；契約照舊，lint 白名單只開給就位確認 |
+| [feedback-texture-size-256.md](feedback-texture-size-256.md) | 插件貼圖預設 256 寬就好（使用者嫌 250KB 太大）；先量畫面上實際顯示多大，再用 PSNR 比 1 倍／2 倍顯示決定要不要更大 |
 | [feedback-uf-offline-preview.md](feedback-uf-offline-preview.md) | 動 MUF 樣式／版面一律先跑離線出圖（實際 Styles.Build／BodyBounds 算的對照圖＋照錨定擺的整個畫面）、給使用者看再交件；流程照技能 miliui-uf-style-workflow |
 | [feedback-ui-visual-style.md](feedback-ui-visual-style.md) | 使用者偏好的 UI 視覺風格——純色直角、深底白字、緊湊間距；狀態靠明暗不靠換色；有標題的小節前面不放收尾隔線 |
 | [feedback-watermark-mock-heights.md](feedback-watermark-mock-heights.md) | 浮水印／裝飾圖案要先用 Pillow 草稿畫出各種面板高度（含最矮的那種）看過再進遊戲；剪影＋程式上色、最小尺寸規則 |

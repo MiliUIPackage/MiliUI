@@ -1635,6 +1635,24 @@ function DB.BuildDefaults()
                     e.fillDirection = "ltr"
                 end
             end
+            -- 形狀樣式（斜切／膠囊，Core/Shapes.lua）的新鍵，同上一次補給每個單位。新鍵由 MergeDefaults 補、不遷移：
+            --   條  shape "rect"｜"slant"｜"pill"、shapeFlip（斜切鏡像成「\」）、shadow "none"｜"soft"
+            --   頭像 shapeFlip、shadow、ringWidth（白圈每邊比頭像大多少；shape 與 ring 本來就在字面表裡）
+            -- 預設值＝矩形、不鏡像、沒有陰影 ⇒ 跟加這幾個鍵以前一模一樣
+            for _, name in ipairs({ "hpbar", "mpbar" }) do
+                local e = els[name]
+                if type(e) == "table" then
+                    if e.shape == nil then e.shape = "rect" end
+                    if e.shapeFlip == nil then e.shapeFlip = false end
+                    if e.shadow == nil then e.shadow = "none" end
+                end
+            end
+            local p = els.portrait
+            if type(p) == "table" then
+                if p.shapeFlip == nil then p.shapeFlip = false end
+                if p.shadow == nil then p.shadow = "none" end
+                if p.ringWidth == nil then p.ringWidth = 2 end
+            end
         end
     end
     -- 「某某的目標」不提供驅散類型邊框（理由見 Elements/DispelHighlight.lua 的 IsOn）：預設值統一寫成關，
