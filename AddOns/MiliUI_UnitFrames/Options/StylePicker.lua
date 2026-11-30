@@ -2,9 +2,9 @@
 -- 樣式快速選擇（設定頁那一節 ＋ 彈出的樣式庫）
 --
 -- 「單位 → 框架」表單最上面一節（Options/Tab_Unit.lua 的 FrameSpecs 插進來），只有
--- Core/Styles.lua 支援的單位有。2026-11-30 起這一節在表單裡**只佔一列**（十張卡攤在表單裡
+-- Core/Styles.lua 支援的單位有。2026-11-30 起這一節在表單裡**只佔兩小列**（十張卡攤在表單裡
 -- 要捲兩頁才看得到下面的設定）：
---   表單那一列：目前樣式的小示意圖＋名字（沒套過＝「自訂」）、靠右「更換樣式」「復原上一次」
+--   表單那兩列：目前樣式的小示意圖＋名字（沒套過＝「自訂」），下一列靠左「更換樣式」「復原上一次」
 --   樣式庫（「更換樣式」開的獨立視窗，貼在設定視窗旁邊）：
 --     樣式卡每列三張、多的往下換列 → 點一下＝試穿（只有畫面上的預覽孿生換樣子，見 Options/Preview.lua 的
 --     SetOverride），再點同一張＝脫掉
@@ -432,7 +432,7 @@ end
 
 local function CurrentRow(unitKey)
     return function(parent, x, y, width)
-        local ROW_H = 30
+        local ROW_H, BTN_ROW_H = 30, 28
         -- 小示意圖：每個樣式一張，用到才建（frame 刪不掉，換樣式時藏舊的、亮新的）
         local minis = {}
         local function Mini(id)
@@ -453,11 +453,12 @@ local function CurrentRow(unitKey)
         end
 
         local undoBtn = W.CreateButton(parent, L["Undo last"], "normal", 60, BTN_H)
-        local uw = W.FitButton(undoBtn, 60, BTN_H)
+        W.FitButton(undoBtn, 60, BTN_H)
         local change = W.CreateButton(parent, L["Change style"], "normal", 60, BTN_H)
-        local chw = W.FitButton(change, 60, BTN_H)
-        undoBtn:SetPoint("RIGHT", parent, "TOPLEFT", x + width, y - ROW_H / 2)
-        change:SetPoint("RIGHT", undoBtn, "LEFT", -6, 0)
+        W.FitButton(change, 60, BTN_H)
+        -- 兩顆按鈕在名字的**下一列**、靠左（使用者指定；同一列靠右的話名字欄被擠得很短）
+        change:SetPoint("LEFT", parent, "TOPLEFT", x, y - ROW_H - BTN_ROW_H / 2)
+        undoBtn:SetPoint("LEFT", change, "RIGHT", 6, 0)
 
         local name = parent:CreateFontString(nil, "OVERLAY")
         name:SetFontObject(W.fontNormal)
@@ -493,13 +494,13 @@ local function CurrentRow(unitKey)
             name:ClearAllPoints()
             local left = x + (shown and (MINI_W + 8) or 0)
             name:SetPoint("LEFT", parent, "TOPLEFT", left, y - ROW_H / 2)
-            name:SetWidth(math.max(20, x + width - uw - 6 - chw - 8 - left))
+            name:SetWidth(math.max(20, x + width - left))
             name:SetText(label or L["Custom"])
             undoBtn:SetEnabled(Styles.CanUndo())
         end
         Refresh()
         live[change] = Refresh
-        return ROW_H, Refresh
+        return ROW_H + BTN_ROW_H, Refresh
     end
 end
 
