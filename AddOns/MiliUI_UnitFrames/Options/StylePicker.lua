@@ -268,13 +268,40 @@ local gallery               -- 建一次重用；.unit ＝ 現在開給哪個單
 -- 「要不要連位置一起搬」的彈窗：建一次重用，這次要套用的東西放 placeArgs
 local placePopup, placeArgs
 
+-- unitKey 有給＝表單那一列被藏起來時叫的（換單位／換分頁／關設定視窗／表單重建）。
+-- 套用樣式之後表單會在下一幀重建、舊的那一列被藏起來，那不是玩家要走：套用後的一小段時間內不收
+-- （使用者指定：按「套用樣式」不要關視窗——可能接著想再套到全部單位、或換一款試）
+local KEEP_OPEN = 0.5
 local function CloseGallery(unitKey)
-    if gallery and gallery:IsShown() and (not unitKey or gallery.unit == unitKey) then gallery:Hide() end
+    if not (gallery and gallery:IsShown()) then return end
+    if unitKey then
+        if gallery.unit ~= unitKey then return end
+        if gallery.keepUntil and GetTime() < gallery.keepUntil then return end
+    end
+    gallery:Hide()
 end
 
-local function ApplyAndClose(keys, id, opts)
+-- 套用，視窗留著
+local function ApplyKeep(keys, id, opts)
+    if gallery then gallery.keepUntil = GetTime() + KEEP_OPEN end
     Styles.ApplyMany(keys, id, opts)
-    CloseGallery()
+    if gallery and gallery:IsShown() then gallery.Refresh() end
+end
+
+-- 「套用樣式」要套哪一款：試穿中的那張；沒在試穿但範圍選了「全部單位」＝把這個單位目前的樣式
+-- 套到全部（使用者指定：先套這個單位、再想套到全部時按鈕要亮得起來）。都不是就回 nil（按鈕暗著）
+local function ApplyTarget(unitKey)
+    if not unitKey then return nil end
+    local trying = ns.Preview.OverrideTag(unitKey)
+    if trying then return trying end
+    if scope == "all" then
+        local udb = ns.GetUnitDB(unitKey)
+        local cur = udb and udb.style
+        for _, def in ipairs(Styles.LIST) do
+            if def.id == cur then return cur end
+        end
+    end
+    return nil
 end
 
 local function BuildGallery()
@@ -292,7 +319,10 @@ local function BuildGallery()
     local dd = W.CreateDropdown(g, 140, {
         { text = L["This unit only"], value = "unit" },
         { text = L["All units"], value = "all" },
-    }, function(v) scope = v end)
+    }, function(v)
+        scope = v
+        if g.Refresh then g.Refresh() end      -- 範圍會影響「套用樣式」亮不亮（見 ApplyTarget）
+    end)
     dd:SetMaxWidth(inner)
     dd:SetSelectedValue(scope)
 
@@ -313,7 +343,7 @@ local function BuildGallery()
 
     apply:SetScript("OnClick", function()
         local unitKey = g.unit
-        local id = unitKey and ns.Preview.OverrideTag(unitKey)
+        local id = ApplyTarget(unitKey)
         if not id then return end
         if InCombatLockdown() then
             Say(L["Can't change settings during combat"])
@@ -326,15 +356,15 @@ local function BuildGallery()
             if not placePopup then
                 placePopup = W.CreateChoicePopup(g, 380,
                     L["This style is designed for the top centre of the screen. Move the player and target frames there?"], {
-                        { text = L["Move them"],     onClick = function() if placeArgs then ApplyAndClose(placeArgs.keys, placeArgs.id, { place = true }) end end },
-                        { text = L["Keep position"], onClick = function() if placeArgs then ApplyAndClose(placeArgs.keys, placeArgs.id) end end },
+                        { text = L["Move them"],     onClick = function() if placeArgs then ApplyKeep(placeArgs.keys, placeArgs.id, { place = true }) end end },
+                        { text = L["Keep position"], onClick = function() if placeArgs then ApplyKeep(placeArgs.keys, placeArgs.id) end end },
                     })
             end
             placeArgs = { keys = keys, id = id }
             placePopup:Show()
             return
         end
-        ApplyAndClose(keys, id)
+        ApplyKeep(keys, id)
     end)
     close:SetScript("OnClick", function() g:Hide() end)
 
@@ -342,11 +372,11 @@ local function BuildGallery()
         local set = g.unit and g.sets[g.unit]
         if set then set.refresh() end
         dd:SetSelectedValue(scope)
-        apply:SetEnabled(g.unit ~= nil and ns.Preview.OverrideTag(g.unit) ~= nil)
+        apply:SetEnabled(ApplyTarget(g.unit) ~= nil)
     end
     live[g] = g.Refresh
 
-    -- 關掉＝脫掉試穿（套用成功時 Styles 已經先脫了，這裡是空轉）
+    -- 關掉＝脫掉試穿（套用之後 Styles 已經先脫了，這裡是空轉）
     g:SetScript("OnHide", function(self)
         if placePopup then placePopup:Hide() end
         if self.unit then ns.Preview.ClearOverride(self.unit) end
