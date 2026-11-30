@@ -7,6 +7,7 @@
 --                                          把 ap 那一點吸到以 (ox, oy) 為原點的格線上要挪多少
 --   EM.AlignDelta(rect, others, range)     跟其他條的邊／中心對齊要挪多少（沒得吸的軸回 nil）
 --   EM.ReadPos(key)                        放手時把容器現況換算回 bars[key].pos（面板是 profile[key].pos）
+--   EM.RepointPos(pos, newPoint, parent)   換 pos.point（畫面的哪一點）、畫面位置不變的新 pos（錨定視窗選「無」時的右九宮格）
 --
 -- 位置語意（Core/Bars.lua 的 ApplyStructure）：容器用版面算出來的錨點
 -- （state[key].anchorPoint：CENTER_DOWN → TOP、LEFT_UP → BOTTOMLEFT…）貼在
@@ -122,4 +123,27 @@ function EM.ReadPos(key)
     local point = type(bar.pos) == "table" and FRAC[bar.pos.point] and bar.pos.point or "CENTER"
     local x, y = EM.PosFromRect(anchorPoint, point, rect, parent)
     return { point = point, x = EM.Round(x), y = EM.Round(y) }
+end
+
+-- 換「貼在畫面的哪一點」、條在畫面上的位置不變：容器錨點那一點的座標＝parent 的 pos.point ＋ (x, y)，
+-- 跟容器自己的錨點（版面算出來的那一邊）無關 ⇒ 新偏移＝舊偏移 ＋（舊點 − 新點），兩個點都在 parent 上量。
+-- 只讀 pos 與 parent（預設 UIParent）的矩形，不讀容器：沒錨定的條位置完全由 pos 決定，容器還沒生出來、
+-- 關著、閒置都照樣換得了，也沒有像素對齊／半像素補正的零頭跑進存檔。偏移留兩位小數（parent 的寬高通常不是整數，
+-- 取整會讓條挪動最多半個單位）。
+-- parent = { l, r, t, b }（省略＝UIParent）；newPoint 不認得或 parent 讀不到回 nil
+function EM.RepointPos(pos, newPoint, parent)
+    if not FRAC[newPoint] then return nil end
+    parent = parent or EM.RectOf(UIParent)
+    if not parent then return nil end
+    local old = type(pos) == "table" and FRAC[pos.point] and pos.point or "CENTER"
+    local x = type(pos) == "table" and tonumber(pos.x) or 0
+    local y = type(pos) == "table" and tonumber(pos.y) or 0
+    local ox, oy = EM.PointXY(old, parent[1], parent[2], parent[3], parent[4])
+    local nx, ny = EM.PointXY(newPoint, parent[1], parent[2], parent[3], parent[4])
+    local out = {}
+    if type(pos) == "table" then for k, v in pairs(pos) do out[k] = v end end
+    out.point = newPoint
+    out.x = floor((x + ox - nx) * 100 + 0.5) / 100
+    out.y = floor((y + oy - ny) * 100 + 0.5) / 100
+    return out
 end

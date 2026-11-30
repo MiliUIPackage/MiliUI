@@ -1241,3 +1241,9 @@ L["%s's"] = "%s의"
 L["sits on →"] = "붙이기 →"
 L["%s sits on %s."] = "%s → %s에 붙습니다."
 L["%s's %s"] = "%s의 %s"
+
+-- 錨定視窗：「無」時的畫面錨點、選擇器還沒載入（2026-11-30）
+L["Screen"] = "화면"
+L["Own position, %s of the screen"] = "자체 위치, 화면 %s"
+L["This bar's own point follows its growth direction and can't be changed here."] = "이 바 자신의 기준점은 배치 방향으로 정해지며 여기서 바꿀 수 없습니다."
+L["The anchor picker is a new file: restart the game to load it (/reload isn't enough)."] = "기준점 선택기는 새로 추가된 파일이라 게임을 완전히 다시 시작해야 불러옵니다(/reload로는 부족합니다)."

@@ -31,6 +31,9 @@
 --   get            function() → point, relPoint
 --   set            function(point, relPoint)
 --   previewH       number   示意圖高度（選用，預設 110）
+--   selfLocked     boolean  左九宮格（自己的點）鎖住、只顯示：不吃點擊、滑過不變亮，整格暗一階（選中的那格照樣
+--                           塗色），看得出不能按。點右格時 set 收到的 point 就是 get 給的那一個。
+--                           用在「自己的點由別的設定決定」的情況（例：冷卻管理器的條貼畫面時，點由排列方向決定）
 --
 -- picker:Refresh()          重讀值、名字、尺寸並重畫
 -- picker:SetEnabled(on)     停用＝變暗、不吃點擊（不碰任何戰鬥中受限的滑鼠 API，只看旗標）
@@ -71,6 +74,7 @@ local AREA_EDGE   = { 0.20, 0.20, 0.20, 1 }
 local TARGET_BG   = { 0.17, 0.17, 0.17, 1 }
 local TARGET_EDGE = { 0.60, 0.60, 0.60, 1 }
 local SELF_BG     = { 0.10, 0.10, 0.10, 1 }  -- 不透明：疊在目標上時蓋住目標的名字，自己的名字才讀得到
+local LOCKED_ALPHA = 0.55                    -- 鎖住的九宮格整格暗一階（只換明暗，不換色）
 local GRAY = 0.65
 
 local function V(x)
@@ -142,6 +146,7 @@ function W.CreateAnchorPicker(parent, opts)
     local f = CreateFrame("Frame", nil, parent)
     local point, rel = "CENTER", "CENTER"
     local enabled = true
+    local selfLocked = false
 
     ------------------------------------------------------------
     -- 1. 兩個九宮格
@@ -163,6 +168,7 @@ function W.CreateAnchorPicker(parent, opts)
     selfGrid:SetPoint("TOPLEFT", f, "TOPLEFT", 0, gridTop)
     local relGrid = Grid(f)
     relGrid:SetPoint("TOPLEFT", f, "TOPLEFT", relX, gridTop)
+    f.selfGrid, f.relGrid = selfGrid, relGrid
     join:SetPoint("LEFT", selfGrid, "RIGHT", JOIN_PAD, 0)
 
     ------------------------------------------------------------
@@ -222,8 +228,9 @@ function W.CreateAnchorPicker(parent, opts)
         local ar, ag, ab = W.Accent(1)
         for _, b in ipairs(selfGrid.cells) do
             if b.point == point then b:SetBackdropColor(ar, ag, ab, 1)
-            else b:SetBackdropColor(unpack(b.hover and enabled and CELL_HOVER or CELL_IDLE)) end
+            else b:SetBackdropColor(unpack(b.hover and enabled and not selfLocked and CELL_HOVER or CELL_IDLE)) end
         end
+        selfGrid:SetAlpha(selfLocked and LOCKED_ALPHA or 1)
         for _, b in ipairs(relGrid.cells) do
             if b.point == rel then b:SetBackdropColor(unpack(REL_ON))
             else b:SetBackdropColor(unpack(b.hover and enabled and CELL_HOVER or CELL_IDLE)) end
@@ -278,6 +285,7 @@ function W.CreateAnchorPicker(parent, opts)
         local p, r
         if opts.get then p, r = opts.get() end
         point, rel = p or "CENTER", r or "CENTER"
+        selfLocked = V(opts.selfLocked) and true or false
         local selfName, targetName = V(opts.selfName) or "", V(opts.targetName) or ""
         selfTitle:SetText(V(opts.selfTitle) or selfName)
         relTitle:SetText(V(opts.targetTitle) or targetName)
@@ -304,6 +312,7 @@ function W.CreateAnchorPicker(parent, opts)
             b:SetScript("OnClick", function()
                 if not enabled then return end
                 if isSelf then
+                    if selfLocked then return end
                     if point == b.point then return end
                     point = b.point
                 else

@@ -1241,3 +1241,9 @@ L["%s's"] = "%s:"
 L["sits on →"] = "si aggancia a →"
 L["%s sits on %s."] = "%s si aggancia a %s."
 L["%s's %s"] = "%s: %s"
+
+-- 錨定視窗：「無」時的畫面錨點、選擇器還沒載入（2026-11-30）
+L["Screen"] = "Schermo"
+L["Own position, %s of the screen"] = "Posizione propria, %s dello schermo"
+L["This bar's own point follows its growth direction and can't be changed here."] = "Il punto proprio di questa barra dipende dalla direzione di crescita e non si cambia qui."
+L["The anchor picker is a new file: restart the game to load it (/reload isn't enough)."] = "Il selettore dei punti di ancoraggio è un file nuovo: riavvia il gioco per caricarlo (/reload non basta)."

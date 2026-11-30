@@ -2905,7 +2905,7 @@ end
 ------------------------------------------------------------
 -- 錨定
 --
--- 表單裡只放一列摘要（「核心技能，上緣中點 → 下緣中點」／「自己的位置」）＋「設定」鈕；跟著誰、雙九宮格、偏移都在
+-- 表單裡只放一列摘要（「核心技能，上緣中點 → 下緣中點」／「自己的位置，畫面中心」）＋「設定」鈕；跟著誰、雙九宮格、偏移都在
 -- 錨定視窗（Options/AnchorWindow.lua）。這裡出借給視窗的零件（只有一份）：
 --   Specs.AnchorTargetSpec(key, root, disabled)  「跟著哪條走」下拉（候選＋寫入規則）
 --   Specs.FrameNameRow(key, disabled)            指定框架名稱的輸入列
@@ -3117,10 +3117,16 @@ function Specs.AnchorTargetSpec(key, root, disabled)
     }
 end
 
--- 摘要一行：沒錨定「自己的位置」；有錨定「<目標>，<這條的點> → <目標的點>」，目標解析不到時後面接黃字「（找不到）」
+-- 摘要一行：沒錨定「自己的位置，畫面<pos.point>」；有錨定「<目標>，<這條的點> → <目標的點>」，目標解析不到時後面接黃字「（找不到）」
 local function AnchorSummary(key)
-    local a = ns.DB.GetPath(ns.DB.ConfigTable(key), "anchor")
-    if type(a) ~= "table" then return L["Own position"] end
+    local cfg = ns.DB.ConfigTable(key)
+    local a = ns.DB.GetPath(cfg, "anchor")
+    if type(a) ~= "table" then
+        -- 貼在畫面的哪一點（錨定視窗選「無」時右九宮格改的就是它；舊存檔沒寫＝CENTER）
+        local pos = type(cfg) == "table" and type(cfg.pos) == "table" and cfg.pos or nil
+        local pt = pos and ANCHOR_POINT_TEXT[pos.point] and pos.point or "CENTER"
+        return L["Own position, %s of the screen"]:format(ANCHOR_POINT_TEXT[pt])
+    end
     local mine = ANCHOR_POINT_TEXT[a.point or Specs.ANCHOR_DEFAULT_POINT] or tostring(a.point)
     local theirs = ANCHOR_POINT_TEXT[a.relPoint or Specs.ANCHOR_DEFAULT_REL] or tostring(a.relPoint)
     local text = L["%s, %s → %s"]:format(Specs.AnchorTargetLabel(a.to), mine, theirs)

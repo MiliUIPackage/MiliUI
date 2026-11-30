@@ -1301,3 +1301,9 @@ L["%s's"] = "%s的"
 L["sits on →"] = "贴在 →"
 L["%s sits on %s."] = "%s，贴在%s。"
 L["%s's %s"] = "%s的%s"
+
+-- 錨定視窗：「無」時的畫面錨點、選擇器還沒載入（2026-11-30）
+L["Screen"] = "画面"
+L["Own position, %s of the screen"] = "自己的位置，画面%s"
+L["This bar's own point follows its growth direction and can't be changed here."] = "这条自己的点由排列方向决定，不能在这里改。"
+L["The anchor picker is a new file: restart the game to load it (/reload isn't enough)."] = "锚点选择器是新加的文件，要完全重启游戏才会加载（/reload 不够）。"
