@@ -28,10 +28,10 @@ local REPLACED = {
     {
         label   = "Stuf",
         folders = { "Stuf_Options", "Stuf_Range", "Stuf" },
-        -- 取代者：只有它真的在跑才算衝突。玩家若刻意停用米利的單位框架改用 Stuf，
+        -- 取代者：只有它真的在跑才算衝突。玩家若刻意停用米利的頭像改用 Stuf，
         -- 這裡就不該多管閒事。
         replacement      = "MiliUI_UnitFrames",
-        replacementLabel = "米利的單位框架",
+        replacementLabel = "米利的頭像",
     },
     {
         label   = "TinyTooltip",

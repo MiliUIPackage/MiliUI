@@ -91,7 +91,7 @@ local defaultFrameNames = {
     "PartyMemberFrame2TargetFrame",
     "PartyMemberFrame3TargetFrame",
     "PartyMemberFrame4TargetFrame",
-    -- 米利的單位框架
+    -- 米利的頭像（MiliUI_UnitFrames）
     "MiliUIUF_Player",
     "MiliUIUF_Target",
     "MiliUIUF_TargetTarget",
