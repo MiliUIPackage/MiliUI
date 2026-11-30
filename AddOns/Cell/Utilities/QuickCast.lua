@@ -891,8 +891,282 @@ end
 -- ----------------------------------------------------------------------- --
 --                            quick cast events                            --
 -- ----------------------------------------------------------------------- --
+-- ----------------------------------------------------------------------- --
+--! fix from MiliUI: 12.1 外圈／內圈／增益發光改由暴雪的 AuraContainer 來畫
+--
+-- 戰鬥中（以及首領戰、M+、PvP）隊友身上的光環整組是秘密值，手動掃描只能整個跳過，
+-- 所以倒數在最需要它的時候消失。剩餘時間插件永遠讀不到，但可以宣告一個 AddAuraSlot、
+-- 把 Cooldown 交給引擎（SetDurationCooldown）：有沒有這個光環、剩多久都由引擎決定，
+-- 我們這邊什麼都不讀。
+--
+-- 三個限制：
+--   * includeSpellIDs 比對的是「光環」的法術 ID，而設定裡存的是「施放」的法術 ID，兩者
+--     不一定相同（先見：施放 409311、光環 410089）。舊寫法用名字比對所以沒差；容器沒有
+--     名字過濾，只能用下面的對照表，加上脫戰時（光環讀得到）用名字學到的 ID。
+--   * 內圈不再因為「外圈沒亮」而放大填滿——外圈在不在是秘密。
+--   * 增益發光不再隨剩餘時間變淡——那是用剩餘秒數算的。
+-- ----------------------------------------------------------------------- --
+local QC_AURA_IDS = {
+    [409311] = {410089}, -- 先見 Prescience
+}
+
+local function QC_UseContainer()
+    local ACC = Cell.AuraContainerCore
+    return ACC and ACC.IsSupported() and true or false
+end
+
+local function QC_CollectAuraIds(spellId, into)
+    if type(spellId) ~= "number" or spellId <= 0 then return end
+    into[spellId] = true
+    if QC_AURA_IDS[spellId] then
+        for _, id in ipairs(QC_AURA_IDS[spellId]) do into[id] = true end
+    end
+    local learned = CellDB["quickCastAuraIds"] and CellDB["quickCastAuraIds"][spellId]
+    if type(learned) == "table" then
+        for id in pairs(learned) do into[id] = true end
+    end
+end
+
+-- returns true when the id is new (the containers have to be rebuilt to see it)
+local function QC_LearnAuraId(castId, auraId)
+    if type(castId) ~= "number" or castId <= 0 or type(auraId) ~= "number" then return end
+    if castId == auraId then return end
+    if QC_AURA_IDS[castId] and tContains(QC_AURA_IDS[castId], auraId) then return end
+    if type(CellDB["quickCastAuraIds"]) ~= "table" then CellDB["quickCastAuraIds"] = {} end
+    local t = CellDB["quickCastAuraIds"]
+    if type(t[castId]) ~= "table" then t[castId] = {} end
+    if t[castId][auraId] then return end
+    t[castId][auraId] = true
+    return true
+end
+
+local function QC_IdList(ids)
+    local list = {}
+    for id in pairs(ids) do list[#list + 1] = id end
+    table.sort(list)
+    return table.concat(list, ",")
+end
+
+-- everything the container is built from; a change in any of it = rebuild
+local function QC_AuraSpec()
+    local spec = {outer = {}, inner = {}, glow = {}}
+    QC_CollectAuraIds(quickCastTable["outerBuff"], spec.outer)
+    QC_CollectAuraIds(quickCastTable["innerBuff"], spec.inner)
+    for _, id in ipairs(quickCastTable["glowBuffs"]) do
+        QC_CollectAuraIds(id, spec.glow)
+    end
+    spec.sig = table.concat({
+        quickCastTable["size"],
+        QC_IdList(spec.outer), table.concat(quickCastTable["outerColor"], ","),
+        QC_IdList(spec.inner), table.concat(quickCastTable["innerColor"], ","),
+        QC_IdList(spec.glow), table.concat(quickCastTable["glowBuffsColor"], ","),
+    }, "|")
+    return spec
+end
+
+local function QC_NewSwipe(auraButton, color, level)
+    local cd = CreateFrame("Cooldown", nil, auraButton, "CooldownFrameTemplate")
+    cd:SetAllPoints(auraButton)
+    cd:SetFrameLevel(level)
+    cd:SetSwipeTexture(Cell.vars.whiteTexture)
+    cd:SetSwipeColor(unpack(color))
+    cd:SetDrawSwipe(true)
+    cd:SetDrawEdge(true)
+    cd:SetDrawBling(false)
+    cd:SetHideCountdownNumbers(true)
+    cd.noCooldownCount = true -- disable omnicc
+    auraButton:SetDurationCooldown(cd)
+end
+
+-- ⚠ Everything on an AuraButton is styled HERE, inside initializeFrame, and never touched
+-- or read again -- afterwards the subtree is forbidden. A setting change is a rebuild.
+local function QC_InitAuraButton(auraButton)
+    if auraButton.SetMouseClickEnabled then auraButton:SetMouseClickEnabled(false) end
+    if auraButton.SetMouseMotionEnabled then auraButton:SetMouseMotionEnabled(false) end
+end
+
+local function QC_BuildAuraContainer(b, spec)
+    local size = quickCastTable["size"]
+    local border = floor(size / 8)
+    local base = b:GetFrameLevel()
+
+    -- a plain frame of our own between the button and the container: Hide/Show on IT is
+    -- never refused, and that bounce is what makes the container re-parse
+    local host = CreateFrame("Frame", nil, b)
+    host:SetAllPoints(b)
+    host:SetFrameLevel(base + 1)
+
+    local ok, c = pcall(CreateFrame, "AuraContainer", nil, host, "CustomAuraContainerTemplate")
+    if not ok or not c then
+        host:Hide()
+        host:SetParent(nil)
+        return
+    end
+    pcall(function()
+        c:SetAllPoints(host)
+        c:SetFrameLevel(base + 1)
+        c:SetUnit(b.unit) -- before the slots
+    end)
+
+    if next(spec.outer) then
+        local inset = P.Scale(border) + P.Scale(1)
+        local color = quickCastTable["outerColor"]
+        pcall(c.AddAuraSlot, c, "outer", "HELPFUL|PLAYER", {
+            candidateFilters = {includeSpellIDs = spec.outer},
+            initializeFrame = function(auraButton)
+                pcall(function()
+                    QC_InitAuraButton(auraButton)
+                    auraButton:SetPoint("TOPLEFT", c, "TOPLEFT", inset, -inset)
+                    auraButton:SetPoint("BOTTOMRIGHT", c, "BOTTOMRIGHT", -inset, inset)
+                    auraButton:SetFrameLevel(base + 1)
+                    QC_NewSwipe(auraButton, color, base + 1)
+                end)
+            end,
+        })
+    end
+
+    if next(spec.inner) then
+        local innerSize = P.Scale(floor(size - border * 4 - 2))
+        local color = quickCastTable["innerColor"]
+        pcall(c.AddAuraSlot, c, "inner", "HELPFUL|PLAYER", {
+            candidateFilters = {includeSpellIDs = spec.inner},
+            initializeFrame = function(auraButton)
+                pcall(function()
+                    QC_InitAuraButton(auraButton)
+                    auraButton:SetSize(innerSize, innerSize)
+                    auraButton:SetPoint("CENTER", c, "CENTER")
+                    auraButton:SetFrameLevel(base + 2)
+                    local bg = auraButton:CreateTexture(nil, "BACKGROUND")
+                    bg:SetAllPoints(auraButton)
+                    bg:SetColorTexture(0, 0, 0, 0.4)
+                    QC_NewSwipe(auraButton, color, base + 2)
+                end)
+            end,
+        })
+    end
+
+    if next(spec.glow) and LCG and LCG.ButtonGlow_Attach then
+        local outset = P.Scale(border)
+        local w = P.Scale(size) + outset * 2
+        local color = quickCastTable["glowBuffsColor"]
+        pcall(c.AddAuraSlot, c, "glow", "HELPFUL", {
+            candidateFilters = {includeSpellIDs = spec.glow},
+            initializeFrame = function(auraButton)
+                pcall(function()
+                    QC_InitAuraButton(auraButton)
+                    auraButton:SetPoint("TOPLEFT", c, "TOPLEFT", -outset, outset)
+                    auraButton:SetPoint("BOTTOMRIGHT", c, "BOTTOMRIGHT", outset, -outset)
+                    -- the lib draws this glow 1.4x its host (see ButtonGlow_Start)
+                    local f = CreateFrame("Frame", nil, auraButton)
+                    f:SetPoint("TOPLEFT", auraButton, "TOPLEFT", -w * 0.2, w * 0.2)
+                    f:SetPoint("BOTTOMRIGHT", auraButton, "BOTTOMRIGHT", w * 0.2, -w * 0.2)
+                    f:SetFrameLevel(base + 8)
+                    f:Show()
+                    local anim = LCG.ButtonGlow_Attach(f, color, nil, w * 1.4, w * 1.4)
+                    if anim and auraButton.AddAuraShownAnimation then
+                        auraButton:AddAuraShownAnimation(anim)
+                    end
+                end)
+            end,
+        })
+    end
+
+    pcall(function() c:SetEnabled(true) end) -- LAST: it gates the aura-event registration
+
+    b.auraHost, b.auraContainer = host, c
+end
+
+-- container work is out-of-combat only; whatever lands in combat is replayed on regen
+local qcAuraPending = {}
+local qcAuraRegen = CreateFrame("Frame")
+qcAuraRegen:SetScript("OnEvent", function(self)
+    self:UnregisterEvent("PLAYER_REGEN_ENABLED")
+    for b in pairs(qcAuraPending) do
+        qcAuraPending[b] = nil
+        b:RefreshAuraContainer()
+    end
+end)
+
+local function QC_RefreshAuraContainer(b)
+    if not b.useContainer then return end
+
+    if InCombatLockdown() then
+        -- same token, maybe a new occupant: ask for a re-parse now, do the real bounce later
+        local c = b.auraContainer
+        if c then pcall(function() c:UpdateAllAuras() end) end
+        qcAuraPending[b] = true
+        qcAuraRegen:RegisterEvent("PLAYER_REGEN_ENABLED")
+        return
+    end
+
+    -- asked out of combat only: a cold capability probe in combat answers "no" (a /reload mid-fight)
+    if not QC_UseContainer() then return end
+
+    local unit = b.unit
+    local want = unit and UnitExists(unit) and quickCastTable and quickCastTable["enabled"]
+
+    local spec = want and QC_AuraSpec()
+    if spec and b.auraSig ~= spec.sig then
+        -- topology / styling changed: a container is add-only and its buttons cannot be
+        -- restyled, so drop the old one (hide + orphan our host) and build a fresh one
+        if b.auraHost then
+            local c = b.auraContainer
+            if c then pcall(function() c:SetEnabled(false) end) end
+            b.auraHost:Hide()
+            b.auraHost:SetParent(nil)
+            b.auraHost, b.auraContainer = nil, nil
+        end
+        b.auraSig = spec.sig
+        if next(spec.outer) or next(spec.inner) or next(spec.glow) then
+            QC_BuildAuraContainer(b, spec)
+        end
+    end
+
+    local host, c = b.auraHost, b.auraContainer
+    if not host then return end
+    if not want then
+        host:Hide()
+        return
+    end
+    pcall(function()
+        c:SetUnit(unit)
+        c:SetEnabled(true)
+    end)
+    -- the container does not re-parse by itself when the unit behind it changes;
+    -- its intrinsic OnShow does
+    host:Hide()
+    host:Show()
+end
+
 local function QuickCast_UpdateAuras(self)
     if not self.unit then return end
+
+    if self.useContainer then
+        -- The container draws. This scan only LEARNS aura spell ids by name, and only while
+        -- auras are readable -- restricted, every field is secret and the slot API errors.
+        if InCombatLockdown() or F.IsAuraRestricted() then return end
+
+        local learned
+        pcall(AuraUtil.ForEachAura, self.unit, "HELPFUL", nil, function(name, icon, count, debuffType, duration, expirationTime, source, isStealable, nameplateShowPersonal, spellId)
+            if not F.IsValueNonSecret(spellId) or not F.IsValueNonSecret(name) then return end
+
+            if glowBuffs[name] then
+                if QC_LearnAuraId(quickCastTable["glowBuffs"][glowBuffs[name]], spellId) then learned = true end
+            end
+
+            if F.IsValueNonSecret(source) and source == "player" then
+                if name == outerBuff and QC_LearnAuraId(quickCastTable["outerBuff"], spellId) then learned = true end
+                if name == innerBuff and QC_LearnAuraId(quickCastTable["innerBuff"], spellId) then learned = true end
+            end
+        end)
+
+        if learned and quickCastButtons then
+            for i = 1, quickCastTable["num"] do
+                quickCastButtons[i]:RefreshAuraContainer()
+            end
+        end
+        return
+    end
 
     local glowBuffFound, outerBuffFound, innerBuffFound
 
@@ -1060,6 +1334,11 @@ CreateQuickCastButton = function(parent, name, isPreview)
     b:RegisterForClicks("AnyDown")
     b:Hide()
     b._r, b._g, b._b = 0, 0, 0
+
+    --! fix from MiliUI: 12.1 -- the engine draws outer / inner / buff glow (see QC_BuildAuraContainer);
+    --! the preview button keeps the manual cooldowns, it only ever shows fake timers
+    b.useContainer = not isPreview
+    b.RefreshAuraContainer = QC_RefreshAuraContainer
 
     -- name -------------------------------------------------------------------------
     local nameText = b:CreateFontString(nil, "OVERLAY")
@@ -1334,6 +1613,8 @@ CreateQuickCastButton = function(parent, name, isPreview)
             outerCD:Hide()
             innerCD:Hide()
         end
+
+        b:RefreshAuraContainer()
 
         F.UpdateOmniCDPosition("Cell-QuickCast")
     end
