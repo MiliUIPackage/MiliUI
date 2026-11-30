@@ -115,6 +115,7 @@ local METRICS = {
 local SORTS = { cpu = true, mem = true, name = true }
 
 local tab, list, warnBox, lagCB, graph, folderFS
+local traceCB, deepCB
 local cpuPage, ramPage
 -- 子分頁鈕與它的高亮函式。收成一張表同樣是為了省 upvalue（見下面 leak 的註解）
 local subTab = { buttons = {} } -- buttons[id] / Highlight
@@ -1267,6 +1268,65 @@ local function Init()
     end)
     lagCB:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
+    -- 首領戰記錄器（Options/BossTrace.lua）：整場首領戰錄進存檔。兩顆排在卡頓記錄器左邊，
+    -- 由右往左：函式級、首領戰記錄
+    deepCB = W.CreateCheckButton(cpuPage, "函式級", function(checked)
+        local T = ns.BossTrace
+        if not (T and T.SetDeep(checked)) then
+            deepCB:SetChecked(false)
+            ns.Print("這個客戶端沒有 GetFunctionCPUUsage，函式級記錄用不了")
+            return
+        end
+        if checked then traceCB:SetChecked(true) end   -- 函式級是記錄器的加掛，一起開
+        ns.Print(checked
+            and "函式級記錄：已設定 scriptProfile=1，|cffffff00要 /reload 才生效|r。它會讓所有插件變慢一些，錄完記得取消勾選再 /reload。"
+            or "函式級記錄：已設定 scriptProfile=0，/reload 之後恢復正常速度。")
+    end)
+    deepCB:SetPoint("TOPRIGHT", lagCB, "TOPLEFT",
+        -math.ceil(deepCB.label:GetStringWidth()) - 8 - 16, 0)
+    deepCB:SetScript("OnEnter", function()
+        local T = ns.BossTrace
+        GameTooltip:SetOwner(deepCB, "ANCHOR_TOPLEFT", 0, 4)
+        GameTooltip:AddLine("函式級記錄（深度模式）", 1, 1, 1)
+        GameTooltip:AddLine("首領戰記錄另外記下每個框的事件處理函式、插件全域表裡的函式"
+            .. "每 0.25 秒花了多久，以及每種事件整場的耗時。", 0.8, 0.8, 0.8, true)
+        GameTooltip:AddLine("會開啟遊戲的 scriptProfile 設定：所有插件的每次函式呼叫都要計時，"
+            .. "整體會變慢一些。勾選與取消都要 /reload 才生效，錄完請關掉。", 1, 0.6, 0.3, true)
+        if T then
+            GameTooltip:AddLine(" ")
+            if not T.DeepSupported() then
+                GameTooltip:AddLine("這個客戶端沒有函式級 API。", 1, 0.3, 0.3, true)
+            elseif T.DeepActive() then
+                GameTooltip:AddLine("目前狀態：生效中。", 0.2, 1, 0.4)
+            elseif T.DeepWanted() then
+                GameTooltip:AddLine("目前狀態：已勾選，等 /reload 生效。", 1, 0.82, 0)
+            else
+                GameTooltip:AddLine("目前狀態：沒開。", 0.6, 0.6, 0.6)
+            end
+        end
+        GameTooltip:Show()
+    end)
+    deepCB:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    traceCB = W.CreateCheckButton(cpuPage, "首領戰記錄", function(checked)
+        if ns.BossTrace then ns.BossTrace.SetEnabled(checked) end
+    end)
+    traceCB:SetPoint("TOPRIGHT", deepCB, "TOPLEFT",
+        -math.ceil(traceCB.label:GetStringWidth()) - 8 - 16, 0)
+    traceCB:SetScript("OnEnter", function()
+        GameTooltip:SetOwner(traceCB, "ANCHOR_TOPLEFT", 0, 4)
+        GameTooltip:AddLine("首領戰記錄器", 1, 1, 1)
+        GameTooltip:AddLine("每場首領戰從開戰錄到結束：每一幀的幀時間、每一秒每個插件花了多久、"
+            .. "收到哪些事件，慢的幀另外留下全部插件的帳單，還有錯誤警告出現的時間點。", 0.8, 0.8, 0.8, true)
+        GameTooltip:AddLine("資料寫在存檔裡（最多六場），打完要 /reload 才會寫出去。"
+            .. "給「某個首領的某一招會卡」這種要事後分析的情況用。", 0.8, 0.8, 0.8, true)
+        GameTooltip:AddLine("錄的期間每幀多做一輪查表與事件計數，平常不用開。", 1, 0.6, 0.3, true)
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("/miliui trace 看最近一場｜trace start／stop 手動錄｜trace clear 清空", 0.5, 0.7, 1)
+        GameTooltip:Show()
+    end)
+    traceCB:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
     -- 表頭：欄位幾何跟資料列共用 COL，捲軸那 20px 也要一起讓開才對得齊
     local header = CreateFrame("Frame", nil, cpuPage)
     header:SetPoint("TOPLEFT", SIDE, CPU_HEAD_Y)
@@ -1478,6 +1538,8 @@ ns.RegisterCallback("ShowOptionsTab", "perfTab", function(id)
     hasProfiler = ProfilerAvailable()
     warnBox:SetShown(not hasProfiler)
     lagCB:SetChecked(ns.LagWatch and ns.LagWatch.IsEnabled() or false)
+    traceCB:SetChecked(ns.BossTrace and ns.BossTrace.IsEnabled() or false)
+    deepCB:SetChecked(ns.BossTrace and ns.BossTrace.DeepWanted() or false)
 
     RebuildEntries()
     -- 記憶體重新量：每次開分頁都當作沒量過，免得顯示的是上次開窗留下的舊數字。
