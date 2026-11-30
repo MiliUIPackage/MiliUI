@@ -956,6 +956,7 @@ local function QC_AuraSpec()
         QC_CollectAuraIds(id, spec.glow)
     end
     spec.sig = table.concat({
+        "v2", -- bump when the build itself changes
         quickCastTable["size"],
         QC_IdList(spec.outer), table.concat(quickCastTable["outerColor"], ","),
         QC_IdList(spec.inner), table.concat(quickCastTable["innerColor"], ","),
@@ -978,6 +979,28 @@ local function QC_NewSwipe(auraButton, color, level)
     auraButton:SetDurationCooldown(cd)
 end
 
+-- Countdown number for the last QC_COUNTDOWN_UNDER seconds. The remaining time is secret, so
+-- the "only under N" part is the formatter's blank band (ACC.GetDurationFormatter): the
+-- engine picks the band, we never see the value. The font string sits on a holder of our
+-- own, above both swipes; `point` keeps outer and inner apart when both are configured.
+local QC_COUNTDOWN_UNDER = 3
+
+local function QC_NewCountdown(auraButton, b, level, fontSize, point)
+    local ACC = Cell.AuraContainerCore
+    local fmt = ACC and ACC.GetDurationFormatter(QC_COUNTDOWN_UNDER)
+    if not fmt or not auraButton.SetDurationText then return end
+    local holder = CreateFrame("Frame", nil, auraButton)
+    holder:SetAllPoints(b)
+    holder:SetFrameLevel(level)
+    local fs = holder:CreateFontString(nil, "OVERLAY")
+    fs:SetFont(GameFontNormal:GetFont(), fontSize, "OUTLINE")
+    fs:SetShadowColor(0, 0, 0)
+    fs:SetShadowOffset(0, 0)
+    fs:SetTextColor(1, 1, 1)
+    fs:SetPoint(point, holder, point, 0, 0)
+    auraButton:SetDurationText(fs, {textFormatter = fmt})
+end
+
 -- ⚠ Everything on an AuraButton is styled HERE, inside initializeFrame, and never touched
 -- or read again -- afterwards the subtree is forbidden. A setting change is a rebuild.
 local function QC_InitAuraButton(auraButton)
@@ -989,6 +1012,9 @@ local function QC_BuildAuraContainer(b, spec)
     local size = quickCastTable["size"]
     local border = floor(size / 8)
     local base = b:GetFrameLevel()
+    -- one number: centred. Both configured: outer on top, inner below, smaller.
+    local both = next(spec.outer) and next(spec.inner) and true or false
+    local cdFont = max(9, floor(size * (both and 0.42 or 0.55)))
 
     -- a plain frame of our own between the button and the container: Hide/Show on IT is
     -- never refused, and that bounce is what makes the container re-parse
@@ -1020,6 +1046,7 @@ local function QC_BuildAuraContainer(b, spec)
                     auraButton:SetPoint("BOTTOMRIGHT", c, "BOTTOMRIGHT", -inset, inset)
                     auraButton:SetFrameLevel(base + 1)
                     QC_NewSwipe(auraButton, color, base + 1)
+                    QC_NewCountdown(auraButton, b, base + 6, cdFont, both and "TOP" or "CENTER")
                 end)
             end,
         })
@@ -1040,6 +1067,7 @@ local function QC_BuildAuraContainer(b, spec)
                     bg:SetAllPoints(auraButton)
                     bg:SetColorTexture(0, 0, 0, 0.4)
                     QC_NewSwipe(auraButton, color, base + 2)
+                    QC_NewCountdown(auraButton, b, base + 6, cdFont, both and "BOTTOM" or "CENTER")
                 end)
             end,
         })
