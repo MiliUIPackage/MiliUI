@@ -41,7 +41,7 @@ function Styles.Supports(unitKey) return SUPPORTED[unitKey] == true end
 -- ⚠ label 必須是 L["…"] 單一字面值（語系稽核靠這個對 key）
 Styles.LIST = {
     -- 樣式庫每列三張，這裡的順序就是卡片的順序（使用者排的）：
-    --   第一列：原本的三款；第二列：刊頭／儀表／掛牌；第三列從大數字起
+    --   第一列：原本的三款；第二列：刊頭／儀表／掛牌；第三列從大數字起，後面接水墨四款
     { id = "classic", label = L["Classic portrait"] },
     { id = "slim",    label = L["Slim bars"] },
     { id = "card",    label = L["Portrait card"] },
@@ -49,6 +49,11 @@ Styles.LIST = {
     { id = "gauge",    label = L["Gauge"] },
     { id = "plaque",   label = L["Pinned labels"] },
     { id = "bignum",   label = L["Big number"] },
+    -- 水墨四款（框後面墊一張毛筆墨跡，Core/Ink.lua）；使用者排在大數字後面（2026-12-01）
+    { id = "splash",    label = L["Ink splash"] },
+    { id = "wash",      label = L["Ink wash"] },
+    { id = "zhu",       label = L["Vermilion ink"] },
+    { id = "stroke",    label = L["Single stroke"] },
     { id = "nameline", label = L["Nameline"] },
     { id = "banner",   label = L["Banner portrait"] },
     { id = "twin",     label = L["Twin bars"] },
@@ -60,11 +65,6 @@ Styles.LIST = {
     { id = "token",     label = L["Portrait token"] },
     { id = "panel",     label = L["Panel"] },
     { id = "segmented", label = L["Segmented bar"] },
-    -- 水墨四款（框後面墊一張毛筆墨跡，Core/Ink.lua）；順序之後使用者自己排
-    { id = "splash",    label = L["Ink splash"] },
-    { id = "wash",      label = L["Ink wash"] },
-    { id = "zhu",       label = L["Vermilion ink"] },
-    { id = "stroke",    label = L["Single stroke"] },
 }
 local KNOWN = {}
 for _, def in ipairs(Styles.LIST) do KNOWN[def.id] = true end
