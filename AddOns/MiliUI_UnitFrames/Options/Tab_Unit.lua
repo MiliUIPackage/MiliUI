@@ -391,7 +391,7 @@ local function FrameSpecs(unitKey)
         tinsert(list, at, { type = "text", label = L["Off by default. Shows the other four members of a 5-player party; hidden in raids. Turning it on hides the default party frames."] })
         at = at + 1
     end
-    -- 樣式快速選擇（Options/StylePicker.lua）：啟用開關（與隊伍那行說明）之後，只有支援的單位有
+    -- 樣式快速選擇（Options/StylePicker.lua）：啟用開關（與隊伍那行說明）之後，每個單位框都有
     local picker = ns.Options.StylePicker
     if picker and ns.Styles and ns.Styles.Supports(unitKey) then
         for i, spec in ipairs(picker.Specs(unitKey)) do

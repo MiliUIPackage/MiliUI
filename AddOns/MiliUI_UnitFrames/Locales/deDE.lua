@@ -704,7 +704,7 @@ L["This style is designed for the top centre of the screen. Move the player and 
 L["Move them"] = "Verschieben"
 L["Keep position"] = "Position behalten"
 L["This unit only"] = "Nur diese Einheit"
-L["Player, target, focus, pet and party"] = "Spieler, Ziel, Fokus, Begleiter und Gruppe"
+L["All units"] = "Alle Einheiten"
 L["Apply style"] = "Stil anwenden"
 L["Undo last"] = "Rückgängig"
 L["Current"] = "Aktuell"

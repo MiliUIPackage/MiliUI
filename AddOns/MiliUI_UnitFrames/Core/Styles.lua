@@ -27,8 +27,13 @@ local DeepCopy = ns.MiliUIDB.DeepCopy
 ns.Styles = {}
 local Styles = ns.Styles
 
--- 有樣式的單位（設定頁只有這幾個單位出現「樣式」那一節；範圍選「全部」就是這一串）
-Styles.UNITS = { "player", "target", "focus", "pet", "party" }
+-- 有樣式的單位＝全部十二種單位框（設定頁每個單位都有「樣式」那一節；範圍選「全部」就是這一串）。
+--   主框：玩家／目標／專注目標／寵物／隊伍，每款樣式各有自己的排法。
+--   首領：照該樣式「目標側」的排法，再由 BossFix 把施法條、光環、團標搬到不擋框的位置。
+--   「某某的目標」六種：每款樣式一個小號版本（MiniBuild），沒有頭像與施法條。
+Styles.UNITS = { "player", "target", "targettarget", "targettargettarget",
+                 "focus", "focustarget", "pet", "pettarget",
+                 "party", "partytarget", "boss", "bosstarget" }
 local SUPPORTED = {}
 for _, k in ipairs(Styles.UNITS) do SUPPORTED[k] = true end
 function Styles.Supports(unitKey) return SUPPORTED[unitKey] == true end
@@ -49,8 +54,8 @@ Styles.LIST = {
 local KNOWN = {}
 for _, def in ipairs(Styles.LIST) do KNOWN[def.id] = true end
 
--- 目標側：頭像卡的頭像放右邊（跟玩家框鏡像，兩個框面對面）
-local TARGET_SIDE = { target = true, focus = true }
+-- 目標側：頭像卡的頭像放右邊（跟玩家框鏡像，兩個框面對面）。首領框也算（預設在畫面右邊）
+local TARGET_SIDE = { target = true, focus = true, boss = true }
 Styles.TARGET_SIDE = TARGET_SIDE
 
 ------------------------------------------------------------
@@ -1242,6 +1247,127 @@ function Styles.HasPlacement(styleId, unitKeys)
 end
 
 ------------------------------------------------------------
+-- 「某某的目標」的小號版本（目標的目標／目標的目標的目標／專注的目標／寵物的目標／隊伍的目標／首領的目標）
+--
+-- 這些框沒有頭像與施法條，寬度維持各自經典的寬（120／120／70／120／90／120）——它們是貼在主框
+-- 旁邊的（frame.anchor，保留清單會留著），寬度變了會擠到隔壁。每款樣式歸到三種排法之一：
+--   in   名字與百分比壓在血條裡（精簡條／頭像卡／對戰 18＋4、雙條 14＋8、厚條 22＋4）
+--   top  名字與百分比在條的上方一行（名條／橫幅頭像／徽章）：文字 12、血條 8、能量條 3
+--   num  大數字：文字 14（數字 12 號）、血條 4、能量條 3
+-- 寬度不到 90（專注的目標 70）放不下名字＋百分比：in／top 只留名字，num 把數字縮到 10 號。
+------------------------------------------------------------
+local MINI = { targettarget = true, targettargettarget = true, focustarget = true,
+               pettarget = true, partytarget = true, bosstarget = true }
+local MINI_KIND = {
+    slim = { kind = "in", hp = 18, mp = 4 },   card   = { kind = "in", hp = 18, mp = 4 },
+    versus = { kind = "in", hp = 18, mp = 4 }, twin   = { kind = "in", hp = 14, mp = 8 },
+    block = { kind = "in", hp = 22, mp = 4 },
+    nameline = { kind = "top" }, banner = { kind = "top" }, badge = { kind = "top" },
+    bignum = { kind = "num" },
+}
+
+local function MiniBuild(u, unitKey, styleId)
+    local def = MINI_KIND[styleId]
+    if not def then return end
+    local els = u.elements
+    local W = u.frame.w
+    local wide = W >= 90
+    -- 經典那份若有狀態文字（首領的目標有），樣式照樣留一條
+    local status
+    for _, t in ipairs(els.texts or {}) do
+        if type(t.pattern) == "string" and t.pattern:find("gray_if", 1, true) then status = t.pattern end
+    end
+    local H, sx, sy, sw, sh      -- 框高；狀態文字的矩形
+    if def.kind == "in" then
+        local HP, MP = def.hp, def.mp
+        H = HP + MP - 1
+        local hpTexts = {}
+        if wide then
+            hpTexts[1] = TextDef{ pattern = "[perchp]%", x = -3, y = 0, w = W, h = HP, size = 10,
+                                  justifyH = "RIGHT", justifyV = "MIDDLE" }
+        end
+        Put(els.hpbar, { x = 0, y = 0, w = W, h = HP, barAlpha = 1, texts = hpTexts })
+        Put(els.mpbar, { x = 0, y = -(HP - 1), w = W, h = MP, texts = {} })
+        -- 名字：讓出百分比（「100%」10 號約 34 寬 ＋ 3）；窄的整條都給名字
+        els.texts = {
+            TextDef{ pattern = "[name]", x = 3, y = 0, w = wide and (W - 3 - 38) or (W - 6), h = HP,
+                     size = wide and 11 or 10, justifyV = "MIDDLE" },
+        }
+        sx, sy, sw, sh = 0, 0, W, HP
+    else
+        local num = def.kind == "num"
+        local T, HP, MP = num and 14 or 12, num and 4 or 8, 3
+        H = T + HP + MP - 1                         -- top 22／num 20
+        local hpTexts = {}
+        if num then
+            hpTexts[1] = TextDef{ pattern = "[perchp]%", x = -1, y = T, w = W, h = T, size = wide and 12 or 10,
+                                  justifyH = "RIGHT", justifyV = "MIDDLE" }
+        elseif wide then
+            hpTexts[1] = TextDef{ pattern = "[perchp]%", x = -1, y = T, w = W, h = T, size = 10,
+                                  justifyH = "RIGHT", justifyV = "MIDDLE" }
+        end
+        Put(els.hpbar, { x = 0, y = -T, w = W, h = HP, barAlpha = 1, texts = hpTexts })
+        Put(els.mpbar, { x = 0, y = -(T + HP - 1), w = W, h = MP, texts = {} })
+        -- 名字讓出數字：寬框 38（num 12 號約 40 ⇒ 42）；窄框 top 沒有數字、num 10 號約 32
+        local reserve = (#hpTexts == 0) and 1 or (num and (wide and 42 or 32) or 38)
+        els.texts = {
+            TextDef{ pattern = "[name]", x = 1, y = 0, w = W - 1 - reserve, h = T, size = 10, justifyV = "MIDDLE" },
+        }
+        sx, sy, sw, sh = 0, 0, W, T
+    end
+    if status then
+        tinsert(els.texts, TextDef{ pattern = status, x = sx, y = sy, w = sw, h = sh, size = 10,
+                                    justifyH = "CENTER", justifyV = "MIDDLE", level = 10 })
+    end
+    Put(u.frame, { w = W, h = H })
+    -- 光環（預設多半是關的）：同經典的擺法，只把框高代進去。
+    --   專注的目標：兩排都在框下方（減益貼框底留 1、增益接在下面）；其餘：減益在框上方（y = 1 不動）、增益貼框底留 1
+    if unitKey == "focustarget" then
+        Aura(els, "debuffs", { y = -(H + 1) })
+        Aura(els, "buffs",   { y = -(H + 1) - 19 - 1 })
+    else
+        Aura(els, "buffs", { y = -(H + 1) })
+    end
+    -- 團標：水平置中、跨在框頂上（下緣進框 6～8），大小維持經典
+    local rt = els.icons and els.icons.raidtarget
+    if rt then
+        local size = rt.w or 15
+        Icon(els, "raidtarget", (W - size) / 2, 8, size)
+    end
+end
+
+------------------------------------------------------------
+-- 首領框的收尾（每款樣式先照「目標側」排完再過這一支）
+--
+-- 首領一直在施法，施法條不能蓋在框上（會擋住名字與血量）⇒ 放框的**下方**，寬＝條那一欄。
+-- 減益（只看自己的，預設開）在框的上方、右緣對齊框右緣往左長（growth RLBT：x／y 釘右下角）；
+-- 增益（預設關）在框左邊外側往左長（RLTB：x 釘整排右緣）；團標在框左邊外側垂直置中，增益再往左讓開。
+-- 格距：框高 ＋ 施法條（1 ＋ 14）＋ 下一格的減益列（4 ＋ 18）＋ 層數與空隙 6 ⇒ 框高 ＋ 43
+------------------------------------------------------------
+local BOSS_CB_H = 14
+local function BossFix(u)
+    local els = u.elements
+    local W, H = u.frame.w, u.frame.h
+    local hp = els.hpbar
+    local cx, cw = hp.x or 0, hp.w or W
+    u.frame.spacing = H + 1 + BOSS_CB_H + 4 + 18 + 6
+    local cb = els.castbar
+    if cb then
+        Put(cb, { x = cx, y = -(H + 1), w = cw, h = BOSS_CB_H })
+        Put(cb.icon,  { x = 0, y = 0, w = BOSS_CB_H, h = BOSS_CB_H })
+        Put(cb.spell, { x = BOSS_CB_H + 3, y = 0, w = math.max(20, cw - BOSS_CB_H - 3 - 44), h = BOSS_CB_H,
+                        size = 10, justifyH = "LEFT", justifyV = "MIDDLE" })
+        Put(cb.time,  { x = -3, y = 0, w = cw, h = BOSS_CB_H, size = 9, justifyH = "RIGHT", justifyV = "MIDDLE" })
+        -- 施法目標（預設關）：條內右上角（條上方就是框本身）
+        Put(cb.castTarget, { x = -3, y = 0, w = cw, h = 10, size = 9, justifyH = "RIGHT", justifyV = "TOP" })
+    end
+    Aura(els, "debuffs", { x = W, y = 4 })
+    local bs = math.min(23, H)
+    Aura(els, "buffs", { x = -28, y = 0, w = bs, h = bs })
+    Icon(els, "raidtarget", -24, -math.max(0, (H - 20) / 2), 20)
+end
+
+------------------------------------------------------------
 -- 組裝
 ------------------------------------------------------------
 local BUILDERS = {
@@ -1292,8 +1418,15 @@ function Styles.Build(unitKey, styleId)
     if FOCUS_NEEDS_PORTRAIT[styleId] and unitKey == "focus" and not u.elements.portrait then
         u.elements.portrait = defaults.target.elements.portrait
     end
-    local fn = BUILDERS[styleId]
-    if fn then fn(u, unitKey) end
+    if MINI[unitKey] then
+        MiniBuild(u, unitKey, styleId)      -- 經典沒有對應的排法（MINI_KIND 沒列）⇒ 原樣
+    else
+        local fn = BUILDERS[styleId]
+        if fn then
+            fn(u, unitKey)
+            if unitKey == "boss" then BossFix(u) end
+        end
+    end
     -- 樣式自己帶的貼法（寵物框貼玩家框左側，理由與數字見 STYLE_ANCHOR）
     local own = STYLE_ANCHOR[unitKey] and STYLE_ANCHOR[unitKey][styleId]
     if own then u.frame.anchor = DeepCopy(own) end

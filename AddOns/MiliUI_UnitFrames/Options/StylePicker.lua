@@ -258,10 +258,10 @@ local function ActionRow(unitKey)
     return function(parent, x, y, width)
         local items = {
             { text = L["This unit only"], value = "unit" },
-            { text = L["Player, target, focus, pet and party"], value = "all" },
+            { text = L["All units"], value = "all" },
         }
         local dd = W.CreateDropdown(parent, 140, items, function(v) scope = v end)
-        -- 照最寬的那項撐寬（「玩家、目標、專注目標、寵物與隊伍」在歐語將近 200），上限是整列
+        -- 照最寬的那項撐寬，上限是整列
         dd:SetMaxWidth(width)
         dd:SetSelectedValue(scope)
 

@@ -702,7 +702,7 @@ L["This style is designed for the top centre of the screen. Move the player and 
 L["Move them"] = "搬過去"
 L["Keep position"] = "留在原位"
 L["This unit only"] = "只套用這個單位"
-L["Player, target, focus, pet and party"] = "玩家、目標、專注目標、寵物與隊伍"
+L["All units"] = "套用到全部單位"
 L["Apply style"] = "套用樣式"
 L["Undo last"] = "復原上一次"
 L["Current"] = "目前"

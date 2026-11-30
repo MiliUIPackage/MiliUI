@@ -704,7 +704,7 @@ L["This style is designed for the top centre of the screen. Move the player and 
 L["Move them"] = "옮기기"
 L["Keep position"] = "위치 유지"
 L["This unit only"] = "이 유닛만"
-L["Player, target, focus, pet and party"] = "플레이어, 대상, 주시 대상, 소환수, 파티"
+L["All units"] = "모든 유닛"
 L["Apply style"] = "스타일 적용"
 L["Undo last"] = "되돌리기"
 L["Current"] = "현재"
