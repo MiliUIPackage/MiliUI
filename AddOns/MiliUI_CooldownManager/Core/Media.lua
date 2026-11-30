@@ -14,13 +14,10 @@ local M = ns.Media
 
 M.WHITE8X8 = "Interface\\BUTTONS\\WHITE8X8"
 
--- 在地化字型（寫死 FRIZQT__ 在中文客戶端會變方框）
-local LOCALE_FONTS = {
-    zhTW = "Fonts\\blei00d.TTF",
-    zhCN = "Fonts\\ARKai_T.ttf",
-    koKR = "Fonts\\2002.TTF",
-}
-local DEFAULT_FONT = LOCALE_FONTS[GetLocale()] or "Fonts\\FRIZQT__.TTF"
+-- 預設字型＝暴雪當前客戶端的標準字型 STANDARD_TEXT_FONT（Blizzard_Fonts_Shared 依語系設好：
+-- zhTW blei00d、zhCN ARKai_T、koKR 2002、ruRU FRIZQT___CYR、其餘 FRIZQT__）。不要自己照語系挑——
+-- 寫死 FRIZQT__ 在中文／韓文會變方框、在俄文變錯字。全域是 nil 才退回 FRIZQT__
+local DEFAULT_FONT = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
 M.DEFAULT_FONT = DEFAULT_FONT
 
 local function LSM()

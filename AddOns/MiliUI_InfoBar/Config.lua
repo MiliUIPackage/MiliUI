@@ -23,14 +23,21 @@ end
 ----------------------------------------------------------------------
 -- Locale-aware font（條上的文字與微型按鈕的字母備援共用）
 ----------------------------------------------------------------------
-if LOCALE_koKR then
-    ns.LOCALE_FONT = "Fonts\\2002.TTF"
-elseif LOCALE_zhCN then
-    ns.LOCALE_FONT = "Fonts\\ARKai_T.ttf"
-elseif LOCALE_zhTW then
-    ns.LOCALE_FONT = "Fonts\\blei00d.TTF"
-else
-    ns.LOCALE_FONT = "Fonts\\FRIZQT__.TTF"
+-- 暴雪當前客戶端的標準字型 STANDARD_TEXT_FONT（Blizzard_Fonts_Shared 依語系設好：
+-- zhTW blei00d、zhCN ARKai_T、koKR 2002、ruRU FRIZQT___CYR、其餘 FRIZQT__）。不要自己照語系挑——
+-- 寫死 FRIZQT__ 在中文／韓文會變方框、在俄文變錯字。全域是 nil 才退回 FRIZQT__
+ns.LOCALE_FONT = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
+
+-- 內建字型清單（BUILTIN_FONTS）的存檔值是拉丁客戶端的路徑。ruRU 客戶端這幾支沒有西里爾字母，
+-- 解析時換成暴雪在俄文客戶端用的 _CYR 版（Arial Narrow 本身就有西里爾，不用換）。
+-- 只換「畫的那一刻」、存檔值不動：下拉的選中項照舊對得上，存檔同步到別的語系也還是原本那支
+local CYR_FONTS = GetLocale() == "ruRU" and {
+    ["fonts\\frizqt__.ttf"] = "Fonts\\FRIZQT___CYR.TTF",
+    ["fonts\\skurri.ttf"]   = "Fonts\\SKURRI_CYR.TTF",
+    ["fonts\\morpheus.ttf"] = "Fonts\\MORPHEUS_CYR.TTF",
+} or nil
+local function ClientFontPath(path)
+    return CYR_FONTS and CYR_FONTS[(path:lower():gsub("/", "\\"))] or path
 end
 
 ----------------------------------------------------------------------
@@ -49,7 +56,7 @@ local fontCache = {}
 function ns.FontPath()
     local token = ns.GetDB and ns.GetDB().font
     if type(token) ~= "string" or token == "" then return ns.LOCALE_FONT end
-    if token:find("[\\/]") then return token end
+    if token:find("[\\/]") then return ClientFontPath(token) end
     local cached = fontCache[token]
     if cached then return cached end
     local lsm = LSM()
