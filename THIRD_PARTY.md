@@ -16,7 +16,7 @@
 | BugSack | v12.0.4 | 2026-03-17 66dbf6bca | https://github.com/funkydude/BugSack |
 | Cell | r320_MiliUI | 2026-10-16 c414a5fb6 | fork 自 https://github.com/enderneko/Cell，**2026-08-16 起不再追上游、我們自己就是上游** |
 | Chattynator | 235 | 2026-11-14 c9c9272b0 | https://github.com/plusmouse/Chattynator |
-| DiGuaTimelineAudioHelper | 2.0.8 | 2026-10-20 10b98bea5 | 待補 |
+| DiGuaTimelineAudioHelper | 2.0.9 | 2026-12-01 20ebad8b7 | 待補 |
 | EasyExperienceBar | 2026.03.09.A | 2026-10-24 84fa0f796（收錄） | 待補 |
 | HandyNotes | v1.6.31 | 2026-08-14 4982afee5 | https://www.curseforge.com/projects/14154 |
 | HandyNotes_Dornogal | v1 | 2026-10-15 58f869f49（收錄） | 待補 |
