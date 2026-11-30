@@ -75,7 +75,8 @@ local PRESERVE = {
     { "frame", "growth" }, { "frame", "hSpacing" },
     -- 多格單位自動步距時玩家設的「剩下的空隙」（步距本身照框與光環列自動算，見 ns.AutoStackStep）
     { "frame", "autoSpacing" }, { "frame", "stackGap" },
-    -- 框：錨定在別的單位框上（整張表；現在有樣式的單位都沒有這張表，留著是「位置」這一類的完整性）
+    -- 框：錨定在別的單位框上（整張表）。樣式自己帶的貼法（頭像卡的寵物框貼玩家框左側）
+    -- 玩家沒動過的話不算他的選擇、換樣式時跟著樣式走，見 Styles.CopyPreserved 的 STYLE_ANCHOR 那一段
     { "frame", "anchor" },
     -- 框：顯示條件（Core/Visibility.lua 讀的全部鍵）
     { "frame", "visShowCombat" }, { "frame", "visShowTarget" },
@@ -133,11 +134,38 @@ local PRESERVE = {
 }
 Styles.PRESERVE = PRESERVE
 
+-- 樣式自己帶的 frame.anchor（[單位][樣式]）。沒列的＝那個樣式不錨定（走 frame.x/y）。
+--
+-- 頭像卡的寵物框：貼在玩家框左側。寵物卡寬 160（經典 120），照經典的畫面座標擺會往右
+-- 多長 20、蓋住玩家框左端的頭像（實際回報）⇒ 改成右緣貼玩家框左緣，玩家框搬家也跟著走。
+--   x = -10：兩框之間留 10（＝經典預設版面的間距：玩家左緣 -400、寵物右緣 -410）
+--   y = -4 ：LEFT 是頂緣對齊；寵物卡高 36、玩家卡高 44 ⇒ 往下 (44 - 36) / 2 = 4，垂直置中
+-- frame.x/y 不動：關掉錨定、或玩家框沒啟用時退回原本的畫面座標。
+local STYLE_ANCHOR = {
+    pet = { card = { on = true, to = "player", side = "LEFT", x = -10, y = -4 } },
+}
+local function StyleAnchor(unitKey, styleId)
+    local byUnit = STYLE_ANCHOR[unitKey]
+    return byUnit and styleId and byUnit[styleId] or nil
+end
+local function SameAnchor(a, b)
+    if type(a) ~= "table" or type(b) ~= "table" then return false end
+    return (a.on and true or false) == (b.on and true or false)
+        and a.to == b.to and a.side == b.side and a.x == b.x and a.y == b.y
+end
+
 -- 把 src（玩家存檔）在保留清單上的值深拷貝進 dst（樣式那份）。dst 原地改、也回傳。
+-- dstAnchor：dst 這個樣式自己帶的 frame.anchor（Styles.Build 給的那份，沒有就 nil）。
+--   存檔裡的 anchor 若還**等於它目前樣式帶的那份**（玩家沒拖過、沒關掉），那是上一個樣式的
+--   版面不是玩家的選擇 ⇒ 不保留，換回 dst 樣式自己的（沒有就拿掉，回到 frame.x/y）。
+--   不這樣的話，頭像卡 → 經典會把「貼玩家框左側、往下 4」帶進經典，位置差 4。
 -- 預覽孿生試穿時每次重建前都會再叫一次（Options/Preview.lua 的 Rebuild）：
 -- 試穿期間拖曳孿生、改顏色寫的是存檔，孿生要跟著反映。
-function Styles.CopyPreserved(dst, src)
+function Styles.CopyPreserved(dst, src, unitKey, dstStyle)
     if type(dst) ~= "table" or type(src) ~= "table" then return dst end
+    local own = StyleAnchor(unitKey, dstStyle)
+    local stale = type(src.frame) == "table"
+        and SameAnchor(src.frame.anchor, StyleAnchor(unitKey, src.style))
     for _, path in ipairs(PRESERVE) do
         local s = src
         for i = 1, #path do
@@ -153,6 +181,9 @@ function Styles.CopyPreserved(dst, src)
                 d[path[#path]] = type(s) == "table" and DeepCopy(s) or s
             end
         end
+    end
+    if stale and type(dst.frame) == "table" then
+        dst.frame.anchor = own and DeepCopy(own) or nil
     end
     return dst
 end
@@ -316,8 +347,9 @@ local function SlimBig(u, unitKey)
         Aura(els, "debuffs", { y = -(H + 1) })            -- -28
         Aura(els, "buffs",   { y = -(H + 1) - 19 - 1 })   -- -48
     elseif unitKey == "pet" then
-        -- 同經典：減益在框上方（y = 1，不變）、增益貼框底留 1（經典 -(50 + 1) = -51）⇒ -28
-        Aura(els, "buffs", { y = -(H + 1) })
+        -- 同經典：減益在框上方（y = 1，不變）、增益在框底往下留 4（經典 -(50 + 4) = -54）⇒ -31。
+        -- 留 4 是給層數的：數字頂緣高出圖示 4（stackY = 4），留 1 的話會壓在框體上
+        Aura(els, "buffs", { y = -(H + 4) })
     end
 
     -- 小圖示（狀態、隊長、小隊編號在框頂之上，框高變了不必動）
@@ -513,6 +545,8 @@ local function CardPet(u)
     local W, H = CARD_PET_W, CARD_PET_H
     local px, bx, bw = CardColumns(W, H, false)   -- 0, 38, 122
     Put(u.frame, { w = W, h = H })
+    -- 貼在玩家框左側（理由與數字見 STYLE_ANCHOR）
+    u.frame.anchor = DeepCopy(STYLE_ANCHOR.pet.card)
     if els.portrait then
         Put(els.portrait, { enabled = true, x = px, y = 0, w = H, h = H,
                             bg = { r = PORTRAIT_BG.r, g = PORTRAIT_BG.g, b = PORTRAIT_BG.b, a = 1 },
@@ -542,8 +576,9 @@ local function CardPet(u)
         Put(cb.time,  { x = -4, y = 0, w = bw, h = H, size = 10, justifyH = "RIGHT", justifyV = "MIDDLE" })
         Put(cb.castTarget, { x = -4, y = -1, w = bw, h = 10, size = 9, justifyH = "RIGHT", justifyV = "TOP" })
     end
-    -- 光環：同經典寵物框，減益在框上方（y = 1，不變）、增益貼框底留 1 ⇒ -(36 + 1) = -37
-    Aura(els, "buffs", { y = -(H + 1) })
+    -- 光環：同經典寵物框，減益在框上方（y = 1，不變）、增益在框底往下留 4 ⇒ -(36 + 4) = -40
+    -- （留 4 給高出圖示的層數，同目標框）
+    Aura(els, "buffs", { y = -(H + 4) })
     -- 快樂度表情（永恆版才有）：頭像右下角內側，15×15：x = 36 - 15 - 1 = 20、y = -20
     Icon(els, "happiness", H - 15 - 1, -(H - 15 - 1), 15)
 end
@@ -631,7 +666,7 @@ end
 function Styles.Compose(unitKey, styleId)
     local u = Styles.Build(unitKey, styleId)
     if not u then return nil end
-    return Styles.CopyPreserved(u, ns.GetUnitDB(unitKey))
+    return Styles.CopyPreserved(u, ns.GetUnitDB(unitKey), unitKey, styleId)
 end
 
 ------------------------------------------------------------

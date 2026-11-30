@@ -984,8 +984,9 @@ function DB.BuildDefaults()
                                   justifyH = "CENTER", justifyV = "MIDDLE", color = white(1) },
                         icon  = { x = 10, y = -11, w = 20, h = 20 },
                     },
-                    -- 光環 19×19、上下各離框體 1（框體底緣 = 血條 40 ＋ 魔力條 10 = -50）
-                    buffs  = { enabled = true, x = 0, y = -51, w = 19, h = 19,
+                    -- 光環 19×19。減益在框上方離框體 1；增益在框底（血條 40 ＋ 魔力條 10 = -50）往下留 4：
+                    -- 層數的頂緣高出圖示 4（stackY = 4），留 1 的話數字會壓在框體上（v28；同目標框的留法）
+                    buffs  = { enabled = true, x = 0, y = -54, w = 19, h = 19,
                                maxCount = 12, perRow = 6, growth = "LRTB", spacing = 1,
                                showStack = true, stackSize = 10,
                                stackAnchor = "TOP", stackX = 0, stackY = 4,
@@ -2222,6 +2223,20 @@ local PROFILE_MIGRATIONS = {
                 cb.timeFormat = "remainTotal"
             end
         end
+    end,
+
+    -- v28（2026-11-30）：寵物框下方的增益列，跟框底的間距 1 → 4（使用者回報：層數的數字頂緣高出圖示 4，
+    -- 留 1 會壓在框體上；目標框留的就是 4）。三種樣式都改了，舊值都是「-(框高 + 1)」：
+    -- 經典 -51（框高 50）、精簡條 -28（27）、頭像卡 -37（36）⇒ 值閘照存檔裡**現在的框高**算，
+    -- 只動還等於舊值的那一格（自己調過 y 或框高的不碰）。缺欄位拿經典預設補（框高 50、y 交給 MergeDefaults）。
+    [28] = function(profile)
+        local units = profile.units
+        local pet = type(units) == "table" and units.pet
+        if type(pet) ~= "table" then return end
+        local buffs = type(pet.elements) == "table" and pet.elements.buffs
+        if type(buffs) ~= "table" or buffs.y == nil then return end
+        local h = tonumber(type(pet.frame) == "table" and pet.frame.h) or 50
+        if buffs.y == -(h + 1) then buffs.y = -(h + 4) end
     end,
 }
 
