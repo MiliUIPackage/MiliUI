@@ -2416,6 +2416,30 @@ local PROFILE_MIGRATIONS = {
             cb.y = -(h + 2)
         end
     end,
+
+    -- v32（2026-12-01）：掛牌樣式的名牌與「%」小籤層級 10 → 17，唱法時留在施法條上面
+    --（使用者定案；施法條 v31 起回到覆蓋層 12、子框到 16，文字 10 會被它蓋住）。
+    -- 只動套用中的樣式是掛牌（udb.style，Core/Styles.lua 套用時寫的）的單位；值閘：有底板、
+    -- pattern 是名字（框層文字）或百分比（血條文字）、層級還是 10。
+    [32] = function(profile)
+        local units = profile.units
+        if type(units) ~= "table" then return end
+        local function Raise(list, pattern)
+            if type(list) ~= "table" then return end
+            for _, t in ipairs(list) do
+                if type(t) == "table" and t.box and t.pattern == pattern and (t.level == nil or t.level == 10) then
+                    t.level = 17
+                end
+            end
+        end
+        for _, udb in pairs(units) do
+            if type(udb) == "table" and udb.style == "plaque" and type(udb.elements) == "table" then
+                Raise(udb.elements.texts, "[name]")
+                local hp = udb.elements.hpbar
+                if type(hp) == "table" then Raise(hp.texts, "[perchp]%") end
+            end
+        end
+    end,
 }
 
 -- 把一份設定檔從 fromVersion 補到目前版本。fromVersion 認不出來就當最舊的（1）跑全套。

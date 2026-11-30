@@ -1699,7 +1699,12 @@ end
 --   窄框 120 × 30：頭像 20、血條 9（-19..-28）、能量條 3（-27..-30）；名牌 70 × 13（凸出 6／3），百分比壓在血條裡
 --   隊伍 160 × 37：頭像 24、血條 11（-23..-34）、能量條 4（-33..-37）；名牌 84 × 14、小籤 40 × 14
 -- 框上方的減益列往上讓到名牌之上（y = 名牌凸出的高 ＋ 3）。
+-- 名牌與小籤是掛在框上的牌子，唱法時要留在施法條**上面**（使用者定案 2026-12-01）：施法條蓋住整片橫幅，
+-- 文字一般在它底下（覆蓋層 10／11 < 施法條 12，子框到 16）⇒ 這兩個牌子放 17（同觀察鈕那一階，見 Core/DB.lua）。
+-- v32 遷移把已經套用掛牌的存檔一起改（Core/DB.lua）。
 ------------------------------------------------------------
+local PLATE_LEVEL = 17
+Styles.PLATE_LEVEL = PLATE_LEVEL
 local function PlaqueBig(u, unitKey)
     local els = u.elements
     local narrow = NARROW[unitKey] == true
@@ -1722,12 +1727,14 @@ local function PlaqueBig(u, unitKey)
                      justifyH = right and "RIGHT" or "LEFT", justifyV = "MIDDLE", color = GRAY_TEXT },
             PctChip(right and -out or (W - 44 + out), -22, PT - 1, 44, 15, 12, false, 0.85),
         }
+        hpTexts[2].level = PLATE_LEVEL
     end
     Put(els.hpbar, { x = 0, y = -(PT - 1), w = W, h = HP, barAlpha = 1, ticks = 4, texts = hpTexts })
     Put(els.mpbar, { x = 0, y = -(PT + HP - 2), w = W, h = MP, texts = {} })
     els.texts = {
         TextDef{ pattern = "[name]", x = right and (W - NW + out) or -out, y = up, w = NW, h = NH,
-                 size = narrow and 10 or 11, justifyH = "CENTER", justifyV = "MIDDLE", box = true, boxAccent = true },
+                 size = narrow and 10 or 11, justifyH = "CENTER", justifyV = "MIDDLE", box = true, boxAccent = true,
+                 level = PLATE_LEVEL },
         StatusText(unitKey, 0, 0, W, PT, narrow and 10 or 12),
     }
     if not narrow then
@@ -1754,12 +1761,13 @@ local function PlaqueParty(u)
     local H = PT + HP + MP - 2                     -- 37
     Put(u.frame, { w = W, h = H })
     DarkPortrait(els, 0, 0, W, PT)
-    Put(els.hpbar, { x = 0, y = -(PT - 1), w = W, h = HP, barAlpha = 1, ticks = 4,
-                     texts = { PctChip(W - 40 + 4, -13, PT - 1, 40, 14, 11, false, 0.85) } })
+    local chip = PctChip(W - 40 + 4, -13, PT - 1, 40, 14, 11, false, 0.85)
+    chip.level = PLATE_LEVEL
+    Put(els.hpbar, { x = 0, y = -(PT - 1), w = W, h = HP, barAlpha = 1, ticks = 4, texts = { chip } })
     Put(els.mpbar, { x = 0, y = -(PT + HP - 2), w = W, h = MP, texts = {} })
     els.texts = {
         TextDef{ pattern = "[name]", x = -4, y = 6, w = 84, h = 14, size = 10,
-                 justifyH = "CENTER", justifyV = "MIDDLE", box = true, boxAccent = true },
+                 justifyH = "CENTER", justifyV = "MIDDLE", box = true, boxAccent = true, level = PLATE_LEVEL },
         StatusText("party", 0, 0, W, PT, 10),
     }
     -- 職責 12 見方接在名牌右邊（-4 + 84 + 3 = 83），跟名牌同高

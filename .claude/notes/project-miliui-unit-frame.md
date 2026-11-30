@@ -72,8 +72,8 @@ targettargettarget 都沒加**，要加就三個一起）。
 
 ## DB 遷移
 
-`Core/Init.lua` 的 `DB_VERSION = 31`（v19＝顯示條件，見 [[project-miliui-uf-visibility-gate]]；v22＝文字搬進條；
-v31＝驅散改框外光暈、刪 dispelHighlightSize、首領施法條縫 1→2，見下面「驅散類型高亮」），
+`Core/Init.lua` 的 `DB_VERSION = 32`（v19＝顯示條件，見 [[project-miliui-uf-visibility-gate]]；v22＝文字搬進條；
+v31＝驅散改框外光暈、刪 dispelHighlightSize、首領施法條縫 1→2；v32＝掛牌名牌／小籤層級 17，見下面「驅散類型高亮」），
 遷移表在 `Core/DB.lua` 的 `PROFILE_MIGRATIONS`。`DB.Init` 有 downgrade clamp，`DB.EachElement(db, name, fn)` 是走訪工具。
 - **v22 文字搬家**：每條框層文字用 `Tags.GetBuckets(pattern)` 分類（**不比字面**——會被改過、翻譯過、帶色），
   只有 health 桶 → `hpbar.texts`、只有 power 桶 → `mpbar.texts`、兩個都有或都沒有 → 留在框層；x/y 扣條的 x/y，
@@ -369,6 +369,9 @@ y=323 spacing 80）——⚠ 首領那組座標是照使用者的寬螢幕調的
   **文字只收有底板（entry.box）、跟條（＋頭像）等高、又排在條旁邊（左右重疊 ≤ 2）的**（名冊的名字塊；使用者 12-01 指定）。
   掛牌的「%」牌疊在條上只凸出 4：第一版「高度落在範圍內＋相接」把它收進來，右側光暈跟框之間空一條（實機回報）⇒ 改成等高＋旁邊。
   掛牌／名牌標籤從條上方凸出去的名牌也不收（收了整框撐高）。
+- **掛牌的名牌與「%」小籤層級 17**（`Styles.PLATE_LEVEL`，使用者定案 12-01）：掛在框上的牌子唱法時留在施法條上面
+  （施法條覆蓋層 12、子框到 16）。v32 遷移只動 `udb.style == "plaque"` 的單位、值閘 box＋pattern＋level 10。
+  其他有底板的文字（名冊名字塊、名牌標籤、刊頭的 % 籤）沒動。
 - **施法條回到覆蓋層、靠層級蓋字**：`ns.OverlayLevel(level)` ＝ 21 ＋ 設定值（文字 10／11 < 施法條 12 <
   觀察鈕 17 < 小圖示 21）。唱法時字墊在 0.8 底色下透出約兩成＝「被蓋住」。超出距離遮罩照**實際**層級抬
   （`Core/Visibility.lua` 的 OVERLAY_ELEMENTS）。
