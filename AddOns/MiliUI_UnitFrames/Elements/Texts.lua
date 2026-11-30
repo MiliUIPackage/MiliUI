@@ -183,7 +183,8 @@ local function BuildOne(uf, frames, anchor, entry, index)
         f.boxBg:Show()
         Media.ApplyBorder(f.boxBorder, entry.boxAccent and ns.AccentColor() or nil)
         f.boxBorder:Show()
-        padR = ns.P.Scale(3)
+        -- 內距預設 3；entry.boxPad 可以改（置中的數字小籤給 0：框只比字寬一點，再內縮就被截成「1…」）
+        padR = ns.P.Scale(tonumber(entry.boxPad) or 3)
         padL = padR + ns.P.Scale(tonumber(entry.boxPadL) or 0)
     elseif f.boxBg then
         f.boxBg:Hide()
