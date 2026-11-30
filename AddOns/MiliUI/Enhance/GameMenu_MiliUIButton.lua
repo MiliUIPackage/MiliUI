@@ -144,7 +144,7 @@ local function EnsureVersionText()
     holder:SetPoint("TOPRIGHT", GameMenuFrame, "BOTTOMRIGHT", 0, -6)
 
     versionText = holder:CreateFontString(nil, "OVERLAY")
-    local font = MiliUI and MiliUI.Style and MiliUI.Style.Font or "Fonts\\FRIZQT__.TTF"
+    local font = MiliUI and MiliUI.Style and MiliUI.Style.Font or STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
     versionText:SetFont(font, 12, "OUTLINE")
     versionText:SetTextColor(1, 1, 1, 1)
     versionText:SetPoint("TOPRIGHT", holder, "TOPRIGHT", 0, 0)

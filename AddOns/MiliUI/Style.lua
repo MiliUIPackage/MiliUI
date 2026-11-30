@@ -16,14 +16,10 @@ MiliUI = MiliUI or {}
 MiliUI.Style = MiliUI.Style or {}
 local S = MiliUI.Style
 
--- 在地化字體（與 LootTable 一致）
-local function GetLocaleFont()
-    if LOCALE_koKR then return "Fonts\\2002.TTF" end
-    if LOCALE_zhCN then return "Fonts\\ARKai_T.ttf" end
-    if LOCALE_zhTW then return "Fonts\\blei00d.TTF" end
-    return "Fonts\\FRIZQT__.TTF"
-end
-S.Font = GetLocaleFont()
+-- 在地化字體＝暴雪當前客戶端的標準字型 STANDARD_TEXT_FONT（Blizzard_Fonts_Shared 依語系設好：
+-- zhTW blei00d、zhCN ARKai_T、koKR 2002、ruRU FRIZQT___CYR、其餘 FRIZQT__）。不要自己照語系挑——
+-- 寫死 FRIZQT__ 在中文／韓文會變方框、在俄文變錯字。全域是 nil 才退回 FRIZQT__
+S.Font = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
 
 -- 色票常數
 S.Colors = {

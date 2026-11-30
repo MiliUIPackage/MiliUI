@@ -9,14 +9,23 @@ local _, ns = ...
 ns.Media = {}
 local M = ns.Media
 
--- 在地化字型：FontString 寫死 FRIZQT__ 在 zhTW / zhCN / koKR 會變成方框
-local LOCALE_FONTS = {
-    zhTW = "Fonts\\blei00d.TTF",
-    zhCN = "Fonts\\ARKai_T.ttf",
-    koKR = "Fonts\\2002.TTF",
-}
-local DEFAULT_FONT = LOCALE_FONTS[GetLocale()] or "Fonts\\FRIZQT__.TTF"
+-- 預設字型＝暴雪當前客戶端的標準字型 STANDARD_TEXT_FONT（Blizzard_Fonts_Shared 依語系設好：
+-- zhTW blei00d、zhCN ARKai_T、koKR 2002、ruRU FRIZQT___CYR、其餘 FRIZQT__）。不要自己照語系挑——
+-- 寫死 FRIZQT__ 在中文／韓文會變方框、在俄文變錯字。全域是 nil 才退回 FRIZQT__
+local DEFAULT_FONT = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
 M.DEFAULT_FONT = DEFAULT_FONT
+
+-- 內建字型清單（BUILTIN_FONTS）的存檔值是拉丁客戶端的路徑。ruRU 客戶端這幾支沒有西里爾字母，
+-- 解析時換成暴雪在俄文客戶端用的 _CYR 版（Arial Narrow 本身就有西里爾，不用換）。
+-- 只換「畫的那一刻」、存檔值不動：下拉的選中項照舊對得上，存檔同步到別的語系也還是原本那支
+local CYR_FONTS = GetLocale() == "ruRU" and {
+    ["fonts\\frizqt__.ttf"] = "Fonts\\FRIZQT___CYR.TTF",
+    ["fonts\\skurri.ttf"]   = "Fonts\\SKURRI_CYR.TTF",
+    ["fonts\\morpheus.ttf"] = "Fonts\\MORPHEUS_CYR.TTF",
+} or nil
+local function ClientFontPath(path)
+    return CYR_FONTS and CYR_FONTS[(path:lower():gsub("/", "\\"))] or path
+end
 
 -- 描邊選項：跟 MiliUI_CooldownManager 同一套五選一（值就是 SetFont 的 flags）
 M.OUTLINE_ITEMS = {
@@ -80,7 +89,7 @@ end
 function M.OptionalFont(token)
     if not token or token == "" then return nil end
     -- 獨立發佈的 1.x 版存的是完整字型路徑而不是 LibSharedMedia 名稱
-    if token:find("[\\/]") then return token end
+    if token:find("[\\/]") then return ClientFontPath(token) end
     return M.Font(token)
 end
 

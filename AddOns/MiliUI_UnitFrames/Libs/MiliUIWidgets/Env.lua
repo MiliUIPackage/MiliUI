@@ -34,8 +34,8 @@ Env.P = ns.P
 
 -- 本插件有 Core/Media.lua 管字型（在地化字型 ＋ LibSharedMedia）。
 -- 沒有 Media.lua 的插件改成直接回傳路徑即可，例如：
---   local FONTS = { zhTW = "Fonts\\blei00d.TTF", zhCN = "Fonts\\ARKai_T.ttf", koKR = "Fonts\\2002.TTF" }
---   function Env.Font() return FONTS[GetLocale()] or "Fonts\\FRIZQT__.TTF" end
+--   local DEFAULT_FONT = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"   -- 暴雪依語系設好的標準字型，別自己照語系挑
+--   function Env.Font() return DEFAULT_FONT end
 function Env.Font(token)
     return ns.Media.Font(token)
 end

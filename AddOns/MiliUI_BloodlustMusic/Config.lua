@@ -153,15 +153,10 @@ ns.DB_DEFAULTS = {
 ----------------------------------------------------------------------
 -- Locale-aware font (used by both Music bar and Reminder text)
 ----------------------------------------------------------------------
-if LOCALE_koKR then
-    ns.LOCALE_FONT = "Fonts\\2002.TTF"
-elseif LOCALE_zhCN then
-    ns.LOCALE_FONT = "Fonts\\ARKai_T.ttf"
-elseif LOCALE_zhTW then
-    ns.LOCALE_FONT = "Fonts\\blei00d.TTF"
-else
-    ns.LOCALE_FONT = "Fonts\\FRIZQT__.TTF"
-end
+-- 暴雪當前客戶端的標準字型 STANDARD_TEXT_FONT（Blizzard_Fonts_Shared 依語系設好：
+-- zhTW blei00d、zhCN ARKai_T、koKR 2002、ruRU FRIZQT___CYR、其餘 FRIZQT__）。不要自己照語系挑——
+-- 寫死 FRIZQT__ 在中文／韓文會變方框、在俄文變錯字。全域是 nil 才退回 FRIZQT__
+ns.LOCALE_FONT = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
 
 ----------------------------------------------------------------------
 -- Bar texture resolution: SharedMedia → DBM → fallback
