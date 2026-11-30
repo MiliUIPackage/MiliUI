@@ -540,11 +540,19 @@ function ns.FollowSpan(udb, follow)
     if not follow or follow == "none" or type(udb) ~= "table" then return nil end
     local els, fdb = udb.elements or {}, udb.frame or {}
     local fh = tonumber(fdb.h) or 0
+    -- 開了底板（frame.panel）的框：條收在面板裡面、離面板底邊還有一段內距，照條底起算的話
+    -- 魔力小條會落在那段內距裡、黏在面板的邊框上（實機回報）。面板才是看得到的框體 ⇒ 起算點改成
+    -- 面板底邊再往下 PANEL_GAP：魔力小條（y = 2）的上緣離面板 2，跟其他樣式壓著能量條底 2 是同一個節奏
+    local PANEL_GAP = 4
+    local function Floor(b)
+        if fdb.panel and b > -PANEL_GAP then return -PANEL_GAP end
+        return b
+    end
     local function Bar(name)
         local e = els[name]
         if type(e) == "table" and e.enabled ~= false and (tonumber(e.w) or 0) > 0 then
             -- 條底在框內座標是 y − h（框頂為 0、往下為負），框底是 −fh ⇒ 相對框底 = y − h + fh
-            return tonumber(e.x) or 0, tonumber(e.w), (tonumber(e.y) or 0) - (tonumber(e.h) or 0) + fh
+            return tonumber(e.x) or 0, tonumber(e.w), Floor((tonumber(e.y) or 0) - (tonumber(e.h) or 0) + fh)
         end
     end
     if follow == "mpbar" then
@@ -556,7 +564,7 @@ function ns.FollowSpan(udb, follow)
         local x, w, b = Bar("hpbar")
         if x then return x, w, b end
     end
-    return 0, tonumber(fdb.w) or 200, 0
+    return 0, tonumber(fdb.w) or 200, Floor(0)
 end
 
 local function Following(edb)
