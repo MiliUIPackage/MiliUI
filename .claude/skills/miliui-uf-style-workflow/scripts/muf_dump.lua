@@ -1,0 +1,132 @@
+-- 離線跑 MiliUI_UnitFrames 的資料層，輸出 JSON 給 muf_render.py／muf_scene.py 畫。
+--
+-- 用法（在插件資料夾裡跑，或第一個參數給插件路徑）：
+--   lua muf_dump.lua <AddOns/MiliUI_UnitFrames> <樣式,樣式…> <單位,單位…>
+--
+-- 跑的是**實際的**程式：Core/Media、DB、Styles、UnitFrame（BodyBounds／FollowSpan）、Ink、Elements/Texts。
+-- 魔獸的 API 一律用「什麼都回自己」的假物件頂著（只為了讓檔案載得進來；我們只呼叫純設定表運算的函式）。
+-- 新的 Core 檔如果有純運算要給出圖用，加進下面的 FILES。
+local root, styles, units = arg[1], arg[2], arg[3]
+assert(root and styles and units, "用法：lua muf_dump.lua <插件資料夾> <樣式,…> <單位,…>")
+
+-- 萬用假物件：任何欄位、呼叫、算術都回得出東西，載入時碰到的 API 不會炸
+local any
+any = setmetatable({}, {
+    __index = function() return any end, __call = function() return any end,
+    __add = function() return 0 end, __sub = function() return 0 end, __mul = function() return 0 end,
+    __div = function() return 0 end, __unm = function() return 0 end, __concat = function() return "" end,
+    __lt = function() return false end, __le = function() return false end, __len = function() return 0 end,
+})
+setmetatable(_G, { __index = function() return any end })
+tinsert, tremove = table.insert, table.remove
+wipe = function(t) for k in pairs(t) do t[k] = nil end return t end
+strsplit = function(sep, s) local out = {} for p in (s .. sep):gmatch("(.-)" .. sep:gsub("%p", "%%%0")) do out[#out + 1] = p end return table.unpack(out) end
+GetLocale = function() return "zhTW" end
+InCombatLockdown = function() return false end
+issecretvalue = function() return false end
+
+local ns = {}
+ns.L = setmetatable({}, { __index = function(_, k) return k end })
+local function DeepCopy(t) if type(t) ~= "table" then return t end local r = {} for k, v in pairs(t) do r[k] = DeepCopy(v) end return r end
+ns.MiliUIDB = { DeepCopy = DeepCopy }
+ns.P = setmetatable({ Scale = function(v) return v end, Pixel = function(v) return v end }, { __index = function() return any end })
+ns.RegisterCallback, ns.Fire, ns.RegisterElement = function() end, function() end, function() end
+ns.MULTI_UNIT_KEYS = { party = true, boss = true, partytarget = true, bosstarget = true }
+ns.INDIRECT_UNIT_KEYS = {}
+ns.frames = {}
+
+local FILES = { "Core/Media.lua", "Core/DB.lua", "Core/Styles.lua", "Core/UnitFrame.lua", "Core/Ink.lua", "Elements/Texts.lua" }
+-- 載入期間 ns 上別的檔案才建的表（ns.Events…）也回假物件；載完拿掉，之後查不到就是 nil
+setmetatable(ns, { __index = function() return any end })
+for _, file in ipairs(FILES) do
+    -- 檔案不存在（舊版本還沒有這支）就跳過；載入出錯只警告，出圖少了它的部分
+    local f = loadfile(root .. "/" .. file)
+    if f then
+        local ok, err = pcall(f, "MiliUI_UnitFrames", ns)
+        if not ok then io.stderr:write("載入 " .. file .. " 失敗（出圖少了它的部分）：" .. tostring(err) .. "\n") end
+    end
+end
+setmetatable(ns, nil)
+ns.db = { global = {}, units = {} }
+
+-- 掛在框下方的兩條，位置照 Core/UnitFrame.lua 的 BelowBarRect（同一套 FollowSpan）
+local function BelowRect(u, name, rows)
+    local e = u.elements and u.elements[name]
+    if type(e) ~= "table" then return nil end
+    local fh = tonumber(u.frame.h) or 0
+    local fx, fw, fb = ns.FollowSpan(u, e.follow)
+    local x = fx or tonumber(e.x) or 0
+    local top = -fh + (tonumber(e.y) or 0) + (fb or 0)
+    local w, h
+    if name == "classpower" then
+        w = fw or tonumber(e.totalw) or 200
+        h = rows * (tonumber(e.h) or 6) + (rows - 1) * (tonumber(e.rowSpacing) or 2)
+    else
+        w = fw or tonumber(e.w) or 200
+        h = tonumber(e.h) or 6
+    end
+    return { x1 = x, y1 = top, x2 = x + w, y2 = top - h }
+end
+
+-- 玩家框的四種資源組合（只有玩家框掛魔力小條／資源條）：
+--   none 只有能量條（多數職業）／mana 能量條＋魔力小條（元素薩、平衡德、暗影牧…）／
+--   cp 能量條＋資源條、沒有魔力小條（增強薩、盜賊…）／both 三條都有
+local CASES = { none = {}, mana = { manabar = true }, cp = { classpower = true }, both = { manabar = true, classpower = true } }
+local function Bodies(u)
+    if not ns.BodyBounds then return nil end
+    local out = {}
+    for case, on in pairs(CASES) do
+        local db = DeepCopy(u)
+        local els = {}
+        for _, name in ipairs({ "manabar", "classpower" }) do
+            if db.elements[name] then db.elements[name].enabled = on[name] and true or false end
+            els[name] = { IsShown = function() return on[name] == true end, rowCount = 1 }
+        end
+        local l, t, r, b = ns.BodyBounds({ db = db, elements = els })
+        out[case] = { l = l, t = t, r = r, b = b }
+    end
+    return out
+end
+
+local function enc(v)
+    local t = type(v)
+    if t == "table" then
+        local isArr = next(v) == nil or v[1] ~= nil
+        local parts = {}
+        if isArr then
+            for i = 1, #v do parts[#parts + 1] = enc(v[i]) end
+            return "[" .. table.concat(parts, ",") .. "]"
+        end
+        for k, x in pairs(v) do
+            if type(x) ~= "function" then parts[#parts + 1] = string.format("%q:%s", tostring(k), enc(x)) end
+        end
+        return "{" .. table.concat(parts, ",") .. "}"
+    elseif t == "string" then return string.format("%q", v)
+    elseif t == "number" then return string.format("%.4f", v)
+    elseif t == "boolean" then return tostring(v)
+    else return "null" end
+end
+
+local out = {}
+for sid in styles:gmatch("[^,]+") do
+    for uk in units:gmatch("[^,]+") do
+        local u = ns.Styles.Build(uk, sid)
+        if u then
+            local e = u.elements
+            local rec = { style = sid, unit = uk, frame = u.frame, hpbar = e.hpbar, mpbar = e.mpbar,
+                          portrait = e.portrait, texts = e.texts, debuffs = e.debuffs, buffs = e.buffs,
+                          castbar = e.castbar and { x = e.castbar.x, y = e.castbar.y, w = e.castbar.w, h = e.castbar.h },
+                          anchor = u.frame.anchor }
+            if ns.Ink and ns.Ink.Geometry then rec.ink = ns.Ink.Geometry(u) end
+            if uk == "player" then
+                rec.below = { manabar = BelowRect(u, "manabar", 1), classpower = BelowRect(u, "classpower", 1) }
+                rec.bodies = Bodies(u)
+            else
+                local b = Bodies(u)
+                rec.bodies = b and { none = b.none }
+            end
+            out[#out + 1] = rec
+        end
+    end
+end
+print(enc(out))
