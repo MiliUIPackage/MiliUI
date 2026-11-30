@@ -1236,3 +1236,8 @@ L["Skyriding style"] = "Vista de Surcacielos"
 L["Shows how things look while skyriding, without getting on a mount. Not saved: turns off when you close this window."] = "Muestra cómo se ve todo con Surcacielos sin montarte. No se guarda: se desactiva al cerrar esta ventana."
 L["You're skyriding right now, so this shows the real thing."] = "Estás usando Surcacielos ahora, así que se muestra el estado real."
 L["Replay"] = "Repetir"
+-- 錨定視窗改用共用層的錨點選擇器（Libs/MiliUIWidgets/AnchorPicker.lua，2026-11-30）
+L["%s's"] = "%s:"
+L["sits on →"] = "se pega a →"
+L["%s sits on %s."] = "%s se pega a %s."
+L["%s's %s"] = "%s: %s"

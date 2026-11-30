@@ -1236,3 +1236,8 @@ L["Skyriding style"] = "Himmelsreiten-Ansicht"
 L["Shows how things look while skyriding, without getting on a mount. Not saved: turns off when you close this window."] = "Zeigt, wie alles beim Himmelsreiten aussieht, ohne aufzusteigen. Wird nicht gespeichert: Schaltet sich beim Schließen dieses Fensters aus."
 L["You're skyriding right now, so this shows the real thing."] = "Du bist gerade beim Himmelsreiten, daher siehst du den echten Zustand."
 L["Replay"] = "Erneut abspielen"
+-- 錨定視窗改用共用層的錨點選擇器（Libs/MiliUIWidgets/AnchorPicker.lua，2026-11-30）
+L["%s's"] = "%s:"
+L["sits on →"] = "haftet an →"
+L["%s sits on %s."] = "%s haftet an %s."
+L["%s's %s"] = "%s: %s"

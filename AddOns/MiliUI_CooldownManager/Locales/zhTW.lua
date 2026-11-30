@@ -1296,3 +1296,8 @@ L["Skyriding style"] = "天空騎術樣式"
 L["Shows how things look while skyriding, without getting on a mount. Not saved: turns off when you close this window."] = "不用上坐騎，就能看到天空騎術時畫面的樣子。不會存檔：關掉這個視窗就恢復。"
 L["You're skyriding right now, so this shows the real thing."] = "你正在天空騎術，顯示的就是實際的樣子。"
 L["Replay"] = "重播"
+-- 錨定視窗改用共用層的錨點選擇器（Libs/MiliUIWidgets/AnchorPicker.lua，2026-11-30）
+L["%s's"] = "%s的"
+L["sits on →"] = "貼在 →"
+L["%s sits on %s."] = "%s，貼在%s。"
+L["%s's %s"] = "%s的%s"

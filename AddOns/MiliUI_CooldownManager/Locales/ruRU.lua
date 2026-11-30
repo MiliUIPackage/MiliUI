@@ -1236,3 +1236,8 @@ L["Skyriding style"] = "Вид высшего пилотажа"
 L["Shows how things look while skyriding, without getting on a mount. Not saved: turns off when you close this window."] = "Показывает, как всё выглядит в высшем пилотаже, не садясь на транспорт. Не сохраняется: выключается при закрытии этого окна."
 L["You're skyriding right now, so this shows the real thing."] = "Вы сейчас в высшем пилотаже, поэтому показано реальное состояние."
 L["Replay"] = "Повторить"
+-- 錨定視窗改用共用層的錨點選擇器（Libs/MiliUIWidgets/AnchorPicker.lua，2026-11-30）
+L["%s's"] = "%s:"
+L["sits on →"] = "крепится к →"
+L["%s sits on %s."] = "%s крепится к %s."
+L["%s's %s"] = "%s: %s"

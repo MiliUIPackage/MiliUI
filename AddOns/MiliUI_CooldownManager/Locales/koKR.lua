@@ -1236,3 +1236,8 @@ L["Skyriding style"] = "하늘비행 모습"
 L["Shows how things look while skyriding, without getting on a mount. Not saved: turns off when you close this window."] = "탈것에 타지 않고도 하늘비행 중의 화면을 볼 수 있습니다. 저장되지 않으며, 이 창을 닫으면 꺼집니다."
 L["You're skyriding right now, so this shows the real thing."] = "지금 하늘비행 중이므로 실제 모습이 표시됩니다."
 L["Replay"] = "다시 재생"
+-- 錨定視窗改用共用層的錨點選擇器（Libs/MiliUIWidgets/AnchorPicker.lua，2026-11-30）
+L["%s's"] = "%s의"
+L["sits on →"] = "붙이기 →"
+L["%s sits on %s."] = "%s → %s에 붙습니다."
+L["%s's %s"] = "%s의 %s"

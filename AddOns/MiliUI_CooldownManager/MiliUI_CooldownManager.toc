@@ -101,6 +101,7 @@ Libs\MiliUIWidgets\Widgets.lua
 Libs\MiliUIWidgets\ContextMenu.lua
 Libs\MiliUIWidgets\Controls.lua
 Libs\MiliUIWidgets\Window.lua
+Libs\MiliUIWidgets\AnchorPicker.lua
 Options\Panel.lua
 Options\Sidebar.lua
 Options\Specs.lua

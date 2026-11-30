@@ -1236,3 +1236,8 @@ L["Skyriding style"] = "Aperçu vol dynamique"
 L["Shows how things look while skyriding, without getting on a mount. Not saved: turns off when you close this window."] = "Montre l'interface telle qu'en vol dynamique, sans monter. Non enregistré : se désactive à la fermeture de cette fenêtre."
 L["You're skyriding right now, so this shows the real thing."] = "Vous êtes en vol dynamique : c'est l'état réel qui est affiché."
 L["Replay"] = "Rejouer"
+-- 錨定視窗改用共用層的錨點選擇器（Libs/MiliUIWidgets/AnchorPicker.lua，2026-11-30）
+L["%s's"] = "%s :"
+L["sits on →"] = "se colle à →"
+L["%s sits on %s."] = "%s se colle à %s."
+L["%s's %s"] = "%s : %s"
