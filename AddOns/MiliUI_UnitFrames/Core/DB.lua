@@ -125,7 +125,39 @@ local ANCHOR_PAIRS = {
     { "focustarget", "focus" },
     { "pettarget", "pet" },
     { "bosstarget", "boss" },
+    -- 寵物 → 玩家（v28）：預設位置就在玩家框左邊 10，玩家框搬家／換樣式時跟著走
+    { "pet", "player" },
 }
+
+-- 舊設定檔補 frame.anchor（v23、v28 共用）：照玩家**現在**兩個框的位置換算出等價的貼法，
+-- 畫面位置不變。已經有 anchor 表的不動；缺單位／缺欄位拿預設值補進來算（MergeDefaults 接著補的就是那些值）
+local function MigrateAnchors(profile, hostOf)
+    local units = profile.units
+    if type(units) ~= "table" then return end
+    local d = DB.BuildDefaults()
+    local function View(key)
+        local f = type(units[key]) == "table" and units[key].frame
+        local df = d.units[key] and d.units[key].frame
+        if type(df) ~= "table" then return nil end
+        if type(f) ~= "table" then return df end
+        local v = {}
+        for _, k in ipairs({ "x", "y", "w", "h", "scale", "growth", "spacing", "hSpacing" }) do
+            if f[k] ~= nil then v[k] = f[k] else v[k] = df[k] end
+        end
+        return v
+    end
+    local gscale = type(profile.global) == "table" and profile.global.scale or d.global.scale
+    for _, pair in ipairs(ANCHOR_PAIRS) do
+        if hostOf[pair[1]] == pair[2] then
+            local udb = units[pair[1]]
+            local f = type(udb) == "table" and udb.frame
+            if type(f) == "table" and f.anchor == nil then
+                f.anchor = DB.ComputeAnchor(View(pair[1]), View(pair[2]), pair[2], gscale,
+                    ns.MULTI_UNIT_KEYS and ns.MULTI_UNIT_KEYS[pair[1]] and ns.MULTI_UNIT_KEYS[pair[2]])
+            end
+        end
+    end
+end
 -- 預設版面裡最遠的一組是「目標的目標的目標」在「目標的目標」上方 84（中間隔著光環列），取 160 留餘裕
 local ANCHOR_MAX_GAP = 160
 
@@ -1485,7 +1517,7 @@ function DB.BuildDefaults()
         if u and u.frame then u.frame.dispelHighlight = false end
     end
     -- 「某某的目標」預設貼在主框上：貼法從上面寫的預設位置換算（見 ANCHOR_PAIRS 上面的說明）。
-    -- 預設版面五組都在 ANCHOR_MAX_GAP 之內、首領兩排的排法相同 ⇒ 全部 on
+    -- 寵物 → 玩家也是同一支。預設版面每一組都在 ANCHOR_MAX_GAP 之內、首領兩排的排法相同 ⇒ 全部 on
     for _, pair in ipairs(ANCHOR_PAIRS) do
         local me, host = defaults.units[pair[1]], defaults.units[pair[2]]
         if me and host then
@@ -2068,29 +2100,8 @@ local PROFILE_MIGRATIONS = {
     -- 舊設定檔可能缺整個單位或缺欄位（那個單位／欄位是後來才加的）：缺的拿預設值補進來算，
     -- 因為 MergeDefaults 接著補上的就是那些值。frame.x/y 不動（關掉錨定時的退路）。
     [23] = function(profile)
-        local units = profile.units
-        if type(units) ~= "table" then return end
-        local d = DB.BuildDefaults()
-        local function View(key)
-            local f = type(units[key]) == "table" and units[key].frame
-            local df = d.units[key] and d.units[key].frame
-            if type(df) ~= "table" then return nil end
-            if type(f) ~= "table" then return df end
-            local v = {}
-            for _, k in ipairs({ "x", "y", "w", "h", "scale", "growth", "spacing", "hSpacing" }) do
-                if f[k] ~= nil then v[k] = f[k] else v[k] = df[k] end
-            end
-            return v
-        end
-        local gscale = type(profile.global) == "table" and profile.global.scale or d.global.scale
-        for _, pair in ipairs(ANCHOR_PAIRS) do
-            local udb = units[pair[1]]
-            local f = type(udb) == "table" and udb.frame
-            if type(f) == "table" and f.anchor == nil then
-                f.anchor = DB.ComputeAnchor(View(pair[1]), View(pair[2]), pair[2], gscale,
-                    ns.MULTI_UNIT_KEYS and ns.MULTI_UNIT_KEYS[pair[1]] and ns.MULTI_UNIT_KEYS[pair[2]])
-            end
-        end
+        MigrateAnchors(profile, { targettarget = "target", targettargettarget = "targettarget",
+                                  focustarget = "focus", pettarget = "pet", bosstarget = "boss" })
     end,
 
     -- v24（2026-11-28）：「某某的目標」六個框的驅散類型邊框整個拿掉（使用者定案）。
@@ -2222,6 +2233,13 @@ local PROFILE_MIGRATIONS = {
                 cb.timeFormat = "remainTotal"
             end
         end
+    end,
+
+    -- v28（2026-11-30）：寵物框也可以貼在玩家框上（使用者要求：寵物的框架分頁沒有錨定選項）。
+    -- 做法同 v23：照現在兩個框的位置換算等價的貼法，畫面位置不變；離玩家框超過 ANCHOR_MAX_GAP 的
+    -- 換算結果是 on = false（維持各走各的，選項照樣出現、可以自己打開）。
+    [28] = function(profile)
+        MigrateAnchors(profile, { pet = "player" })
     end,
 }
 

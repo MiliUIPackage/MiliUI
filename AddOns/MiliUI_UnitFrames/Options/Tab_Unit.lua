@@ -167,7 +167,7 @@ local function FrameSpecs(unitKey)
         { type = "slider", root = "frame", key = "scale", label = L["Scale (%)"], min = 50, max = 200, step = 1 },
         { type = "text", label = L["100 is the original size, multiplied by the global scale on the General tab. Everything on the frame scales with it, including the resource and mana bars anchored below; the frame grows around its center, so the position stays put."] },
     }
-    -- 錨定在別的單位框上（frame.anchor，只有預設值帶這張表的單位有；目前是隊伍的目標 → 隊伍）。
+    -- 錨定在別的單位框上（frame.anchor，只有預設值帶這張表的單位有；「某某的目標」→ 主框、寵物 → 玩家）。
     -- 接在「位置」那一列後面：開著的時候位置由宿主決定，上面那組 X／Y 只是備用。
     local udb = ns.GetUnitDB(unitKey)
     local anchor = udb and udb.frame and udb.frame.anchor
