@@ -16,7 +16,9 @@
 --   這個 CVar 沒用 —— 暴雪在 `MainMenuBarBagManager:OnExpandBarChanged` 第一行就擋掉
 --   沒有箭頭的列；而那個欄位是暴雪框的欄位，插件一寫整條列的排版就髒了。所以箭頭、
 --   收合、排位置全部自己做：
---   · 收合只藏「一般背包」那四格；箭袋／彈藥包、材料包、鑰匙圈留著
+--   · 收合預設只藏「一般背包」那四格；箭袋／彈藥包、材料包、鑰匙圈留著。
+--     `.collapseAll`（預設關）開著就連那三樣一起收，只留主背包 —— 設定視窗裡
+--     縮排在「正式服樣式」底下的第二個勾選框，或是右鍵點收納箭頭切換
 --   · 游標拿著物品時暫時展開，才換得了背包
 --   · 圓形外框用正式服的 atlas（`bag-border` 那組）；客戶端沒有那組圖就只做箭頭與
 --     收合，按鈕維持永恆的樣子
@@ -43,6 +45,8 @@ local ROW_WIDTH, ROW_HEIGHT = 343, 32
 -- 暴雪自己那幾條是 1..N；MiliUI_QoL 的淡出兩列用 100、101。
 -- ⚠ layoutIndex 撞號會被 `LayoutIndexComparator` 拋 GMError。
 local LAYOUT_INDEX = 120
+local LAYOUT_INDEX_ALL = 121
+local SUB_INDENT = 22       -- 第二個勾選框縮排：它是「正式服樣式」底下的子選項
 
 ------------------------------------------------------------
 -- 背包系統框
@@ -155,6 +159,12 @@ local function GetCollapsed()
     return (t and t.collapsed) and true or false
 end
 
+-- 收納時連箭袋／彈藥包、材料包、鑰匙圈一起收（預設只收一般背包）
+local function GetCollapseAll()
+    local t = Settings()
+    return (t and t.collapseAll) and true or false
+end
+
 -- 列上有暴雪自己的收合箭頭（正式服）就不重做
 local function RetailSupported()
     local frame = BagsSystem()
@@ -187,6 +197,7 @@ local retailPending         -- 戰鬥中沒做的，脫戰補
 local artOK                 -- 客戶端有沒有正式服那組圓框圖
 local arrow
 local ApplyRetail           -- 箭頭的 OnClick 要用，先宣告
+local RefreshRows           -- 箭頭右鍵改了收納範圍，設定視窗那一列要跟著變
 
 -- 暴雪的 UpdateTextures 每次都把外框換回永恆的方框，跟在後面再畫一次
 local function Paint(button)
@@ -292,14 +303,34 @@ local function EnsureArrow(frame)
         arrow:SetHighlightTexture(tex, "ADD")
     end
     arrow:GetHighlightTexture():SetAlpha(0.4)
-    arrow:SetScript("OnClick", function()
+
+    local function ShowTip(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText(L["Bag bar"])
+        GameTooltip:AddLine(GetCollapsed() and L["Left-click: expand"] or L["Left-click: collapse"], 1, 1, 1)
+        GameTooltip:AddLine(GetCollapseAll() and L["Right-click: collapse regular bags only"]
+            or L["Right-click: also collapse quiver and keyring"], 1, 1, 1)
+        GameTooltip:Show()
+    end
+    arrow:SetScript("OnEnter", ShowTip)
+    arrow:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    -- 左鍵收合／展開；右鍵切換收納範圍（只收一般背包 ↔ 全部收）
+    arrow:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    arrow:SetScript("OnClick", function(self, mouseButton)
         local t = Settings()
         if not t then return end
-        t.collapsed = not GetCollapsed()
+        if mouseButton == "RightButton" then
+            t.collapseAll = not GetCollapseAll()
+            if RefreshRows then RefreshRows() end
+        else
+            t.collapsed = not GetCollapsed()
+        end
         if PlaySound and SOUNDKIT and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON then
             PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
         end
         ApplyRetail()
+        if self:IsMouseOver() then ShowTip(self) end
     end)
     return arrow
 end
@@ -355,10 +386,12 @@ function ApplyRetail()
 
     -- 游標拿著東西（要換背包、丟進某一包）就先展開
     local collapsed = on and GetCollapsed() and not (GetCursorInfo and GetCursorInfo() ~= nil)
+    local collapseAll = GetCollapseAll()
     for _, button in manager:EnumerateBagButtons() do
         SetStyled(button, style)
         if button ~= backpack then
-            if collapsed and Kind(button) == "bag" and not HoldsQuiver(button) then
+            if collapsed and (collapseAll or (Kind(button) == "bag" and not HoldsQuiver(button))) then
+                -- 暴雪自己藏著的（例如沒有鑰匙的鑰匙圈）不算我們藏的，還原時才不會把它叫出來
                 if button:IsShown() then
                     hiddenByUs[button] = true
                     button:Hide()
@@ -416,6 +449,13 @@ local function SetRetail(on)
     ApplyRetail()
 end
 
+local function SetCollapseAll(on)
+    local t = Settings()
+    if not t then return end
+    t.collapseAll = on and true or false
+    ApplyRetail()
+end
+
 ------------------------------------------------------------
 -- 編輯模式設定視窗裡的勾選框
 --
@@ -423,28 +463,58 @@ end
 -- 不直接用範本：它的 OnClick 通往暴雪的 setting 存檔（存一個不存在的 setting）。
 -- 細節見 .claude/notes/wow-editmode-custom-setting-row.md
 ------------------------------------------------------------
-local row, installed
+local row, rowAll, installed
 
-local function BuildRow(dialog)
-    row = CreateFrame("Frame", nil, dialog.Settings)
-    row:SetSize(ROW_WIDTH, ROW_HEIGHT)
-    row:Hide()
-    row.layoutIndex = LAYOUT_INDEX
+local function BuildCheckRow(dialog, layoutIndex, indent, text, onClick)
+    local r = CreateFrame("Frame", nil, dialog.Settings)
+    r:SetSize(ROW_WIDTH, ROW_HEIGHT)
+    r:Hide()
+    r.layoutIndex = layoutIndex
 
-    local check = CreateFrame("CheckButton", nil, row)
+    local check = CreateFrame("CheckButton", nil, r)
     check:SetSize(32, 32)
-    check:SetPoint("LEFT", -5, 0)
+    check:SetPoint("LEFT", -5 + indent, 0)
     check:SetNormalTexture("Interface\\Buttons\\UI-CheckBox-Up")
     check:SetPushedTexture("Interface\\Buttons\\UI-CheckBox-Down")
     check:SetHighlightTexture("Interface\\Buttons\\UI-CheckBox-Highlight", "ADD")
     check:SetCheckedTexture("Interface\\Buttons\\UI-CheckBox-Check")
-    check:SetScript("OnClick", function(self) SetRetail(self:GetChecked()) end)
-    row.check = check
+    check:SetDisabledCheckedTexture("Interface\\Buttons\\UI-CheckBox-Check-Disabled")
+    check:SetScript("OnClick", function(self) onClick(self:GetChecked()) end)
+    r.check = check
 
-    local label = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightMedium")
+    local label = r:CreateFontString(nil, "ARTWORK", "GameFontHighlightMedium")
     label:SetJustifyH("LEFT")
     label:SetPoint("LEFT", check, "RIGHT", 2, 0)
-    label:SetText(L["Retail style (round buttons + collapse arrow)"])
+    label:SetText(text)
+    r.label = label
+    return r
+end
+
+-- 兩列照存檔值重畫。子選項在「正式服樣式」沒勾時變灰不能點（不整列消失：
+-- 視窗高度不會跳，玩家也看得到有這個選項）
+function RefreshRows()
+    if not row then return end
+    local retail = GetRetail()
+    row.check:SetChecked(retail)
+    rowAll.check:SetChecked(GetCollapseAll())
+    rowAll.check:SetEnabled(retail)
+    rowAll.check:SetAlpha(retail and 1 or 0.5)
+    if retail then
+        rowAll.label:SetTextColor(1, 1, 1)
+    else
+        rowAll.label:SetTextColor(0.5, 0.5, 0.5)
+    end
+end
+
+local function BuildRow(dialog)
+    row = BuildCheckRow(dialog, LAYOUT_INDEX, 0,
+        L["Retail style (round buttons + collapse arrow)"],
+        function(checked)
+            SetRetail(checked)
+            RefreshRows()
+        end)
+    rowAll = BuildCheckRow(dialog, LAYOUT_INDEX_ALL, SUB_INDENT,
+        L["Also collapse quiver and keyring"], SetCollapseAll)
 end
 
 local function Install()
@@ -462,10 +532,12 @@ local function Install()
         if systemFrame ~= dialog.attachedToSystem then return end
 
         if systemFrame == BagsSystem() and RetailSupported() then
-            row.check:SetChecked(GetRetail())
+            RefreshRows()
             row:Show()
+            rowAll:Show()
         else
             row:Hide()
+            rowAll:Hide()
         end
         -- 暴雪在 UpdateSettings 中段就 Layout 過一次了，那時我們這一列還沒 Show；
         -- 補排一次，接在後面的 UpdateSizeAndAnchors 才量得到正確高度
@@ -473,17 +545,19 @@ local function Install()
     end)
 
     -- 「還原變更」只會還原暴雪自己的設定，這一列也跟著還原
-    local revertRetail
+    local revertRetail, revertAll
     if EditModeManagerFrame.EnterEditMode then
         hooksecurefunc(EditModeManagerFrame, "EnterEditMode", function()
             revertRetail = GetRetail()
+            revertAll = GetCollapseAll()
         end)
     end
     if EditModeManagerFrame.RevertSystemChanges then
         hooksecurefunc(EditModeManagerFrame, "RevertSystemChanges", function(_, systemFrame)
             if revertRetail == nil or systemFrame ~= BagsSystem() then return end
+            if revertAll ~= GetCollapseAll() then SetCollapseAll(revertAll) end
             if revertRetail ~= GetRetail() then SetRetail(revertRetail) end
-            if row then row.check:SetChecked(GetRetail()) end
+            RefreshRows()
         end)
     end
     return true
@@ -539,7 +613,8 @@ MiliUI_BagsBar = {
             "背包系統框:", frame and (frame.GetName and frame:GetName() or "(無名)") or "nil",
             "視窗掛在:", attached and (attached.GetName and attached:GetName() or "(無名)") or "nil",
             "正式服樣式:", tostring(GetRetail()), "（可用:", tostring(RetailSupported()),
-            "圓框圖:", tostring(artOK) .. "）", "收合:", tostring(GetCollapsed()))
+            "圓框圖:", tostring(artOK) .. "）", "收合:", tostring(GetCollapsed()),
+            "全部收:", tostring(GetCollapseAll()))
         local manager = _G.MainMenuBarBagManager
         if manager and manager.EnumerateBagButtons then
             for i, button in manager:EnumerateBagButtons() do

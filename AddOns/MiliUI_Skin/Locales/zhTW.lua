@@ -130,3 +130,9 @@ L["Region backdrops:"] = "貼圖背景:"
 
 -- 永恆版背包列（Bars/BagsBar.lua）：編輯模式「背包」設定視窗裡的勾選框
 L["Retail style (round buttons + collapse arrow)"] = "正式服樣式（圓形＋收納箭頭）"
+L["Also collapse quiver and keyring"] = "收納時連箭袋、鑰匙圈一起收"
+L["Bag bar"] = "背包列"
+L["Left-click: expand"] = "左鍵：展開"
+L["Left-click: collapse"] = "左鍵：收納"
+L["Right-click: collapse regular bags only"] = "右鍵：改成只收納一般背包"
+L["Right-click: also collapse quiver and keyring"] = "右鍵：改成連箭袋、鑰匙圈一起收納"
