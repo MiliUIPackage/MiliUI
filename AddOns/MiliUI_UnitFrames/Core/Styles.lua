@@ -30,7 +30,7 @@ local Styles = ns.Styles
 -- 有樣式的單位＝全部十二種單位框（設定頁每個單位都有「樣式」那一節；範圍選「全部」就是這一串）。
 --   主框：玩家／目標／專注目標／寵物／隊伍，每款樣式各有自己的排法。
 --   首領：照該樣式「目標側」的排法，再由 BossFix 把施法條、光環、團標搬到不擋框的位置。
---   「某某的目標」六種：每款樣式一個小號版本（MiniBuild），沒有頭像與施法條。
+--   「某某的目標」六種：照它主框同一款樣式的高度與條的位置排（MiniBuild），沒有頭像與施法條。
 Styles.UNITS = { "player", "target", "targettarget", "targettargettarget",
                  "focus", "focustarget", "pet", "pettarget",
                  "party", "partytarget", "boss", "bosstarget" }
@@ -1250,73 +1250,59 @@ end
 -- 「某某的目標」的小號版本（目標的目標／目標的目標的目標／專注的目標／寵物的目標／隊伍的目標／首領的目標）
 --
 -- 這些框沒有頭像與施法條，寬度維持各自經典的寬（120／120／70／120／90／120）——它們是貼在主框
--- 旁邊的（frame.anchor，保留清單會留著），寬度變了會擠到隔壁。每款樣式歸到三種排法之一：
---   in   名字與百分比壓在血條裡（精簡條／頭像卡／對戰 18＋4、雙條 14＋8、厚條 22＋4）
---   top  名字與百分比在條的上方一行（名條／橫幅頭像／徽章）：文字 12、血條 8、能量條 3
---   num  大數字：文字 14（數字 12 號）、血條 4、能量條 3
--- 寬度不到 90（專注的目標 70）放不下名字＋百分比：in／top 只留名字，num 把數字縮到 10 號。
+-- 旁邊的（frame.anchor，保留清單會留著），寬度變了會擠到隔壁。
+--
+-- **高度與每一條的位置照抄它的主框**（MINI_HOST；主框＝同一款樣式建出來的那一份）：框一樣高、
+-- 血條與能量條一樣高、上緣在同一條線上。隊伍的目標貼在隊伍框右邊（頂緣對齊），兩邊的條不等高的話
+-- 一排看過去就是歪的（實機回報：名條／雙條／徽章／大數字／厚條／對戰都歪）。
+--   主框的血條上方有一行（名字那一行、橫幅的頭像）⇒ 名字與百分比放那一行的最底下 14 高；
+--   沒有 ⇒ 壓在血條裡。主框的百分比字級是大字（大數字）⇒ 這裡也放大一點，但不超過那一行。
+-- 寬度不到 90（專注的目標 70）放不下名字＋百分比：只留名字。
 ------------------------------------------------------------
-local MINI = { targettarget = true, targettargettarget = true, focustarget = true,
-               pettarget = true, partytarget = true, bosstarget = true }
-local MINI_KIND = {
-    slim = { kind = "in", hp = 18, mp = 4 },   card   = { kind = "in", hp = 18, mp = 4 },
-    versus = { kind = "in", hp = 18, mp = 4 }, twin   = { kind = "in", hp = 14, mp = 8 },
-    block = { kind = "in", hp = 22, mp = 4 },
-    nameline = { kind = "top" }, banner = { kind = "top" }, badge = { kind = "top" },
-    bignum = { kind = "num" },
-}
+local MINI_HOST = { targettarget = "target", targettargettarget = "target", focustarget = "focus",
+                    pettarget = "pet", partytarget = "party", bosstarget = "boss" }
+local MINI = MINI_HOST
 
-local function MiniBuild(u, unitKey, styleId)
-    local def = MINI_KIND[styleId]
-    if not def then return end
+-- host：Styles.Build(主框, 同一款樣式) 的結果
+local function MiniBuild(u, unitKey, host)
+    local hhp, hmp = host.elements.hpbar, host.elements.mpbar
+    if not (type(hhp) == "table" and type(hmp) == "table") then return end
     local els = u.elements
     local W = u.frame.w
+    local H = host.frame.h
+    local T, HP = -(hhp.y or 0), hhp.h          -- 血條上方那一行的高、血條高
     local wide = W >= 90
     -- 經典那份若有狀態文字（首領的目標有），樣式照樣留一條
     local status
     for _, t in ipairs(els.texts or {}) do
         if type(t.pattern) == "string" and t.pattern:find("gray_if", 1, true) then status = t.pattern end
     end
-    local H, sx, sy, sw, sh      -- 框高；狀態文字的矩形
-    if def.kind == "in" then
-        local HP, MP = def.hp, def.mp
-        H = HP + MP - 1
-        local hpTexts = {}
-        if wide then
-            hpTexts[1] = TextDef{ pattern = "[perchp]%", x = -3, y = 0, w = W, h = HP, size = 10,
-                                  justifyH = "RIGHT", justifyV = "MIDDLE" }
-        end
-        Put(els.hpbar, { x = 0, y = 0, w = W, h = HP, barAlpha = 1, texts = hpTexts })
-        Put(els.mpbar, { x = 0, y = -(HP - 1), w = W, h = MP, texts = {} })
-        -- 名字：讓出百分比（「100%」10 號約 34 寬 ＋ 3）；窄的整條都給名字
-        els.texts = {
-            TextDef{ pattern = "[name]", x = 3, y = 0, w = wide and (W - 3 - 38) or (W - 6), h = HP,
-                     size = wide and 11 or 10, justifyV = "MIDDLE" },
-        }
-        sx, sy, sw, sh = 0, 0, W, HP
-    else
-        local num = def.kind == "num"
-        local T, HP, MP = num and 14 or 12, num and 4 or 8, 3
-        H = T + HP + MP - 1                         -- top 22／num 20
-        local hpTexts = {}
-        if num then
-            hpTexts[1] = TextDef{ pattern = "[perchp]%", x = -1, y = T, w = W, h = T, size = wide and 12 or 10,
-                                  justifyH = "RIGHT", justifyV = "MIDDLE" }
-        elseif wide then
-            hpTexts[1] = TextDef{ pattern = "[perchp]%", x = -1, y = T, w = W, h = T, size = 10,
-                                  justifyH = "RIGHT", justifyV = "MIDDLE" }
-        end
-        Put(els.hpbar, { x = 0, y = -T, w = W, h = HP, barAlpha = 1, texts = hpTexts })
-        Put(els.mpbar, { x = 0, y = -(T + HP - 1), w = W, h = MP, texts = {} })
-        -- 名字讓出數字：寬框 38（num 12 號約 40 ⇒ 42）；窄框 top 沒有數字、num 10 號約 32
-        local reserve = (#hpTexts == 0) and 1 or (num and (wide and 42 or 32) or 38)
-        els.texts = {
-            TextDef{ pattern = "[name]", x = 1, y = 0, w = W - 1 - reserve, h = T, size = 10, justifyV = "MIDDLE" },
-        }
-        sx, sy, sw, sh = 0, 0, W, T
+    -- 主框百分比的字級（找不到就 10）：大數字那種才放大
+    local hostPct = 10
+    for _, t in ipairs(hhp.texts or {}) do
+        if type(t.pattern) == "string" and t.pattern:find("[perchp]", 1, true) then hostPct = t.size or 12 end
     end
+    -- 文字那一行：血條上方有 11 以上的空間就用它最底下 14 高；不然壓在血條裡
+    local above = T >= 11
+    local th = above and math.min(T, 14) or HP
+    local ty = above and -(T - th) or -T        -- 相對框頂
+    local pctSize = (above and hostPct >= 15) and math.max(10, math.min(14, th - 1)) or 10
+    local pctW = pctSize >= 13 and 46 or 38     -- 「100%」的寬 ＋ 留邊
+    local hpTexts = {}
+    if wide then
+        -- 相對血條 TOPLEFT：y = ty + T（在條上方時是正的）
+        hpTexts[1] = TextDef{ pattern = "[perchp]%", x = above and -1 or -3, y = ty + T, w = W, h = th, size = pctSize,
+                              justifyH = "RIGHT", justifyV = "MIDDLE" }
+    end
+    Put(els.hpbar, { x = 0, y = hhp.y or 0, w = W, h = HP, barAlpha = 1, texts = hpTexts })
+    Put(els.mpbar, { x = 0, y = hmp.y or 0, w = W, h = hmp.h, texts = {} })
+    local nx = above and 1 or 3
+    els.texts = {
+        TextDef{ pattern = "[name]", x = nx, y = ty, w = wide and (W - nx - pctW) or (W - 2 * nx), h = th,
+                 size = (wide and th >= 13) and 11 or 10, justifyV = "MIDDLE" },
+    }
     if status then
-        tinsert(els.texts, TextDef{ pattern = status, x = sx, y = sy, w = sw, h = sh, size = 10,
+        tinsert(els.texts, TextDef{ pattern = status, x = 0, y = ty, w = W, h = th, size = 10,
                                     justifyH = "CENTER", justifyV = "MIDDLE", level = 10 })
     end
     Put(u.frame, { w = W, h = H })
@@ -1419,7 +1405,11 @@ function Styles.Build(unitKey, styleId)
         u.elements.portrait = defaults.target.elements.portrait
     end
     if MINI[unitKey] then
-        MiniBuild(u, unitKey, styleId)      -- 經典沒有對應的排法（MINI_KIND 沒列）⇒ 原樣
+        -- 經典＝預設值原樣；其餘照主框同一款樣式的那一份排
+        if styleId ~= "classic" then
+            local host = Styles.Build(MINI_HOST[unitKey], styleId)
+            if host then MiniBuild(u, unitKey, host) end
+        end
     else
         local fn = BUILDERS[styleId]
         if fn then
