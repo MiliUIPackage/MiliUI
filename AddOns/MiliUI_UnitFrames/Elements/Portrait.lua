@@ -2,7 +2,10 @@
 -- 頭像：3D PlayerModel；拿不到就不畫（明確選 2D 模式才畫 2D）
 -- 圓形頭像（shape = "circle"，水墨／膠囊樣式）一律畫 2D、套圓形遮罩，外面可以再加一圈圓相（ring = "enso"）或白圈（ring = "white"）
 -- 斜切頭像（shape = "slant"，斜切樣式）同理一律畫 2D、掛斜切端蓋（Core/Shapes.lua），外框改畫斜切的襯底
--- 任何形狀都可以墊一層柔和陰影（shadow = "soft"）
+-- 任何形狀都可以墊一層柔和陰影（shadow = "soft"）或硬陰影（shadow = "hard"，往右下偏 shadowOffset）
+-- 粗外框（outline > 0，新粗獷）：照頭像的形狀畫外擴 outline 的襯底（方形＝矩形、圓形＝圓）；圖內縮（inset）：
+--   模型與 2D 圖往內縮、底色不縮 ⇒ 露出來的那圈就是底色。像素框（ring = "pixel"，像素樣式）：Core/Shapes.lua 的
+--   PixelFrame 繞著頭像畫（外擴 ringWidth、內填透明），方形頭像照樣可以 3D
 --
 -- 12.1 副本裡的敵人／首領是受限身分，SetUnit 拿不到模型。首領戰有合法後門：
 -- Encounter Journal 的 EJ_GetCreatureInfo(index, encounterID) 回的 displayInfo 是明文
@@ -318,7 +321,9 @@ local function Build(uf, edb)
     local shape = edb.shape or "square"
     local circle = shape == "circle"
     local slant = shape == "slant"
-    if edb.border == true and shape == "square" then
+    -- 粗外框（outline > 0）取代 1px 邊框（不看 border：新粗獷的頭像 border ＝ false、外框全靠它）
+    local outline = ns.Shapes.OutlineOf(edb)
+    if edb.border == true and shape == "square" and outline <= 0 then
         if not f.borderFrame then
             f.borderFrame = CreateFrame("Frame", nil, f, "BackdropTemplate")
             f.borderFrame:SetAllPoints(f)
@@ -358,6 +363,23 @@ local function Build(uf, edb)
     end
     f.tex2d:Hide()
 
+    -- 圖內縮（inset，版面單位，新粗獷）：模型與 2D 圖各邊往內縮，底色（f.bg）照舊鋪滿 ⇒ 露出一圈底色。
+    -- 值變了才重錨（0 ＝ 鋪滿，切回來不殘留；沒用過的框不動模型的錨點）；模型只改錨點、不 Hide
+    -- （PlayerModel 隱藏會丟模型，見 Update）
+    local ins = ns.P.Scale(math.max(0, tonumber(edb.inset) or 0))
+    if f.imgInset ~= ins then
+        for _, obj in ipairs({ f.model, f.tex2d }) do
+            obj:ClearAllPoints()
+            if ins > 0 then
+                obj:SetPoint("TOPLEFT", f, "TOPLEFT", ins, -ins)
+                obj:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -ins, ins)
+            else
+                obj:SetAllPoints(f)
+            end
+        end
+        f.imgInset = ins
+    end
+
     -- 圓形頭像（水墨樣式）：底色與 2D 圖套圓形遮罩。模型不套 —— PlayerModel 不能加遮罩，
     -- 所以圓形一律走 2D（見 Update）。遮罩建一次，切回方形時拿掉（f.circleOn 記現在有沒有掛）
     if circle then
@@ -385,13 +407,19 @@ local function Build(uf, edb)
     -- 襯底與陰影畫在頭像自己的框上（BACKGROUND −7／−8，底色在 0）：
     --   斜切＋外框（border = true）⇒ 每邊外擴一圈邊框粗細的斜切襯底當外框（粗細、顏色同方形頭像的邊框：
     --     全域邊框粗細，edb.borderColor 沒設就是全域邊框色，預設黑）
-    --   shadow = "soft" ⇒ 柔和陰影（圓形：寬＝高 ⇒ 中段寬 0 ＝ 正圓）
-    local t = (slant and edb.border == true) and Media.BorderInset() or 0
-    if t > 0 or edb.shadow == "soft" then
+    --   粗外框（outline > 0）⇒ 粗細改照 outline，方形也畫（新粗獷）
+    --   shadow = "soft" ⇒ 柔和陰影（圓形：寬＝高 ⇒ 中段寬 0 ＝ 正圓）；"hard" ⇒ 硬陰影（襯底外輪廓往右下偏 shadowOffset）
+    -- 圓形頭像的襯底與硬陰影走膠囊的端蓋：寬＝高的膠囊就是正圓
+    local t = outline
+    if t <= 0 and slant and edb.border == true then t = Media.BorderInset() end
+    local soft, hard = edb.shadow == "soft", edb.shadow == "hard"
+    if t > 0 or soft or hard then
         local g = ns.db.global
         ns.Shapes.Backing(f.shapeArt, f, {
-            region = f, w = ns.P.Scale(edb.w or 10), h = h, shape = slant and "slant" or "rect", flip = edb.shapeFlip,
-            t = t, color = edb.borderColor or g.borderColor, shadow = edb.shadow == "soft",
+            region = f, w = ns.P.Scale(edb.w or 10), h = h,
+            shape = (slant and "slant") or (circle and "pill") or "rect", flip = edb.shapeFlip,
+            t = t, color = edb.borderColor or g.borderColor, shadow = soft,
+            hard = hard, offset = ns.Shapes.ShadowOffset(edb),
         })
     else
         ns.Shapes.ClearBacking(f.shapeArt)
@@ -446,6 +474,24 @@ local function Build(uf, edb)
         f.ringFrame:Show()
     elseif f.ringFrame then
         f.ringFrame:Hide()
+    end
+
+    -- 像素框（ring = "pixel"，像素樣式）：Core/Shapes.lua 的 PixelFrame 繞著頭像畫，外擴 ringWidth（＝ 面板的 p），
+    -- 內填透明 ⇒ 只有缺角黑框（在頭像外面那一圈）與斜面（壓在頭像最外面 p 那一圈上）。
+    -- 層級＝頭像＋1 的子框：要壓在模型上（模型是頭像層級的子框，畫在頭像自己的貼圖之上）。不吃滑鼠、不進視覺框體
+    if edb.ring == "pixel" then
+        if not f.pixelRing then
+            f.pixelRing = CreateFrame("Frame", nil, f)
+            f.pixelRing:EnableMouse(false)
+            f.pixelRing:SetAllPoints(f)
+            f.pixelRingArt = {}
+        end
+        f.pixelRing:SetFrameLevel((edb.level or 2) + 1)
+        local p = ns.P.Scale(tonumber(edb.ringWidth) or 2)
+        ns.Shapes.PixelFrame(f.pixelRingArt, f.pixelRing, f, { p = p, out = p })
+        f.pixelRing:Show()
+    elseif f.pixelRing then
+        f.pixelRing:Hide()
     end
 
     f:Show()

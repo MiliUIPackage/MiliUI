@@ -78,6 +78,9 @@ end
 --   交給引擎截斷（寬度拿不到，沒得算）。
 ------------------------------------------------------------
 local FIT_MIN_RATIO, FIT_MIN_SIZE = 0.7, 8
+-- 新粗獷底板（boxStyle "brutal"／"brutalDark"，見 BuildOne）：粗框預設 1.5、硬陰影往右下 3（版面單位）、框與陰影黑色
+local BRUTAL_OUTLINE, BRUTAL_SHADOW = 1.5, 3
+local BRUTAL_INK = { r = 0, g = 0, b = 0, a = 1 }
 local NAME_TAGS = { "[name", "[firstname", "[fullname", "[surname" }
 
 local function HasNameTag(pattern)
@@ -176,8 +179,13 @@ local function BuildOne(uf, frames, anchor, entry, index)
     --   左端（鏡像時右端）一條 Shapes.STRIPE_W 寬的強調色斜條（boxAccent 開著用自己的職業色，否則邊框色），
     --   一樣掛斜切端蓋：斜條的矩形寬 ＝ 端蓋寬 ＋ 4，兩端各掛一張 ⇒ 兩條平行斜邊、水平距離 4。
     --   字在斜條那一側多讓「端蓋寬 ＋ boxPadL」（斜切的這兩個內距都算在斜條那一側，鏡像時在右）。
+    -- entry.boxStyle "brutal"／"brutalDark"（新粗獷的名牌與數字牌）：白底／黑底（boxAlpha 沒設 ＝ 不透明）、
+    --   黑色粗框（entry.boxOutline，版面單位，預設 BRUTAL_OUTLINE）、黑色硬陰影往右下偏 BRUTAL_SHADOW（Core/Shapes.lua 的
+    --   Backing：外框是外擴的襯底、陰影是外輪廓往右下偏，都畫在文字框自己的 BACKGROUND −7／−8，框外也畫得到）。
+    --   不畫原本的 1px 邊。字色與描邊由條目自己的 color／flags 決定（白底要配黑字、flags ""，樣式自己給）
     local padL, padR = 0, 0
     local slantBox = entry.box and entry.boxStyle == "slant"
+    local brutalBox = entry.box and (entry.boxStyle == "brutal" or entry.boxStyle == "brutalDark")
     if entry.box then
         if not f.boxBg then
             f.boxBg = Media.NoSnap(f:CreateTexture(nil, "BACKGROUND"))
@@ -185,9 +193,14 @@ local function BuildOne(uf, frames, anchor, entry, index)
             f.boxBorder = CreateFrame("Frame", nil, f, "BackdropTemplate")
             f.boxBorder:SetAllPoints(f)
         end
-        f.boxBg:SetColorTexture(0, 0, 0, tonumber(entry.boxAlpha) or 0.68)
+        if brutalBox then
+            local v = entry.boxStyle == "brutalDark" and 0 or 1
+            f.boxBg:SetColorTexture(v, v, v, tonumber(entry.boxAlpha) or 1)
+        else
+            f.boxBg:SetColorTexture(0, 0, 0, tonumber(entry.boxAlpha) or 0.68)
+        end
         f.boxBg:Show()
-        if slantBox then
+        if slantBox or brutalBox then
             f.boxBorder:Hide()
         else
             Media.ApplyBorder(f.boxBorder, entry.boxAccent and ns.AccentColor() or nil)
@@ -238,6 +251,17 @@ local function BuildOne(uf, frames, anchor, entry, index)
         end
     elseif f.boxStripe then
         f.boxStripe:Hide()
+    end
+    -- 新粗獷底板的粗框與硬陰影（不是就藏起來）
+    if brutalBox then
+        f.boxBackArt = f.boxBackArt or {}
+        ns.Shapes.Backing(f.boxBackArt, f, {
+            region = f, w = ns.P.Scale(entry.w or 100), h = boxH, shape = "rect",
+            t = ns.P.Scale(tonumber(entry.boxOutline) or BRUTAL_OUTLINE), color = BRUTAL_INK,
+            hard = true, offset = ns.P.Scale(BRUTAL_SHADOW),
+        })
+    elseif f.boxBackArt then
+        ns.Shapes.ClearBacking(f.boxBackArt)
     end
     f.boxPad = (padL + padR > 0) and (padL + padR) or nil
     fs:ClearAllPoints()

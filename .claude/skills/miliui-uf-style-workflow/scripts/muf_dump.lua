@@ -122,7 +122,9 @@ for sid in styles:gmatch("[^,]+") do
             -- 形狀樣式的常數（Core/Shapes.lua）：出圖照同一組數字畫端蓋、襯底、陰影（舊版本沒有這支就不帶）
             if ns.Shapes and ns.Shapes.SLANT_K then
                 rec.shapes = { k = ns.Shapes.SLANT_K, pad = ns.Shapes.SHADOW_PAD, dy = ns.Shapes.SHADOW_DY,
-                               alpha = ns.Shapes.SHADOW_ALPHA, stripe = ns.Shapes.STRIPE_W }
+                               alpha = ns.Shapes.SHADOW_ALPHA, stripe = ns.Shapes.STRIPE_W,
+                               -- 第二批：分格遮罩的分母、硬陰影的預設偏移、像素面板的內填色（舊版本沒有就是 nil、出圖用預設）
+                               segden = ns.Shapes.SEG_DEN, hard = ns.Shapes.HARD_OFFSET, pixfill = ns.Shapes.PIXEL_FILL }
             end
             if uk == "player" then
                 rec.below = { manabar = BelowRect(u, "manabar", 1), classpower = BelowRect(u, "classpower", 1) }

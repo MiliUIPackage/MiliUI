@@ -101,9 +101,26 @@ def soft_shadow():
     print("shape-shadow-soft.png", (W, H), "PAD", PAD)
 
 
+def flipped_variants():
+    """預先翻好的端蓋。2026-12-01 實機：端蓋遮罩用 SetTexCoord 翻轉（右端、鏡像）完全沒有作用，只有不翻的左端蓋生效
+    ⇒ 每個方向各存一張、遮罩一律用 (0, 1, 0, 1)。
+      slant-end      「/」左端（原圖）     slant-end-r    「/」右端（轉 180°）
+      slant-end-ml   「\」左端（上下翻）   slant-end-mr   「\」右端（左右翻）
+      pill-end       左端（原圖）          pill-end-r     右端（左右翻）"""
+    for src, outs in (("shape-slant-end.png", (("shape-slant-end-r.png", Image.ROTATE_180),
+                                                ("shape-slant-end-ml.png", Image.FLIP_TOP_BOTTOM),
+                                                ("shape-slant-end-mr.png", Image.FLIP_LEFT_RIGHT))),
+                      ("shape-pill-end.png", (("shape-pill-end-r.png", Image.FLIP_LEFT_RIGHT),))):
+        im = Image.open(os.path.join(OUT, src)).convert("RGBA")
+        for name, op in outs:
+            im.transpose(op).save(os.path.join(OUT, name))
+            print(name, im.size)
+
+
 if __name__ == "__main__":
     slant_end()
     pill_end()
+    flipped_variants()
     segmask(8)
     heart()
     soft_shadow()

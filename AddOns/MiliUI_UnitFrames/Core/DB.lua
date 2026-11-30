@@ -113,6 +113,10 @@ local function frameDef(o)
     -- 新鍵由 MergeDefaults 補、預設關，不必遷移
     if o.panel == nil then o.panel = false end
     if o.panelAlpha == nil then o.panelAlpha = 0.6 end
+    -- 底板的樣式（像素樣式，Core/Shapes.lua 的 PixelFrame）："hud"＝上面那種、"pixel"＝缺角黑框＋深紫內填＋斜面；
+    -- panelPixel＝像素面板的粗細（版面單位）。新鍵由 MergeDefaults 補、預設 hud ＝ 跟加這兩個鍵以前一樣，不必遷移
+    if o.panelStyle == nil then o.panelStyle = "hud" end
+    if o.panelPixel == nil then o.panelPixel = 2 end
     -- 框後面的墨跡（水墨四款樣式會打開，其他樣式也可以自己開，Core/Ink.lua 的 ns.ApplyInk）。
     -- 新鍵由 MergeDefaults 補、預設不畫，不必遷移
     if o.ink == nil then o.ink = "none" end
@@ -1639,12 +1643,19 @@ function DB.BuildDefaults()
             --   條  shape "rect"｜"slant"｜"pill"、shapeFlip（斜切鏡像成「\」）、shadow "none"｜"soft"
             --   頭像 shapeFlip、shadow、ringWidth（白圈每邊比頭像大多少；shape 與 ring 本來就在字面表裡）
             -- 預設值＝矩形、不鏡像、沒有陰影 ⇒ 跟加這幾個鍵以前一模一樣
+            -- 1b（像素、新粗獷）再加，一樣不遷移：
+            --   條  segments（shape "segments" 的格數，預設 10）、outline（粗外框，版面單位，0 ＝ 照舊 1px 邊）、
+            --       shadowOffset（shadow "hard" 往右下偏多少，預設 3）
+            --   頭像 outline、shadowOffset 同上；inset（模型與 2D 圖往內縮，0 ＝ 鋪滿）。ring 多一種 "pixel"（像素框，外擴 ringWidth）
             for _, name in ipairs({ "hpbar", "mpbar" }) do
                 local e = els[name]
                 if type(e) == "table" then
                     if e.shape == nil then e.shape = "rect" end
                     if e.shapeFlip == nil then e.shapeFlip = false end
                     if e.shadow == nil then e.shadow = "none" end
+                    if e.segments == nil then e.segments = 10 end
+                    if e.outline == nil then e.outline = 0 end
+                    if e.shadowOffset == nil then e.shadowOffset = 3 end
                 end
             end
             local p = els.portrait
@@ -1652,6 +1663,9 @@ function DB.BuildDefaults()
                 if p.shapeFlip == nil then p.shapeFlip = false end
                 if p.shadow == nil then p.shadow = "none" end
                 if p.ringWidth == nil then p.ringWidth = 2 end
+                if p.outline == nil then p.outline = 0 end
+                if p.shadowOffset == nil then p.shadowOffset = 3 end
+                if p.inset == nil then p.inset = 0 end
             end
         end
     end

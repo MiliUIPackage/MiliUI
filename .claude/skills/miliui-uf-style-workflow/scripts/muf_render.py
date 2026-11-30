@@ -6,6 +6,10 @@
 有開的光環列（照 growth 釘在正確的角）、玩家框掛在下方的魔力小條／資源條。
 形狀樣式（Core/Shapes.lua）：條與頭像的斜切／膠囊（填充一律垂直切口）、襯底邊框、柔和陰影（同一張 shape-shadow-soft.png 三段拼）、
 白圈、框的裝飾（frame.decor；unit 色＝血條色）、斜切底板（＋強調色斜條）。斜率與陰影常數從 dump 的 shapes 拿（Core/Shapes.lua）。
+第二批（像素、新粗獷）：分格條（節距 W ÷ (n − 1/8)、格距＝節距 ÷ 8，同 Core/Shapes.lua 的 SegPitch）、底板（HUD 皮與像素面板，
+像素面板與頭像的像素框照 Core/Shapes.lua 的 PixelFrame 拼）、粗外框（outline）與硬陰影（外輪廓往右下偏 shadowOffset）、
+頭像的圖內縮（露出底色）、新粗獷底板（boxStyle brutal／brutalDark：白／黑底、粗框、硬陰影）、像素愛心（decor 的 tex heart）。
+文字照條目自己的 color 上色、flags 是空字串就不描邊。
 紫色外圈＝驅散光暈／滑鼠框會框住的範圍，**是遊戲裡 Core/UnitFrame.lua 的 BodyBounds 算出來的**（dump 的 bodies）。
 玩家框會分四列：只有能量條／＋魔力小條（元素薩）／＋資源條（增強薩）／三條都有。
 --castbar：施法條的範圍畫成黃色虛線（看它唱法時蓋住哪一段）。
@@ -69,7 +73,7 @@ def text_of(pattern, unit):
     return s or None
 
 
-def draw_text(canvas, x, y, w, h, s, size, jh, jv, color=(255, 255, 255), box=False):
+def draw_text(canvas, x, y, w, h, s, size, jh, jv, color=(255, 255, 255), box=False, outline=True):
     d = ImageDraw.Draw(canvas)
     if box:
         d.rectangle([x, y, x + w - 1, y + h - 1], fill=(0, 0, 0, 160), outline=(0, 0, 0, 255))
@@ -78,19 +82,29 @@ def draw_text(canvas, x, y, w, h, s, size, jh, jv, color=(255, 255, 255), box=Fa
     tw, th = bb[2] - bb[0], bb[3] - bb[1]
     X = {"LEFT": x, "RIGHT": x + w - tw, "CENTER": x + (w - tw) / 2}.get(jh or "LEFT", x)
     Y = {"TOP": y, "BOTTOM": y + h - th}.get(jv, y + (h - th) / 2)
-    for ox, oy in ((1, 1), (1, 0), (0, 1), (-1, 0), (0, -1)):
-        d.text((X + ox - bb[0], Y + oy - bb[1]), s, font=f, fill=(0, 0, 0, 230))
+    if outline:
+        for ox, oy in ((1, 1), (1, 0), (0, 1), (-1, 0), (0, -1)):
+            d.text((X + ox - bb[0], Y + oy - bb[1]), s, font=f, fill=(0, 0, 0, 230))
     d.text((X - bb[0], Y - bb[1]), s, font=f, fill=tuple(color) + (255,))
 
 
+def rgb_of(c, default=(255, 255, 255)):
+    """MUF 的顏色表 {r,g,b}（0..1）→ 0..255"""
+    if not isinstance(c, dict):
+        return default
+    return tuple(int(round(255 * c.get(k, 1))) for k in ("r", "g", "b"))
+
+
 # ── 形狀樣式（Core/Shapes.lua 的端蓋遮罩、襯底、陰影）──────────────────────────────
-SHAPES_DEFAULT = {"k": 0.36, "pad": 0.5, "dy": -2, "alpha": 0.5, "stripe": 4}
+SHAPES_DEFAULT = {"k": 0.36, "pad": 0.5, "dy": -2, "alpha": 0.5, "stripe": 4, "segden": 8, "hard": 3,
+                  "pixfill": {"r": 0.14, "g": 0.12, "b": 0.20}}
 SS = 4                                  # 形狀邊緣的超取樣倍率
 
 
-def shape_mask(x1, y1, x2, y2, shape, flip, k, cut=None, cut_left=False):
+def shape_mask(x1, y1, x2, y2, shape, flip, k, cut=None, cut_left=False, n=None, den=8):
     """畫布像素座標的矩形（y1 在上）→ (L 遮罩, 左上整數原點)。
-    shape：slant「/」（flip ＝「\」，端蓋寬 ＝ k × 高）｜pill（圓頭半徑 ＝ 高 ÷ 2）｜其他＝矩形。
+    shape：slant「/」（flip ＝「\」，端蓋寬 ＝ k × 高）｜pill（圓頭半徑 ＝ 高 ÷ 2）｜
+           segments（n 格：節距 p ＝ 寬 ÷ (n − 1/den)、每個節距右端 p ÷ den 挖空）｜其他＝矩形。
     cut：填充的垂直切口（畫布 x）；cut_left＝切口左邊才保留（反向填充用不到，留著）"""
     ox, oy = int(np.floor(x1)), int(np.floor(y1))
     W = max(1, int(np.ceil(x2)) - ox)
@@ -105,6 +119,13 @@ def shape_mask(x1, y1, x2, y2, shape, flip, k, cut=None, cut_left=False):
         d.polygon(pts, fill=255)
     elif shape == "pill":
         d.rounded_rectangle([a, b, c, e], radius=min(h, c - a) / 2, fill=255)
+    elif shape == "segments" and n and int(n) >= 1:
+        d.rectangle([a, b, c, e], fill=255)
+        n = int(n)
+        p = (c - a) / (n - 1 / den)
+        for i in range(1, n):
+            gx = a + i * p - p / den
+            d.rectangle([gx, 0, gx + p / den, H * SS], fill=0)
     else:
         d.rectangle([a, b, c, e], fill=255)
     if cut is not None:
@@ -131,6 +152,32 @@ def paint_mask(canvas, mask_org, rgb, alpha=255):
     layer = Image.new("RGBA", mask.size, tuple(rgb) + (255,))
     layer.putalpha(mask.point(lambda v: v * alpha // 255))
     comp(canvas, layer, ox, oy)
+
+
+def fill_rect(canvas, P, x, y, w, h, rgba):
+    """版面座標的矩形（x, y ＝ 左上、y 往上為正；w, h ＞ 0）半透明疊上去"""
+    if w <= 0 or h <= 0:
+        return
+    X1, Y1 = P(x, y)
+    X2, Y2 = P(x + w, y - h)
+    X1, Y1, X2, Y2 = int(round(X1)), int(round(Y1)), int(round(X2)), int(round(Y2))
+    if X2 <= X1 or Y2 <= Y1:
+        return
+    comp(canvas, Image.new("RGBA", (X2 - X1, Y2 - Y1), tuple(rgba)), X1, Y1)
+
+
+def pixel_frame(canvas, P, x, y, w, h, p, out, fill=None):
+    """Core/Shapes.lua 的 PixelFrame：外輪廓 ＝ (x, y, w, h) 每邊外擴 out；缺角黑框四條、內填、上左亮下右暗的斜面"""
+    X0, Y0, W, H = x - out, y + out, w + 2 * out, h + 2 * out
+    R = lambda l, t, r, b, c: fill_rect(canvas, P, X0 + l, Y0 - t, r - l, b - t, c)
+    if fill:
+        R(p, p, W - p, H - p, fill)
+    R(p, p, W - p, 2 * p, (255, 255, 255, int(255 * 0.27)))        # 上（亮）
+    R(p, 2 * p, 2 * p, H - 2 * p, (255, 255, 255, int(255 * 0.27)))  # 左（亮）
+    R(p, H - 2 * p, W - p, H - p, (0, 0, 0, int(255 * 0.35)))       # 下（暗）
+    R(W - 2 * p, 2 * p, W - p, H - 2 * p, (0, 0, 0, int(255 * 0.35)))  # 右（暗）
+    for l, t, r, b in ((p, 0, W - p, p), (p, H - p, W - p, H), (0, p, p, H - p), (W - p, p, W, H - p)):
+        R(l, t, r, b, (0, 0, 0, 255))
 
 
 def soft_shadow(canvas, P, x, y, w, h, sh):
@@ -192,6 +239,17 @@ def frame(canvas, ox, oy, r, case="none", castbar=False):
                 im = im.transpose(Image.FLIP_LEFT_RIGHT)
             x, y = P(ink["left"], ink["top"])
             canvas.alpha_composite(tint(im, ACCENT if lay.get("color") == "accent" else INK, 0.92), (int(x), int(y)))
+    sh = dict(SHAPES_DEFAULT, **(r.get("shapes") or {}))
+    # 1b. 底板（frame.panel，Core/UnitFrame.lua 的 ns.ApplyPanel）：HUD 皮＝半透明黑＋1px 職業色邊；像素＝PixelFrame
+    if f.get("panel"):
+        a = f.get("panelAlpha", 0.6)
+        if f.get("panelStyle") == "pixel":
+            pixel_frame(canvas, P, 0, 0, f["w"], f["h"], f.get("panelPixel", 2), 0,
+                        rgb_of(sh["pixfill"]) + (int(255 * a),))
+        else:
+            fill_rect(canvas, P, 0, 0, f["w"], f["h"], (0, 0, 0, int(255 * a)))
+            x1, y1 = P(0, 0); x2, y2 = P(f["w"], -f["h"])
+            d.rectangle([x1, y1, x2 - 1, y2 - 1], outline=HP_COL["player"] + (255,), width=1)
     # 2. 光暈範圍（遊戲的 BodyBounds）
     body = (r.get("bodies") or {}).get(case)
     if body:
@@ -204,24 +262,28 @@ def frame(canvas, ox, oy, r, case="none", castbar=False):
         gl.putalpha(Image.fromarray(np.minimum(np.asarray(gl.getchannel("A")), np.asarray(hole))))
         canvas.alpha_composite(gl)
     # 3～4. 條與頭像：照元件層級由下往上疊（同遊戲；經典的頭像夾在血條底（bgLevel 2）與填充（4）之間）
-    sh = dict(SHAPES_DEFAULT, **(r.get("shapes") or {}))
     K = sh["k"]
+    DEN = sh["segden"]
     hcol = HP_COL.get(unit, HOSTILE)
-    shaped = lambda e: e.get("shape") in ("slant", "pill")
+    shaped = lambda e: e.get("shape") in ("slant", "pill", "segments")
+    capped = lambda e: e.get("shape") in ("slant", "pill")
+    # 內容鋪滿矩形、不畫 1px 邊的條：有形狀，或開了粗外框（Core/Shapes.lua 的 OwnsBorder）
+    owns = lambda e: shaped(e) or (e.get("outline") or 0) > 0
 
     def bar_bg(e):
         x1, y1 = P(e["x1"], e["y1"]); x2, y2 = P(e["x2"], e["y2"])
-        if shaped(e):
-            paint_mask(canvas, shape_mask(x1, y1, x2, y2, e["shape"], e.get("shapeFlip"), K), (12, 12, 14))
+        if owns(e):
+            paint_mask(canvas, shape_mask(x1, y1, x2, y2, e.get("shape"), e.get("shapeFlip"), K,
+                                          n=e.get("segments"), den=DEN), (12, 12, 14))
             return
         d.rectangle([x1, y1, x2 - 1, y2 - 1], fill=(12, 12, 14, 255))
 
     def bar_fill(e, col, frac, segs=0):
         x1, y1 = P(e["x1"], e["y1"]); x2, y2 = P(e["x2"], e["y2"])
-        if shaped(e):
+        if owns(e):
             # 形狀的條：內容鋪滿矩形（沒有內縮），填充的右端是垂直切口；邊框是底下的襯底（bar_under）
-            paint_mask(canvas, shape_mask(x1, y1, x2, y2, e["shape"], e.get("shapeFlip"), K,
-                                          cut=x1 + (x2 - x1) * frac), col)
+            paint_mask(canvas, shape_mask(x1, y1, x2, y2, e.get("shape"), e.get("shapeFlip"), K,
+                                          cut=x1 + (x2 - x1) * frac, n=e.get("segments"), den=DEN), col)
             return
         d.rectangle([x1 + Z, y1 + Z, x1 + (x2 - x1) * frac - 1, y2 - 1 - Z], fill=tuple(col) + (255,))
         for k in range(1, segs):
@@ -233,22 +295,42 @@ def frame(canvas, ox, oy, r, case="none", castbar=False):
         bar_bg(e)
         bar_fill(e, col, frac, segs)
 
+    def backing(e, x, y, w, h, shape, t):
+        """襯底（外擴 t）與硬陰影（襯底的外輪廓往右下偏 shadowOffset），同 Core/Shapes.lua 的 Backing。
+        shape：條／頭像的形狀（斜切的襯底左右外擴 t(√(1＋K²)＋K)，斜邊才跟上下邊一樣粗）"""
+        cap = shape if shape in ("slant", "pill") else "rect"
+        ex = t * ((1 + K * K) ** 0.5 + K) if cap == "slant" else t
+        if e.get("shadow") == "hard":
+            dd = e.get("shadowOffset", sh["hard"])
+            x1, y1 = P(x - ex + dd, y + t - dd); x2, y2 = P(x + w + ex + dd, y - h - t - dd)
+            hs = "segments" if (shape == "segments" and t <= 0) else cap
+            paint_mask(canvas, shape_mask(x1, y1, x2, y2, hs, e.get("shapeFlip"), K, n=e.get("segments"), den=DEN),
+                       (0, 0, 0))
+        if t > 0:
+            x1, y1 = P(x - ex, y + t); x2, y2 = P(x + w + ex, y - h - t)
+            paint_mask(canvas, shape_mask(x1, y1, x2, y2, cap, e.get("shapeFlip"), K), (0, 0, 0))
+
     def bar_under(e):
-        """柔和陰影＋襯底（遊戲畫在條最底下那層 − 1 的子框，Core/Shapes.lua 的 ApplyBar）。襯底外擴 P.Pixel(1)（dump 裡＝1）"""
+        """柔和陰影／硬陰影＋襯底（遊戲畫在條最底下那層 − 1 的子框，Core/Shapes.lua 的 ApplyBar）。
+        襯底：粗外框 outline；沒有的話端蓋形狀外擴 P.Pixel(1)（dump 裡＝1）；分格與矩形不畫"""
         x, y, w, h = e["x"], e["y"], e["w"], e["h"]
         if e.get("shadow") == "soft":
             soft_shadow(canvas, P, x, y, w, h, sh)
-        if shaped(e) and e.get("border", True) is not False:
-            # 斜切的襯底左右外擴 t(√(1＋K²)＋K)，斜邊才跟上下邊一樣粗（同 Core/Shapes.lua 的 Backing）
-            ex = (1 + K * K) ** 0.5 + K if e["shape"] == "slant" else 1
-            x1, y1 = P(x - ex, y + 1); x2, y2 = P(x + w + ex, y - h - 1)
-            paint_mask(canvas, shape_mask(x1, y1, x2, y2, e["shape"], e.get("shapeFlip"), K), (0, 0, 0))
+        t = e.get("outline") or 0
+        if t <= 0 and capped(e) and e.get("border", True) is not False:
+            t = 1
+        backing(e, x, y, w, h, e.get("shape"), t)
 
     def portrait(p):
         x, y, w, h = p["x"], p["y"], p["w"], p["h"]
         x1, y1 = P(x, y); x2, y2 = P(x + w, y - h)
         if p.get("shadow") == "soft":
             soft_shadow(canvas, P, x, y, w, h, sh)
+        # 粗外框與硬陰影（新粗獷）：方形＝矩形、圓形＝膠囊（寬＝高就是圓）、斜切照斜切（Elements/Portrait.lua）
+        po = p.get("outline") or 0
+        if po > 0 or p.get("shadow") == "hard":
+            pshape = {"slant": "slant", "circle": "pill"}.get(p.get("shape"), "rect")
+            backing(p, x, y, w, h, pshape, po)
         if p.get("shape") == "circle":
             if p.get("ring") == "white":
                 rw = p.get("ringWidth", 2)
@@ -270,8 +352,18 @@ def frame(canvas, ox, oy, r, case="none", castbar=False):
             ImageDraw.Draw(face).ellipse([fx1, fy1, fx2, fy2], fill=255)
             paint_mask(canvas, (ImageChops.multiply(face, m), org), (150, 140, 160))
         else:
-            # 方形頭像畫成半透明（經典的 3D 模型墊在條底下，條的填充要看得到）
-            d.rectangle([x1, y1, x2, y2], fill=(70, 66, 80, 200), outline=(0, 0, 0, 255) if p.get("border") else None)
+            # 方形頭像畫成半透明（經典的 3D 模型墊在條底下，條的填充要看得到）。
+            # 圖內縮（新粗獷）：底色鋪滿、模型往內縮 ⇒ 露出一圈底色
+            ins = p.get("inset") or 0
+            if ins > 0:
+                d.rectangle([x1, y1, x2, y2], fill=rgb_of(p.get("bg"), (40, 40, 40)) + (255,))
+                d.rectangle([x1 + ins * Z, y1 + ins * Z, x2 - ins * Z, y2 - ins * Z], fill=(70, 66, 80, 255))
+            else:
+                d.rectangle([x1, y1, x2, y2], fill=(70, 66, 80, 200),
+                            outline=(0, 0, 0, 255) if (p.get("border") and po <= 0) else None)
+        if p.get("ring") == "pixel":
+            rw = p.get("ringWidth", 2)
+            pixel_frame(canvas, P, x, y, w, h, rw, rw)
         if p.get("ring") == "enso":
             R = min(p["w"], p["h"]) / 2
             half = R / 0.70
@@ -292,16 +384,23 @@ def frame(canvas, ox, oy, r, case="none", castbar=False):
         else:
             rgb = HP_COL["player"]
         x1, y1 = P(dc["x"], dc["y"]); x2, y2 = P(dc["x"] + dc["w"], dc["y"] - dc["h"])
+        if dc.get("tex") == "heart":
+            # 像素愛心：同一張 shape-heart.png（白色剪影＋四周一格透明），上色後拉到矩形
+            im = tex("shape-heart.png").resize((max(1, int(round(x2 - x1))), max(1, int(round(y2 - y1)))), Image.BILINEAR)
+            comp(canvas, tint(im, rgb), int(round(x1)), int(round(y1)))
+            return
         paint_mask(canvas, shape_mask(x1, y1, x2, y2, dc.get("shape"), dc.get("flip"), K), rgb)
 
     rect = lambda e: {"x1": e["x"], "y1": e["y"], "x2": e["x"] + e["w"], "y2": e["y"] - e["h"],
-                      "shape": e.get("shape"), "shapeFlip": e.get("shapeFlip")}
+                      "shape": e.get("shape"), "shapeFlip": e.get("shapeFlip"),
+                      "segments": e.get("segments"), "outline": e.get("outline")}
+    under = lambda e: owns(e) or e.get("shadow") in ("soft", "hard")
     mp, hp, p = r.get("mpbar"), r["hpbar"], r.get("portrait")
     layers = []                                   # (層級, 先後, 畫法)
     under_level = lambda e: max(0, min(e.get("level", 0), e.get("bgLevel", e.get("level", 0))) - 1)
     if mp and mp.get("enabled", True) is not False:
         layers.append((mp.get("level", 0), 0, lambda: bar(rect(mp), (40, 110, 230), 0.8)))
-        if shaped(mp) or mp.get("shadow") == "soft":
+        if under(mp):
             layers.append((under_level(mp), -1, lambda: bar_under(mp)))
     if p and p.get("enabled", True) is not False:
         layers.append((p.get("level", 3), 1, lambda: portrait(p)))
@@ -309,7 +408,7 @@ def frame(canvas, ox, oy, r, case="none", castbar=False):
         layers.append((dc.get("level", 2), -2, lambda dc=dc: decor(dc)))
     layers.append((hp.get("bgLevel", hp.get("level", 4)), 0, lambda: bar_bg(rect(hp))))
     layers.append((hp.get("level", 4), 2, lambda: bar_fill(rect(hp), hcol, 0.72)))
-    if shaped(hp) or hp.get("shadow") == "soft":
+    if under(hp):
         layers.append((under_level(hp), -1, lambda: bar_under(hp)))
     for _, _, fn in sorted(layers, key=lambda t: (t[0], t[1])):
         fn()
@@ -333,6 +432,18 @@ def frame(canvas, ox, oy, r, case="none", castbar=False):
         side = base + t.get("boxPadL", 0) + cw
         return (base, side) if flip else (side, base)
 
+    def brutal_box(t, x, y):
+        """新粗獷底板（Elements/Texts.lua 的 boxStyle brutal／brutalDark）：硬陰影（外輪廓往右下 3）、粗黑框（boxOutline，
+        預設 1.5）、白／黑底。回傳字的左右內距（版面單位）"""
+        o, dd = t.get("boxOutline", 1.5), 3
+        w, h = t["w"], t["h"]
+        d.rectangle([x + (dd - o) * Z, y + (dd - o) * Z, x + (w + o + dd) * Z, y + (h + o + dd) * Z], fill=(0, 0, 0, 255))
+        d.rectangle([x - o * Z, y - o * Z, x + (w + o) * Z, y + (h + o) * Z], fill=(0, 0, 0, 255))
+        v = 0 if t.get("boxStyle") == "brutalDark" else 255
+        d.rectangle([x, y, x + w * Z, y + h * Z], fill=(v, v, v, int(255 * (t.get("boxAlpha") or 1))))
+        pad = t.get("boxPad", 3)
+        return pad, pad
+
     def texts(lst, bx, by):
         for t in lst or []:
             s = text_of(t.get("pattern", ""), unit)
@@ -342,8 +453,11 @@ def frame(canvas, ox, oy, r, case="none", castbar=False):
                 if box and t.get("boxStyle") == "slant":
                     pl, pr = slant_box(t, x, y)
                     x, w, box = x + pl * Z, w - pl - pr, False
+                elif box and t.get("boxStyle") in ("brutal", "brutalDark"):
+                    pl, pr = brutal_box(t, x, y)
+                    x, w, box = x + pl * Z, w - pl - pr, False
                 draw_text(canvas, x, y, w * Z, t["h"] * Z, s, t.get("size") or 12, t.get("justifyH"),
-                          t.get("justifyV"), (217, 217, 217) if t.get("color") else (255, 255, 255), box)
+                          t.get("justifyV"), rgb_of(t.get("color")), box, outline=t.get("flags", "OUTLINE") != "")
     texts(r.get("texts"), 0, 0)
     texts(hp.get("texts"), hp["x"], hp["y"])
     # 6. 光環列（有開的）

@@ -284,11 +284,13 @@ local function Build(uf, edb)
     ns.ArmPingReceiver(uf, f, uf.unitKey == "player" and "player-resource" or "unit")
 
     local texture = Media.BarTexture(ns.db.global.barTexture)
-    -- 形狀（斜切／膠囊，Core/Shapes.lua）：矩形的 1px 邊框改成墊在底下的襯底，內容不內縮（鋪滿元件矩形，
-    -- 襯底每邊外擴 1 實體像素露出來當邊框）。內縮的話上下邊會變成 2px、斜邊／圓頭卻沒有邊
+    -- 形狀（斜切／膠囊／分格，Core/Shapes.lua）：矩形的 1px 邊框改成墊在底下的襯底（分格不畫），內容不內縮（鋪滿元件矩形，
+    -- 襯底每邊外擴 1 實體像素露出來當邊框）。內縮的話上下邊會變成 2px、斜邊／圓頭卻沒有邊。
+    -- 粗外框（outline > 0，新粗獷）同理：矩形條也改畫外擴的襯底、藏掉 backdrop 的邊（ownBorder）
     local shaped = ns.Shapes.IsShaped(edb.shape)
+    local ownBorder = ns.Shapes.OwnsBorder(edb)
     -- 內縮量必須等於邊框「實際畫出來」的厚度，見 Media.BorderInset 的說明
-    local inset = (edb.border ~= false and not shaped) and Media.BorderInset() or 0
+    local inset = (edb.border ~= false and not ownBorder) and Media.BorderInset() or 0
 
     -- 內容一律裝在內縮的 clip 框裡：治療預估/吸收盾往右延伸時被 clip 框裁掉，
     -- 永遠蓋不到外圈 1px 邊框（不然血沒滿時右邊框會被 overlay 吃掉）
@@ -577,8 +579,8 @@ local function Build(uf, edb)
     end
 
     -- 邊框層級 = 元件層級 +1；邊框 1px 在外緣、bar/overlay 都內縮 1px，
-    -- 彼此不重疊，所以不需要墊高到 overlay 之上。有形狀的條不畫矩形邊框（改畫襯底，見下面）
-    if edb.border ~= false and not shaped then
+    -- 彼此不重疊，所以不需要墊高到 overlay 之上。有形狀或粗外框的條不畫矩形邊框（改畫襯底，見下面）
+    if edb.border ~= false and not ownBorder then
         if not f.borderFrame then
             f.borderFrame = CreateFrame("Frame", nil, f, "BackdropTemplate")
             f.borderFrame:SetAllPoints(f)
@@ -596,7 +598,8 @@ local function Build(uf, edb)
     -- Shapes.Mask 照每張貼圖的 GetParent 各建一組遮罩。f.bar 用 Shapes.Regions 整個掃：填充貼圖＋漸染材質的疊層
     -- （Libs/MiliUIMedia.lua 的 MM.OmbrePaint，掛在條自己身上；第一次上色才建，見 ApplyColors 的補掛）。
     -- 刻度線照樣掛（線的兩端落在斜邊／圓頭外面就被裁掉）。襯底與陰影畫在元件框底下的子框，不在 clip 裡（會被裁掉）。
-    -- 矩形條也跑一次：剛從斜切換回矩形時把遮罩拿掉、襯底藏起來
+    -- 分格（shape "segments"）同一份清單：每張貼圖掛同一張 REPEAT 遮罩，格距整條挖空（含底色 ⇒ 透出底下的面板）。
+    -- 矩形條也跑一次：剛從斜切換回矩形時把遮罩拿掉、襯底藏起來（粗外框與硬陰影矩形條也有）
     ------------------------------------------------------------
     local targets = { f.bgInClip, f.bgSeparate, f.loss, f.overShieldGlow, f.overShieldGlowR }
     ns.Shapes.Regions(f.bar, targets)
@@ -613,11 +616,12 @@ local function Build(uf, edb)
     ns.Shapes.ApplyBar(f, edb, targets, edb.bgLevel and f.bgFrame or nil)
     -- 漸染疊層要等第一次上色才建：記一下，ApplyColors 上完色補掛一次
     f.shapeOmbrePending = shaped and Media.IsOmbre() or nil
-    -- 吸收盾獨立細條在條的上／下緣外側，不在條的矩形裡：照它自己的矩形套同一個形狀
+    -- 吸收盾獨立細條在條的上／下緣外側，不在條的矩形裡：照它自己的矩形套同一個形狀（跟條等寬 ⇒ 分格的節距也一樣）
     if f.absorbStrip then
         f.absorbStripArt = f.absorbStripArt or {}
         ns.Shapes.Mask(f.absorbStripArt, f.absorbStrip, shaped and edb.shape or "rect", edb.shapeFlip,
-                       { f.absorbStrip:GetStatusBarTexture() }, ns.P.Scale(edb.absorbBarHeight or 4))
+                       { f.absorbStrip:GetStatusBarTexture() }, ns.P.Scale(edb.absorbBarHeight or 4),
+                       ns.P.Scale(edb.w or 10), edb.segments)
     end
 
     f:Show()

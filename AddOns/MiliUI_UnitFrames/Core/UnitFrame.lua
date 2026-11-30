@@ -845,7 +845,9 @@ end
 --     **圓形頭像一律不收**（就算玩家打開外框）：圓形頭像跟條之間隔著圓相，不是同一塊
 --     （水墨四款，使用者指定光暈與滑鼠框只框條；圓相與框後面的墨跡也都是畫、不是框體）。
 --     **斜切頭像同理不收**（斜切樣式：頭像與條之間隔著速度線，外框是斜的、貼不上矩形的細線）——只收方形的。
---     框的裝飾（frame.decor，速度線）也是畫，不收。
+--     框的裝飾（frame.decor，速度線、像素愛心）也是畫，不收。
+--     新粗獷的頭像（粗外框、border ＝ false）跟條隔 9、像素的頭像整個在面板裡（面板本來就收），都不另外收。
+--   * 條的粗外框（outline，新粗獷）算條的一部分：條的矩形每邊外擴 outline 再比；條的硬陰影是畫，不收。
 --   * 文字只收**有底板（entry.box）、跟條等高、而且排在條旁邊**的（名冊的名字塊；使用者 2026-12-01 指定）。
 --     「旁邊」＝跟條（＋頭像）左右重疊不超過 2。疊在條上、只凸出一點點的小牌不收（掛牌的「%」牌：
 --     收了整個框往外撐 4，那一側的光暈跟條之間空一條，實機回報）；從條上方凸出去的名牌（掛牌、
@@ -887,9 +889,12 @@ local function BodyBounds(uf)
     for _, name in ipairs(BODY_ELEMENTS) do
         local e = uf.db.elements and uf.db.elements[name]
         if e and e.enabled ~= false then
-            -- 元件座標語意：TOPLEFT 對框架 TOPLEFT，往下為負（見 ApplyElementBase）
-            local x1, y1 = e.x or 0, e.y or 0
-            local x2, y2 = x1 + (e.w or 0), y1 - (e.h or 0)
+            -- 元件座標語意：TOPLEFT 對框架 TOPLEFT，往下為負（見 ApplyElementBase）。
+            -- 粗外框（outline，新粗獷，Core/Shapes.lua）畫在條的矩形外面、是條的一部分 ⇒ 框體每邊跟著外擴，
+            -- 細線與光暈貼在黑框外面、不壓在黑框上。硬陰影是畫，不收。沒設＝0（照舊）
+            local o = math.max(0, tonumber(e.outline) or 0)
+            local x1, y1 = (e.x or 0) - o, (e.y or 0) + o
+            local x2, y2 = (e.x or 0) + (e.w or 0) + o, (e.y or 0) - (e.h or 0) - o
             if not l or x1 < l then l = x1 end
             if not t or y1 > t then t = y1 end
             if not r or x2 > r then r = x2 end
@@ -1006,6 +1011,8 @@ end
 
 -- 框的底板（frame.panel，預設關）：整個框矩形鋪半透明黑底＋1px 自己職業色的邊，就是套組的 HUD 皮。
 -- 層級 0：在所有元件底下（元件層級從 0 起，開底板的樣式要把能量條墊到 2，見 Core/Styles.lua 的面板）
+-- frame.panelStyle（預設 "hud"＝上面那種）："pixel" ＝ 像素面板（Core/Shapes.lua 的 PixelFrame：缺角黑框＋深紫內填＋斜面，
+--   粗細 frame.panelPixel 版面單位，內填的 alpha 照 panelAlpha）。兩種切換時把另一種的東西藏起來
 function ns.ApplyPanel(uf)
     local fdb = uf.db.frame
     if not fdb.panel then
@@ -1022,8 +1029,20 @@ function ns.ApplyPanel(uf)
         uf.panel = p
     end
     p:SetFrameLevel(0)
-    p.bg:SetColorTexture(0, 0, 0, tonumber(fdb.panelAlpha) or 0.6)
-    Media.ApplyBorder(p, ns.AccentColor())
+    local alpha = tonumber(fdb.panelAlpha) or 0.6
+    if fdb.panelStyle == "pixel" and ns.Shapes then
+        p:SetBackdrop(nil)
+        p.bg:Hide()
+        p.pixelArt = p.pixelArt or {}
+        local c = ns.Shapes.PIXEL_FILL
+        ns.Shapes.PixelFrame(p.pixelArt, p, p, { p = Scale(tonumber(fdb.panelPixel) or 2), out = 0,
+                                                 fill = { r = c.r, g = c.g, b = c.b, a = alpha } })
+    else
+        if p.pixelArt and ns.Shapes then ns.Shapes.HidePixelFrame(p.pixelArt) end
+        p.bg:SetColorTexture(0, 0, 0, alpha)
+        p.bg:Show()
+        Media.ApplyBorder(p, ns.AccentColor())
+    end
     p:Show()
 end
 

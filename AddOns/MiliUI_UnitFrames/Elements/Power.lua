@@ -15,9 +15,10 @@ local function Build(uf, edb)
     ns.ArmPingReceiver(uf, f, uf.unitKey == "player" and "player-resource" or "unit")
 
     local texture = Media.BarTexture(ns.db.global.barTexture)
-    -- 形狀（斜切／膠囊）：內容鋪滿元件矩形、邊框改畫襯底（理由同 Elements/Health.lua）
+    -- 形狀（斜切／膠囊／分格）與粗外框：內容鋪滿元件矩形、邊框改畫襯底（理由同 Elements/Health.lua）
     local shaped = ns.Shapes.IsShaped(edb.shape)
-    local inset = (edb.border ~= false and not shaped) and Media.BorderInset() or 0
+    local ownBorder = ns.Shapes.OwnsBorder(edb)
+    local inset = (edb.border ~= false and not ownBorder) and Media.BorderInset() or 0
 
     -- 背景兩種擺法（同血條）：沒設 bgLevel → 貼在 f 自己的 BACKGROUND 層（保證在 bar 之下）；
     -- 有設 bgLevel → 獨立框。不能一律獨立框又同層，繪製順序不保證
@@ -61,7 +62,7 @@ local function Build(uf, edb)
 
     -- 邊框層級 = 元件層級 +1。預設版面裡 mp 條(0) 壓在頭像(2) 底下、
     -- 只露出右下 8px 的錯位邊，邊框層級一高過頭像就會從半透明血條底下透出來
-    if edb.border ~= false and not shaped then
+    if edb.border ~= false and not ownBorder then
         if not f.borderFrame then
             f.borderFrame = CreateFrame("Frame", nil, f, "BackdropTemplate")
             f.borderFrame:SetAllPoints(f)
