@@ -823,8 +823,12 @@ end
 -- 玩家／目標框則是反過來：魔力條刻意往側邊與下方各露 8（見 notes 的「視覺框體」），
 -- 那一截整個被框在高亮外面。
 --
--- **只收血條與能量條** —— 這兩條是「框顯示著就一定看得到」的部分，取它們的聯集
--- 等於視覺框體。其餘元件都不收，各有各的理由：
+-- **收血條與能量條**，再加上**正在顯示**的魔力小條與資源條（掛在框下方、玩家框才有，
+-- 見 Elements/ClassPower.lua）。前兩條是「框顯示著就一定看得到」的部分；後兩條會隨專精／型態／
+-- 主資源出現或消失，所以照它們**現在**顯不顯示來收，變了由 ns.RefreshBodyBounds 重貼
+-- （使用者定案 2026-12-01：元素薩的魔力小條露在能量條下面，光暈與滑鼠框要把它一起框進來；
+-- 不收的話它層級比光暈高，光暈底邊整條被它蓋掉）。開了底板就再把框架矩形收進來（見下）。
+-- 其餘元件都不收，各有各的理由：
 --   * 施法條**沒在唱法時是隱藏的**（見 Elements/Castbar.lua）。把它保留的位置收進來，
 --     九成時間高亮底下就多出一條空的長條，反而變鬆。首領框的施法條在能量條下方
 --     留 2px 縫（y = -25），剛好放得下往外長的 2px 選取邊框；施法條在覆蓋層、比細線高，
@@ -834,9 +838,34 @@ end
 --   * 3D 頭像是浮在框上的模型，首領框的頭像整個在框上方 50。
 --   * 文字的 FontString 矩形跟字面對不起來（首領名字 18pt 塞在 14 高的框裡），
 --     拿它當邊界一樣會從字上劃過。
---   * 光環、團標、資源條本來就**故意**突出框體。
+--   * 光環、團標、召喚物本來就**故意**突出框體。
 ------------------------------------------------------------
 local BODY_ELEMENTS = { "hpbar", "mpbar" }
+
+-- 掛在框下方的兩條：TOPLEFT 錨在框的 BOTTOMLEFT，位置算法跟 Elements/ClassPower.lua 的
+-- Build／ns.PlaceClassPower／Relayout 同一套（ns.FollowSpan）。照設定值算、不讀 frame 的幾何：
+-- 框可能錨在別的框上，幾何讀起來不一定是明文。回傳框內座標（頂 0、往下為負），不顯示就 nil
+local BELOW_ELEMENTS = { "manabar", "classpower" }
+local function BelowBarRect(uf, name)
+    local f = uf.elements and uf.elements[name]
+    local e = uf.db.elements and uf.db.elements[name]
+    if not (f and f:IsShown() and type(e) == "table" and e.enabled ~= false) then return nil end
+    local fh = tonumber(uf.db.frame.h) or 0
+    local fx, fw, fb = ns.FollowSpan(uf.db, e.follow)
+    local x = fx or tonumber(e.x) or 0
+    local top = -fh + (tonumber(e.y) or 0) + (fb or 0)
+    local w, h
+    if name == "classpower" then
+        local n = f.rowCount or 0          -- Relayout 記的列數；0 列＝這個專精／型態沒有資源
+        if n <= 0 then return nil end
+        w = fw or tonumber(e.totalw) or 200
+        h = n * (tonumber(e.h) or 6) + (n - 1) * (tonumber(e.rowSpacing) or 2)
+    else
+        w = fw or tonumber(e.w) or 200
+        h = tonumber(e.h) or 6
+    end
+    return x, top, x + w, top - h
+end
 
 local function BodyBounds(uf)
     local l, t, r, b
@@ -853,7 +882,16 @@ local function BodyBounds(uf)
         end
     end
     -- 兩條都關掉就退回框架矩形，至少還有東西可以貼
-    if not l then return 0, 0, uf.db.frame.w or 0, -(uf.db.frame.h or 0) end
+    if not l then l, t, r, b = 0, 0, uf.db.frame.w or 0, -(uf.db.frame.h or 0) end
+    for _, name in ipairs(BELOW_ELEMENTS) do
+        local x1, y1, x2, y2 = BelowBarRect(uf, name)
+        if x1 then
+            if x1 < l then l = x1 end
+            if y1 > t then t = y1 end
+            if x2 > r then r = x2 end
+            if y2 < b then b = y2 end
+        end
+    end
     -- 開了底板（frame.panel，鋪滿框架矩形、自己有一圈職業色邊）⇒ 底板就是看得到的框，
     -- 一起收進來：細線與光暈貼在底板外面，而不是夾在底板裡、條的旁邊。
     -- 這幾款樣式（底板、儀表）的施法條剛好等於框架矩形，收進來之後它整條在框體內，
@@ -872,12 +910,30 @@ ns.BodyBounds = BodyBounds
 
 -- 把 f 擺成「框體往外撐 edge」的矩形：backdrop 的邊（edgeSize ＝ edge）就整條落在框體外面，
 -- 內緣貼齊條的外緣。edge 要跟 SetBackdrop 的 edgeSize 是同一個值（Media.BorderInset 換算後的）。
+-- 記在 f.edge，視覺框體變了（ns.RefreshBodyBounds）照同一個值重貼。
 function ns.PlaceOutsideBody(f, uf, edge)
     local l, t, r, b = BodyBounds(uf)
     edge = edge or 0
+    f.edge = edge
+    uf.bodyKey = nil        -- 有人照新的框體重貼過了：下一次 RefreshBodyBounds 不准拿舊 key 早退
     f:ClearAllPoints()
     f:SetPoint("TOPLEFT", uf, "TOPLEFT", Scale(l) - edge, Scale(t) + edge)
     f:SetPoint("BOTTOMRIGHT", uf, "TOPLEFT", Scale(r) + edge, Scale(b) - edge)
+end
+
+-- 視覺框體變了（魔力小條／資源條出現或消失）：細線與驅散光暈重貼。
+-- 呼叫點：Elements/ClassPower.lua 兩條的 OnShow／OnHide 與資源條列數變化。值沒變就不動。
+-- 細線是我們自己的普通 frame，戰鬥中照貼；驅散光暈的 holder 底下有受保護的容器，
+-- 戰鬥中受保護就延到脫戰（Elements/DispelHighlight.lua 的 DH.Reposition）。
+function ns.RefreshBodyBounds(uf)
+    if not (uf and uf.db and uf.db.frame) then return end
+    local l, t, r, b = BodyBounds(uf)
+    local key = l .. "," .. t .. "," .. r .. "," .. b
+    if uf.bodyKey == key then return end
+    if uf.highlight and uf.highlight.edge then ns.PlaceOutsideBody(uf.highlight, uf, uf.highlight.edge) end
+    if uf.targetHL and uf.targetHL.edge then ns.PlaceOutsideBody(uf.targetHL, uf, uf.targetHL.edge) end
+    if ns.DispelHighlight and ns.DispelHighlight.Reposition then ns.DispelHighlight.Reposition(uf) end
+    uf.bodyKey = key        -- 最後才記：上面的重貼會把它清掉
 end
 
 -- 自己的職業色（HUD 皮的那圈邊）。player token 不受 12.1 身分限制

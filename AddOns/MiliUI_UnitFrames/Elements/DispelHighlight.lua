@@ -145,6 +145,7 @@ end
 local function PlaceOnBody(f, uf)
     local l, t, r, b = ns.BodyBounds(uf)
     local S = ns.P.Scale
+    uf.bodyKey = nil        -- 見 Core/UnitFrame.lua 的 ns.RefreshBodyBounds
     f:ClearAllPoints()
     f:SetPoint("TOPLEFT", uf, "TOPLEFT", S(l), S(t))
     f:SetPoint("BOTTOMRIGHT", uf, "TOPLEFT", S(r), S(b))
@@ -351,10 +352,32 @@ ns.AuraKit.AddRepoker(function(uf)
     end
 end)
 
+-- 視覺框體變了（魔力小條／資源條出現或消失，見 Core/UnitFrame.lua 的 ns.RefreshBodyBounds）：
+-- holder 重貼。holder 底下有受保護的容器，戰鬥中受保護就記下來、脫戰再貼
+-- （同 ns.RestackBelow 的寫法）。設定頁測試用的那圈是我們自己的 frame，隨時可以貼。
+local pendingPlace = {}
+function DH.Reposition(uf)
+    local st = uf.dispelHL
+    if st and IsOn(uf) then
+        if InCombatLockdown() and (st.debuff:IsProtected() or st.enrage:IsProtected()) then
+            pendingPlace[uf] = true
+        else
+            PlaceOnBody(st.debuff, uf)
+            PlaceOnBody(st.enrage, uf)
+        end
+    end
+    local f = uf.dispelTest
+    if f and f:IsShown() then PlaceOnBody(f, uf) end
+end
+
 ns.Events.Register("PLAYER_REGEN_ENABLED", "dispelhl_build", function()
     for uf in pairs(pendingBuild) do
         pendingBuild[uf] = nil
         DH.Update(uf)
+    end
+    for uf in pairs(pendingPlace) do
+        pendingPlace[uf] = nil
+        DH.Reposition(uf)
     end
 end)
 

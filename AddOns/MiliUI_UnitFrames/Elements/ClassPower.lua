@@ -1072,6 +1072,10 @@ local function Build(uf, edb)
         f.ename = "classpower"
         f.rows = {}
         uf.elements.classpower = f
+        -- 顯示中的資源條算進視覺框體（滑鼠框／選取框／驅散光暈框住它），出現／消失要重貼。
+        -- 延一幀：OnHide 也會在單位框被 secure 端藏起來時跟著觸發，不在那個堆疊裡做事
+        f:HookScript("OnShow", function() ns.Defer(ns.RefreshBodyBounds, uf) end)
+        f:HookScript("OnHide", function() ns.Defer(ns.RefreshBodyBounds, uf) end)
     end
     -- 整條在框體下方，露出的那截也要接 ping，見 ArmPingReceiver
     ns.ArmPingReceiver(uf, f, uf.unitKey == "player" and "player-resource" or "unit")
@@ -1150,7 +1154,10 @@ local function Relayout(f, edb, rows, newSegs)
     -- 列數變了（專精／型態換了、資源出現或消失）：底下的召喚物要重新遞補
     if f.rowCount ~= n then
         f.rowCount = n
-        if f.owner then ns.RestackBelow(f.owner) end
+        if f.owner then
+            ns.RestackBelow(f.owner)
+            ns.RefreshBodyBounds(f.owner)     -- 視覺框體跟著列數變（見 Core/UnitFrame.lua 的 BodyBounds）
+        end
     end
 end
 
@@ -1805,6 +1812,9 @@ local function Build(uf, edb)
             MakeEdge(f.bar, "TOPRIGHT", "BOTTOMRIGHT", 1, nil),
         }
         uf.elements.manabar = f
+        -- 顯示中的魔力小條算進視覺框體，出現／消失要重貼（同資源條，延一幀的理由也一樣）
+        f:HookScript("OnShow", function() ns.Defer(ns.RefreshBodyBounds, uf) end)
+        f:HookScript("OnHide", function() ns.Defer(ns.RefreshBodyBounds, uf) end)
     end
     -- 整條在框體下方，露出的那截也要接 ping，見 ArmPingReceiver
     ns.ArmPingReceiver(uf, f, uf.unitKey == "player" and "player-resource" or "unit")
