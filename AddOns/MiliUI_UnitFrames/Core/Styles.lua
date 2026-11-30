@@ -1567,7 +1567,8 @@ end
 -- 小籤：掛在 hpbar.texts（座標相對血條 TOPLEFT；fy＝相對框頂的 y）
 local function PctChip(x, fy, T, w, h, size, accent, alpha)
     return TextDef{ pattern = "[perchp]%", x = x, y = fy + T, w = w, h = h, size = size,
-                    justifyH = "CENTER", justifyV = "MIDDLE", box = true, boxAccent = accent, boxAlpha = alpha }
+                    justifyH = "CENTER", justifyV = "MIDDLE", box = true, boxAccent = accent, boxAlpha = alpha,
+                    boxPad = 0 }      -- 數字置中、不內縮（實機：內縮 3 之後「100」被截成「1…」）
 end
 
 local function MastheadBig(u, unitKey)
@@ -1644,8 +1645,9 @@ local function GaugeBig(u, unitKey)
     NoPortrait(els)
     Put(els.hpbar, { x = bx, y = -top, w = bw, h = HP, barAlpha = 1, ticks = 10,
                      texts = {
-                         TextDef{ pattern = "[perchp]", x = rx - bx, y = top - pad, w = RD, h = RD, size = 14,
-                                  justifyH = "CENTER", justifyV = "MIDDLE", box = true, boxAccent = true, boxAlpha = 0.5 },
+                         TextDef{ pattern = "[perchp]", x = rx - bx, y = top - pad, w = RD, h = RD, size = 13,
+                                  justifyH = "CENTER", justifyV = "MIDDLE", box = true, boxAccent = true, boxAlpha = 0.5,
+                                  boxPad = 0 },
                      } })
     Put(els.mpbar, { x = bx, y = -(top + HP - 1), w = bw, h = MP, texts = {}, level = 2 })
     -- 名字靠讀數窗那一端、寬 100；另一端的小字（玩家目前血量／目標等級與分類）寬 50
@@ -1671,8 +1673,9 @@ local function GaugeParty(u)
     NoPortrait(els)
     Put(els.hpbar, { x = bx, y = -top, w = bw, h = HP, barAlpha = 1, ticks = 4,
                      texts = {
-                         TextDef{ pattern = "[perchp]", x = pad - bx, y = top - pad, w = RD, h = RD, size = 12,
-                                  justifyH = "CENTER", justifyV = "MIDDLE", box = true, boxAccent = true, boxAlpha = 0.5 },
+                         TextDef{ pattern = "[perchp]", x = pad - bx, y = top - pad, w = RD, h = RD, size = 11,
+                                  justifyH = "CENTER", justifyV = "MIDDLE", box = true, boxAccent = true, boxAlpha = 0.5,
+                                  boxPad = 0 },
                      } })
     Put(els.mpbar, { x = bx, y = -(top + HP - 1), w = bw, h = MP, texts = {}, level = 2 })
     -- 職責 12 見方在條欄左上；名字接在後面
