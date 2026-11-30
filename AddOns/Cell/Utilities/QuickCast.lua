@@ -1208,6 +1208,16 @@ end
 local function QuickCast_UpdateInRange(self, ir)
     if not self.unit then return end
 
+    --! fix from MiliUI: 12.1 -- UnitInRange / the event payload can be a SECRET boolean
+    --! (restricted content). Testing it throws, and from CheckUnit at login that aborted the
+    --! whole Cell login pass (Blizzard's raid frames were never hidden). Let the engine pick
+    --! the alpha without us reading it; no animated fade, that needs a readable answer.
+    if not F.IsValueNonSecret(ir) then
+        A.FrameFadeStop(self)
+        if self.SetAlphaFromBoolean then self:SetAlphaFromBoolean(ir, 1, 0.25) end
+        return
+    end
+
     if ir then
         A.FrameFadeIn(self, 0.25, self:GetAlpha(), 1)
     else
@@ -1226,7 +1236,14 @@ end
 local function QuickCast_UpdateName(self)
     if not self.unit then return end
 
-    local name = F.GetNickname(UnitName(self.unit), F.UnitFullName(self.unit))
+    --! fix from MiliUI: 12.1 -- a secret name can only be handed to the font string as is
+    local rawName = UnitName(self.unit)
+    if not F.IsValueNonSecret(rawName) then
+        self.nameText:SetText(rawName)
+        return
+    end
+
+    local name = F.GetNickname(rawName, F.UnitFullName(self.unit))
 
     if CellDB["general"]["translit"] then
         name = LibTranslit:Transliterate(name)
