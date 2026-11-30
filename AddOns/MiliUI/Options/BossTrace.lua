@@ -717,39 +717,72 @@ local function Report(r)
     if r.aborted then print("  |cffff5555中斷：" .. tostring(r.aborted) .. "|r") end
 end
 
+-- 效能監控分頁的勾選框與 /miliui trace 共用這幾支
+function T.IsEnabled()
+    return DB().on
+end
+
+function T.SetEnabled(on)
+    local db = DB()
+    db.on = on and true or false
+    if dead then return end
+    if db.on then
+        if DeepAvailable() then builder:Show() end
+    else
+        if run then T.Stop("off") end
+        builder:Hide()
+    end
+end
+
+function T.DeepSupported()
+    return type(GetFunctionCPUUsage) == "function"
+end
+
+-- CVar 的值，不是「現在有沒有生效」：改了要 /reload 才算數
+function T.DeepWanted()
+    return C_CVar.GetCVar("scriptProfile") == "1"
+end
+
+-- 這次登入載入時 CVar 就是開的＝函式級資料真的在收
+function T.DeepActive()
+    return DeepAvailable()
+end
+
+function T.SetDeep(on)
+    if on and not T.DeepSupported() then return false end
+    C_CVar.SetCVar("scriptProfile", on and "1" or "0")
+    if C_CVar.GetCVar("enableSourceLocationLookup") ~= nil then
+        C_CVar.SetCVar("enableSourceLocationLookup", on and "1" or "0")
+    end
+    if on then
+        DB().on = true
+    else
+        builder:Hide()
+    end
+    return true
+end
+
 function T.Command(arg)
     arg = strtrim(arg or "")
     local db = DB()
     if dead then
         ns.Print("首領戰記錄器這次登入已經停用：" .. tostring(db.lastError))
     elseif arg == "on" then
-        db.on = true
-        if DeepAvailable() then builder:Show() end
+        T.SetEnabled(true)
         ns.Print("首領戰記錄器：開。之後每場首領戰自動錄，打完 /reload 寫進存檔。"
             .. (DeepAvailable() and "（深度模式生效中）" or "（標準模式；要函式級資料用 /miliui trace deep on）"))
     elseif arg == "off" then
-        db.on = false
-        if run then T.Stop("off") end
-        builder:Hide()
+        T.SetEnabled(false)
         ns.Print("首領戰記錄器：關")
     elseif arg == "deep on" then
-        if type(GetFunctionCPUUsage) ~= "function" then
+        if not T.SetDeep(true) then
             ns.Print("這個客戶端沒有 GetFunctionCPUUsage，深度模式用不了")
             return
-        end
-        db.on = true
-        C_CVar.SetCVar("scriptProfile", "1")
-        if C_CVar.GetCVar("enableSourceLocationLookup") ~= nil then
-            C_CVar.SetCVar("enableSourceLocationLookup", "1")
         end
         ns.Print("深度模式：已設定 scriptProfile=1，|cffffff00要 /reload 才生效|r。"
             .. "它會讓所有插件變慢一些，錄完記得 /miliui trace deep off 再 /reload。")
     elseif arg == "deep off" then
-        C_CVar.SetCVar("scriptProfile", "0")
-        if C_CVar.GetCVar("enableSourceLocationLookup") ~= nil then
-            C_CVar.SetCVar("enableSourceLocationLookup", "0")
-        end
-        builder:Hide()
+        T.SetDeep(false)
         ns.Print("深度模式：已設定 scriptProfile=0，/reload 之後恢復正常速度。標準記錄不受影響。")
     elseif arg == "start" then
         if run then ns.Print("已經在錄了") return end

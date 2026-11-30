@@ -130,6 +130,8 @@ SV 在 `MiliUI_DB.perf.leak`（`on` / `sessions[]`，最多 4 次登入、每次
 - **深度**（`trace deep on` ＋ /reload，設 `scriptProfile=1`）：`GetFunctionCPUUsage`（12.0.7 加回來的）
   查每個框的 script 處理函式與插件全域表裡的函式，0.25 秒一格（`fb`，索引對 `fn`）、整場前 200 名（`fnTop`）、
   `GetEventCPUUsage` 每種事件整場耗時（`evCpu`）。區域函式、C_Timer callback、hooksecurefunc 掛勾看不到。
+- 入口：CPU 頁控制列「首領戰記錄」「函式級」兩顆勾選框（卡頓記錄器左邊），跟指令共用 `ns.BossTrace.SetEnabled`／`SetDeep`；
+  「函式級」顯示的是 CVar 的值（勾了等 /reload），實際生效與否看工具提示的狀態行。
 - 時間都是開戰後秒數，`startDate` 對戰鬥記錄的 ENCOUNTER_START 就能對到招式。
 - 自保：任何報錯整台停到重載；每幀量自己，超過 1.2ms 平均就砍深度掃描。
 - ⚠ 寫完只用假 API 離線跑過，**遊戲內未實測**：`GetFunctionCPUUsage` 的單位、`GetSourceLocation`
