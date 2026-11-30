@@ -33,7 +33,7 @@ Panel.LOOK = {
     PAD = 10,                 -- 左右內距；上多 2、下少 2
     PAD_TOP_EXTRA = 2,
     PAD_BOTTOM_EXTRA = -2,
-    MIN_W = 220, MAX_W = 440, -- 寬度夾在這之間
+    MIN_W = 220, MAX_W = 480, -- 寬度夾在這之間
     PROSE_W = 300,            -- 換行段落的內容寬
     COLUMN_GAP = 12,          -- 左右欄之間
     ROW_GAP = 2,              -- 行距

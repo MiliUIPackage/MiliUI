@@ -56,7 +56,7 @@ do
     eq("SetWidth 同值", panel.w, 220)
 
     P.RenderView(panel, tip, { header = { { text = string.rep("x", 200), style = "title" } } }, state)
-    eq("上限 440", panel.width, 440)
+    eq("上限 480", panel.width, 480)
 end
 
 do
