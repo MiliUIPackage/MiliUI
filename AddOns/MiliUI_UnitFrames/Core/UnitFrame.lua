@@ -835,7 +835,10 @@ end
 --     縫不夠的話唱法時會把白框底線吃掉一截（v21 從 -22 挪到 -24、v31 再挪到 -25）。
 --     （順帶一提，專注／目標的目標的施法條本來就在**框外上方**、寵物與專注的目標那條
 --     甚至比框還寬 —— 收進來會鬆掉一大塊。）
---   * 3D 頭像是浮在框上的模型，首領框的頭像整個在框上方 50。
+--   * 頭像**只收有外框、而且跟條相接的**（掛牌、橫幅、頭像方塊：整塊疊在條的正上方，跟條是同一塊；
+--     使用者 2026-12-01 指定掛牌與橫幅要框進來）。頭像卡／徽章／對戰的頭像在條旁邊隔 2，是另一塊；
+--     沒外框的是浮在框上的模型（經典首領框的頭像整個在框上方 50），都不收。
+--     掛牌／橫幅的施法條剛好蓋住頭像＋條，收進來之後它在框體內，唱法時細線不會被吃掉。
 --   * 文字的 FontString 矩形跟字面對不起來（首領名字 18pt 塞在 14 高的框裡），
 --     拿它當邊界一樣會從字上劃過。
 --   * 光環、團標、召喚物本來就**故意**突出框體。
@@ -883,6 +886,18 @@ local function BodyBounds(uf)
     end
     -- 兩條都關掉就退回框架矩形，至少還有東西可以貼
     if not l then l, t, r, b = 0, 0, uf.db.frame.w or 0, -(uf.db.frame.h or 0) end
+    -- 有外框、貼著條的頭像（矩形相交或共用邊；理由見上面）
+    local p = uf.db.elements and uf.db.elements.portrait
+    if type(p) == "table" and p.enabled ~= false and p.border == true then
+        local x1, y1 = p.x or 0, p.y or 0
+        local x2, y2 = x1 + (p.w or 0), y1 - (p.h or 0)
+        if x1 <= r and l <= x2 and y2 <= t and b <= y1 then
+            if x1 < l then l = x1 end
+            if y1 > t then t = y1 end
+            if x2 > r then r = x2 end
+            if y2 < b then b = y2 end
+        end
+    end
     for _, name in ipairs(BELOW_ELEMENTS) do
         local x1, y1, x2, y2 = BelowBarRect(uf, name)
         if x1 then
