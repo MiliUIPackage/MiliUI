@@ -823,11 +823,14 @@ end
 -- 玩家／目標框則是反過來：魔力條刻意往側邊與下方各露 8（見 notes 的「視覺框體」），
 -- 那一截整個被框在高亮外面。
 --
--- **收血條與能量條**，再加上**正在顯示**的魔力小條與資源條（掛在框下方、玩家框才有，
+-- **收血條與能量條**，再加上**正在顯示、而且跟框體相連**的魔力小條與資源條（掛在框下方、玩家框才有，
 -- 見 Elements/ClassPower.lua）。前兩條是「框顯示著就一定看得到」的部分；後兩條會隨專精／型態／
 -- 主資源出現或消失，所以照它們**現在**顯不顯示來收，變了由 ns.RefreshBodyBounds 重貼
--- （使用者定案 2026-12-01：元素薩的魔力小條露在能量條下面，光暈與滑鼠框要把它一起框進來；
--- 不收的話它層級比光暈高，光暈底邊整條被它蓋掉）。開了底板就再把框架矩形收進來（見下）。
+-- （使用者定案 2026-12-01：元素薩的魔力小條貼在能量條下面，光暈與滑鼠框要把它一起框進來；
+-- 不收的話它層級比光暈高，光暈底邊整條被它蓋掉）。
+-- 「相連」＝跟目前的框體縫 ≤ BELOW_JOIN_GAP，一條一條接（能量條 → 魔力小條 → 資源條）：
+-- 增強薩沒有魔力小條，氣旋武器的資源條離能量條 6 ⇒ 是另一塊、不收（光暈 6 剛好落在那段縫裡）；
+-- 元素薩的魔力小條壓著能量條底 2 ⇒ 收，它下面隔 2 的資源條也接得上。開了底板就再把框架矩形收進來（見下）。
 -- 其餘元件都不收，各有各的理由：
 --   * 施法條**沒在唱法時是隱藏的**（見 Elements/Castbar.lua）。把它保留的位置收進來，
 --     九成時間高亮底下就多出一條空的長條，反而變鬆。首領框的施法條在能量條下方
@@ -854,7 +857,8 @@ local BODY_ELEMENTS = { "hpbar", "mpbar" }
 -- 掛在框下方的兩條：TOPLEFT 錨在框的 BOTTOMLEFT，位置算法跟 Elements/ClassPower.lua 的
 -- Build／ns.PlaceClassPower／Relayout 同一套（ns.FollowSpan）。照設定值算、不讀 frame 的幾何：
 -- 框可能錨在別的框上，幾何讀起來不一定是明文。回傳框內座標（頂 0、往下為負），不顯示就 nil
-local BELOW_ELEMENTS = { "manabar", "classpower" }
+local BELOW_ELEMENTS = { "manabar", "classpower" }      -- 順序＝由上往下接
+local BELOW_JOIN_GAP = 2
 local function BelowBarRect(uf, name)
     local f = uf.elements and uf.elements[name]
     local e = uf.db.elements and uf.db.elements[name]
@@ -929,25 +933,31 @@ local function BodyBounds(uf)
             end
         end
     end
-    for _, name in ipairs(BELOW_ELEMENTS) do
-        local x1, y1, x2, y2 = BelowBarRect(uf, name)
-        if x1 then
-            if x1 < l then l = x1 end
-            if y1 > t then t = y1 end
-            if x2 > r then r = x2 end
-            if y2 < b then b = y2 end
-        end
-    end
     -- 開了底板（frame.panel，鋪滿框架矩形、自己有一圈職業色邊）⇒ 底板就是看得到的框，
     -- 一起收進來：細線與光暈貼在底板外面，而不是夾在底板裡、條的旁邊。
     -- 這幾款樣式（底板、儀表）的施法條剛好等於框架矩形，收進來之後它整條在框體內，
-    -- 唱法時不會把細線吃掉（v31 一起看過的，2026-12-01）
+    -- 唱法時不會把細線吃掉（v31 一起看過的，2026-12-01）。
+    -- ⚠ 要排在下面「相連」判斷之前：魔力小條掛在底板下方 2，跟條本身隔了底板的內距
     if uf.db.frame.panel then
         local fw, fh = uf.db.frame.w or 0, uf.db.frame.h or 0
         if 0 < l then l = 0 end
         if 0 > t then t = 0 end
         if fw > r then r = fw end
         if -fh < b then b = -fh end
+    end
+    for _, name in ipairs(BELOW_ELEMENTS) do
+        local x1, y1, x2, y2 = BelowBarRect(uf, name)
+        if x1 then
+            -- 跟目前的框體之間的縫（重疊時是 0）：水平、垂直各算一次取大的
+            local dx = math.max(l - x2, x1 - r, 0)
+            local dy = math.max(y2 - t, b - y1, 0)
+            if math.max(dx, dy) <= BELOW_JOIN_GAP then
+                if x1 < l then l = x1 end
+                if y1 > t then t = y1 end
+                if x2 > r then r = x2 end
+                if y2 < b then b = y2 end
+            end
+        end
     end
     return l, t, r, b
 end

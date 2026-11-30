@@ -80,6 +80,8 @@ SlashCmdList.MILIUIPACK = function(msg)
         ns.OpenOptions("perf")
     elseif msg == "lag" or msg:match("^lag%s") then
         ns.LagWatch.Command(msg:match("^lag%s*(.*)$"))
+    elseif msg == "trace" or msg:match("^trace%s") then
+        ns.BossTrace.Command(msg:match("^trace%s*(.*)$"))
     elseif msg == "heap" or msg == "mem" then
         ns.HeapTrack.Report()
     elseif msg == "taint" or msg:match("^taint%s") then

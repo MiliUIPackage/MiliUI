@@ -37,6 +37,7 @@ Options\Tab_Enhance.lua
 Options\HeapTrack.lua
 Options\Tab_Perf.lua
 Options\LagWatch.lua
+Options\BossTrace.lua
 Options\LeakTrack.lua
 Options\HeapCensus.lua
 Options\Tab_Import.lua
