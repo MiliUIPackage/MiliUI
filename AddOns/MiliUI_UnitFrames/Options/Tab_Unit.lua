@@ -504,14 +504,14 @@ local function FrameSpecs(unitKey)
         tinsert(list, { type = "text", label = L["Draws a border around the health and power bars while this unit is your target. Color and thickness are set globally under General."] })
     end
 
-    -- 驅散類型高亮（Elements/DispelHighlight.lua）。跟滑鼠高亮是同一圈邊框、壓在它上面，
+    -- 驅散類型高亮（Elements/DispelHighlight.lua）。跟滑鼠高亮一樣是框外的提示（v31 起是會呼吸的光暈），
     -- 所以緊接在它後面
     -- 「某某的目標」沒有這一節：那些框上這個功能整個不提供（理由見 Elements/DispelHighlight.lua 的 IsOn）
     if not ns.INDIRECT_UNIT_KEYS[unitKey] then
         tinsert(list, { type = "header", label = L["Debuff type highlight"] })
         tinsert(list, { type = "toggle", root = "frame", key = "dispelHighlight",
                         label = L["Color by type"] })
-        tinsert(list, { type = "text", label = L["While the unit has a Magic, Curse, Disease, Poison or Bleed debuff, the border turns that type's color, on top of the mouseover highlight. Hostile units show Enrage instead. Colors and thickness are set globally under General."] })
+        tinsert(list, { type = "text", label = L["While the unit has a Magic, Curse, Disease, Poison or Bleed debuff, a pulsing glow in that type's color appears around the outside of the frame. Hostile units show Enrage instead. Colors, glow size and pulsing are set globally under General."] })
         tinsert(list, { type = "custom", label = "", build = DispelTestRow(unitKey) })
     end
 
