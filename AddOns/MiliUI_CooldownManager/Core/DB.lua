@@ -511,11 +511,12 @@ end
 
 -- 專注目標施法條（Modules/FocusCastbar.lua，面板 focuscast；2026-10-15 從專注目標助手搬來的做法）：
 -- 專注目標在唱什麼、依「我能不能斷」三態上色、暴雪標為重要的法術外框發光＋名字前加「!」。
--- **預設關**（2026-10-16 使用者改口；10-15 那版預設開，v12 值閘翻回來）、錨在玩家施法條上方（施法條關掉或改錨時由排開接到它的上一層）。
+-- **預設開**（2026-11-30 使用者指定，不遷移：既有存檔裡被合併預設值寫進去的 enabled = false 照舊，只有新設定檔拿到開；
+-- 10-15 預設開 → 10-16 改預設關＋v12 值閘翻關 → 11-30 再改回開）、錨在玩家施法條上方（施法條關掉或改錨時由排開接到它的上一層）。
 -- 舊存檔沒有這張表 ＝ 合併預設值補上
 FocusCastDefaults = function()
     return {
-        enabled       = false,
+        enabled       = true,
         pos           = { point = "CENTER", x = 0, y = -236 },
         anchor        = { to = "castbar", point = "BOTTOM", relPoint = "TOP", x = 0, y = 1 },
         width         = 0,                 -- 0 ＝ 跟錨定的圖示條第一列同寬（錨在施法條上時＝核心技能第一列）
@@ -1087,7 +1088,7 @@ local MIGRATIONS = {
         if type(fc) ~= "table" then return end
         if fc.texture == "MiliUI TukTex" or fc.texture == "MiliUI Glass" then fc.texture = "MiliUI Satin" end
     end,
-    -- v12（2026-10-16）：專注目標施法條改成預設關。10-15 那版預設開、合併預設值已經把 enabled = true 寫進每個人的存檔，
+    -- v12（2026-10-16）：專注目標施法條改成預設關（2026-11-30 預設又改回開，這條留著只管 v12 以前的舊存檔／匯入字串）。10-15 那版預設開、合併預設值已經把 enabled = true 寫進每個人的存檔，
     -- 只改預設值改不到既有玩家 ⇒ 值閘翻成關（那版只活了一天，刻意打開的人重新勾一次）
     [12] = function(profile)
         local fc = profile.focuscast
