@@ -271,12 +271,19 @@ local placePopup, placeArgs
 -- unitKey 有給＝表單那一列被藏起來時叫的（換單位／換分頁／關設定視窗／表單重建）。
 -- 套用樣式之後表單會在下一幀重建、舊的那一列被藏起來，那不是玩家要走：套用後的一小段時間內不收
 -- （使用者指定：按「套用樣式」不要關視窗——可能接著想再套到全部單位、或換一款試）
+-- ⚠ 豁免只給「設定視窗還開著」的情況（表單重建）。設定視窗本身被關掉（套用後馬上按 Esc）時那一列
+-- 一樣會被藏起來、而且落在豁免時間內 ⇒ 以前會略過、樣式庫孤零零留在畫面上（實機回報兩次，
+-- 只有 0.5 秒內按 Esc 才重現）。設定視窗不在了就一律收。
 local KEEP_OPEN = 0.5
 local function CloseGallery(unitKey)
     if not (gallery and gallery:IsShown()) then return end
     if unitKey then
         if gallery.unit ~= unitKey then return end
-        if gallery.keepUntil and GetTime() < gallery.keepUntil then return end
+        -- IsVisible 不是 IsShown：Options.panel 是骨架視窗裡的面板，Esc 藏的是外層視窗，
+        -- 面板自己的顯示旗標還是 true
+        local panel = ns.Options and ns.Options.panel
+        local panelOpen = panel and panel:IsVisible()
+        if panelOpen and gallery.keepUntil and GetTime() < gallery.keepUntil then return end
     end
     gallery:Hide()
 end
