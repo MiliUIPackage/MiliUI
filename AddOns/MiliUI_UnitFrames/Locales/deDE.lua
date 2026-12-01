@@ -804,3 +804,14 @@ L["The cast bar stays off the health and power bars (above the frame for most un
 L["While casting, the cast bar covers the health and power bars."] = "Beim Zaubern verdeckt die Zauberleiste Lebens- und Energieleiste."
 L["No cast bar on this frame (same as turning off Show on the cast bar page)."] = "Keine Zauberleiste an diesem Rahmen (wie „Anzeigen“ auf der Seite der Zauberleiste auszuschalten)."
 L["Greyed out: none of the units being styled can use it. Units that can't use the chosen one keep this style's own layout."] = "Ausgegraut: Keine der betroffenen Einheiten kann es nutzen. Einheiten, die die Wahl nicht nutzen können, behalten das Layout dieses Stils."
+
+-- 種族鏡頭表（Options/RaceCam.lua）
+L["Race camera table"] = "Kameratabelle nach Volk"
+L["%s (human form)"] = "%s (Menschengestalt)"
+L["Body type 1"] = "Körpertyp 1"
+L["Body type 2"] = "Körpertyp 2"
+L["Camera distance"] = "Kameraabstand"
+L["Revert"] = "Zurücksetzen"
+L["Generate camera table"] = "Kameratabelle erzeugen"
+L["Each race and body type gets its own 3D camera for the hexagon portrait. Pick a race on the left and drag the sliders until the sample model sits right in the hexagon; values are saved straight away and portraits on screen follow. When you are done, press Generate camera table and copy the text."] = "Jedes Volk und jeder Körpertyp hat eine eigene 3D-Kamera für das Sechseck-Porträt. Wähle links ein Volk und ziehe die Regler, bis das Beispielmodell richtig im Sechseck sitzt; die Werte werden sofort gespeichert und die Porträts auf dem Bildschirm folgen. Danach auf „Kameratabelle erzeugen“ klicken und den Text kopieren."
+L["Portraits with the race camera (the hexagon style) use a camera per race and body type that overrides the three values above. Tune it in the race camera table."] = "Porträts mit Volkskamera (der Sechseck-Stil) nutzen pro Volk und Körpertyp eine eigene Kamera, die die drei Werte oben ersetzt. Einstellen in der Kameratabelle nach Volk."

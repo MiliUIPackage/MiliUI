@@ -183,7 +183,11 @@ end
 --   2. 程式內建 RACE_CAM[種族][性別]
 --   3. 頭像設定的 zoom／modelOffsetX／modelOffsetY；dist 沒地方設 ＝ 1（暴雪預設）
 -- 只對玩家角色（UnitIsPlayer 是 true）：種族 ＝ UnitRace 的第二個回傳（英文 token，例 "Tauren"、"Scourge"）、
--- 性別 ＝ UnitSex（2 男、3 女）。示範模型、首領的冒險指南模型（SetDisplayInfo）不是單位 ⇒ 不查。
+-- 性別 ＝ UnitSex（2 ＝ 體型 1、3 ＝ 體型 2）。示範模型、首領的冒險指南模型（SetDisplayInfo）不是單位 ⇒ 不查。
+-- 形態另開 key（CAM_FORMS）：龍希爾的人形（DracthyrVisage）、狼人的人形（WorgenHuman）跟本體是兩顆完全不同的模型，
+--   UnitRace 分不出來 ⇒ 模型載完之後看模型檔編號（GetModelFileID）；是秘密值、nil、還沒載好 ⇒ 用種族本身的 key。
+--   載好的那一刻再套一次鏡頭（ApplyCamera 掛的 OnModelLoaded）。德魯伊形態、暗影形態那類變身不另外處理
+-- 遊戲內編輯介面：Options/RaceCam.lua（/muf cam 不帶參數開），範例模型、1:1 的六角預覽、滑桿、產生鏡頭表
 -- ⚠ 12.1 秘密值：UnitIsPlayer／UnitRace／UnitSex 任何一個是秘密值或 nil ⇒ 不查表、整組退回第 3 層。
 --   拿秘密字串當 key 查表會直接報錯（.claude/notes/wow-secret-key-table-lookup.md），秘密布林也不能拿來判斷
 --   ⇒ 先問 ns.IsSecret、是明文才比較
@@ -194,10 +198,17 @@ end
 local RACE_CAM = {
 }
 local CAM_KEYS = { "zoom", "x", "y", "dist" }
-local CAM_SEX = { [2] = "男", [3] = "女" }
+local CAM_SEX = { [2] = "體型 1", [3] = "體型 2" }
+-- 形態：[種族 token] = { [模型檔編號] = 形態的 key }（wago.tools 的 CreatureDisplayInfo／CreatureModelData，2026-12-01）。
+-- 龍希爾人形的兩個體型 105328／105213 ⇒ 4395382／4220448；狼人人形 ＝ 人類的模型 1011653／1000764
+local CAM_FORMS = {
+    Dracthyr = { [4395382] = "DracthyrVisage", [4220448] = "DracthyrVisage" },
+    Worgen   = { [1011653] = "WorgenHuman",    [1000764] = "WorgenHuman" },
+}
 
--- 玩家角色的種族 token 與性別；不是玩家、或任何一個讀到秘密值／nil ⇒ nil（呼叫端退回頭像設定）
-local function CamIdentity(unit)
+-- 玩家角色的種族 token（形態另開的 key，見 CAM_FORMS）與性別；不是玩家、或任何一個讀到秘密值／nil ⇒ nil（呼叫端退回頭像設定）。
+-- model：這個單位的 PlayerModel（判形態用；沒給或還沒載好 ⇒ 不判形態）
+local function CamIdentity(unit, model)
     -- 單位 token 本身也可能是秘密字串（12.1：事件 arg1 之類），丟給 Unit API 會被擋 ⇒ 先問
     if ns.IsSecret(unit) or type(unit) ~= "string" then return nil end
     local isPlayer = UnitIsPlayer(unit)
@@ -206,6 +217,11 @@ local function CamIdentity(unit)
     if ns.IsSecret(race) or type(race) ~= "string" then return nil end
     local sex = UnitSex(unit)
     if ns.IsSecret(sex) or type(sex) ~= "number" then return nil end
+    local forms = CAM_FORMS[race]
+    if forms and model and model.GetModelFileID then
+        local ok, fid = pcall(model.GetModelFileID, model)
+        if ok and not ns.IsSecret(fid) and type(fid) == "number" and forms[fid] then race = forms[fid] end
+    end
     return race, sex
 end
 
@@ -764,14 +780,34 @@ end
 
 -- 套鏡頭：縮放、旋轉、平移；raceCam 開著再照種族×性別表（見 RACE_CAM 那一節）。camUnit ＝ 模型是 SetUnit 這個單位來的
 -- （示範模型、冒險指南模型給 nil ⇒ 不查表）。距離只在 raceCam 開著時才寫（沒開的頭像照舊一次都不碰）；
--- 寫過又關掉 ⇒ 寫回 1（換樣式時不殘留）
-local function ApplyCamera(f, edb, camUnit)
+-- 寫過又關掉 ⇒ 寫回 1（換樣式時不殘留）。
+-- sample ＝ 種族鏡頭表的範例（Options/RaceCam.lua 的預覽：uf.camSample ＝ { display, key, sex }）⇒ 直接用它的 key／體型查表。
+-- raceCam 開著的模型記下這次的參數（f.camState），並掛一次 OnModelLoaded：形態（CAM_FORMS）要等模型載完才分得出來，
+-- 載好那一刻照同一組參數再套一次；/muf cam 與編輯介面改值時也拿它重套（CamRepaint）
+local function ApplyCamera(f, edb, camUnit, sample)
     local zoom, x, y = f.zoom or 1, f.modelX or 0, f.modelY or 0
     local dist
     if edb and edb.raceCam then
-        local race, sex = CamIdentity(camUnit)
+        local race, sex
+        if sample then
+            race, sex = sample.key, sample.sex
+        else
+            race, sex = CamIdentity(camUnit, f.model)
+        end
         local c = ResolveCam(edb, race, sex)
         zoom, x, y, dist = c.zoom, c.x, c.y, c.dist
+        local st = f.camState or {}
+        st.edb, st.unit, st.sample = edb, camUnit, sample
+        f.camState = st
+        if not f.camHooked and f.model.HasScript and f.model:HasScript("OnModelLoaded") then
+            f.camHooked = true
+            f.model:HookScript("OnModelLoaded", function()
+                local s = f.camState
+                if s and s.edb and s.edb.raceCam then ApplyCamera(f, s.edb, s.unit, s.sample) end
+            end)
+        end
+    else
+        f.camState = nil
     end
     pcall(f.model.SetPortraitZoom, f.model, zoom)
     pcall(f.model.SetRotation, f.model, f.rotation or 0)
@@ -809,7 +845,10 @@ local function Update(uf, edb, bucket)
 
         local ok
         -- 預覽：敵對示範單位（目標／專注／首領）用示範模型（預設薩拉塔斯 131474）
-        local demoID = uf.isPreview and not uf.cache.pc and (ns.db.global.previewBossDisplayID or 131474)
+        -- 種族鏡頭表的範例（Options/RaceCam.lua）：那個種族、那個體型的範例模型（同示範模型走 SetDisplayInfo）
+        local sample = uf.camSample
+        local demoID = (sample and sample.display)
+            or (uf.isPreview and not uf.cache.pc and (ns.db.global.previewBossDisplayID or 131474))
         -- 真實遭遇戰：EJ 給的首領 displayID（受限身分下唯一拿得到 3D 的路）
         local ejID = not uf.isPreview and EncounterDisplayFor(uf)
         -- 鏡頭照種族查表只對 SetUnit 來的模型（示範／冒險指南模型不是單位，見 ApplyCamera）
@@ -844,7 +883,7 @@ local function Update(uf, edb, bucket)
             -- ⚠ 這裡**絕對不要**再呼叫 SetUnit「順便刷新一下」。試過了：即使不做
             -- ClearModel，光是 SetUnit 到同一個單位也會讓模型重新串流、空一兩幀
             -- ⇒ 一樣閃。想避免閃就只有一條路：不要碰模型。
-            ApplyCamera(f, edb, camUnit)
+            ApplyCamera(f, edb, camUnit, sample)
             return
         end
 
@@ -899,7 +938,7 @@ local function Update(uf, edb, bucket)
             --   2. 有反效果的風險。首領框走 SetDisplayInfo，那條路回不回得出 fileID
             --      沒驗證過；若回 nil，加了閘就永遠 latch 不上 → 每次刷新都重載。
             f.modelKey = key
-            ApplyCamera(f, edb, camUnit)
+            ApplyCamera(f, edb, camUnit, sample)
         else
             f.modelKey = nil        -- 沒載成功，下次要再試
             f.modelBlanks = (f.modelBlanks or 0) + 1
@@ -944,76 +983,167 @@ ns.RegisterElement{
 }
 
 ------------------------------------------------------------
--- /muf cam：逐種族×性別校正鏡頭（寫帳號層存檔 MiliUI_UnitFrames_DB.raceCam，見 RACE_CAM 那一節）
---   /muf cam                 印對象的種族／性別與每一欄生效的值（來源：存檔／內建／設定）
---   /muf cam zoom 0.8        寫進存檔（欄：zoom 縮放、x 左右、y 上下、dist 鏡頭距離倍數），立刻重畫
---   /muf cam reset           清掉這個種族性別的存檔
---   /muf cam dump            整張存檔表印成可以直接貼進 RACE_CAM 的 Lua
--- 對象：目標是玩家角色就用目標，否則自己。讀到秘密值（受限內容裡的目標）同「不是玩家」⇒ 改用自己
--- 重畫走現有的那條：清 modelKey 再叫 update（同 HealBlankModels），不另寫載入路徑
+-- 鏡頭表的存取（給 /muf cam 與 Options/RaceCam.lua 的編輯介面）
+--
+-- 重畫分兩種：
+--   CamRepaint  只重套鏡頭（ApplyCamera，照 f.camState 記的那組參數）：拖滑桿時每一格都叫，模型不重載 ⇒ 不閃
+--   CamRefresh  清 modelKey 再叫 update（同 HealBlankModels，不另寫載入路徑）：文字指令、還原用
+-- 兩支都涵蓋真實框與設定頁的預覽孿生（Options/Preview.lua），只動開了 raceCam、走 3D 的頭像
 ------------------------------------------------------------
 local CAM_SET = { zoom = true, x = true, y = true, dist = true }
 
-local function CamRefresh()
+local function EachCamPortrait(fn)
     local n = 0
-    for _, uf in pairs(ns.frames) do
+    local function visit(uf)
         local f = uf.elements and uf.elements.portrait
         local edb = uf.db and uf.db.elements and uf.db.elements.portrait
         if f and f.model and edb and edb.enabled ~= false and edb.raceCam and UsesModel(edb) then
-            f.modelKey = nil
-            ns.Elements.portrait.update(uf, edb, "unitchanged")
+            fn(uf, f, edb)
             n = n + 1
         end
     end
+    for _, uf in pairs(ns.frames) do visit(uf) end
+    if ns.Preview and ns.Preview.EachTwin then ns.Preview.EachTwin(visit) end
     return n
+end
+
+local function CamRefresh()
+    return EachCamPortrait(function(uf, f, edb)
+        f.modelKey = nil
+        ns.Elements.portrait.update(uf, edb, "unitchanged")
+    end)
+end
+
+local function CamRepaint()
+    return EachCamPortrait(function(_, f, edb)
+        -- 模型還沒載上（modelKey 是 nil）的不碰：下次載入時本來就會照新值套
+        local st = f.camState
+        if f.modelKey and st then ApplyCamera(f, edb, st.unit, st.sample) end
+    end)
 end
 
 local function CamNum(v)
     return (("%.3f"):format(v):gsub("0+$", ""):gsub("%.$", ""))
 end
 
+-- 整張存檔表 ⇒ 可以直接蓋掉上面 RACE_CAM 那一段的 Lua（一行一個種族，key 照字母排）。存檔是空的 ⇒ nil
+local function CamDumpLines()
+    local t = type(MiliUI_UnitFrames_DB) == "table" and MiliUI_UnitFrames_DB.raceCam
+    if type(t) ~= "table" then return nil end
+    local races = {}
+    for race in pairs(t) do
+        if type(race) == "string" then races[#races + 1] = race end
+    end
+    table.sort(races)
+    local lines = {}
+    for _, race in ipairs(races) do
+        local parts = {}
+        for _, sex in ipairs({ 2, 3, 1 }) do
+            local e = type(t[race]) == "table" and t[race][sex]
+            if type(e) == "table" then
+                local kv = {}
+                for _, k in ipairs(CAM_KEYS) do
+                    if tonumber(e[k]) then kv[#kv + 1] = k .. " = " .. CamNum(tonumber(e[k])) end
+                end
+                if #kv > 0 then parts[#parts + 1] = ("[%d] = { %s }"):format(sex, table.concat(kv, ", ")) end
+            end
+        end
+        local key = race:match("^[%a_][%w_]*$") and race or ("[%q]"):format(race)
+        if #parts > 0 then lines[#lines + 1] = ("    %s = { %s },"):format(key, table.concat(parts, ", ")) end
+    end
+    return #lines > 0 and lines or nil
+end
+
+-- 清掉一個種族×體型的存檔（種族那層空了一起拿掉）
+local function CamClear(race, sex)
+    local all = type(MiliUI_UnitFrames_DB) == "table" and MiliUI_UnitFrames_DB.raceCam
+    local r = type(all) == "table" and all[race]
+    if type(r) ~= "table" then return end
+    r[sex] = nil
+    if next(r) == nil then all[race] = nil end
+end
+
+-- 編輯介面用（Options/RaceCam.lua）。key ＝ 種族 token 或形態的 key，sex ＝ 2／3
+ns.RaceCamData = {
+    KEYS = CAM_KEYS,
+    -- 生效的值與來源（"存檔"／"內建"／"設定"），edb ＝ 第 3 層用的頭像設定
+    Resolve = function(edb, key, sex) return ResolveCam(edb or {}, key, sex) end,
+    -- 這一欄寫進存檔（只寫這一欄，其餘照內建／設定）
+    Set = function(key, sex, field, v)
+        if not CAM_SET[field] or type(v) ~= "number" then return end
+        local e = SavedRaceCam(key, sex, true)
+        if e then e[field] = v end
+    end,
+    Clear = CamClear,
+    -- 有沒有存檔：sex 給了只看那個體型
+    HasSaved = function(key, sex)
+        local all = type(MiliUI_UnitFrames_DB) == "table" and MiliUI_UnitFrames_DB.raceCam
+        local r = type(all) == "table" and all[key]
+        if type(r) ~= "table" then return false end
+        if sex then return type(r[sex]) == "table" and next(r[sex]) ~= nil end
+        for _, e in pairs(r) do
+            if type(e) == "table" and next(e) ~= nil then return true end
+        end
+        return false
+    end,
+    -- 「產生鏡頭表」：整段 RACE_CAM（含頭尾），存檔是空的就是一張空表
+    DumpText = function()
+        local lines = CamDumpLines() or {}
+        table.insert(lines, 1, "local RACE_CAM = {")
+        lines[#lines + 1] = "}"
+        return table.concat(lines, "\n")
+    end,
+    Repaint = CamRepaint,
+    Refresh = CamRefresh,
+}
+
+------------------------------------------------------------
+-- /muf cam：逐種族×體型校正鏡頭（寫帳號層存檔 MiliUI_UnitFrames_DB.raceCam，見 RACE_CAM 那一節）
+--   /muf cam                 開編輯介面（Options/RaceCam.lua）
+--   /muf cam info            印對象的種族／體型與每一欄生效的值（來源：存檔／內建／設定）
+--   /muf cam zoom 0.8        寫進存檔（欄：zoom 縮放、x 左右、y 上下、dist 鏡頭距離倍數），立刻重畫
+--   /muf cam reset           清掉這個種族體型的存檔
+--   /muf cam dump            整張存檔表印成可以直接貼進 RACE_CAM 的 Lua
+-- 對象：目標是玩家角色就用目標，否則自己。讀到秘密值（受限內容裡的目標）同「不是玩家」⇒ 改用自己
+------------------------------------------------------------
 function ns.PortraitCam(args)
     local p = print
     local head = ns.PREFIX_COLOR .. "[米利頭像]|r "
     local cmd, val = (args or ""):match("^(%S*)%s*(.-)$")
+    if cmd == "" then
+        if ns.RaceCamUI and ns.RaceCamUI.Open then
+            ns.RaceCamUI.Open()
+            return
+        end
+        cmd = "info"
+    end
     if cmd == "dump" then
-        local t = type(MiliUI_UnitFrames_DB) == "table" and MiliUI_UnitFrames_DB.raceCam
-        if type(t) ~= "table" or next(t) == nil then
-            p(head .. "鏡頭存檔是空的（還沒用 /muf cam zoom／x／y／dist 校正過）")
+        local lines = CamDumpLines()
+        if not lines then
+            p(head .. "鏡頭存檔是空的（還沒用 /muf cam 校正過）")
             return
         end
         p(head .. "鏡頭存檔（貼進 Elements/Portrait.lua 的 RACE_CAM）：")
-        local races = {}
-        for race in pairs(t) do races[#races + 1] = tostring(race) end
-        table.sort(races)
-        for _, race in ipairs(races) do
-            local parts = {}
-            for _, sex in ipairs({ 2, 3, 1 }) do
-                local e = type(t[race]) == "table" and t[race][sex]
-                if type(e) == "table" then
-                    local kv = {}
-                    for _, k in ipairs(CAM_KEYS) do
-                        if tonumber(e[k]) then kv[#kv + 1] = k .. " = " .. CamNum(tonumber(e[k])) end
-                    end
-                    if #kv > 0 then parts[#parts + 1] = ("[%d] = { %s }"):format(sex, table.concat(kv, ", ")) end
-                end
-            end
-            local key = race:match("^[%a_][%w_]*$") and race or ("[%q]"):format(race)
-            if #parts > 0 then p(("    %s = { %s },"):format(key, table.concat(parts, ", "))) end
-        end
+        for _, line in ipairs(lines) do p(line) end
         return
     end
 
-    if cmd ~= "" and cmd ~= "reset" and not CAM_SET[cmd] then
-        p(head .. "用法：/muf cam［zoom｜x｜y｜dist <數字>］［reset］［dump］")
+    if cmd ~= "info" and cmd ~= "reset" and not CAM_SET[cmd] then
+        p(head .. "用法：/muf cam［info］［zoom｜x｜y｜dist <數字>］［reset］［dump］；不帶參數開編輯介面")
         return
     end
 
-    -- 對象：目標是玩家角色就用目標，否則自己（CamIdentity 對秘密值／不是玩家回 nil）
-    local unit, race, sex = "target", CamIdentity("target")
-    if not race then unit, race, sex = "player", CamIdentity("player") end
+    -- 對象：目標是玩家角色就用目標，否則自己（CamIdentity 對秘密值／不是玩家回 nil）。
+    -- 形態（龍希爾人形、狼人人形）看那個框上的模型（框沒開 3D 就判不出形態，照種族本身）
+    local function ModelOf(u)
+        local uf = ns.frames[u]
+        local f = uf and uf.elements and uf.elements.portrait
+        return f and f.model
+    end
+    local unit, race, sex = "target", CamIdentity("target", ModelOf("target"))
+    if not race then unit, race, sex = "player", CamIdentity("player", ModelOf("player")) end
     if not race then
-        p(head .. "讀不到種族／性別（秘密值或不是玩家角色），鏡頭照頭像設定")
+        p(head .. "讀不到種族／體型（秘密值或不是玩家角色），鏡頭照頭像設定")
         return
     end
     local who = unit == "target" and "目標" or "自己"
@@ -1022,12 +1152,7 @@ function ns.PortraitCam(args)
     local label = ("%s：%s（%s）%s"):format(who, raceName, race, CAM_SEX[sex] or ("性別 " .. sex))
 
     if cmd == "reset" then
-        local r = type(MiliUI_UnitFrames_DB) == "table" and type(MiliUI_UnitFrames_DB.raceCam) == "table"
-            and MiliUI_UnitFrames_DB.raceCam[race]
-        if type(r) == "table" then
-            r[sex] = nil
-            if next(r) == nil then MiliUI_UnitFrames_DB.raceCam[race] = nil end
-        end
+        CamClear(race, sex)
         local n = CamRefresh()
         p(head .. ("鏡頭存檔已清掉 —— %s；重畫 %d 個頭像"):format(label, n))
         return
@@ -1047,7 +1172,7 @@ function ns.PortraitCam(args)
         return
     end
 
-    -- 印目前生效的值：拿第一個開了 raceCam 的頭像的設定當第 3 層（樣式都給同一組；沒有就用 1／0／0）
+    -- info：印目前生效的值。拿第一個開了 raceCam 的頭像的設定當第 3 層（樣式都給同一組；沒有就用 1／0／0）
     local edb
     for _, uf in pairs(ns.frames) do
         local e = uf.db and uf.db.elements and uf.db.elements.portrait
@@ -1062,5 +1187,5 @@ function ns.PortraitCam(args)
     for _, k in ipairs(CAM_KEYS) do
         p(("  %-4s %s（%s）"):format(k, CamNum(c[k]), src[k]))
     end
-    p("  改：/muf cam zoom 0.8、/muf cam x 0.02、/muf cam y -0.1、/muf cam dist 1.1；清掉：/muf cam reset；匯出：/muf cam dump")
+    p("  改：/muf cam zoom 0.8、/muf cam x 0.02、/muf cam y -0.1、/muf cam dist 1.1；清掉：/muf cam reset；匯出：/muf cam dump；介面：/muf cam")
 end

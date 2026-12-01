@@ -804,3 +804,14 @@ L["The cast bar stays off the health and power bars (above the frame for most un
 L["While casting, the cast bar covers the health and power bars."] = "Pendant une incantation, la barre couvre les barres de vie et de ressource."
 L["No cast bar on this frame (same as turning off Show on the cast bar page)."] = "Pas de barre d’incantation sur ce cadre (comme décocher « Afficher » sur la page de la barre d’incantation)."
 L["Greyed out: none of the units being styled can use it. Units that can't use the chosen one keep this style's own layout."] = "Grisé : aucune des unités concernées ne peut l’utiliser. Les unités qui ne peuvent pas utiliser le choix gardent la disposition de ce style."
+
+-- 種族鏡頭表（Options/RaceCam.lua）
+L["Race camera table"] = "Caméra par race"
+L["%s (human form)"] = "%s (forme humaine)"
+L["Body type 1"] = "Silhouette 1"
+L["Body type 2"] = "Silhouette 2"
+L["Camera distance"] = "Distance de la caméra"
+L["Revert"] = "Rétablir"
+L["Generate camera table"] = "Générer la table"
+L["Each race and body type gets its own 3D camera for the hexagon portrait. Pick a race on the left and drag the sliders until the sample model sits right in the hexagon; values are saved straight away and portraits on screen follow. When you are done, press Generate camera table and copy the text."] = "Chaque race et chaque silhouette a sa propre caméra 3D pour le portrait hexagonal. Choisissez une race à gauche et déplacez les curseurs jusqu’à ce que le modèle d’exemple soit bien placé dans l’hexagone ; les valeurs sont enregistrées tout de suite et les portraits à l’écran suivent. Une fois terminé, cliquez sur « Générer la table » et copiez le texte."
+L["Portraits with the race camera (the hexagon style) use a camera per race and body type that overrides the three values above. Tune it in the race camera table."] = "Les portraits avec caméra par race (le style hexagonal) utilisent une caméra par race et par silhouette qui remplace les trois valeurs ci-dessus. Réglez-la dans la caméra par race."

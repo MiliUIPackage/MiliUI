@@ -89,6 +89,12 @@ metadata:
 - **第五版之後的實機修正（12/02）**：(1) 實機三輪「∧」都畫在頭上——模型跟頭像框同層。改成 頭像框 L（底色、「∧」）＜ 模型 L＋1 ＜ 前框 L＋2（見 [[wow-3d-model-ignores-strata]]）。
   (2) 使用者看 OwD 截圖「下半部真的有形狀」：其實是前面蓋一塊**不透明的 V 形底板**（跟六角下緣平行的帶），模型還是長方形。加 `portrait-hexplate.png`（shapes.py hexplate、
   `Shapes.HEX_PLATE_TOP` 0.793 ＞ 模型下緣 0.813 的那條算式、跟環同畫布），前框那一層 sublevel 6，只在頭頂凸出時顯示。未實機。
+- **種族鏡頭表編輯介面（12/02，未實機）**：`Options/RaceCam.lua`，`/muf cam` 開窗（`/muf cam info` 印資訊、zoom/x/y/dist/reset/dump 照留）、設定頁頭像那一節一顆按鈕。
+  28 列：25 個玩家種族＋龍希爾龍形（Dracthyr）＋龍希爾人形（DracthyrVisage）＋狼人人形（WorgenHuman）；每列體型 1／2 各一顆 **1:1 迷你單位框**（真實 BuildElements→Refresh，
+  `uf.camSample = { display, key, sex }` 走 SetDisplayInfo，縮放 ＝ 玩家框有效縮放）＋四條滑桿＋還原＋「產生鏡頭表」（整段 `local RACE_CAM = {…}`）。
+  種族資料（displayID／模型檔編號）從 wago.tools 的 ChrRaces／ChrRaceXChrModel／ChrModel／CreatureDisplayInfo／CreatureModelData 查的；哈拉尼爾的 token 是 `Harronir`。
+  形態：Dracthyr／Worgen 讀 `GetModelFileID`（4395382／4220448 ⇒ 人形、1011653／1000764 ⇒ 狼人人形），模型載完 `OnModelLoaded`（HookScript）再套一次。拖滑桿只重套鏡頭不重載模型。
+  **等使用者校正完貼 dump 給我，寫回內建 RACE_CAM。**
 - 驗收時另外改：master 的 `Styles.OPTIONS = {…}` 寫在後面會蓋掉先填的格子 ⇒ 選項要寫進那張表；底板款隊伍的目標（90 寬）名字讓完百分比不到 40 就不放百分比。
 - 未實機：基線對齊（`Ow.DESC` 0.2，照 em 縮放的話改 0.262）、遮罩拉伸後的格縫、楔形接縫、等級籤可讀性、能量條影子子框與驅散光暈同層（level 2）。施法條仍是矩形（另一邊剛做完施法條形狀，可以跟上）。
 

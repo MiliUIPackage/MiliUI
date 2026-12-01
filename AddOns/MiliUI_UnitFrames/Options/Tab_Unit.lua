@@ -1033,6 +1033,10 @@ local function PortraitSpecs()
         { type = "slider", sub = "portrait", key = "modelOffsetX", label = L["Model horizontal"], min = -100, max = 100, step = 5, scale = 100 },
         { type = "slider", sub = "portrait", key = "modelOffsetY", label = L["Model vertical"], min = -100, max = 100, step = 5, scale = 100 },
         { type = "text", label = L["Rotated models often sit off to one side; use these two to push it back to the middle (positive = right / up)."] },
+        -- 種族鏡頭表（Options/RaceCam.lua，同 /muf cam）：頭像開了 raceCam（鬥陣特攻 2）時，上面三條會被逐種族的值蓋過
+        { type = "button", label = "", text = L["Race camera table"], width = 140,
+          onClick = function() if ns.RaceCamUI then ns.RaceCamUI.Open() end end },
+        { type = "text", label = L["Portraits with the race camera (the hexagon style) use a camera per race and body type that overrides the three values above. Tune it in the race camera table."] },
         { type = "slider", sub = "portrait", key = "level", label = L["Layer"], min = 0, max = 15, step = 1 },
         { type = "text", label = L["A layer above the health bar (4) makes the portrait float over it for a cut-out look."] },
     }

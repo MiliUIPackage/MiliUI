@@ -78,6 +78,7 @@ Options\Preview.lua
 Options\Panel.lua
 Options\Tab_General.lua
 Options\StylePicker.lua
+Options\RaceCam.lua
 Options\Tab_Unit.lua
 Options\HealthThresholds.lua
 Options\AuraBlacklist.lua

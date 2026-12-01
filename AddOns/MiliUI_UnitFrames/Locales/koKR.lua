@@ -804,3 +804,14 @@ L["The cast bar stays off the health and power bars (above the frame for most un
 L["While casting, the cast bar covers the health and power bars."] = "시전 중에는 시전 바가 생명력·자원 바를 덮습니다."
 L["No cast bar on this frame (same as turning off Show on the cast bar page)."] = "이 프레임에 시전 바를 표시하지 않습니다(시전 바 페이지에서 '표시'를 끄는 것과 같음)."
 L["Greyed out: none of the units being styled can use it. Units that can't use the chosen one keep this style's own layout."] = "회색: 적용 대상 유닛 모두 사용할 수 없습니다. 선택한 항목을 쓸 수 없는 유닛은 이 스타일 원래의 배치를 유지합니다."
+
+-- 種族鏡頭表（Options/RaceCam.lua）
+L["Race camera table"] = "종족별 카메라 표"
+L["%s (human form)"] = "%s (인간 형태)"
+L["Body type 1"] = "체형 1"
+L["Body type 2"] = "체형 2"
+L["Camera distance"] = "카메라 거리"
+L["Revert"] = "되돌리기"
+L["Generate camera table"] = "카메라 표 생성"
+L["Each race and body type gets its own 3D camera for the hexagon portrait. Pick a race on the left and drag the sliders until the sample model sits right in the hexagon; values are saved straight away and portraits on screen follow. When you are done, press Generate camera table and copy the text."] = "육각 초상화는 종족과 체형마다 3D 카메라를 따로 씁니다. 왼쪽에서 종족을 고르고 슬라이더를 움직여 예시 모델을 육각형 안에 맞추세요. 값은 바로 저장되고 화면의 초상화도 따라 바뀝니다. 다 맞췄으면 '카메라 표 생성'을 눌러 글을 복사하세요."
+L["Portraits with the race camera (the hexagon style) use a camera per race and body type that overrides the three values above. Tune it in the race camera table."] = "종족 카메라를 쓰는 초상화(육각 초상화 스타일)는 종족과 체형별 카메라가 위의 세 값을 대신합니다. 종족별 카메라 표에서 조정하세요."

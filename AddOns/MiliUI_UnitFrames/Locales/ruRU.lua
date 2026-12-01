@@ -804,3 +804,14 @@ L["The cast bar stays off the health and power bars (above the frame for most un
 L["While casting, the cast bar covers the health and power bars."] = "Во время чтения полоса заклинаний закрывает полосы здоровья и ресурса."
 L["No cast bar on this frame (same as turning off Show on the cast bar page)."] = "Без полосы заклинаний на этой рамке (как выключить «Показывать» на странице полосы заклинаний)."
 L["Greyed out: none of the units being styled can use it. Units that can't use the chosen one keep this style's own layout."] = "Серым: ни одна из затронутых единиц не может это использовать. Единицы, которым выбор недоступен, сохраняют исходную раскладку стиля."
+
+-- 種族鏡頭表（Options/RaceCam.lua）
+L["Race camera table"] = "Камера по расам"
+L["%s (human form)"] = "%s (человеческий облик)"
+L["Body type 1"] = "Телосложение 1"
+L["Body type 2"] = "Телосложение 2"
+L["Camera distance"] = "Дистанция камеры"
+L["Revert"] = "Сбросить"
+L["Generate camera table"] = "Создать таблицу"
+L["Each race and body type gets its own 3D camera for the hexagon portrait. Pick a race on the left and drag the sliders until the sample model sits right in the hexagon; values are saved straight away and portraits on screen follow. When you are done, press Generate camera table and copy the text."] = "У каждой расы и каждого телосложения своя 3D-камера для шестиугольного портрета. Выберите расу слева и двигайте ползунки, пока модель-образец не встанет в шестиугольник; значения сохраняются сразу, портреты на экране меняются следом. Закончив, нажмите «Создать таблицу» и скопируйте текст."
+L["Portraits with the race camera (the hexagon style) use a camera per race and body type that overrides the three values above. Tune it in the race camera table."] = "Портреты с камерой по расам (шестиугольный стиль) используют свою камеру для каждой расы и телосложения вместо трёх значений выше. Настраивается в окне «Камера по расам»."

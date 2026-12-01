@@ -802,3 +802,14 @@ L["The cast bar stays off the health and power bars (above the frame for most un
 L["While casting, the cast bar covers the health and power bars."] = "施法时施法条盖住血条与能量条。"
 L["No cast bar on this frame (same as turning off Show on the cast bar page)."] = "这个框不显示施法条（同施法条设置页的“显示”关掉）。"
 L["Greyed out: none of the units being styled can use it. Units that can't use the chosen one keep this style's own layout."] = "灰掉的＝这次套用的单位都不能用；只有部分单位不能用的，那些单位照这款原本的排法。"
+
+-- 種族鏡頭表（Options/RaceCam.lua）
+L["Race camera table"] = "种族镜头表"
+L["%s (human form)"] = "%s（人形）"
+L["Body type 1"] = "体型 1"
+L["Body type 2"] = "体型 2"
+L["Camera distance"] = "镜头距离"
+L["Revert"] = "还原"
+L["Generate camera table"] = "生成镜头表"
+L["Each race and body type gets its own 3D camera for the hexagon portrait. Pick a race on the left and drag the sliders until the sample model sits right in the hexagon; values are saved straight away and portraits on screen follow. When you are done, press Generate camera table and copy the text."] = "每个种族、每个体型的六角头像各有一组 3D 镜头。左边点一个种族，拖动滑块把示例模型摆进六角里；数值当场保存，画面上的头像也跟着变。调完按“生成镜头表”，把文字复制出来。"
+L["Portraits with the race camera (the hexagon style) use a camera per race and body type that overrides the three values above. Tune it in the race camera table."] = "开启了种族镜头的头像（六角头像样式）会按种族与体型各用一组镜头，覆盖上面三个数值；在种族镜头表里调整。"

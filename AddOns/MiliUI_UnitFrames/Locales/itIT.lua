@@ -804,3 +804,14 @@ L["The cast bar stays off the health and power bars (above the frame for most un
 L["While casting, the cast bar covers the health and power bars."] = "Durante il lancio, la barra copre le barre di salute e potere."
 L["No cast bar on this frame (same as turning off Show on the cast bar page)."] = "Nessuna barra di lancio su questo riquadro (come disattivare «Mostra» nella pagina della barra di lancio)."
 L["Greyed out: none of the units being styled can use it. Units that can't use the chosen one keep this style's own layout."] = "In grigio: nessuna delle unità interessate può usarla. Le unità che non possono usare la scelta mantengono la disposizione di questo stile."
+
+-- 種族鏡頭表（Options/RaceCam.lua）
+L["Race camera table"] = "Telecamera per razza"
+L["%s (human form)"] = "%s (forma umana)"
+L["Body type 1"] = "Corporatura 1"
+L["Body type 2"] = "Corporatura 2"
+L["Camera distance"] = "Distanza della telecamera"
+L["Revert"] = "Ripristina"
+L["Generate camera table"] = "Genera tabella"
+L["Each race and body type gets its own 3D camera for the hexagon portrait. Pick a race on the left and drag the sliders until the sample model sits right in the hexagon; values are saved straight away and portraits on screen follow. When you are done, press Generate camera table and copy the text."] = "Ogni razza e corporatura ha una propria telecamera 3D per il ritratto esagonale. Scegli una razza a sinistra e trascina i cursori finché il modello di esempio sta bene nell’esagono; i valori vengono salvati subito e i ritratti sullo schermo si aggiornano. Alla fine premi «Genera tabella» e copia il testo."
+L["Portraits with the race camera (the hexagon style) use a camera per race and body type that overrides the three values above. Tune it in the race camera table."] = "I ritratti con telecamera per razza (lo stile esagonale) usano una telecamera per razza e corporatura che sostituisce i tre valori qui sopra. Regolala nella telecamera per razza."
