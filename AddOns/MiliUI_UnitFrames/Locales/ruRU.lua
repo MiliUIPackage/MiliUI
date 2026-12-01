@@ -795,3 +795,12 @@ L["A translucent dark slanted panel behind the bars; easier to read on bright sc
 L["Slanted segments"] = "Косые сегменты"
 L["Seal"] = "Печать"
 L["Rice paper"] = "Рисовая бумага"
+
+-- Shared cast bar option (Core/Styles.lua CASTBAR_OPTION, Options/StylePicker.lua apply popup)
+L["Separate"] = "Отдельно"
+L["Overlap"] = "Поверх"
+L["Not shown"] = "Скрыта"
+L["The cast bar stays off the health and power bars (above the frame for most units, below it for boss frames), shaped like this style's bars. Debuffs and small icons in its way move aside."] = "Полоса заклинаний не перекрывает полосы здоровья и ресурса (обычно над рамкой, у боссов — под ней) и повторяет форму полос этого стиля. Мешающие дебаффы и значки сдвигаются."
+L["While casting, the cast bar covers the health and power bars."] = "Во время чтения полоса заклинаний закрывает полосы здоровья и ресурса."
+L["No cast bar on this frame (same as turning off Show on the cast bar page)."] = "Без полосы заклинаний на этой рамке (как выключить «Показывать» на странице полосы заклинаний)."
+L["Greyed out: none of the units being styled can use it. Units that can't use the chosen one keep this style's own layout."] = "Серым: ни одна из затронутых единиц не может это использовать. Единицы, которым выбор недоступен, сохраняют исходную раскладку стиля."

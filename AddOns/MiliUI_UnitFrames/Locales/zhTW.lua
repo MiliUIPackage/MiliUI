@@ -793,3 +793,12 @@ L["A translucent dark slanted panel behind the bars; easier to read on bright sc
 L["Slanted segments"] = "斜格"
 L["Seal"] = "印章"
 L["Rice paper"] = "宣紙"
+
+-- 每款共用的施法條選項（Core/Styles.lua 的 CASTBAR_OPTION、Options/StylePicker.lua 的套用彈窗）
+L["Separate"] = "不重疊"
+L["Overlap"] = "重疊"
+L["Not shown"] = "不顯示"
+L["The cast bar stays off the health and power bars (above the frame for most units, below it for boss frames), shaped like this style's bars. Debuffs and small icons in its way move aside."] = "施法條不蓋住血條與能量條（多半在框的上方，首領在框的下方），形狀跟著這款的條；擋到的減益與小圖示會讓開。"
+L["While casting, the cast bar covers the health and power bars."] = "施法時施法條蓋住血條與能量條。"
+L["No cast bar on this frame (same as turning off Show on the cast bar page)."] = "這個框不顯示施法條（同施法條設定頁的「顯示」關掉）。"
+L["Greyed out: none of the units being styled can use it. Units that can't use the chosen one keep this style's own layout."] = "反灰的＝這次套用的單位都不能用；只有部分單位不能用的，那些單位照這款原本的排法。"

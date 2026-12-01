@@ -795,3 +795,12 @@ L["A translucent dark slanted panel behind the bars; easier to read on bright sc
 L["Slanted segments"] = "사선 칸"
 L["Seal"] = "인장"
 L["Rice paper"] = "화선지"
+
+-- Shared cast bar option (Core/Styles.lua CASTBAR_OPTION, Options/StylePicker.lua apply popup)
+L["Separate"] = "겹치지 않음"
+L["Overlap"] = "겹침"
+L["Not shown"] = "표시 안 함"
+L["The cast bar stays off the health and power bars (above the frame for most units, below it for boss frames), shaped like this style's bars. Debuffs and small icons in its way move aside."] = "시전 바가 생명력·자원 바를 가리지 않습니다(대부분 프레임 위, 우두머리는 아래). 모양은 이 스타일의 바를 따르며, 걸리는 약화 효과와 작은 아이콘은 비켜 갑니다."
+L["While casting, the cast bar covers the health and power bars."] = "시전 중에는 시전 바가 생명력·자원 바를 덮습니다."
+L["No cast bar on this frame (same as turning off Show on the cast bar page)."] = "이 프레임에 시전 바를 표시하지 않습니다(시전 바 페이지에서 '표시'를 끄는 것과 같음)."
+L["Greyed out: none of the units being styled can use it. Units that can't use the chosen one keep this style's own layout."] = "회색: 적용 대상 유닛 모두 사용할 수 없습니다. 선택한 항목을 쓸 수 없는 유닛은 이 스타일 원래의 배치를 유지합니다."

@@ -72,13 +72,21 @@ local function StyleLabel(id)
     return id and LABELS[id] or nil
 end
 
--- 會改長相的選項（沒有 apply 的）選了哪一個，接成一串顯示名（表單那一列的灰字）；這款沒有這種選項 ⇒ nil
-local function ChoiceSummary(id, raw)
+-- 會改長相的選項（沒有 apply 的）選了哪一個，接成一串顯示名（表單那一列的灰字）；沒有要列的 ⇒ nil
+-- 施法條（Styles.CASTBAR_OPTION）只在跟這個單位原本的樣子不一樣時才列（不顯示一律列）：不然每款後面都掛著「重疊」；
+-- 這個單位不能用那個選擇（照原本的排法）或沒有施法條 ⇒ 不列
+local function ChoiceSummary(id, raw, unitKey)
     local ch, parts = Styles.ResolveChoices(id, raw), {}
-    for _, opt in ipairs(Styles.OPTIONS[id] or {}) do
-        if not opt.apply then
+    for _, opt in ipairs(Styles.OptionList(id)) do
+        local v = ch[opt.key]
+        local show = not opt.apply and v ~= nil
+        if show and opt == Styles.CASTBAR_OPTION then
+            local mode = Styles.CastbarChoice(id, unitKey, v)
+            show = mode == "hidden" or (mode ~= nil and mode ~= Styles.CastbarNaturalFor(id, unitKey))
+        end
+        if show then
             for _, c in ipairs(opt.choices or {}) do
-                if c.value == ch[opt.key] then parts[#parts + 1] = c.label end
+                if c.value == v then parts[#parts + 1] = c.label end
             end
         end
     end
@@ -634,7 +642,7 @@ end
 ------------------------------------------------------------
 -- 套用選項的彈窗（2026-12-01 使用者要求；取代對戰原本「搬過去／留在原位」那個兩鈕彈窗）
 --
--- 樣式有要玩家挑的東西（Core/Styles.lua 的 Styles.OPTIONS：對戰搬不搬位置、一個入口底下的幾種變體、以後的施法條樣式…）
+-- 樣式有要玩家挑的東西（Core/Styles.lua 的 Styles.OptionList：對戰搬不搬位置、一個入口底下的幾種變體、每款共用的施法條…）
 -- 時，樣式庫的「套用樣式」先跳這個，挑完按彈窗裡的「套用樣式」才真的套；沒有選項的樣式照舊直接套。
 --   版面由上往下：標題＝樣式名（區段標題）→ 每個選項一節：白字小標、一排選項按鈕（選中的 primary、其餘 normal——
 --   開關型的「開」＝ primary，.claude/notes/project-miliui-button-variants.md；放不下換排）、底下灰字（選項的說明，
@@ -642,6 +650,8 @@ end
 --   會改長相的選項（沒有 apply 的）一按，預覽孿生就換成那個選擇（試穿跟著走）；搬位置這種套用當下才做的動作看不到。
 --   挑過的（會改長相的那幾個）記在 lastChoices：取消也留著（預覽上已經是那個樣子了，下次開彈窗、點卡片試穿都從它開始）；
 --   搬位置這種動作不記，每次都從預設（不搬）開始。
+--   有 allow 的選項（每款共用的施法條，Styles.CASTBAR_OPTION）：這次套用範圍裡沒有一個單位能用的選擇反灰、點不了
+--   （例：膠囊的「重疊」、只套首領時的「重疊」）；預選走選項自己的 preselect，不預選反灰的。
 -- 每款樣式的那幾節各建一次（frame 刪不掉，建了就留著），開的時候只亮這次要問的（Styles.OptionsFor 照套用範圍過濾）。
 -- 掛在樣式庫底下、FULLSCREEN_DIALOG（樣式庫是 FULLSCREEN），同共用層的確認彈窗。
 ------------------------------------------------------------
@@ -701,14 +711,23 @@ local function BuildOptionsPopup(g)
         return s
     end
 
-    -- 選中的按鈕換 primary、灰字換成這個選擇的說明
+    -- 選中的按鈕換 primary、灰字換成這個選擇的說明。
+    -- 有 allow 的選項（施法條）：這次套用範圍裡用得到這題的單位全部都不能用的選擇 ⇒ 按鈕反灰、點不了（共用層按鈕的
+    -- SetEnabled：字變灰、不吃點擊）；只有部分單位不能用的照樣能選（那些單位照原本的排法），灰字多一行說明
     function p.Paint()
         for _, s in ipairs(p.shown) do
             local v = p.choices[s.opt.key]
             local lines = { s.opt.desc }
+            local partial = false
             for i, c in ipairs(s.opt.choices or {}) do
+                local any, all = Styles.ChoiceAllowed(p.id, s.opt, c.value, p.keys)
+                s.buttons[i]:SetEnabled(any)
+                if not all then partial = true end
                 W.SetButtonVariant(s.buttons[i], c.value == v and "primary" or "normal")
                 if c.value == v and c.desc then lines[#lines + 1] = c.desc end
+            end
+            if partial then
+                lines[#lines + 1] = L["Greyed out: none of the units being styled can use it. Units that can't use the chosen one keep this style's own layout."]
             end
             s.desc:SetText(table.concat(lines, "\n"))
         end
@@ -743,7 +762,7 @@ local function BuildOptionsPopup(g)
         p.choices[opt.key] = value
         -- 只記會改長相的選擇；搬位置這種動作每次都從預設（不搬）開始，免得下次一按就又搬一次
         local keep = {}
-        for _, o in ipairs(Styles.OPTIONS[p.id] or {}) do
+        for _, o in ipairs(Styles.OptionList(p.id)) do
             if not o.apply then keep[o.key] = p.choices[o.key] end
         end
         lastChoices[p.id] = keep
@@ -759,6 +778,14 @@ local function BuildOptionsPopup(g)
     function p.Open(id, keys)
         p.id, p.keys = id, keys
         p.choices = Styles.ResolveChoices(id, InitialChoices(g.unit, id))
+        -- 有 allow 的選項（施法條）：存過的值（這次登入挑過的／存檔裡套用中的）這次範圍能用才沿用；
+        -- 沒有或不能用 ⇒ 選項自己的預選（Styles.CastbarPreselect：開彈窗的單位施法條關著 ⇒ 不顯示，否則 ⇒ 這款原本的樣子），不預選反灰的
+        for _, opt in ipairs(Styles.OptionsFor(id, keys)) do
+            local v = p.choices[opt.key]
+            if opt.allow and (v == nil or not Styles.ChoiceAllowed(id, opt, v, keys)) then
+                p.choices[opt.key] = opt.preselect and opt.preselect(id, g.unit, keys) or nil
+            end
+        end
         for _, set in pairs(p.sets) do
             for _, s in pairs(set) do s.label:Hide(); s.row:Hide(); s.desc:Hide() end
         end
@@ -1000,8 +1027,8 @@ local function CurrentRow(unitKey)
             local cur = udb and udb.style
             local label = StyleLabel(cur)
             if not label then cur = nil end
-            -- 套用時選的變體（Styles.OPTIONS）：灰字接在名字後面，小示意圖也照它畫
-            local summary = cur and ChoiceSummary(cur, udb.styleOpts)
+            -- 套用時選的變體（Styles.OptionList；施法條只列跟原本不一樣的）：灰字接在名字後面，小示意圖也照它畫
+            local summary = cur and ChoiceSummary(cur, udb.styleOpts, unitKey)
             if summary then label = label .. "  |cff999999" .. summary .. "|r" end
             local shown = cur and Mini(cur, udb.styleOpts, summary)
             for _, f in pairs(minis) do

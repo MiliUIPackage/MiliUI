@@ -795,3 +795,12 @@ L["A translucent dark slanted panel behind the bars; easier to read on bright sc
 L["Slanted segments"] = "Segments obliques"
 L["Seal"] = "Sceau"
 L["Rice paper"] = "Papier de riz"
+
+-- Shared cast bar option (Core/Styles.lua CASTBAR_OPTION, Options/StylePicker.lua apply popup)
+L["Separate"] = "Séparée"
+L["Overlap"] = "Superposée"
+L["Not shown"] = "Masquée"
+L["The cast bar stays off the health and power bars (above the frame for most units, below it for boss frames), shaped like this style's bars. Debuffs and small icons in its way move aside."] = "La barre d’incantation reste hors des barres de vie et de ressource (au-dessus du cadre pour la plupart des unités, en dessous pour les boss), avec la forme des barres de ce style. Les affaiblissements et petites icônes gênants se décalent."
+L["While casting, the cast bar covers the health and power bars."] = "Pendant une incantation, la barre couvre les barres de vie et de ressource."
+L["No cast bar on this frame (same as turning off Show on the cast bar page)."] = "Pas de barre d’incantation sur ce cadre (comme décocher « Afficher » sur la page de la barre d’incantation)."
+L["Greyed out: none of the units being styled can use it. Units that can't use the chosen one keep this style's own layout."] = "Grisé : aucune des unités concernées ne peut l’utiliser. Les unités qui ne peuvent pas utiliser le choix gardent la disposition de ce style."

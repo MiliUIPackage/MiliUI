@@ -1,6 +1,6 @@
 """把 muf_dump.lua 的輸出畫成「樣式 × 單位」的對照圖（淺色、暗色背景各一張，上下接在一起）。
 
-    python3 muf_render.py dump.json <插件的 Media 資料夾> out.png [--castbar]
+    python3 muf_render.py dump.json <插件的 Media 資料夾> out.png [--castbar] [--casting]
 
 畫的全是 dump 裡的實際數字：框架矩形（白色虛線）、條、頭像（圓形／圓相）、墨跡、文字（含 box 底板）、
 有開的光環列（照 growth 釘在正確的角）、玩家框掛在下方的魔力小條／資源條。
@@ -32,6 +32,10 @@ justifyV BOTTOM 的字照基線擺：基線 ＝ 文字框下緣 − 0.2 × 字�
 紫色外圈＝驅散光暈／滑鼠框會框住的範圍，**是遊戲裡 Core/UnitFrame.lua 的 BodyBounds 算出來的**（dump 的 bodies）。
 玩家框會分四列：只有能量條／＋魔力小條（元素薩）／＋資源條（增強薩）／三條都有。
 --castbar：施法條的範圍畫成黃色虛線（看它唱法時蓋住哪一段）。
+--casting：施法條畫成**施法中**的樣子（套用彈窗的「施法條」選項驗收用）：底色＋填充 60%（透明度照 barAlpha）、形狀照 castbar.shape
+（矩形／斜切／膠囊／分格／毛筆，同條的遮罩畫法）、襯底與硬陰影／柔和陰影（同條）、圖示（方的黑框；圓的白圈）、法術名與秒數；
+施法條開關關著（隊伍預設關）照樣畫、外面描一圈紅虛線。另外把小圖示畫出來（團標 R、隊長 L、狀態 S、PvP P、職責 r、觀察鈕 I、
+快樂度 h：開著實心、關著虛線框），關著的減益列也畫成虛線框——看讓位用。
 """
 import json
 import sys
@@ -351,7 +355,13 @@ def aura_row(d, P, a):
         d.rectangle([X, Y, X + w * Z, Y + h * Z], fill=(120, 40, 160, 255), outline=(0, 0, 0, 255))
 
 
-def frame(canvas, ox, oy, r, case="none", castbar=False):
+CAST_COL = {"player": (240, 190, 60), "pet": (240, 190, 60), "party": (240, 190, 60)}   # 施法中的填充（出圖用的假色）
+ICON_COL = {"raidtarget": (250, 210, 60), "leader": (230, 160, 40), "status": (90, 200, 120), "pvp": (220, 60, 60),
+            "role": (90, 150, 240), "inspect": (200, 200, 210), "happiness": (120, 220, 120)}
+ICON_TAG = {"raidtarget": "R", "leader": "L", "status": "S", "pvp": "P", "role": "r", "inspect": "I", "happiness": "h"}
+
+
+def frame(canvas, ox, oy, r, case="none", castbar=False, casting=False):
     """ox, oy：框 TOPLEFT 在畫布上的像素位置。座標 y 往下為負（同 MUF 元件座標）"""
     P = lambda x, y: (ox + x * Z, oy - y * Z)
     f, unit = r["frame"], r["unit"]
@@ -822,9 +832,78 @@ def frame(canvas, ox, oy, r, case="none", castbar=False):
                           t.get("justifyV"), rgb_of(t.get("color")), box, outline=t.get("flags", "OUTLINE") != "")
     texts(r.get("texts"), 0, 0)
     texts(hp.get("texts"), hp["x"], hp["y"])
+
+    def cast_bar(cb):
+        """--casting：施法條施法中（Elements/Castbar.lua：覆蓋層，壓在文字之上）"""
+        x, y, w, h = cb["x"], cb["y"], cb["w"], cb["h"]
+        if under(cb):
+            bar_under(cb)
+        X1, Y1 = P(x, y); X2, Y2 = P(x + w, y - h)
+        shape = cb.get("shape") if shaped(cb) else None
+        flip = bar_flip(cb)
+        paint_mask(canvas, shape_mask(X1, Y1, X2, Y2, shape, flip, K, n=cb.get("segments"), den=DEN), (0, 0, 0), 215)
+        a = max(0.0, min(1.0, cb.get("barAlpha", 1) if cb.get("barAlpha") is not None else 1))
+        paint_mask(canvas, shape_mask(X1, Y1, X2, Y2, shape, flip, K, cut=X1 + (X2 - X1) * 0.6, n=cb.get("segments"), den=DEN),
+                   CAST_COL.get(unit, (255, 140, 40)), int(255 * a))
+        if not owns(cb) and cb.get("border", True) is not False:
+            d.rectangle([X1, Y1, X2 - 1, Y2 - 1], outline=(0, 0, 0, 255), width=1)
+        ic = cb.get("icon") or {}
+        if ic.get("w"):
+            IX1, IY1 = P(x + ic["x"], y + ic["y"]); IX2, IY2 = P(x + ic["x"] + ic["w"], y + ic["y"] - ic["h"])
+            rw = (ic.get("ringWidth") or 1) * Z
+            if ic.get("shape") == "circle":
+                d.ellipse([IX1, IY1, IX2 - 1, IY2 - 1], fill=(255, 255, 255, 255))
+                d.ellipse([IX1 + rw, IY1 + rw, IX2 - 1 - rw, IY2 - 1 - rw], fill=(120, 60, 200, 255))
+            else:
+                d.rectangle([IX1, IY1, IX2 - 1, IY2 - 1], fill=(0, 0, 0, 255))
+                d.rectangle([IX1 + 1, IY1 + 1, IX2 - 2, IY2 - 2], fill=(120, 60, 200, 255))
+            d.ellipse([IX1 + (IX2 - IX1) * .3, IY1 + (IY2 - IY1) * .25, IX2 - (IX2 - IX1) * .3, IY2 - (IY2 - IY1) * .3],
+                      fill=(255, 210, 120, 255))
+        for key, s_ in (("spell", "暗影箭"), ("time", "1.2/2.5")):
+            t = cb.get(key) or {}
+            if t.get("w"):
+                tx, ty = P(x + t.get("x", 0), y + t.get("y", 0))
+                draw_text(canvas, tx, ty, t["w"] * Z, t.get("h", h) * Z, s_, t.get("size") or 11, t.get("justifyH"),
+                          t.get("justifyV") or "MIDDLE", (255, 255, 255), False, outline=True)
+        if cb.get("enabled") is False:
+            dashed_rect(d, X1 - 2, Y1 - 2, X2 + 2, Y2 + 2, (255, 70, 70, 230))
+
+    def small_icons():
+        """--casting：小圖示（開著實心、關著虛線框）與觀察鈕"""
+        items = dict(r.get("icons") or {})
+        if r.get("inspect"):
+            items["inspect"] = r["inspect"]
+        for name, e in items.items():
+            if not isinstance(e, dict) or not e.get("w"):
+                continue
+            X1, Y1 = P(e["x"], e["y"]); X2, Y2 = P(e["x"] + e["w"], e["y"] - e.get("h", e["w"]))
+            col = ICON_COL.get(name, (255, 255, 255))
+            if e.get("enabled", True) is False:
+                dashed_rect(d, X1, Y1, X2, Y2, col + (230,))
+            else:
+                d.rectangle([X1, Y1, X2 - 1, Y2 - 1], fill=col + (235,), outline=(0, 0, 0, 255))
+            draw_text(canvas, X1, Y1, X2 - X1, Y2 - Y1, ICON_TAG.get(name, "?"), 7, "CENTER", "MIDDLE", (0, 0, 0), False,
+                      outline=False)
+
+    if casting:
+        cbr = r.get("castbar")
+        if cbr and cbr.get("w"):
+            cast_bar(cbr)
     # 6. 光環列（有開的）
     aura_row(d, P, r.get("debuffs"))
     aura_row(d, P, r.get("buffs"))
+    if casting:
+        # 關著的減益列也畫出位置（虛線框，第一排）：看它有沒有讓開浮空的施法條
+        a = r.get("debuffs")
+        if a and not a.get("enabled") and a.get("w"):
+            g = a.get("growth", "LRBT")
+            n = int(min(a.get("perRow", 8), a.get("maxCount", 8)))
+            rw = n * a["w"] + (n - 1) * a.get("spacing", 1)
+            lx = a["x"] if g[:2] == "LR" else a["x"] - rw
+            ty = a["y"] + a["h"] if g[2:] == "BT" else a["y"]
+            X1, Y1 = P(lx, ty); X2, Y2 = P(lx + rw, ty - a["h"])
+            dashed_rect(d, X1, Y1, X2, Y2, (190, 120, 230, 230))
+        small_icons()
     # 7. 施法條範圍、框架矩形
     cb = r.get("castbar")
     if castbar and cb and cb.get("w"):
@@ -860,7 +939,7 @@ def rows_of(recs):
     return rows
 
 
-def grid(recs, castbar):
+def grid(recs, castbar, casting=False):
     styles = list(dict.fromkeys(r["style"] for r in recs))
     rows = rows_of(recs)
     cw, lab = 340, 120
@@ -881,7 +960,7 @@ def grid(recs, castbar):
             for j, s in enumerate(styles):
                 r = next((x for x in recs if x["style"] == s and x["unit"] == u), None)
                 if r:
-                    frame(c, int(Z * (lab + j * cw + 60)), int(Z * (y + 50)), r, case, castbar)
+                    frame(c, int(Z * (lab + j * cw + 60)), int(Z * (y + 50)), r, case, castbar, casting)
             y += rh[(u, case)]
         yield c
 
@@ -889,7 +968,7 @@ def grid(recs, castbar):
 def main():
     global MEDIA
     dump, MEDIA, out = sys.argv[1], sys.argv[2], sys.argv[3]
-    imgs = list(grid(json.load(open(dump)), "--castbar" in sys.argv))
+    imgs = list(grid(json.load(open(dump)), "--castbar" in sys.argv, "--casting" in sys.argv))
     img = Image.new("RGB", (imgs[0].width, imgs[0].height * 2))
     img.paste(imgs[0], (0, 0))
     img.paste(imgs[1], (0, imgs[0].height))

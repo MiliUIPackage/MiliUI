@@ -795,3 +795,12 @@ L["A translucent dark slanted panel behind the bars; easier to read on bright sc
 L["Slanted segments"] = "Schräge Segmente"
 L["Seal"] = "Siegel"
 L["Rice paper"] = "Reispapier"
+
+-- Shared cast bar option (Core/Styles.lua CASTBAR_OPTION, Options/StylePicker.lua apply popup)
+L["Separate"] = "Getrennt"
+L["Overlap"] = "Überlappend"
+L["Not shown"] = "Ausgeblendet"
+L["The cast bar stays off the health and power bars (above the frame for most units, below it for boss frames), shaped like this style's bars. Debuffs and small icons in its way move aside."] = "Die Zauberleiste bleibt neben Lebens- und Energieleiste (meist über dem Rahmen, bei Bossrahmen darunter) und hat die Form der Leisten dieses Stils. Debuffs und kleine Symbole im Weg weichen aus."
+L["While casting, the cast bar covers the health and power bars."] = "Beim Zaubern verdeckt die Zauberleiste Lebens- und Energieleiste."
+L["No cast bar on this frame (same as turning off Show on the cast bar page)."] = "Keine Zauberleiste an diesem Rahmen (wie „Anzeigen“ auf der Seite der Zauberleiste auszuschalten)."
+L["Greyed out: none of the units being styled can use it. Units that can't use the chosen one keep this style's own layout."] = "Ausgegraut: Keine der betroffenen Einheiten kann es nutzen. Einheiten, die die Wahl nicht nutzen können, behalten das Layout dieses Stils."

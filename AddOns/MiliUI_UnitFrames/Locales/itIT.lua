@@ -795,3 +795,12 @@ L["A translucent dark slanted panel behind the bars; easier to read on bright sc
 L["Slanted segments"] = "Segmenti obliqui"
 L["Seal"] = "Sigillo"
 L["Rice paper"] = "Carta di riso"
+
+-- Shared cast bar option (Core/Styles.lua CASTBAR_OPTION, Options/StylePicker.lua apply popup)
+L["Separate"] = "Separata"
+L["Overlap"] = "Sovrapposta"
+L["Not shown"] = "Nascosta"
+L["The cast bar stays off the health and power bars (above the frame for most units, below it for boss frames), shaped like this style's bars. Debuffs and small icons in its way move aside."] = "La barra di lancio resta fuori dalle barre di salute e potere (sopra il riquadro per la maggior parte delle unità, sotto per i boss), con la forma delle barre di questo stile. Penalità e piccole icone d’intralcio si spostano."
+L["While casting, the cast bar covers the health and power bars."] = "Durante il lancio, la barra copre le barre di salute e potere."
+L["No cast bar on this frame (same as turning off Show on the cast bar page)."] = "Nessuna barra di lancio su questo riquadro (come disattivare «Mostra» nella pagina della barra di lancio)."
+L["Greyed out: none of the units being styled can use it. Units that can't use the chosen one keep this style's own layout."] = "In grigio: nessuna delle unità interessate può usarla. Le unità che non possono usare la scelta mantengono la disposizione di questo stile."

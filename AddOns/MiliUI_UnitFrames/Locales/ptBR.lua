@@ -795,3 +795,12 @@ L["A translucent dark slanted panel behind the bars; easier to read on bright sc
 L["Slanted segments"] = "Segmentos oblíquos"
 L["Seal"] = "Selo"
 L["Rice paper"] = "Papel de arroz"
+
+-- Shared cast bar option (Core/Styles.lua CASTBAR_OPTION, Options/StylePicker.lua apply popup)
+L["Separate"] = "Separada"
+L["Overlap"] = "Sobreposta"
+L["Not shown"] = "Oculta"
+L["The cast bar stays off the health and power bars (above the frame for most units, below it for boss frames), shaped like this style's bars. Debuffs and small icons in its way move aside."] = "A barra de conjuração fica fora das barras de vida e poder (acima do quadro na maioria das unidades, abaixo nos chefes), com o formato das barras deste estilo. Penalidades e ícones pequenos no caminho se afastam."
+L["While casting, the cast bar covers the health and power bars."] = "Ao conjurar, a barra cobre as barras de vida e poder."
+L["No cast bar on this frame (same as turning off Show on the cast bar page)."] = "Sem barra de conjuração neste quadro (o mesmo que desligar “Mostrar” na página da barra de conjuração)."
+L["Greyed out: none of the units being styled can use it. Units that can't use the chosen one keep this style's own layout."] = "Em cinza: nenhuma das unidades afetadas pode usar. Unidades que não podem usar a escolha mantêm o layout próprio do estilo."
