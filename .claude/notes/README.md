@@ -95,6 +95,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [wow-fontstring-font-before-settext.md](wow-fontstring-font-before-settext.md) | FontString 沒給字型就 `SetText` 是硬錯，而且會中斷整支初始化 —— 症狀是「整個模組沒生效」 |
 | [wow-countdown-fontstring-alpha-overwritten.md](wow-countdown-fontstring-alpha-overwritten.md) | 用 `SetAlpha(0)` 藏 Cooldown 倒數字：之後的 `SetTextColor`／`SetCountdownFormatter` 會蓋回 1、戰鬥中 `GetAlpha` 讀回秘密 ⇒ alpha 最後寫、藏的時候每次寫 |
 | [wow-createanimation-texturecoord-type-name.md](wow-createanimation-texturecoord-type-name.md) | 貼圖座標捲動動畫的 `CreateAnimation` 型別名是 `"TextureCoord"`，給 `"TextureCoordTranslation"` 不報錯但 `SetOffset` 是 nil |
+| [wow-masktexture-texcoord-flip.md](wow-masktexture-texcoord-flip.md) | MaskTexture 的 `SetTexCoord` 翻轉完全沒作用 —— 要翻就預存翻好的圖；一張貼圖掛兩張遮罩可以（交集） |
 | [wow-setscript-clobbers-hookscript.md](wow-setscript-clobbers-hookscript.md) | `SetScript` 蓋掉 `HookScript`：腳本要在會掛勾的初始化之前設，失效是靜默的 |
 | [wow-3d-model-ignores-strata.md](wow-3d-model-ignores-strata.md) | 3D 模型不吃 strata／frame level，`SetModelDrawLayer` 也無效 —— 被視窗蓋住只能把 model alpha 歸零 |
 | [wow-keyboard-capture-blocks-bindings.md](wow-keyboard-capture-blocks-bindings.md) | 鍵盤啟用又不轉發的框會擋掉**全部**快捷鍵含 ESC —— 擷取按鍵要用顯示／隱藏覆蓋層 |
@@ -262,7 +263,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-tinyinspect-secret-guid.md](project-tinyinspect-secret-guid.md) | TinyInspect 秘密 GUID —— 讀不到就退回比對 unit token |
 
 <!-- notes-index:start -->
-## 全部筆記（自動產生，共 190 篇）
+## 全部筆記（自動產生，共 191 篇）
 
 由 `python3 .claude/scripts/notes-index.py` 從各篇 frontmatter 的 `description` 產生；`sync-notes.sh` 匯出後會自動重寫。上面的分組索引是人手整理的，這裡保證不漏篇。
 
@@ -342,6 +343,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [wow-lua-duplicate-local-after-merge.md](wow-lua-duplicate-local-after-merge.md) | 兩條分支各自在同一支檔案加了同名的頂層 local（TABS_Y），git 自動合併乾淨、luac／check-all 都不報，後宣告的那個遮蔽先宣告的 ⇒ 位置常數悄悄變成別人的值；自動合併同一支檔後要掃重複的 local 名 |
 | [wow-luac-global-scan.md](wow-luac-global-scan.md) | luac -p 只驗語法抓不到未宣告的全域；用 luac -l 掃 _ENV 讀取才找得出「該是 local 卻寫成全域」 |
 | [wow-macroframe-select-taint.md](wow-macroframe-select-taint.md) | 插件呼叫 MacroFrame:SelectMacro/SaveMacro 或改巨集格欄數，會讓快捷列上的巨集施法被擋、一路髒到 /reload |
+| [wow-masktexture-texcoord-flip.md](wow-masktexture-texcoord-flip.md) | MaskTexture 用 SetTexCoord 翻轉（左右或上下）完全沒有作用——要翻就預先存一張翻好的圖；一張貼圖掛兩張遮罩是可以的 |
 | [wow-mplus-enemy-forces-fields.md](wow-mplus-enemy-forces-fields.md) | M+ 敵軍進度的 criteria 欄位語意是反直覺的——quantity 已經是百分比、quantityString 才是絕對數量（還帶假的 % 號） |
 | [wow-new-file-needs-client-restart.md](wow-new-file-needs-client-restart.md) | TOC 新增的 .lua 檔、新放的媒體檔，/reload 不會載入，要整個重開遊戲；改既有 TOC 的標題／分類等欄位 /reload 就會重讀；交件時要提醒使用者 |
 | [wow-overlay-castbar-hosts.md](wow-overlay-castbar-hosts.md) | 暴雪的替身施法條 OverlayPlayerCastingBarFrame 有五個宿主——只有覆蓋快捷列是「代班玩家施法條」，專精／天賦／專業視窗裡的是視窗自己的進度條；藏暴雪施法條時只能在宿主是 OverrideActionBar 時解它 |

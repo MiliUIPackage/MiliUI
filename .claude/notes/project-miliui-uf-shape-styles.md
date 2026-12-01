@@ -21,10 +21,10 @@ metadata:
 - **文字底板 boxStyle "slant"**：斜切底板＋強調色斜條、不畫邊框。頭像 shape "slant"（強制 2D）、ring "white"、shadow "soft"。
 - 非方形頭像一律走 2D、不進 BodyBounds。MiniBuild 照抄主框條的形狀與名字底板樣式，斜切時兩條左斜邊接成同一條線。
 
-**數字**：斜切大框 220×46（頭像矩形 58、名牌 110、百分比 17 號）、窄框 150×32、隊伍 160×30（隊長 x12、團標 x8 收進斜切頭像）。膠囊大框 220×46（頭像 46 層級 5 壓在膠囊左端、血條 x 28）。
+**數字**：斜切大框 220×46（頭像矩形 58、名牌 110、百分比 17 號）、窄框 150×32、隊伍 160×30（隊長 x12、團標 x8 收進斜切頭像）。膠囊大框 220×46：**血條不伸進頭像底下**（2026-12-01 實機回饋：原本 x 28、前 9% 填充藏在頭像後面殘血看起來是空的，滑鼠框也從頭像上劃過）⇒ 條的左緣＝頭像＋白圈＋2（大框 50、窄框／隊伍 36），兩條左緣對齊、頭像層級回 3。
 
-**實機回報（2026-12-01）**：斜切／膠囊只有**左端**蓋生效，右端與鏡像都沒切到。翻過座標的遮罩全滅 ⇒ 改成每個方向一張預翻的圖（`shape-*-end-r/-ml/-mr.png`、`CAP_FILE[形狀][鏡像]`，texcoord 一律不翻）；另一個可能「一張貼圖只吃第一張遮罩」由探針 `_MiliMaskProbe`（本體 AddOns，測完刪）確認中。
+**實機回報（2026-12-01）**：斜切／膠囊只有**左端**蓋生效，右端與鏡像都沒切到。翻過座標的遮罩全滅 ⇒ 改成每個方向一張預翻的圖（`shape-*-end-r/-ml/-mr.png`、`CAP_FILE[形狀][鏡像]`，texcoord 一律不翻），**實機確認兩端都正常**（見 [[wow-masktexture-texcoord-flip]]；中間一度以為沒修好，是使用者的永恆版那份沒拉最新檔）。探針已刪。
 
 **1b**：分格 segments（一張 REPEAT 遮罩 shape-segmask-8，節距 p＝W÷(n−1/8)）、panelStyle "pixel"（純色拼缺角框＋斜面）、粗外框 outline（矩形也走襯底，BodyBounds 外擴 outline）、硬陰影 hard、頭像 inset／ring "pixel"、文字底板 brutal／brutalDark。`L["Segments"]` 早就是刻度線的 key ⇒ 分格用 `L["Segmented"]`。新粗獷的讓位：某某的目標往右推 8、寵物的目標抬 3。暗色背景上新粗獷的黑框黑影看不見（外框色跟邊框色、影子固定黑）。
 
-**未實機**：CLAMPTOWHITE 端蓋實際效果（同寫法 MCDM AuraBar 已上線）、漸染補掛、0 層條的襯底前後、秘密值下的單位色。相關：[[project-miliui-uf-ink-styles]]、[[feedback-uf-offline-preview]]。
+**未實機**：漸染補掛、0 層條的襯底前後、秘密值下的單位色。相關：[[project-miliui-uf-ink-styles]]、[[feedback-uf-offline-preview]]。
