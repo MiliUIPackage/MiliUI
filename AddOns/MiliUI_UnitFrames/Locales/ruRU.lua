@@ -772,3 +772,10 @@ L["Bold"] = "Жирный"
 L["Bold (dark)"] = "Жирный (тёмный)"
 L["Backdrop style"] = "Стиль подложки рамки"
 L["HUD"] = "HUD"
+
+-- 形狀第三批：霓虹、紋章（Core/Styles.lua、Core/Shapes.lua、Options/Tab_Unit.lua）
+L["Neon"] = "Неон"
+L["Heraldry"] = "Геральдика"
+L["Fill spark"] = "Искра на краю заливки"
+L["Shield"] = "Щит"
+L["Ribbon"] = "Лента"

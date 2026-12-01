@@ -9,7 +9,7 @@ metadata:
 ---
 
 2026-12-01 使用者看了八款新樣式草稿（斜切、膠囊、霓虹、朱印、紋章、水彩、像素、新粗獷），回「八款都做」。分三批：
-1a 地基＋斜切／膠囊（已合 master）→ 1b 像素／新粗獷（已合 master）→ 2 霓虹／紋章 → 3 朱印／水彩（素材已後製，技能 `miliui-uf-craft-textures`，貼圖 256 寬，見 [[feedback-texture-size-256]]）。
+1a 地基＋斜切／膠囊（已合 master）→ 1b 像素／新粗獷（已合 master）→ 2 霓虹／紋章（已合 master）→ 3 朱印／水彩（素材已後製，技能 `miliui-uf-craft-textures`，貼圖 256 寬，見 [[feedback-texture-size-256]]）。
 
 **1a 的地基（`Core/Shapes.lua`）**：
 - **端蓋遮罩**：條／頭像／文字底板的兩端各掛一張（`shape-slant-end.png`、`shape-pill-end.png`，CLAMPTOWHITE），取交集＝形狀，長度怎麼變都不變形。
@@ -26,5 +26,13 @@ metadata:
 **實機回報（2026-12-01）**：斜切／膠囊只有**左端**蓋生效，右端與鏡像都沒切到。翻過座標的遮罩全滅 ⇒ 改成每個方向一張預翻的圖（`shape-*-end-r/-ml/-mr.png`、`CAP_FILE[形狀][鏡像]`，texcoord 一律不翻），**實機確認兩端都正常**（見 [[wow-masktexture-texcoord-flip]]；中間一度以為沒修好，是使用者的永恆版那份沒拉最新檔）。探針已刪。
 
 **1b**：分格 segments（一張 REPEAT 遮罩 shape-segmask-8，節距 p＝W÷(n−1/8)）、panelStyle "pixel"（純色拼缺角框＋斜面）、粗外框 outline（矩形也走襯底，BodyBounds 外擴 outline）、硬陰影 hard、頭像 inset／ring "pixel"、文字底板 brutal／brutalDark。`L["Segments"]` 早就是刻度線的 key ⇒ 分格用 `L["Segmented"]`。新粗獷的讓位：某某的目標往右推 8、寵物的目標抬 3。暗色背景上新粗獷的黑框黑影看不見（外框色跟邊框色、影子固定黑）。
+
+**第二批**：霓虹 panelStyle "neon"（切角遮罩 tl/br、鏡像 tr/bl；掃描線平鋪；外框只畫外圈不墊整塊——內填半透明；光暈 BuildOuterGlow 加 anchor）、
+血條 spark（錨在填充貼圖上）、頭像 shape "shield"、outlineColor（"unit" 或色）、文字底板 ribbon（燕尾端蓋、單位色＋黑 0.45、襯底左右外擴 t(√(1＋k²)＋k)、k 0.8）、decor diamond。
+`Shapes.RegisterUnitTint` 統一單位色。**Styles.lua 主 chunk 撞到 Lua 200 個 local 上限**：新樣式的常數與函式一律收進表（`Neon`／`Herald`／`SHAPE_ANCHOR`），不要再開檔案層 local。
+
+**實機回饋後的修正（DB v33）**：非方形頭像（圓／斜切／盾）層級墊到細線之上（`ns.HIGHLIGHT_LEVEL ＋ 1`），滑鼠框／選取框不會從頭像上劃過；
+像素頭像 `inset ＝ p`（像素框的斜面亮線畫在框內那一圈，不縮會被頭像蓋掉）；膠囊與像素的已套用存檔由 v33 值閘遷移補上（離線驗過：舊版存檔遷移後跟新版 Build 一致）。
+像素框的光影是「左上亮」、目標框不鏡像——草稿就是這樣，使用者 2026-12-01 看出來，要不要鏡像待決定。
 
 **未實機**：漸染補掛、0 層條的襯底前後、秘密值下的單位色。相關：[[project-miliui-uf-ink-styles]]、[[feedback-uf-offline-preview]]。

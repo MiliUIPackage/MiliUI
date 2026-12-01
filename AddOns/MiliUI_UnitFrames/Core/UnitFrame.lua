@@ -805,6 +805,8 @@ end
 -- 實際 frame level 一律經 ns.OverlayLevel 加上 OVERLAY_LEVEL_BASE —— 設定值不動、設定檔不用遷移。
 -- 施法條在文字之上 ⇒ 唱法時字墊在施法條半透明的底色下面（透出約兩成），就是「被蓋住」。
 local HIGHLIGHT_LEVEL = 19
+-- 非方形頭像（圓形／斜切／盾形）要疊在細線上面（Elements/Portrait.lua），讀這個數
+ns.HIGHLIGHT_LEVEL = HIGHLIGHT_LEVEL
 -- 驅散光暈（holder 在它下面一層）。在框體外、只有底板與墨跡（level 0，Core/Ink.lua）在它底下；
 -- 框體內的條跟它不重疊，所以多低都不會被條擋到
 ns.DISPEL_HIGHLIGHT_LEVEL = 2
@@ -845,6 +847,7 @@ end
 --     **圓形頭像一律不收**（就算玩家打開外框）：圓形頭像跟條之間隔著圓相，不是同一塊
 --     （水墨四款，使用者指定光暈與滑鼠框只框條；圓相與框後面的墨跡也都是畫、不是框體）。
 --     **斜切頭像同理不收**（斜切樣式：頭像與條之間隔著速度線，外框是斜的、貼不上矩形的細線）——只收方形的。
+--     **盾形頭像**（紋章）也不收：下半是弧線收尖，貼不上矩形的細線。
 --     框的裝飾（frame.decor，速度線、像素愛心）也是畫，不收。
 --     新粗獷的頭像（粗外框、border ＝ false）跟條隔 9、像素的頭像整個在面板裡（面板本來就收），都不另外收。
 --   * 條的粗外框（outline，新粗獷）算條的一部分：條的矩形每邊外擴 outline 再比；條的硬陰影是畫，不收。
@@ -903,7 +906,7 @@ local function BodyBounds(uf)
     end
     -- 兩條都關掉就退回框架矩形，至少還有東西可以貼
     if not l then l, t, r, b = 0, 0, uf.db.frame.w or 0, -(uf.db.frame.h or 0) end
-    -- 有外框、貼著條的頭像（矩形相交或共用邊；理由見上面）。只收方形（圓形、斜切不收，同上）
+    -- 有外框、貼著條的頭像（矩形相交或共用邊；理由見上面）。只收方形（圓形、斜切、盾形不收，同上）
     local p = uf.db.elements and uf.db.elements.portrait
     if type(p) == "table" and p.enabled ~= false and p.border == true and (p.shape or "square") == "square" then
         local x1, y1 = p.x or 0, p.y or 0
@@ -1012,11 +1015,16 @@ end
 -- 框的底板（frame.panel，預設關）：整個框矩形鋪半透明黑底＋1px 自己職業色的邊，就是套組的 HUD 皮。
 -- 層級 0：在所有元件底下（元件層級從 0 起，開底板的樣式要把能量條墊到 2，見 Core/Styles.lua 的面板）
 -- frame.panelStyle（預設 "hud"＝上面那種）："pixel" ＝ 像素面板（Core/Shapes.lua 的 PixelFrame：缺角黑框＋深紫內填＋斜面，
---   粗細 frame.panelPixel 版面單位，內填的 alpha 照 panelAlpha）。兩種切換時把另一種的東西藏起來
+--   粗細 frame.panelPixel 版面單位，內填的 alpha 照 panelAlpha）；"neon" ＝ 霓虹面板（Core/Shapes.lua 的 NeonPanel：
+--   兩個角切角（frame.panelChamfer，panelFlip ＝ 右上＋左下）的深色內填＋掃描線＋單位色外框＋框外光暈）。
+--   切換時把其他款的東西藏起來（霓虹的外框與光暈一併從單位色拿掉）
 function ns.ApplyPanel(uf)
     local fdb = uf.db.frame
     if not fdb.panel then
-        if uf.panel then uf.panel:Hide() end
+        if uf.panel then
+            uf.panel:Hide()
+            if uf.panel.neonArt and ns.Shapes then ns.Shapes.ClearNeonPanel(uf.panel.neonArt, uf) end
+        end
         return
     end
     local p = uf.panel
@@ -1030,15 +1038,25 @@ function ns.ApplyPanel(uf)
     end
     p:SetFrameLevel(0)
     local alpha = tonumber(fdb.panelAlpha) or 0.6
-    if fdb.panelStyle == "pixel" and ns.Shapes then
+    local style = ns.Shapes and fdb.panelStyle or "hud"
+    if style ~= "pixel" and p.pixelArt then ns.Shapes.HidePixelFrame(p.pixelArt) end
+    if style ~= "neon" and p.neonArt then ns.Shapes.ClearNeonPanel(p.neonArt, uf) end
+    if style == "pixel" then
         p:SetBackdrop(nil)
         p.bg:Hide()
         p.pixelArt = p.pixelArt or {}
         local c = ns.Shapes.PIXEL_FILL
         ns.Shapes.PixelFrame(p.pixelArt, p, p, { p = Scale(tonumber(fdb.panelPixel) or 2), out = 0,
                                                  fill = { r = c.r, g = c.g, b = c.b, a = alpha } })
+    elseif style == "neon" then
+        p:SetBackdrop(nil)
+        p.bg:Hide()
+        p.neonArt = p.neonArt or {}
+        ns.Shapes.NeonPanel(p.neonArt, p, uf, {
+            c = Scale(tonumber(fdb.panelChamfer) or 6), t = Media.BorderInset(), flip = fdb.panelFlip == true,
+            alpha = alpha, w = Scale(fdb.w or 0), h = Scale(fdb.h or 0),
+        })
     else
-        if p.pixelArt and ns.Shapes then ns.Shapes.HidePixelFrame(p.pixelArt) end
         p.bg:SetColorTexture(0, 0, 0, alpha)
         p.bg:Show()
         Media.ApplyBorder(p, ns.AccentColor())

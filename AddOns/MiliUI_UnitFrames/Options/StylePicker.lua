@@ -25,6 +25,8 @@
 -- 框的裝飾（frame.decor，斜切的速度線）畫成中灰（像素的愛心照它自己的色）；白圈、柔和陰影省略。
 -- 第二批：分格條掛同一張 REPEAT 遮罩；像素面板（frame.panelStyle "pixel"）與頭像的像素框用同一支 Shapes.PixelFrame 拼；
 -- 粗外框（outline）與硬陰影照比例畫黑框與往右下偏的黑塊、頭像的圖內縮露出底色 —— 不畫的話像素／新粗獷跟別款分不出來。
+-- 第三批：霓虹面板（frame.panelStyle "neon"）畫成兩個角切角的深色塊＋中灰外框（同一組切角遮罩圖）；盾形頭像掛同一張盾形遮罩；
+-- 外框色（outlineColor）照它的色畫（"unit" 畫成職業色，同示意圖的血條）；菱形裝飾（decor 的 tex "diamond"）照它自己的色。
 -- 真正的預覽是畫面上的孿生。
 --
 -- 三態（.claude/skills/miliui-color-states）：卡片沒有身分色，走 Widgets 的中性那套 ——
@@ -92,7 +94,9 @@ local function Skeleton(u)
                                   outline = math.max(0, tonumber(e.outline) or 0),
                                   hard = e.shadow == "hard" and (tonumber(e.shadowOffset) or ns.Shapes.HARD_OFFSET) or nil,
                                   inset = math.max(0, tonumber(e.inset) or 0), bg = type(e.bg) == "table" and e.bg or nil,
-                                  pixel = e.ring == "pixel" and (tonumber(e.ringWidth) or 2) or nil }
+                                  pixel = e.ring == "pixel" and (tonumber(e.ringWidth) or 2) or nil,
+                                  -- 外框色（紋章的金框、霓虹頭像的單位色框）：表 ＝ 那個色、"unit" ＝ 職業色、nil ＝ 黑
+                                  ocolor = (type(e.outlineColor) == "table" or e.outlineColor == "unit") and e.outlineColor or nil }
         end
     end
     add("mp", els.mpbar, 0)
@@ -110,12 +114,13 @@ local function Skeleton(u)
         r = r and math.max(r, x2) or x2
         b = b and math.min(b, y2) or y2
     end
-    -- 像素面板（frame.panelStyle "pixel"）：面板就是整個框，算進 l/t/r/b（不然面板的邊被裁掉）。
+    -- 像素面板（frame.panelStyle "pixel"）、霓虹面板（"neon"）：面板就是整個框，算進 l/t/r/b（不然面板的邊被裁掉）。
     -- 一般的 HUD 底板照舊不畫（第一批的卡長怎樣維持怎樣）
     local fdb = u and u.frame
     local panel
-    if type(fdb) == "table" and fdb.panel and fdb.panelStyle == "pixel" then
-        panel = { w = tonumber(fdb.w) or 0, h = tonumber(fdb.h) or 0, p = tonumber(fdb.panelPixel) or 2 }
+    if type(fdb) == "table" and fdb.panel and (fdb.panelStyle == "pixel" or fdb.panelStyle == "neon") then
+        panel = { w = tonumber(fdb.w) or 0, h = tonumber(fdb.h) or 0, p = tonumber(fdb.panelPixel) or 2,
+                  neon = fdb.panelStyle == "neon", c = tonumber(fdb.panelChamfer) or 6, flip = fdb.panelFlip == true }
         if l then
             l, t = math.min(l, 0), math.max(t, 0)
             r, b = math.max(r, panel.w), math.min(b, -panel.h)
@@ -134,7 +139,8 @@ local function Skeleton(u)
             if type(d) == "table" and (tonumber(d.w) or 0) > 0 and (tonumber(d.h) or 0) > 0 then
                 decor[#decor + 1] = { x = tonumber(d.x) or 0, y = tonumber(d.y) or 0, w = d.w, h = d.h,
                                       shape = d.shape, flip = d.flip and true or false,
-                                      heart = d.tex == "heart", color = type(d.color) == "table" and d.color or nil }
+                                      heart = d.tex == "heart", diamond = d.tex == "diamond",
+                                      color = type(d.color) == "table" and d.color or nil }
             end
         end
     end
@@ -180,6 +186,19 @@ local function ShapeTex(sch, anchor, shape, flip, texs, h, w, n)
     ns.Shapes.Mask({}, anchor, shape, flip, texs, h, w, n)
 end
 
+-- 霓虹面板的兩個切角：corners 那兩個角各掛一張切角遮罩（Core/Shapes.lua 的 CHAMFER_FILE，該角的三角透明、c × c、
+-- 錨在 anchor 的那個角；範圍外 CLAMPTOWHITE）。同畫面上那支 NeonPanel 的做法（遮罩不翻、預翻的圖）
+local CORNER_POINT = { tl = "TOPLEFT", tr = "TOPRIGHT", bl = "BOTTOMLEFT", br = "BOTTOMRIGHT" }
+local function ChamferTex(host, tex, anchor, c, corners)
+    for _, k in ipairs(corners) do
+        local m = host:CreateMaskTexture()
+        m:SetTexture(ns.Shapes.CHAMFER_FILE[k], "CLAMPTOWHITE", "CLAMPTOWHITE")
+        m:SetPoint(CORNER_POINT[k], anchor, CORNER_POINT[k], 0, 0)
+        m:SetSize(math.max(c, 0.01), math.max(c, 0.01))
+        tex:AddMaskTexture(m)
+    end
+end
+
 -- 看不見的矩形，給像素框（Shapes.PixelFrame）當錨點：host 上的 (X, Y, w, h)
 local function AnchorRect(host, X, Y, w, h)
     local a = host:CreateTexture(nil, "BACKGROUND")
@@ -208,7 +227,20 @@ local function DrawSkeleton(sch, sk, s, schW, schH)
     if overflow then sch:SetClipsChildren(true) end
     -- 像素面板：整個框，畫在骨架底下（內填 BACKGROUND 0、黑框與斜面 BORDER；同畫面上那支 PixelFrame）
     local pn = sk.panel
-    if pn then
+    if pn and pn.neon then
+        -- 霓虹面板：中灰外框（每邊外擴 1px、切角 c ＋ (2 − √2)·px，同畫面上的算法）墊在深色內填（切角 c）底下。
+        -- 內填畫成不透明（卡片底色上看不出半透明），掃描線與光暈省略
+        local X, Y = ox + (0 - sk.l) * s, oy - (sk.t - 0) * s
+        local w, h, c = pn.w * s, pn.h * s, pn.c * s
+        local corners = pn.flip and { "tr", "bl" } or { "tl", "br" }
+        local outer = Rect(sch, -8, X - px, Y + px, w + 2 * px, h + 2 * px, INK_GRAY, INK_GRAY, INK_GRAY)
+        outer:SetDrawLayer("BACKGROUND", -8)
+        ChamferTex(sch, outer, outer, c + (2 - math.sqrt(2)) * px, corners)
+        local f = ns.Shapes.NEON_FILL
+        local fill = Rect(sch, -7, X, Y, w, h, f.r + 0.03, f.g + 0.03, f.b + 0.03)
+        fill:SetDrawLayer("BACKGROUND", -7)
+        ChamferTex(sch, fill, fill, c, corners)
+    elseif pn then
         local c = ns.Shapes.PIXEL_FILL
         local a = AnchorRect(sch, ox + (0 - sk.l) * s, oy - (sk.t - 0) * s, pn.w * s, pn.h * s)
         ns.Shapes.PixelFrame({}, sch, a, { p = pn.p * s, out = 0, fill = { r = c.r, g = c.g, b = c.b, a = 0.92 } })
@@ -230,9 +262,10 @@ local function DrawSkeleton(sch, sk, s, schW, schH)
         local X = ox + (d.x - sk.l) * s
         local Y = oy - (sk.t - d.y) * s
         local tex = ns.Media.NoSnap(sch:CreateTexture(nil, "BACKGROUND", nil, 2))
-        if d.heart then
+        if d.heart or d.diamond then
+            -- 像素的愛心、紋章的菱形：照它自己的色（灰的認不出來）
             local c = d.color
-            tex:SetTexture(ns.Shapes.HEART_FILE)
+            tex:SetTexture(d.heart and ns.Shapes.HEART_FILE or ns.Shapes.DIAMOND_FILE)
             tex:SetVertexColor(c and c.r or INK_GRAY, c and c.g or INK_GRAY, c and c.b or INK_GRAY, 1)
         else
             tex:SetColorTexture(INK_GRAY, INK_GRAY, INK_GRAY, 1)
@@ -249,6 +282,7 @@ local function DrawSkeleton(sch, sk, s, schW, schH)
         local w, h = it.w * s, it.h * s
         local iw, ih = w - 2 * px, h - 2 * px
         local capped = it.shape and ns.Shapes.IsCapped(it.shape)
+        local whole = it.shape and ns.Shapes.IsWhole(it.shape)              -- 盾形：一張遮罩拉到那一塊的矩形
         local seg = it.shape == "segments"
         local ot = it.outline * s                                 -- 粗外框（示意圖的比例）
         -- 硬陰影：外輪廓（外擴粗外框）往右下偏；沒有粗外框的分格條照分格切（同 Core/Shapes.lua 的 Backing）
@@ -265,10 +299,18 @@ local function DrawSkeleton(sch, sk, s, schW, schH)
             -- 斜切／膠囊／分格／粗外框：子層改成 襯底（黑、端蓋形狀每邊大 1px，粗外框每邊大外框粗細）／底／填充，不畫四條邊。
             -- 分格沒有襯底（格距透出底下）。底與填充鋪滿那一塊的矩形、掛同一組遮罩（錨在底那張上）⇒ 填充的右端是垂直切口，
             -- 同畫面上的條
-            local t = (ot > 0) and ot or (capped and px or 0)
+            local t = (ot > 0) and ot or ((capped or whole) and px or 0)
             if t > 0 then
-                local under = Rect(sch, sub + 1, X - t, Y + t, w + 2 * t, h + 2 * t, 0, 0, 0)
-                if capped then ShapeTex(sch, under, it.shape, it.flip, { under }, h + 2 * t) end
+                -- 外框色（outlineColor）：表 ＝ 那個色（紋章的金）、"unit" ＝ 職業色（同示意圖的血條）、沒有 ＝ 黑
+                local oc = it.ocolor
+                local r0, g0, b0 = 0, 0, 0
+                if oc == "unit" then
+                    r0, g0, b0 = ar, ag, ab
+                elseif type(oc) == "table" then
+                    r0, g0, b0 = oc.r or 0, oc.g or 0, oc.b or 0
+                end
+                local under = Rect(sch, sub + 1, X - t, Y + t, w + 2 * t, h + 2 * t, r0, g0, b0)
+                if capped or whole then ShapeTex(sch, under, it.shape, it.flip, { under }, h + 2 * t) end
             end
             local base
             if it.kind == "portrait" then

@@ -578,6 +578,49 @@ local function Build(uf, edb)
         f.tickFrame:Hide()
     end
 
+    ------------------------------------------------------------
+    -- 尾端亮點（edb.spark，霓虹樣式）：填充的遠端一條白色亮線＋外面一圈柔光，填充上緣再一條 1 實體像素的白線。
+    -- 全部錨在填充貼圖（GetStatusBarTexture）上：血量是秘密值也跟得上（只錨定、不讀位置），反向填充換到左緣。
+    --   亮線：1 單位寬、白、上下貼齊填充，貼在遠端內側（從左往右填＝右緣）
+    --   柔光：3 單位寬、白 alpha 0.5，中心對齊亮線；shape-shadow-soft.png 只取正中那一列（tc 上下都 0.5）＝ 左右淡出的橫向剖面
+    --   上緣線：1 實體像素（P.Pixel）、白 alpha 0.45，從填充的左上角拉到右上角
+    -- 畫在 f.bar 自己的 OVERLAY（填充與漸染疊層在 ARTWORK 之上）⇒ 形狀遮罩照樣掛得到（下面 Shapes.Regions(f.bar) 會掃到）、
+    -- 超出距離的暗色層（Core/Visibility.lua，血條 ＋3）也蓋得到；在 clip 裡，滿血時伸出遠端的那半截柔光被裁掉
+    ------------------------------------------------------------
+    if edb.spark then
+        if not f.spark then
+            f.sparkGlow = Media.NoSnap(f.bar:CreateTexture(nil, "OVERLAY", nil, 1))
+            f.sparkGlow:SetTexture(ns.Shapes.SHADOW_FILE)
+            f.sparkGlow:SetTexCoord(0, 1, 0.5, 0.5)
+            f.spark = Media.NoSnap(f.bar:CreateTexture(nil, "OVERLAY", nil, 2))
+            f.spark:SetTexture(Media.WHITE8X8)
+            f.sparkLine = Media.NoSnap(f.bar:CreateTexture(nil, "OVERLAY", nil, 3))
+            f.sparkLine:SetTexture(Media.WHITE8X8)
+        end
+        local edge = reversed and "LEFT" or "RIGHT"
+        local sp = f.spark
+        sp:ClearAllPoints()
+        sp:SetPoint("TOP" .. edge, hpTex, "TOP" .. edge, 0, 0)
+        sp:SetPoint("BOTTOM" .. edge, hpTex, "BOTTOM" .. edge, 0, 0)
+        sp:SetWidth(ns.P.Scale(1))
+        sp:SetVertexColor(1, 1, 1, 1)
+        local gl = f.sparkGlow
+        gl:ClearAllPoints()
+        gl:SetPoint("TOP", sp, "TOP", 0, 0)
+        gl:SetPoint("BOTTOM", sp, "BOTTOM", 0, 0)
+        gl:SetWidth(ns.P.Scale(3))
+        gl:SetVertexColor(1, 1, 1, 0.5)
+        local ln = f.sparkLine
+        ln:ClearAllPoints()
+        ln:SetPoint("TOPLEFT", hpTex, "TOPLEFT", 0, 0)
+        ln:SetPoint("TOPRIGHT", hpTex, "TOPRIGHT", 0, 0)
+        ln:SetHeight(ns.P.Pixel(1))
+        ln:SetVertexColor(1, 1, 1, 0.45)
+        sp:Show(); gl:Show(); ln:Show()
+    elseif f.spark then
+        f.spark:Hide(); f.sparkGlow:Hide(); f.sparkLine:Hide()
+    end
+
     -- 邊框層級 = 元件層級 +1；邊框 1px 在外緣、bar/overlay 都內縮 1px，
     -- 彼此不重疊，所以不需要墊高到 overlay 之上。有形狀或粗外框的條不畫矩形邊框（改畫襯底，見下面）
     if edb.border ~= false and not ownBorder then
@@ -612,8 +655,9 @@ local function Build(uf, edb)
         targets[#targets + 1] = f.maxLoss.divider
     end
     for _, t in ipairs(f.ticks or {}) do targets[#targets + 1] = t end
-    -- 底色在獨立框（bgLevel）時，0 層的條退回畫在那個框上；clip 會裁掉外擴的襯底，不能當宿主
-    ns.Shapes.ApplyBar(f, edb, targets, edb.bgLevel and f.bgFrame or nil)
+    -- 底色在獨立框（bgLevel）時，0 層的條退回畫在那個框上；clip 會裁掉外擴的襯底，不能當宿主。
+    -- uf：外框色 outlineColor "unit"（襯底跟著血條填充色）要登記進這個框的單位色
+    ns.Shapes.ApplyBar(f, edb, targets, edb.bgLevel and f.bgFrame or nil, uf)
     -- 漸染疊層要等第一次上色才建：記一下，ApplyColors 上完色補掛一次
     f.shapeOmbrePending = shaped and Media.IsOmbre() or nil
     -- 吸收盾獨立細條在條的上／下緣外側，不在條的矩形裡：照它自己的矩形套同一個形狀（跟條等寬 ⇒ 分格的節距也一樣）
@@ -642,12 +686,13 @@ local function ApplyColors(uf, f, edb)
         -- 玩家框的填充預設只有 0.5（要透出 3D 頭像），沿用的話紅色會被模型吃掉一半
         local tc = edb.threatColor or { r = 1, g = 0.1, b = 0.1, a = 0.8 }
         tex:SetVertexColor(tc.r, tc.g, tc.b, tc.a or 0.8)
-        -- 框的裝飾裡 color = "unit" 的那幾塊跟著填充**實際上的**色走（Core/Shapes.lua 的 ns.ApplyDecor）
-        if uf.decorUnit then ns.Shapes.TintUnitDecor(uf, tc.r, tc.g, tc.b) end
+        -- 登記了「跟著血條」的貼圖（框的裝飾 color "unit"、霓虹面板的外框與光暈、outlineColor "unit" 的外框、緞帶底板，
+        -- Core/Shapes.lua 的單位色登記）跟著填充**實際上的**色走。沒有登記也要叫：色要記下來，之後才建的貼圖沿用
+        ns.Shapes.TintUnitDecor(uf, tc.r, tc.g, tc.b)
     else
         Media.PaintBar(tex, r, g, b, a)      -- 選了漸染材質就畫雙色漸層，否則就是 SetVertexColor
         -- 同上：同一組 r,g,b（可能是秘密值，只傳不讀），不另外算一次
-        if uf.decorUnit then ns.Shapes.TintUnitDecor(uf, r, g, b) end
+        ns.Shapes.TintUnitDecor(uf, r, g, b)
     end
     -- 有形狀的條＋漸染材質：疊層是剛剛那次 PaintBar 才建的，補掛端蓋（Build 之後只做一次）
     if f.shapeOmbrePending then

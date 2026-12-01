@@ -75,10 +75,11 @@ local function Build(uf, edb)
     end
 
     -- 形狀（Core/Shapes.lua）：兩張底色＋填充（f.bar 整個掃，含漸染疊層）都掛端蓋；襯底與陰影墊在最底下。
-    -- 能量條常在 0 層（經典），沒有更低的層 ⇒ 退回畫在底色所在的框上，靠 sublevel 墊在底色下面
+    -- 能量條常在 0 層（經典），沒有更低的層 ⇒ 退回畫在底色所在的框上，靠 sublevel 墊在底色下面。
+    -- uf：外框色 outlineColor "unit" 要登記進這個框的單位色（同血條）
     local targets = { f.bgOnSelf, f.bgSeparate }
     ns.Shapes.Regions(f.bar, targets)
-    ns.Shapes.ApplyBar(f, edb, targets, edb.bgLevel and f.bgFrame or f)
+    ns.Shapes.ApplyBar(f, edb, targets, edb.bgLevel and f.bgFrame or f, uf)
     f.shapeOmbrePending = shaped and Media.IsOmbre() or nil
 
     f:Show()

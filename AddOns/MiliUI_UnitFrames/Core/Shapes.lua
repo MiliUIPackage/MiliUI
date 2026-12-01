@@ -39,6 +39,16 @@
 --   像素框（Shapes.PixelFrame）：全部用純色貼圖拼的缺角黑框＋內填＋斜面，面板（frame.panelStyle "pixel"）與頭像外框
 --     （ring "pixel"）共用。
 --
+-- 2（霓虹、紋章）加的：
+--   單位色登記（Shapes.RegisterUnitTint）：任何一組貼圖都可以登記「跟著血條填充色」，血條上色那一處（TintUnitDecor）一次刷全部。
+--     decor 的 "unit"、霓虹面板的外框與光暈、outlineColor "unit" 的襯底、緞帶底板都走這套。
+--   燕尾（shape "fork"）：端蓋形狀，端蓋寬 ＝ FORK_K × 高，從端點往內切一個 V 字缺口（緞帶底板）。
+--   整張遮罩（shape "shield"）：一張圖 SetAllPoints 拉到元件矩形（盾形頭像；比例由樣式固定，不會被任意拉長）。
+--   霓虹面板（Shapes.NeonPanel，frame.panelStyle "neon"）：兩個角切角的深色內填＋掃描線＋單位色外框＋框外光暈。
+--   框的裝飾多一種 tex "diamond"（菱形）。
+--
+-- ⚠ 遮罩一律用預先翻好的圖、texcoord (0, 1, 0, 1)：MaskTexture 的 SetTexCoord 翻轉實機無效（.claude/notes/wow-masktexture-texcoord-flip.md）。
+--
 -- 只看設定值、不讀任何 frame 的幾何（條的 StatusBar 吃過秘密值，整個物件的幾何都是秘密，見 notes 的 wow-121-secret-values）。
 ------------------------------------------------------------
 local _, ns = ...
@@ -65,14 +75,38 @@ Shapes.STRIPE_W = 4             -- 斜切文字底板的強調色斜條寬（版
 -- 端蓋貼圖：[形狀][鏡像] = { 左端, 右端 }，每個方向各一張**預先翻好**的圖，遮罩的 texcoord 一律 (0, 1, 0, 1)。
 -- ⚠ 不要用 SetTexCoord 去翻遮罩：2026-12-01 實機，翻過座標的端蓋（右端、鏡像）全部沒切到；
 --   換成預先翻好的圖、座標不翻之後兩端都正常（一張貼圖掛兩張遮罩沒問題）。
---   圖由 .claude/skills/miliui-uf-shape-textures/scripts/shapes.py 的 flipped_variants() 產生。
+--   圖由 .claude/skills/miliui-uf-shape-textures/scripts/shapes.py 的 flipped_variants() 產生（燕尾、切角、盾形、菱形是 batch2()）。
 local function capFiles(l, r) return { MEDIA_PATH .. l .. ".png", MEDIA_PATH .. r .. ".png" } end
 Shapes.CAP_FILE = {
     slant = { [false] = capFiles("shape-slant-end", "shape-slant-end-r"),        -- 「/」
               [true]  = capFiles("shape-slant-end-ml", "shape-slant-end-mr") },  -- 「\」
     pill  = { [false] = capFiles("shape-pill-end", "shape-pill-end-r"),
               [true]  = capFiles("shape-pill-end", "shape-pill-end-r") },        -- 膠囊左右對稱，鏡像一樣
+    -- 燕尾（緞帶底板）：左端從端點往內切 V 字缺口（缺口頂點在端蓋內側邊的中點），右端是它的左右翻；左右對稱，鏡像一樣
+    fork  = { [false] = capFiles("shape-fork-end", "shape-fork-end-r"),
+              [true]  = capFiles("shape-fork-end", "shape-fork-end-r") },
 }
+-- ⚠ 燕尾端蓋寬 ÷ 高：跟 shapes.py 的 batch2() 綁在一起（圖 52 × 128，照「端蓋寬 ＝ 高 × 0.4」畫：缺口頂點在 x ＝ 52、
+--   上下兩個尖在 x ＝ 0）。V 字斜邊的斜率（水平量 ÷ 垂直量）＝ 端蓋寬 ÷ (高 ÷ 2) ＝ 2·FORK_K ＝ 0.8（襯底外擴照它算，見 CapSlope）
+Shapes.FORK_K = 0.4
+-- 整張遮罩（一張圖 SetAllPoints 拉到元件矩形）：盾形頭像。圖 128 × 160（寬高比 0.8），樣式給的頭像矩形照這個比例才不變形
+Shapes.WHOLE_FILE = {
+    shield = MEDIA_PATH .. "shape-shield.png",
+}
+Shapes.DIAMOND_FILE = MEDIA_PATH .. "shape-diamond.png"   -- 框的裝飾（frame.decor 的 tex "diamond"）：白色剪影上色
+-- 切角遮罩（霓虹面板）：c × c，檔名那個角的三角透明（範圍外 CLAMPTOWHITE 保留）。四個角各一張預翻的圖
+Shapes.CHAMFER_FILE = {
+    tl = MEDIA_PATH .. "shape-chamfer-tl.png", tr = MEDIA_PATH .. "shape-chamfer-tr.png",
+    bl = MEDIA_PATH .. "shape-chamfer-bl.png", br = MEDIA_PATH .. "shape-chamfer-br.png",
+}
+-- 掃描線平鋪磚：4 × 4，第一列白、其餘透明（REPEAT 平鋪，一個 texel 對一個實體像素 ⇒ 每 4 個實體像素一條 1px 線）
+Shapes.SCANLINE_FILE = MEDIA_PATH .. "shape-scanline.png"
+Shapes.SCANLINE_TILE = 4
+-- 霓虹面板（NeonPanel）：深色內填（alpha 由呼叫端給，面板是 panelAlpha）、掃描線白 0.06、框外光暈寬 4（版面單位）、alpha 0.55
+Shapes.NEON_FILL = { r = 0.03, g = 0.04, b = 0.09 }
+Shapes.NEON_SCAN_ALPHA = 0.06
+Shapes.NEON_GLOW_W = 4
+Shapes.NEON_GLOW_ALPHA = 0.55
 Shapes.SHADOW_FILE = MEDIA_PATH .. "shape-shadow-soft.png"
 -- ⚠ 分格遮罩：跟 .claude/skills/miliui-uf-shape-textures/scripts/shapes.py 的 segmask(8) 綁在一起（右端 1/SEG_DEN 透明）
 Shapes.SEG_FILE = MEDIA_PATH .. "shape-segmask-8.png"
@@ -90,20 +124,33 @@ Shapes.PIXEL_DARK  = { r = 0, g = 0, b = 0, a = 0.35 }
 -- 純函式
 ------------------------------------------------------------
 -- 認得的形狀照回，其餘（nil、舊存檔、打錯字）一律 "rect"＝現狀
-local KNOWN_SHAPE = { slant = true, pill = true, segments = true }
+local KNOWN_SHAPE = { slant = true, pill = true, segments = true, fork = true, shield = true }
 function Shapes.Normalize(shape)
     if KNOWN_SHAPE[shape] then return shape end
     return "rect"
 end
 
--- 有遮罩的形狀（斜切、膠囊、分格）：條不畫 backdrop 的 1px 邊、內容鋪滿元件矩形（Elements/Health.lua、Power.lua）
+-- 有遮罩的形狀（斜切、膠囊、分格、燕尾、盾形）：條不畫 backdrop 的 1px 邊、內容鋪滿元件矩形（Elements/Health.lua、Power.lua）
 function Shapes.IsShaped(shape)
     return KNOWN_SHAPE[shape] == true
 end
 
--- 端蓋形狀（兩端各掛一張端蓋）：斜切、膠囊。只有它們的 1px 邊改畫成襯底；分格不畫（格距要透出底下）
+-- 端蓋形狀（兩端各掛一張端蓋）：斜切、膠囊、燕尾。只有它們的 1px 邊改畫成襯底；分格不畫（格距要透出底下）
 function Shapes.IsCapped(shape)
-    return shape == "slant" or shape == "pill"
+    return shape == "slant" or shape == "pill" or shape == "fork"
+end
+
+-- 整張遮罩的形狀（一張圖 SetAllPoints 拉到元件矩形）：盾形
+function Shapes.IsWhole(shape)
+    return Shapes.WHOLE_FILE[shape] ~= nil
+end
+
+-- 端蓋斜邊的斜率（水平量 ÷ 垂直量，元件往下量 y、斜邊往內走 k·y）：斜切 K、燕尾的 V 字 2·FORK_K；圓頭與矩形 0。
+-- 襯底左右外擴 ex ＝ t(√(1 ＋ k²) ＋ k) 斜邊的垂直粗細才等於 t（推導見 Backing）；k ＝ 0 ⇒ ex ＝ t（照舊）
+function Shapes.CapSlope(shape)
+    if shape == "slant" then return Shapes.SLANT_K end
+    if shape == "fork" then return 2 * Shapes.FORK_K end
+    return 0
 end
 
 -- 分格的節距（版面單位）：n 格、格距 g ＝ p ÷ SEG_DEN，n·p − g ＝ W ⇒ p ＝ W ÷ (n − 1/SEG_DEN)。
@@ -132,12 +179,23 @@ function Shapes.ShadowOffset(edb)
     return ns.P.Scale(d or Shapes.HARD_OFFSET)
 end
 
--- 端蓋寬（版面單位）：斜切 K·h、膠囊 h ÷ 2、矩形 0
+-- 端蓋寬（版面單位）：斜切 K·h、膠囊 h ÷ 2、燕尾 FORK_K·h、矩形 0
 function Shapes.CapWidth(shape, h)
     h = tonumber(h) or 0
     if shape == "slant" then return Shapes.SLANT_K * h end
     if shape == "pill" then return h / 2 end
+    if shape == "fork" then return Shapes.FORK_K * h end
     return 0
+end
+
+-- 外框色（outlineColor：條、頭像、文字底板都認）：
+--   { r, g, b, a } ⇒ 那個色；"unit" ⇒ 跟著血條填充色（回第二個值 true，呼叫端把襯底登記進單位色，見 RegisterUnitTint）；
+--   nil ⇒ fallback（照舊：borderColor → 全域邊框色）
+function Shapes.OutlineColor(edb, fallback)
+    local c = type(edb) == "table" and edb.outlineColor or nil
+    if type(c) == "table" then return c, false end
+    if c == "unit" then return fallback, true end
+    return fallback, false
 end
 
 -- 柔和陰影三段的矩形（相對元件 TOPLEFT、往下為負；版面單位）。w、h＝元件寬高。
@@ -162,12 +220,12 @@ function Shapes.ShadowPieces(w, h)
 end
 
 ------------------------------------------------------------
--- 端蓋遮罩（＋分格的 REPEAT 遮罩）
+-- 端蓋遮罩（＋分格的 REPEAT 遮罩、盾形這種整張遮罩）
 --
 -- art：呼叫端存的狀態表（建一次就留著，放在我們自己的框上）：
---   art.pairs[host] = { 左, 右 }   host 上建的那一組遮罩（分格只用第一張，第二張藏著）
+--   art.pairs[host] = { 左, 右 }   host 上建的那一組遮罩（分格與整張遮罩只用第一張，第二張藏著）
 --   art.on[tex]     = 那一組        貼圖現在掛著哪一組（拿掉時要用同一組）
---   art.cnt[tex]    = 1｜2          掛了幾張（分格 1、端蓋 2；形狀換了張數不同就重掛）
+--   art.cnt[tex]    = 1｜2          掛了幾張（分格／整張 1、端蓋 2；形狀換了張數不同就重掛）
 --   art.shape／art.flip／art.anchor／art.h／art.pitch   上一次套的（Extend 照這個補掛）
 -- 冪等：形狀改回 "rect" 就全部拿掉、遮罩藏起來。
 ------------------------------------------------------------
@@ -207,6 +265,16 @@ local function PlaceSeg(m, anchor, pitch)
     m:Show()
 end
 
+-- 整張遮罩（盾形）：圖拉到元件矩形，範圍外 CLAMPTOBLACKADDITIVE（不留東西；遮罩本來就鋪滿元件，範圍外只在襯底
+-- 錨別的矩形時才碰得到，那時候也該切掉）
+local function PlaceWhole(m, anchor, file)
+    m:SetTexture(file, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    m:SetTexCoord(0, 1, 0, 1)
+    m:ClearAllPoints()
+    m:SetAllPoints(anchor)
+    m:Show()
+end
+
 local function Detach(art, tex)
     local p = art.on and art.on[tex]
     if not p then return end
@@ -225,9 +293,13 @@ local function Attach(art, tex, placed)
     local p = host and Pair(art, host)
     if not p then return end
     local seg = art.shape == "segments"
+    local whole = Shapes.IsWhole(art.shape)
     if not placed[host] then
         if seg then
             PlaceSeg(p[1], art.anchor, art.pitch)
+            p[2]:Hide()
+        elseif whole then
+            PlaceWhole(p[1], art.anchor, Shapes.WHOLE_FILE[art.shape])
             p[2]:Hide()
         else
             local cw = Shapes.CapWidth(art.shape, art.h)
@@ -238,7 +310,7 @@ local function Attach(art, tex, placed)
         placed[host] = true
     end
     art.cnt = art.cnt or {}
-    local need = seg and 1 or 2
+    local need = (seg or whole) and 1 or 2
     if art.on[tex] ~= p or art.cnt[tex] ~= need then
         Detach(art, tex)
         tex:AddMaskTexture(p[1])
@@ -310,13 +382,16 @@ end
 -- o = {
 --   region  元件矩形（錨點）
 --   w, h    元件寬高（版面單位、已 Scale）
---   shape   "rect"｜"slant"｜"pill"｜"segments"（襯底只認端蓋形狀，其餘畫矩形；柔和陰影任何形狀都行）
+--   shape   "rect"｜"slant"｜"pill"｜"fork"｜"shield"｜"segments"（襯底只認端蓋形狀與整張遮罩，其餘畫矩形；柔和陰影任何形狀都行）
 --   flip    斜切鏡像
 --   t       襯底每邊外擴多少（0／nil ＝ 不畫襯底）。t > 0 時矩形也畫（粗外框）
 --   color   { r, g, b, a } 襯底色（＝邊框色）
 --   shadow  true ＝ 畫柔和陰影
 --   hard    true ＝ 畫硬陰影；offset ＝ 往右下偏多少（已 Scale）；n ＝ 分格的格數（沒有襯底的分格條照分格切影子）
+--   uf, tintKey   給了就把襯底登記進 uf 的單位色（unitColor ＝ true 而且有畫襯底）、否則把這個 key 拿掉（Shapes.RegisterUnitTint）
+--   unitColor     true ＝ 襯底跟著血條填充色（outlineColor "unit"）；color 只是登記前的底色
 -- }
+-- 回傳 host 上那一份（b.under ＝ 襯底）
 ------------------------------------------------------------
 local function BackOf(art, host)
     art.backs = art.backs or {}
@@ -359,19 +434,17 @@ function Shapes.Backing(art, host, o)
     end
     local b = BackOf(art, host)
     local region, shape = o.region, Shapes.Normalize(o.shape)
-    -- 襯底與硬陰影只認端蓋形狀；分格與矩形畫矩形
-    local capShape = Shapes.IsCapped(shape) and shape or "rect"
+    -- 襯底與硬陰影只認端蓋形狀與整張遮罩（盾形：同一張圖拉到外擴後的矩形）；分格與矩形畫矩形
+    local capShape = (Shapes.IsCapped(shape) or Shapes.IsWhole(shape)) and shape or "rect"
     local t = tonumber(o.t) or 0
     if t < 0 then t = 0 end
     local h = tonumber(o.h) or 0
-    -- 斜切的斜邊：四邊都外擴 t 的話，斜邊的垂直粗細只剩 t(1 − K)/√(1 ＋ K²) ≈ 0.6t（比上下邊細）。
-    -- 襯底左右改外擴 ex，斜邊到條斜邊的水平距離 ＝ ex − K·t，垂直距離 ＝ (ex − K·t)/√(1 ＋ K²) ＝ t
-    --   ⇒ ex ＝ t(√(1 ＋ K²) ＋ K) ≈ 1.42t（膠囊與矩形照舊四邊 t）
-    local ex = t
-    if capShape == "slant" then
-        local K = Shapes.SLANT_K
-        ex = t * (math.sqrt(1 + K * K) + K)
-    end
+    -- 端蓋的斜邊（斜切「/」、燕尾的 V 字）：四邊都外擴 t 的話，斜邊的垂直粗細不到 t（斜切只剩 t(1 − K)/√(1 ＋ K²) ≈ 0.6t，
+    -- 燕尾只剩 0.2t/√1.64 ≈ 0.16t）。斜邊 x ＝ k·y（k ＝ Shapes.CapSlope）；襯底左右改外擴 ex、端蓋寬照襯底自己的高算 ⇒
+    -- 襯底的斜邊 x ＝ k(y ＋ t) − ex，兩條平行線 x − k·y ＝ 0 與 ＝ k·t − ex 的垂直距離 ＝ (ex − k·t)/√(1 ＋ k²) ＝ t
+    --   ⇒ ex ＝ t(√(1 ＋ k²) ＋ k)：斜切 K ＝ 0.36 ⇒ 1.42t、燕尾 k ＝ 0.8 ⇒ 2.08t（膠囊、盾形與矩形 k ＝ 0 ⇒ 照舊四邊 t）
+    local k = Shapes.CapSlope(capShape)
+    local ex = t * (math.sqrt(1 + k * k) + k)
     -- 襯底：端蓋形狀的 1px 邊（1a），或粗外框（t 由呼叫端給，矩形也畫）。t ＝ 0 不畫
     if t > 0 then
         local u = b.under
@@ -380,12 +453,16 @@ function Shapes.Backing(art, host, o)
         u:ClearAllPoints()
         u:SetPoint("TOPLEFT", region, "TOPLEFT", -ex, t)
         u:SetPoint("BOTTOMRIGHT", region, "BOTTOMRIGHT", ex, -t)
-        -- 端蓋寬照襯底自己的高算（＝ 元件高 ＋ 2t）；矩形 ⇒ Mask 把遮罩拿掉
+        -- 端蓋寬照襯底自己的高算（＝ 元件高 ＋ 2t）；整張遮罩拉到襯底自己的矩形；矩形 ⇒ Mask 把遮罩拿掉
         Shapes.Mask(b.mask, u, capShape, o.flip, { u }, h + 2 * t)
         u:Show()
     else
         b.under:Hide()
         Shapes.Mask(b.mask, nil, "rect")
+    end
+    -- 外框色跟著血條（outlineColor "unit"）：登記進單位色（立刻刷成上一次的單位色）；不是就把這個 key 拿掉
+    if o.uf and o.tintKey ~= nil then
+        Shapes.RegisterUnitTint(o.uf, o.tintKey, (t > 0 and o.unitColor) and { b.under } or nil)
     end
     -- 硬陰影：襯底的外輪廓（沒有襯底就是元件本身）整塊往右下偏 d，黑色不透明，墊在襯底底下（−8）
     if o.hard then
@@ -428,6 +505,7 @@ function Shapes.Backing(art, host, o)
     else
         for i = 1, 3 do b.shadow[i]:Hide() end
     end
+    return b
 end
 
 -- 襯底與陰影自己的子框：parent 底下、層級 level（夾在 0 以上，每次重設：條的層級可能改過）
@@ -448,13 +526,14 @@ end
 -- 條（Elements/Health.lua、Power.lua）
 --
 -- f       元件框（形狀的矩形；我們自己的框，狀態記在 f.shapeArt）
--- edb     條的設定（shape／shapeFlip／segments／shadow／shadowOffset／outline／border／borderColor／level／bgLevel）
+-- edb     條的設定（shape／shapeFlip／segments／shadow／shadowOffset／outline／outlineColor／border／borderColor／level／bgLevel）
 -- targets 條矩形裡畫的每一張貼圖
 -- bgHost  底色所在的框。條最底下那層已經是 0、沒有更低的層可以放襯底時，改畫在這個框上
 --         （同一個框靠 BACKGROUND sublevel 墊在底色下面）；nil ＝ 沒得退，照樣自己建子框（同層，前後不保證）
+-- uf      單位框（外框色 outlineColor "unit" 要登記進它的單位色；登記的 key ＝ 元件名 ..「Outline」）
 -- 回傳形狀有沒有生效（呼叫端在 Build 開頭就要知道，用 Shapes.IsShaped／OwnsBorder 判斷；這裡的回傳給 debug 用）
 ------------------------------------------------------------
-function Shapes.ApplyBar(f, edb, targets, bgHost)
+function Shapes.ApplyBar(f, edb, targets, bgHost, uf)
     local art = f.shapeArt
     if not art then
         art = {}
@@ -465,14 +544,16 @@ function Shapes.ApplyBar(f, edb, targets, bgHost)
     local w = ns.P.Scale(edb.w or 10)
     local shaped = Shapes.Mask(art, f, shape, edb.shapeFlip, targets, h, w, edb.segments)
     if not shaped then shape = "rect" end
+    local tintKey = (f.ename or "bar") .. "Outline"
     -- 邊框：粗外框（outline > 0）照它的粗細畫襯底，矩形也畫（Elements/Health.lua／Power.lua 那邊藏掉 backdrop 的邊）；
     -- 沒有粗外框時，只有端蓋形狀把 1px 邊改畫成襯底（粗細照全域邊框粗細，border ＝ false 或粗細 0 ＝ 不畫）。
     -- 分格不畫（格距要透出底下的面板），矩形照舊是 backdrop 的 1px 邊
     local t = Shapes.OutlineOf(edb)
-    if t <= 0 and Shapes.IsCapped(shape) and edb.border ~= false then t = Media.BorderInset() end
+    if t <= 0 and (Shapes.IsCapped(shape) or Shapes.IsWhole(shape)) and edb.border ~= false then t = Media.BorderInset() end
     local soft, hard = edb.shadow == "soft", edb.shadow == "hard"
     if t <= 0 and not soft and not hard then
         Shapes.ClearBacking(art)
+        if uf then Shapes.RegisterUnitTint(uf, tintKey, nil) end
         return shaped
     end
     local level = tonumber(edb.level) or 0
@@ -485,10 +566,13 @@ function Shapes.ApplyBar(f, edb, targets, bgHost)
         if art.underFrame then art.underFrame:Hide() end
     end
     local g = ns.db and ns.db.global
+    -- 外框色：outlineColor（表 ＝ 那個色、"unit" ＝ 跟著血條）優先，沒設照舊 borderColor → 全域邊框色
+    local color, unitColor = Shapes.OutlineColor(edb, edb.borderColor or (g and g.borderColor))
     Shapes.Backing(art, host, {
         region = f, w = w, h = h, shape = shape, flip = edb.shapeFlip,
-        t = t, color = edb.borderColor or (g and g.borderColor), shadow = soft,
+        t = t, color = color, shadow = soft,
         hard = hard, offset = Shapes.ShadowOffset(edb), n = edb.segments,
+        uf = uf, tintKey = tintKey, unitColor = unitColor,
     })
     return shaped
 end
@@ -590,17 +674,64 @@ function Shapes.PixelFrame(art, host, anchor, o)
 end
 
 ------------------------------------------------------------
+-- 單位色登記（「跟著血條目前的填充色」的貼圖）
+--
+-- uf.unitTint[key] = { list = { 貼圖… }, alpha = a }：同一個 key 再登記一次＝整組換掉（不會重複），給 nil／空表＝拿掉。
+-- key 是任何值（字串，或文字框這種一個框一組的直接拿框當 key）。
+-- 血條上色那一處（Elements/Health.lua 的 ApplyColors）呼叫 TintUnitDecor，把同一組 r,g,b 一次刷給全部；
+-- 那組色存在 uf.decorTint，之後才登記（重建）的貼圖立刻套上一次的色，沒有就先中灰（血條還沒上過色或關著）。
+-- ⚠ r,g,b 可能是秘密值（職業色的 C_ClassColor 管道）：只存、只傳給 SetVertexColor，不比較、不算術
+--   （要變暗就疊一層半透明黑，例：緞帶底板）。
+------------------------------------------------------------
+local DECOR_PLACEHOLDER = { r = 0.5, g = 0.5, b = 0.5 }     -- 血條還沒上過色（或關著）時的 unit 色
+
+function Shapes.RegisterUnitTint(uf, key, textures, alpha)
+    if not uf or key == nil then return end
+    local reg = uf.unitTint
+    if type(textures) ~= "table" or #textures == 0 then
+        if reg then reg[key] = nil end
+        return
+    end
+    if not reg then
+        reg = {}
+        uf.unitTint = reg
+    end
+    local a = tonumber(alpha) or 1
+    reg[key] = { list = textures, alpha = a }
+    local u = uf.decorTint or DECOR_PLACEHOLDER
+    for i = 1, #textures do textures[i]:SetVertexColor(u.r, u.g, u.b, a) end
+end
+
+-- 血條上色那一處（Elements/Health.lua 的 ApplyColors）把同一組 r,g,b 傳進來（每次上色都叫：沒有登記也要記下這個色，
+-- 之後才建的貼圖要沿用）
+function Shapes.TintUnitDecor(uf, r, g, b)
+    local t = uf.decorTint
+    if not t then
+        t = {}
+        uf.decorTint = t
+    end
+    t.r, t.g, t.b = r, g, b
+    local reg = uf.unitTint
+    if not reg then return end
+    for _, grp in pairs(reg) do
+        local list, a = grp.list, grp.alpha
+        for i = 1, #list do list[i]:SetVertexColor(r, g, b, a) end
+    end
+end
+
+------------------------------------------------------------
 -- 框的裝飾（frame.decor，預設 nil）：樣式畫在框上的幾何小塊（斜切樣式的速度線）
 --
--- frame.decor = { { x, y, w, h, shape = "rect"|"slant", flip, tex = "white"|"heart", color = "unit"|"accent"|{r,g,b,a}, level = n }, … }
---   tex（預設 "white"）："heart" ＝ shape-heart.png（像素愛心的白色剪影，連四周一格透明邊是 9 × 8 格 ⇒ 矩形照 9:8 給），一樣靠 color 上色
+-- frame.decor = { { x, y, w, h, shape = "rect"|"slant", flip, tex = "white"|"heart"|"diamond", color = "unit"|"accent"|{r,g,b,a}, level = n }, … }
+--   tex（預設 "white"）："heart" ＝ shape-heart.png（像素愛心的白色剪影，連四周一格透明邊是 9 × 8 格 ⇒ 矩形照 9:8 給）、
+--     "diamond" ＝ shape-diamond.png（菱形，紋章的金飾），一樣靠 color 上色
 --   x／y／w／h 是元件座標（相對框 TOPLEFT、往下為負）；color "unit" ＝ 跟著血條目前的填充色
---   （Elements/Health.lua 上色那一處呼叫 Shapes.TintUnitDecor，不另外算顏色）、"accent" ＝ 自己的職業色。
+--   （單位色登記，key "decor"；不另外算顏色）、"accent" ＝ 自己的職業色。
 -- 不吃滑鼠、不進視覺框體（Core/UnitFrame.lua 的 BodyBounds 只看條與頭像）。
 -- 一塊一個子框（層級各自設）＋一張貼圖，池化：框刪不掉，換樣式只藏不丟（uf.decorPool）。
 -- 真實框與預覽孿生都走 ns.BuildElements ⇒ 兩邊都畫。
 ------------------------------------------------------------
-local DECOR_PLACEHOLDER = { r = 0.5, g = 0.5, b = 0.5 }     -- 血條還沒上過色（或關著）時的 unit 色
+local DECOR_TEX = { heart = Shapes.HEART_FILE, diamond = Shapes.DIAMOND_FILE }
 
 function ns.ApplyDecor(uf)
     local fdb = uf.db and uf.db.frame
@@ -625,7 +756,7 @@ function ns.ApplyDecor(uf)
             end
             local f, tex = pc.frame, pc.tex
             -- 池化的貼圖可能上一次是別款：每次重設檔案
-            tex:SetTexture(d.tex == "heart" and Shapes.HEART_FILE or WHITE)
+            tex:SetTexture(DECOR_TEX[d.tex] or WHITE)
             f:SetFrameLevel(tonumber(d.level) or 2)
             f:ClearAllPoints()
             f:SetPoint("TOPLEFT", uf, "TOPLEFT", ns.P.Scale(tonumber(d.x) or 0), ns.P.Scale(tonumber(d.y) or 0))
@@ -633,10 +764,8 @@ function ns.ApplyDecor(uf)
             Shapes.Mask(pc.art, f, d.shape, d.flip, { tex }, ns.P.Scale(d.h))
             local c = d.color
             if c == "unit" then
+                -- 下面一起登記進單位色（立刻套上一次血條的色，可能是秘密值：只傳不讀；沒有就先中灰）
                 unitTex[#unitTex + 1] = tex
-                -- 重建時沿用上一次血條的色（可能是秘密值：只傳不讀），沒有就先中灰，血條下一次上色就換掉
-                local u = uf.decorTint or DECOR_PLACEHOLDER
-                tex:SetVertexColor(u.r, u.g, u.b, 1)
             else
                 if c == "accent" or type(c) ~= "table" then c = ns.AccentColor() end
                 tex:SetVertexColor(c.r or 1, c.g or 1, c.b or 1, c.a or 1)
@@ -645,19 +774,164 @@ function ns.ApplyDecor(uf)
         end
     end
     for i = n + 1, #pool do pool[i].frame:Hide() end
-    uf.decorUnit = (#unitTex > 0) and unitTex or nil
+    Shapes.RegisterUnitTint(uf, "decor", unitTex)
 end
 
--- 血條上色那一處（Elements/Health.lua 的 ApplyColors）把同一組 r,g,b 傳進來。
--- r,g,b 可能是秘密值（職業色的 C_ClassColor 管道）：只存、只傳給 SetVertexColor，不比較、不算術
-function Shapes.TintUnitDecor(uf, r, g, b)
-    local list = uf.decorUnit
-    if not list then return end
-    local t = uf.decorTint
-    if not t then
-        t = {}
-        uf.decorTint = t
+------------------------------------------------------------
+-- 霓虹面板（frame.panelStyle "neon"，Core/UnitFrame.lua 的 ns.ApplyPanel 叫）
+--
+-- 面板矩形 P（＝ 框架矩形）兩個角切成 45°（一般左上＋右下；frame.panelFlip ＝ 頭像在右的框，右上＋左下），切角 c × c。
+--   內填：深色 NEON_FILL、alpha ＝ panelAlpha；掃描線：shape-scanline.png REPEAT 平鋪（texcoord 照實體像素算 ⇒ 一個 texel
+--     一個實體像素、每 4 列一條），白 NEON_SCAN_ALPHA。兩張都掛面板的切角遮罩（c，錨在 P 的那兩個角）。
+--   外框：單位色、外擴 t（＝ Media.BorderInset()）。外輪廓 U ＝ P 每邊外擴 t、切角 c_u ＝ c ＋ (2 − √2)·t：
+--     兩條平行斜線 x ＋ y ＝ c（P 的切邊）與 x ＋ y ＝ c_u − 2t（U 的切邊，座標相對 P 的角）的距離
+--     ＝ (c − c_u ＋ 2t) ÷ √2 ＝ √2·t ÷ √2 ＝ t ⇒ 45° 斜邊的垂直粗細跟直邊一樣是 t。
+--     ⚠ 計畫寫的是「襯底做法」（一整塊外框色墊在面板底下），但內填是半透明的（panelAlpha 0.8、玩家可以調到 0）：
+--       墊一整塊會從內填透出 20% 單位色、而且整塊面板變不透明（不透明度滑桿調到 0 會剩一塊單位色）。
+--       ⇒ 外框只畫「U 減掉 P」那一圈：四條直邊（各掛 U 的切角遮罩）＋兩個切角上的斜帶。斜帶 ＝ 角上 (c ＋ t) 見方的貼圖，
+--       掛 U 的切角遮罩（留 x ＋ y ≥ c_u − 2t）與 P 的「反面」遮罩（對角那張圖錨在 P 的角、c 見方：留 x ＋ y ≤ c），
+--       兩張取交集＝兩條斜線之間那一帶。反面遮罩與內填的遮罩是同一條線的兩面（tl 圖與 br 圖互為 180° 翻轉 ⇒ alpha 互補），接縫不露底。
+--   光暈：Media.BuildOuterGlow 八張畫在 U 外面一圈寬 NEON_GLOW_W、單位色 alpha NEON_GLOW_ALPHA，不做呼吸（驅散光暈也在框外、
+--     會呼吸，靠動畫與顏色分辨）。切角那兩個角掛光暈自己的切角遮罩：c_g ＝ c_u ＋ 2g、錨在光暈外輪廓 G（U 每邊外擴 g）的角，
+--     座標換回 P：x ＋ y ≥ c_g − 2t − 2g ＝ c_u − 2t ⇒ 光暈在 U 的切邊延長線上切齊（斜邊本身沒有光暈，直邊的光暈 45° 收尾）。
+-- 層級：全部畫在面板框（frame level 0）上 ⇒ 光暈 0 ＜ 驅散光暈 2，誰都可以疊在它前面。
+-- 單位色：外框（key "panel"，alpha 1）、光暈（key "panelGlow"，alpha NEON_GLOW_ALPHA）登記進 uf 的單位色。
+--
+-- art：呼叫端存的狀態表（第一次建在 host 上就留著；host 固定是 uf.panel）
+-- o = { c, t, flip, alpha, w, h }（c／t／w／h 版面單位、已換算；w、h ＝ 面板寬高，掃描線的 texcoord 用）
+------------------------------------------------------------
+local CORNER_POINT = { tl = "TOPLEFT", tr = "TOPRIGHT", bl = "BOTTOMLEFT", br = "BOTTOMRIGHT" }
+local CORNER_OPPOSITE = { tl = "br", br = "tl", tr = "bl", bl = "tr" }
+-- 那個角往外的方向（SetPoint 的 x 往右、y 往上為正）
+local CORNER_OUT = { tl = { -1, 1 }, tr = { 1, 1 }, bl = { -1, -1 }, br = { 1, -1 } }
+
+-- 切角遮罩：file 那張（fileKey 那個角的三角透明）c × c，貼在 anchor 的 corner 角上、再往外推 (dx, dy)
+local function PlaceChamfer(m, corner, fileKey, anchor, c, dx, dy)
+    m:SetTexture(Shapes.CHAMFER_FILE[fileKey], WRAP, WRAP)
+    m:SetTexCoord(0, 1, 0, 1)
+    m:ClearAllPoints()
+    m:SetPoint(CORNER_POINT[corner], anchor, CORNER_POINT[corner], dx or 0, dy or 0)
+    m:SetSize(math.max(c, 0.01), math.max(c, 0.01))      -- 切角 0（玩家自己改設定檔）：遮罩縮成一點 ＝ 不切
+    m:Show()
+end
+
+function Shapes.HideNeonPanel(art)
+    if not (art and art.fill) then return end
+    art.fill:Hide()
+    art.scan:Hide()
+    for i = 1, 4 do art.edges[i]:Hide() end
+    for i = 1, 2 do art.bands[i]:Hide() end
+    for _, t in ipairs(art.glow) do t:Hide() end
+end
+
+local function BuildNeon(art, host)
+    local function Tex(layer, sub, file)
+        local t = Media.NoSnap(host:CreateTexture(nil, layer, nil, sub))
+        t:SetTexture(file or WHITE)
+        return t
     end
-    t.r, t.g, t.b = r, g, b
-    for i = 1, #list do list[i]:SetVertexColor(r, g, b, 1) end
+    local function Masks() return { host:CreateMaskTexture(), host:CreateMaskTexture() } end
+    art.mFill, art.mOuter, art.mInv, art.mGlow = Masks(), Masks(), Masks(), Masks()
+    -- 看不見的錨點：外輪廓 U（外框的外緣、光暈貼在它外面）
+    art.outer = host:CreateTexture(nil, "BACKGROUND", nil, -8)
+    art.outer:SetColorTexture(0, 0, 0, 0)
+    art.fill = Tex("BACKGROUND", 1)
+    art.scan = Media.NoSnap(host:CreateTexture(nil, "BACKGROUND", nil, 2))
+    art.scan:SetTexture(Shapes.SCANLINE_FILE, "REPEAT", "REPEAT")
+    art.edges, art.bands = {}, {}
+    for i = 1, 4 do art.edges[i] = Tex("BACKGROUND", -7) end
+    for i = 1, 2 do art.bands[i] = Tex("BACKGROUND", -7) end
+    -- 光暈（Media.BuildOuterGlow：八張、BACKGROUND，全部在 U 外面）
+    art.glow = Media.BuildOuterGlow(host, Shapes.NEON_GLOW_W, 1, 1, 1, Shapes.NEON_GLOW_ALPHA, art.outer)
+    -- 遮罩掛一次就好（換鏡像只是遮罩換圖、換錨點）：內填與掃描線掛 P 的切角；四條直邊掛 U 的切角；
+    -- 斜帶 i 掛 U 的第 i 個切角＋P 的第 i 個反面；光暈八張掛光暈的切角
+    for _, t in ipairs({ art.fill, art.scan }) do
+        t:AddMaskTexture(art.mFill[1]); t:AddMaskTexture(art.mFill[2])
+    end
+    for i = 1, 4 do
+        art.edges[i]:AddMaskTexture(art.mOuter[1]); art.edges[i]:AddMaskTexture(art.mOuter[2])
+    end
+    for i = 1, 2 do
+        art.bands[i]:AddMaskTexture(art.mOuter[i]); art.bands[i]:AddMaskTexture(art.mInv[i])
+    end
+    for _, t in ipairs(art.glow) do
+        t:AddMaskTexture(art.mGlow[1]); t:AddMaskTexture(art.mGlow[2])
+    end
+    art.host = host
+end
+
+function Shapes.NeonPanel(art, host, uf, o)
+    if not (art and host and o) then return end
+    if not art.fill then BuildNeon(art, host) end
+    local c = math.max(0, tonumber(o.c) or 0)
+    local t = math.max(0, tonumber(o.t) or 0)
+    local g = ns.P.Scale(Shapes.NEON_GLOW_W)
+    local cu = c + (2 - math.sqrt(2)) * t                 -- 外輪廓 U 的切角（推導見上面）
+    local corners = o.flip and { "tr", "bl" } or { "tl", "br" }
+    -- 外輪廓 U：面板每邊外擴 t
+    local U = art.outer
+    U:ClearAllPoints()
+    U:SetPoint("TOPLEFT", host, "TOPLEFT", -t, t)
+    U:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", t, -t)
+    U:Show()
+    for i, k in ipairs(corners) do
+        local ox, oy = CORNER_OUT[k][1], CORNER_OUT[k][2]
+        PlaceChamfer(art.mFill[i], k, k, host, c)                          -- P 的切角
+        PlaceChamfer(art.mOuter[i], k, k, U, cu)                           -- U 的切角
+        PlaceChamfer(art.mInv[i], k, CORNER_OPPOSITE[k], host, c)          -- P 的反面：對角的圖貼在 P 的這個角
+        PlaceChamfer(art.mGlow[i], k, k, U, cu + 2 * g, ox * g, oy * g)    -- 光暈：貼在 G 的角（U 的角再往外 g）
+    end
+    -- 內填（深色、panelAlpha）
+    local f = Shapes.NEON_FILL
+    art.fill:ClearAllPoints()
+    art.fill:SetAllPoints(host)
+    art.fill:SetVertexColor(f.r, f.g, f.b, tonumber(o.alpha) or 0.8)
+    art.fill:Show()
+    -- 掃描線：texcoord 的重複次數 ＝ 面板的實體像素數 ÷ 磚的邊長（P.Pixel(1, host) ＝ 一個實體像素是幾個版面單位，照框自己的縮放）
+    local px = ns.P.Pixel(1, host)
+    local s = art.scan
+    s:ClearAllPoints()
+    s:SetAllPoints(host)
+    if px > 0 then
+        local tile = Shapes.SCANLINE_TILE
+        s:SetTexCoord(0, (tonumber(o.w) or 0) / px / tile, 0, (tonumber(o.h) or 0) / px / tile)
+        s:SetVertexColor(1, 1, 1, Shapes.NEON_SCAN_ALPHA)
+        s:Show()
+    else
+        s:Hide()
+    end
+    -- 外框：四條直邊（各 t 粗、整條 U 的邊長）＋兩條斜帶（角上 (c ＋ t) 見方）
+    local E = art.edges
+    if t > 0 then
+        E[1]:ClearAllPoints(); E[1]:SetPoint("TOPLEFT", U, "TOPLEFT"); E[1]:SetPoint("TOPRIGHT", U, "TOPRIGHT"); E[1]:SetHeight(t)
+        E[2]:ClearAllPoints(); E[2]:SetPoint("BOTTOMLEFT", U, "BOTTOMLEFT"); E[2]:SetPoint("BOTTOMRIGHT", U, "BOTTOMRIGHT"); E[2]:SetHeight(t)
+        E[3]:ClearAllPoints(); E[3]:SetPoint("TOPLEFT", U, "TOPLEFT"); E[3]:SetPoint("BOTTOMLEFT", U, "BOTTOMLEFT"); E[3]:SetWidth(t)
+        E[4]:ClearAllPoints(); E[4]:SetPoint("TOPRIGHT", U, "TOPRIGHT"); E[4]:SetPoint("BOTTOMRIGHT", U, "BOTTOMRIGHT"); E[4]:SetWidth(t)
+        for i = 1, 4 do E[i]:Show() end
+        for i, k in ipairs(corners) do
+            local b = art.bands[i]
+            b:ClearAllPoints()
+            b:SetPoint(CORNER_POINT[k], U, CORNER_POINT[k], 0, 0)
+            b:SetSize(c + t, c + t)
+            b:SetShown(c > 0)
+        end
+        Shapes.RegisterUnitTint(uf, "panel", { E[1], E[2], E[3], E[4], art.bands[1], art.bands[2] }, 1)
+    else
+        for i = 1, 4 do E[i]:Hide() end
+        for i = 1, 2 do art.bands[i]:Hide() end
+        Shapes.RegisterUnitTint(uf, "panel", nil)
+    end
+    -- 光暈：寬 g、單位色 alpha NEON_GLOW_ALPHA（先照預設色擺好四角的大小，再登記進單位色換成單位色）
+    Media.PaintGlow(art.glow, g, 1, 1, 1, Shapes.NEON_GLOW_ALPHA)
+    for _, tx in ipairs(art.glow) do tx:Show() end
+    Shapes.RegisterUnitTint(uf, "panelGlow", art.glow, Shapes.NEON_GLOW_ALPHA)
+end
+
+-- 不是霓虹：全部藏起來、從單位色拿掉
+function Shapes.ClearNeonPanel(art, uf)
+    Shapes.HideNeonPanel(art)
+    if uf then
+        Shapes.RegisterUnitTint(uf, "panel", nil)
+        Shapes.RegisterUnitTint(uf, "panelGlow", nil)
+    end
 end

@@ -45,3 +45,13 @@ MiliUI 內建 Platynator 預設值放在 `AddOns/MiliUI/Config/Luxthos_Platynato
 兩個狀態會分不出來。這是舊值踩過的坑。
 
 相關：[[project-miliui-focus-addon]]、[[project-miliui-unit-frame]]
+
+## 已在用的玩家要改單一預設值：`MiliUI/Config/Platynator_Migrate.lua`（2026-12-01 起）
+
+改 `Luxthos_Platynator.lua` 只影響新玩家；強制覆蓋開關會蓋掉全部自訂，不能拿來推一個值。
+所以兩邊一起改：預設值檔改值（新玩家），`Platynator_Migrate.lua` 的 `MIGRATIONS` 加一筆（舊玩家）。
+那支在 `ADDON_LOADED("Platynator")` 跑（MiliUI 是 OptionalDeps、先註冊，排在 Platynator 初始化前），
+只改 `Profiles.MiliUI` 裡**還等於舊預設值**的欄位，旗標記在 `PLATYNATOR_CONFIG.MiliUI_Migrations`。
+重產預設值檔不會動到它。第一筆：友方姓名（`MiliUI (Only Name)` 的 creatureName）寬度限制 104%→0%，
+因為永恆版「名 姓」在 104% 約 9 個中文字就折行（Platynator 內建 `_name-only` 也是 104%）。
+寬度 0＝FontString 不設寬度、照字串撐開、永遠單行，Platynator 自己的血量／能量文字預設就是 0。

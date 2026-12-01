@@ -491,10 +491,12 @@ local function FrameSpecs(unitKey)
     tinsert(list, { type = "header", label = L["Backdrop"] })
     tinsert(list, { type = "toggle", root = "frame", key = "panel", label = L["Backdrop panel"] })
     tinsert(list, { type = "text", label = L["Fills the frame rectangle with translucent black and a 1px border in your class color."] })
-    -- 底板的樣式（Core/UnitFrame.lua 的 ns.ApplyPanel）：一般＝上面那句說的；像素＝缺角黑框＋深紫內填＋斜面（像素樣式）
+    -- 底板的樣式（Core/UnitFrame.lua 的 ns.ApplyPanel）：一般＝上面那句說的；像素＝缺角黑框＋深紫內填＋斜面（像素樣式）；
+    -- 霓虹＝兩個角切角的深色內填＋掃描線＋跟著血條色的外框與光暈（霓虹樣式；切角大小與方向由樣式給、不開放）
     tinsert(list, { type = "dropdown", root = "frame", key = "panelStyle", label = L["Backdrop style"], items = {
         { text = L["HUD"],   value = "hud" },
         { text = L["Pixel"], value = "pixel" },
+        { text = L["Neon"],  value = "neon" },
     } })
     tinsert(list, { type = "slider", root = "frame", key = "panelAlpha", label = L["Backdrop opacity"], min = 0, max = 1, step = 0.05 })
 
@@ -587,11 +589,13 @@ end
 
 -- 文字底板的樣式（Elements/Texts.lua）：一般（半透明黑底＋1px 邊）／斜切（斜切樣式的名牌）／
 -- 粗框、粗框（深）（新粗獷的白底名牌與黑底數字牌：粗黑框＋硬陰影，字色與描邊照這條文字自己的設定）
+-- 緞帶（紋章的名字底板：燕尾兩端、深色的單位色、外框；外框色由樣式給、不開放）
 local BOX_STYLE_ITEMS = {
     { text = L["Plain"],       value = "plain" },
     { text = L["Slanted"],     value = "slant" },
     { text = L["Bold"],        value = "brutal" },
     { text = L["Bold (dark)"], value = "brutalDark" },
+    { text = L["Ribbon"],      value = "ribbon" },
 }
 
 local function TextListSpecs(list, unitKey, listName)
@@ -902,6 +906,15 @@ local function BarSpecs(name, isHP, unitKey)
         { type = "toggle", sub = name, key = "border", label = L["Show border"] },
     }
     if isHP then
+        -- 尾端亮點（Elements/Health.lua 的 spark，霓虹樣式）：接在外框粗細後面、同一節「樣式」裡
+        for i, spec in ipairs(list) do
+            if spec.key == "outline" then
+                tinsert(list, i + 1, { type = "toggle", sub = name, key = "spark", label = L["Fill spark"] })
+                break
+            end
+        end
+    end
+    if isHP then
         -- 說明緊接在填充方向下拉後面（PosSize 之後那一格，見上面的清單）
         for i, spec in ipairs(list) do
             if spec.key == "fillDirection" then
@@ -979,10 +992,10 @@ local function PortraitSpecs()
         { type = "header", label = L["Position and size"] },
         PosSize("portrait"),
         { type = "header", label = L["Style"] },
-        -- 形狀與外框（Elements/Portrait.lua）：水墨樣式是圓形＋圓相。圓形一律畫 2D，所以放在「方式」前面
+        -- 形狀與外框（Elements/Portrait.lua）：水墨樣式是圓形＋圓相、紋章是盾形。圓形／斜切／盾形一律畫 2D，所以放在「方式」前面
         { type = "dropdown", sub = "portrait", key = "shape", label = L["Shape"],
           items = { { text = L["Square"], value = "square" }, { text = L["Circle"], value = "circle" },
-                    { text = L["Slanted"], value = "slant" } } },
+                    { text = L["Slanted"], value = "slant" }, { text = L["Shield"], value = "shield" } } },
         -- 白圈（膠囊樣式）只對圓形頭像有作用；像素框（像素樣式）給方形頭像，外擴的粗細照 ringWidth
         { type = "dropdown", sub = "portrait", key = "ring", label = L["Ring"],
           items = { { text = L["None"], value = "none" }, { text = L["Ensō ring"], value = "enso" },

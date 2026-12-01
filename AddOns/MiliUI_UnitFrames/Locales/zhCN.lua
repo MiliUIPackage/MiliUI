@@ -770,3 +770,10 @@ L["Bold"] = "粗框"
 L["Bold (dark)"] = "粗框（深）"
 L["Backdrop style"] = "底板样式"
 L["HUD"] = "一般"
+
+-- 形狀第三批：霓虹、紋章（Core/Styles.lua、Core/Shapes.lua、Options/Tab_Unit.lua）
+L["Neon"] = "霓虹"
+L["Heraldry"] = "纹章"
+L["Fill spark"] = "尾端亮点"
+L["Shield"] = "盾形"
+L["Ribbon"] = "缎带"

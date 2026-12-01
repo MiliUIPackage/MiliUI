@@ -772,3 +772,10 @@ L["Bold"] = "Kräftig"
 L["Bold (dark)"] = "Kräftig (dunkel)"
 L["Backdrop style"] = "Hintergrundstil"
 L["HUD"] = "HUD"
+
+-- 形狀第三批：霓虹、紋章（Core/Styles.lua、Core/Shapes.lua、Options/Tab_Unit.lua）
+L["Neon"] = "Neon"
+L["Heraldry"] = "Heraldik"
+L["Fill spark"] = "Funke am Füllende"
+L["Shield"] = "Schild"
+L["Ribbon"] = "Band"

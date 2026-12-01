@@ -772,3 +772,10 @@ L["Bold"] = "Grueso"
 L["Bold (dark)"] = "Grueso (oscuro)"
 L["Backdrop style"] = "Estilo del panel"
 L["HUD"] = "HUD"
+
+-- 形狀第三批：霓虹、紋章（Core/Styles.lua、Core/Shapes.lua、Options/Tab_Unit.lua）
+L["Neon"] = "Neón"
+L["Heraldry"] = "Heráldica"
+L["Fill spark"] = "Destello del relleno"
+L["Shield"] = "Escudo"
+L["Ribbon"] = "Cinta"

@@ -124,7 +124,10 @@ for sid in styles:gmatch("[^,]+") do
                 rec.shapes = { k = ns.Shapes.SLANT_K, pad = ns.Shapes.SHADOW_PAD, dy = ns.Shapes.SHADOW_DY,
                                alpha = ns.Shapes.SHADOW_ALPHA, stripe = ns.Shapes.STRIPE_W,
                                -- 第二批：分格遮罩的分母、硬陰影的預設偏移、像素面板的內填色（舊版本沒有就是 nil、出圖用預設）
-                               segden = ns.Shapes.SEG_DEN, hard = ns.Shapes.HARD_OFFSET, pixfill = ns.Shapes.PIXEL_FILL }
+                               segden = ns.Shapes.SEG_DEN, hard = ns.Shapes.HARD_OFFSET, pixfill = ns.Shapes.PIXEL_FILL,
+                               -- 第三批：燕尾端蓋寬 ÷ 高、霓虹面板的內填色／掃描線／光暈（舊版本沒有就是 nil、出圖用預設）
+                               forkk = ns.Shapes.FORK_K, neonfill = ns.Shapes.NEON_FILL, neonscan = ns.Shapes.NEON_SCAN_ALPHA,
+                               neonglow = ns.Shapes.NEON_GLOW_W, neonglowa = ns.Shapes.NEON_GLOW_ALPHA }
             end
             if uk == "player" then
                 rec.below = { manabar = BelowRect(u, "manabar", 1), classpower = BelowRect(u, "classpower", 1) }

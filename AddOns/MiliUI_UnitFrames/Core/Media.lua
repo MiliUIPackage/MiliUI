@@ -93,7 +93,10 @@ local GLOW_EDGES = {
 }
 
 -- host 外面一圈寬 w（版面單位）的光暈。回傳八張貼圖的陣列（給 PaintGlow 換色用）。
-function M.BuildOuterGlow(host, w, r, g, b, a)
+-- anchor（選填）：光暈貼著哪個矩形畫（預設 host 自己）。貼圖一樣建在 host 上，只是四個角改錨 anchor 的四個角
+-- （霓虹面板：光暈貼在外框的外緣，見 Core/Shapes.lua 的 NeonPanel）
+function M.BuildOuterGlow(host, w, r, g, b, a, anchor)
+    anchor = anchor or host
     local corner, list = {}, {}
     local function Piece(name)
         local t = host:CreateTexture(nil, "BACKGROUND")
@@ -107,7 +110,7 @@ function M.BuildOuterGlow(host, w, r, g, b, a)
     for _, c in ipairs(GLOW_CORNERS) do
         local t = Piece(c[1])
         t:SetSize(w, w)
-        t:SetPoint(c[2], host, c[3], 0, 0)
+        t:SetPoint(c[2], anchor, c[3], 0, 0)
         corner[c[1]] = t
     end
     for _, e in ipairs(GLOW_EDGES) do

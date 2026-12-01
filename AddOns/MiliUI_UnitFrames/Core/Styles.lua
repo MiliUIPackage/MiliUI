@@ -60,6 +60,9 @@ Styles.LIST = {
     -- 形狀第二批（分格條＋像素面板、粗框＋硬陰影，Core/Shapes.lua）；接在膠囊後面（2026-12-01）
     { id = "pixel",     label = L["Pixel"] },
     { id = "brutal",    label = L["Neo-brutal"] },
+    -- 形狀第三批（霓虹面板＋尾端亮點、盾形頭像＋緞帶名牌，Core/Shapes.lua）；接在新粗獷後面（2026-12-01）
+    { id = "neon",      label = L["Neon"] },
+    { id = "herald",    label = L["Heraldry"] },
     { id = "nameline", label = L["Nameline"] },
     { id = "banner",   label = L["Banner portrait"] },
     { id = "twin",     label = L["Twin bars"] },
@@ -223,7 +226,9 @@ end
 -- 12 ＝ 大框圓相凸出 9 ＋ 3。專注是窄框、只凸出 6，沿用同一個數（多留 3）。
 -- 跟預設值一樣算一次就留著（四款共用同一份）；false＝這個單位不調整
 local INK_ANCHOR_PUSH = 12
-local INK_ANCHOR_HOST = { targettarget = "target", focustarget = "focus", bosstarget = "boss", pettarget = "pet" }
+-- 隊伍的目標 → 隊伍：水墨（INK_RIGHT）與新粗獷（TARGET_SIDE）都沒有隊伍 ⇒ 對它們沒有作用；霓虹的光暈四邊都凸出，才要推它
+local INK_ANCHOR_HOST = { targettarget = "target", focustarget = "focus", bosstarget = "boss", pettarget = "pet",
+                          partytarget = "party" }
 -- 從預設貼法出發，宿主的頭像在 rightSide 那幾個單位、而且預設貼在宿主右側的，x 再往外推 push（cache 記結果）
 local function PushedAnchor(cache, unitKey, rightSide, push)
     local a = cache[unitKey]
@@ -251,34 +256,55 @@ local function InkAnchor(unitKey) return PushedAnchor(inkAnchor, unitKey, INK_RI
 -- 寵物的頭像在左 ⇒ 寵物的目標不動
 -- 寵物的目標預設貼在寵物**上方** 22（relPoint TOPLEFT）：它的能量條粗框＋陰影凸出自己框底 1 ＋ 1.5 ＝ 2.5，
 -- 寵物框上方的減益列又讓到 3..22（見 BrutalBig）⇒ 寵物的目標往上抬 3（22 ⇒ 25），影子底 25 − 2.5 ＝ 22.5，跟減益列留 0.5
-local BRUTAL_ANCHOR_PUSH = 8
-local BRUTAL_PETTARGET_LIFT = 3
-local brutalAnchor = {}
-local function BrutalAnchor(unitKey)
-    if unitKey ~= "pettarget" then return PushedAnchor(brutalAnchor, unitKey, TARGET_SIDE, BRUTAL_ANCHOR_PUSH) end
-    local a = brutalAnchor[unitKey]
+-- （新粗獷、霓虹、紋章三款的數字都在下面的 SHAPE_ANCHOR，同一支 ShapeAnchor 算）
+--
+-- 霓虹的「某某的目標」：每個框（主框與「某某的目標」都是霓虹面板）外面一圈光暈凸出 4 ＋ 外框 1 實體像素（≤ 1）≈ 5，
+-- 兩個框之間要 10 才不會兩圈光暈疊在一起 ⇒ 貼在宿主右側的往外推 8（同新粗獷）。光暈四邊都有，宿主不分頭像在哪一側，
+-- 隊伍也算（side 多一個 party）：
+--   目標的目標 10 ⇒ 18、專注的目標 5 ⇒ 13、首領的目標 2 ⇒ 10（不推的話首領的目標整個框泡在首領的光暈裡）、
+--   隊伍的目標 4 ⇒ 12。寵物貼玩家左側 10 剛好。
+-- 寵物的目標預設貼在寵物上方 22：寵物框上方的減益列讓開光暈（1 ⇒ 5，見 Neon.Big）之後佔到 5..24 ⇒ 往上抬 3（22 ⇒ 25），留 1
+--
+-- 紋章的「某某的目標」：宿主在目標側的盾形頭像在右端，金色外框往右凸出 1.6（大框；專注 1.2），「某某的目標」自己的
+-- 緞帶外框往左凸出 2.08 × 0.9 ≈ 1.9（Core/Shapes.lua 的 Backing，燕尾的 ex）、血條外框 0.9：
+--   首領的目標只隔 2 ⇒ 疊 1.5 ⇒ 往外推 4（2 ⇒ 6，留 2.5）；目標的目標 10 ⇒ 14、專注的目標 5 ⇒ 9 一起推（各款一致）。
+-- 寵物的目標不動（寵物的頭像在左；「某某的目標」框底沒有凸出物，寵物上方的減益列讓到 3..22 剛好貼著它）
+--
+-- [樣式] = { push ＝ 宿主在 side（預設 TARGET_SIDE）的「某某的目標」往外推多少（PushedAnchor）、
+--           lift ＝ 寵物的目標（預設貼在寵物**上方**）往上抬多少（0 ＝ 不抬）、cache ＝ 算過的結果（false＝這個單位不調整） }
+-- ⚠ 這支檔的 main chunk 貼著 Lua 200 個 local 的上限：新樣式的數字加進表裡，不要再開新的檔案層 local
+local SHAPE_ANCHOR = {
+    brutal = { push = 8, lift = 3, cache = {} },
+    neon   = { push = 8, lift = 3, cache = {}, side = { target = true, focus = true, boss = true, party = true } },
+    herald = { push = 4, lift = 0, cache = {} },
+}
+local function ShapeAnchor(unitKey, def)
+    local cache = def.cache
+    if unitKey ~= "pettarget" then return PushedAnchor(cache, unitKey, def.side or TARGET_SIDE, def.push) end
+    local a = cache[unitKey]
     if a == nil then
         a = false
-        local d = DefaultAnchor(unitKey)
+        local d = def.lift ~= 0 and DefaultAnchor(unitKey)
         if d and d.to == "pet" then
             local _, rel = DB.AnchorPoints(d)
             if rel:find("TOP", 1, true) then
                 a = DeepCopy(d)
-                a.y = (tonumber(d.y) or 0) + BRUTAL_PETTARGET_LIFT
+                a.y = (tonumber(d.y) or 0) + def.lift
             end
         end
-        brutalAnchor[unitKey] = a
+        cache[unitKey] = a
     end
     return a or nil
 end
 
--- 樣式自己帶的貼法：STYLE_ANCHOR 明寫的，或水墨四款／新粗獷調整過的；都沒有＝nil（跟著預設值）
+-- 樣式自己帶的貼法：STYLE_ANCHOR 明寫的，或水墨四款／新粗獷／霓虹／紋章調整過的；都沒有＝nil（跟著預設值）
 local function OwnAnchor(unitKey, styleId)
     local byUnit = STYLE_ANCHOR[unitKey]
     local own = byUnit and byUnit[styleId or "classic"]
     if own then return own end
     if INK_STYLE[styleId] then return InkAnchor(unitKey) end
-    if styleId == "brutal" then return BrutalAnchor(unitKey) end
+    local shaped = SHAPE_ANCHOR[styleId or "classic"]
+    if shaped then return ShapeAnchor(unitKey, shaped) end
     return nil
 end
 -- 這個樣式實際用的貼法（**唯一來源**：Styles.Build 寫進去的、CopyPreserved 判斷「舊樣式帶的貼法」都問這支）。
@@ -2385,7 +2411,10 @@ local PIXEL_ALPHA = 0.92
 local function PixelPortrait(els, x, y, size, p)
     if els.portrait then
         Put(els.portrait, { enabled = true, x = x, y = y, w = size, h = size, shape = "square", level = 3,
-                            ring = "pixel", ringWidth = p, border = false, bg = { r = 0, g = 0, b = 0, a = 1 } })
+                            ring = "pixel", ringWidth = p, border = false, bg = { r = 0, g = 0, b = 0, a = 1 },
+                            -- 圖往內縮一格（p）：像素框外擴 p 是黑框、往內一格是斜面亮線（Shapes.PixelFrame），
+                            -- 不縮的話亮線落在頭像圖上被蓋掉（3D 模型會畫在同框的貼圖上面；2026-12-01 實機回報上、左兩條不見）
+                            inset = p })
     end
 end
 
@@ -2476,7 +2505,7 @@ end
 -- 凸出框外的東西（外輪廓 ＝ 元件每邊外擴外框，陰影 ＝ 外輪廓往右下偏）：
 --   大框頭像底 44 ＋ 1.6 ＋ 4 ＝ 49.6、右緣 ＋5.6；能量條底 44 ＋ 1.2 ＋ 2 ＝ 47.2；名牌與頭像的外框凸出框頂 1.5／1.6
 --   ⇒ 目標框底下的增益列往下讓 2（−(H ＋ 6) ＝ −52，跟頭像影子留 2.4）；框上方的減益列（y 4）不用讓；
---     「某某的目標」往外推（BrutalAnchor）
+--     「某某的目標」往外推（SHAPE_ANCHOR.brutal）
 --   窄框頭像底 30 ＋ 1.2 ＋ 3 ＝ 34.2、能量條底 32 ＋ 1 ＋ 1.5 ＝ 34.5（凸出框底 2.5）、名牌外框凸出框頂 1.5
 --   ⇒ 專注框底下的兩排光環往下讓 3、寵物框上方的減益往上讓 2
 -- 血條的硬陰影往下 3 會伸到能量條頂上（36 ＋ 1.6 ＋ 3 ＝ 40.6 ＞ 能量條外框頂 37.8）⇒ 要墊在能量條底下：
@@ -2559,7 +2588,7 @@ local function BrutalBig(u, unitKey)
         Aura(els, "debuffs", { y = -(H + 4) })
         Aura(els, "buffs",   { y = -(H + 4) - 19 - 1 })
     elseif unitKey == "pet" then
-        -- 名牌與頭像的粗框凸出框頂 1.5 ⇒ 減益列從 1 讓到 3（頂 3 ＋ 19 ＝ 22；寵物的目標同時往上抬到 25，見 BrutalAnchor）
+        -- 名牌與頭像的粗框凸出框頂 1.5 ⇒ 減益列從 1 讓到 3（頂 3 ＋ 19 ＝ 22；寵物的目標同時往上抬到 25，見 SHAPE_ANCHOR）
         Aura(els, "debuffs", { y = 3 })
     end
 end
@@ -2595,6 +2624,298 @@ local function BrutalParty(u)
 end
 
 ------------------------------------------------------------
+-- 霓虹（neon）
+--
+-- 整個框是一塊霓虹面板（frame.panel ＋ panelStyle "neon"，Core/Shapes.lua 的 NeonPanel）：兩個角切 45° 的深色內填（alpha 0.8）、
+-- 掃描線、單位色的外框（外擴 1 實體像素）、框外一圈單位色光暈（寬 4、alpha 0.55，不呼吸）。方形頭像外框 1、單位色
+-- （outlineColor "unit"，可以 3D），頭像兩個對角各一個白色 L 括號（frame.decor），血條十格刻度＋尾端亮點（spark）。
+-- 頭像側：玩家／寵物／隊伍在左；目標／專注／首領在右（TARGET_SIDE）：矩形 x' ＝ W − x − w、文字對齊左右互換（near／far），
+-- 面板的切角跟著鏡像（panelFlip：頭像在右 ⇒ 切右上＋左下，切角永遠在頭像那一側的上角）。區間寫成「y 往下為正」。
+--   大框 220 × 48（切角 8）：頭像 x 5..43 y 5..43（外框 1 ⇒ 4..44；外框的左上角 (4, 4) 剛好落在面板的切邊 x ＋ y ＝ 8 上）
+--     L 括號（白 0.9、層級 4、各兩條 6 × 1 與 1 × 6）：左上外角 (3, 3)、右下外角 (45, 45) 往內畫（貼著頭像外框外面一格）
+--     名字 x 49 y 3..17（11 號）；百分比 15 號在名字行的遠端、右緣 214（離框 6）
+--     血條 x 49..213 y 22..31（高 9、十格、亮點），目前血量在條裡近端、內距 3、8 號；能量條 x 49..213 y 35..39（高 4）
+--   窄框 150 × 32（切角 6、內距 4）：頭像 x 4..28 y 4..28；名字 x 33 y 2..13（9.5 號）；百分比 10 號在名字行遠端、右緣 144
+--     （＝ 血條右緣，同大框「離框 6」）；血條 x 33..144 y 16..23（高 7、十格、亮點）；能量條 y 26..29（高 3）
+--   隊伍 160 × 32：同窄框、條寬 121（33..154）；職責 12 見方在名字前面
+-- 計畫沒寫、這裡定的：
+--   * 百分比的文字框高 18（y 1..19，中線 10 ＝ 名字行 3..17 的中線）：15 號字放進 14 高的框，字形比框高會被截掉
+--   * 窄框／隊伍也畫 L 括號：頭像外框 3..29 ⇒ 外角 (2, 2)、(30, 30)，臂長照頭像比例 6 × 24 ÷ 38 ≈ 3.8 取 4
+-- 面板 ⇒ 視覺框體收整個框架矩形（同面板樣式；外框外擴的那 1 實體像素在框體外，滑鼠框的細線剛好疊在外框上）。
+-- 層級：面板 0 ＜ 血條、能量條 2（底色放回 clip，同像素）＜ 頭像 3 ＜ 括號 4。
+-- 光暈凸出框外 4 ＋ 外框 1 實體像素 ≈ 5（SKILL 2.4）：
+--   * 貼著框（只隔 1）的光環列往外讓 Neon.AURA_PUSH ＝ 4：專注框下方兩排（−(H ＋ 1) ⇒ −(H ＋ 5)）、寵物框上方的減益（1 ⇒ 5，
+--     寵物的目標跟著往上抬 3，見 SHAPE_ANCHOR）；「某某的目標」同理（MiniBuild）。隔 4 的（目標的增益、隊伍、首領的減益）
+--     只壓到光暈最外面那一格（alpha 剩幾 %），不動
+--   * 「某某的目標」往外推 8（SHAPE_ANCHOR.neon）
+-- 團標：名字行在條上方 ⇒ 跨在頭像右上角（同像素）：x ＝ 5 ＋ 38 − 15 ＝ 28 ⇒ 28..48，名字從 49 起（目標側 172..192，觀察鈕從 200 起）。
+------------------------------------------------------------
+-- ⚠ 這支檔的 main chunk 貼著 Lua 200 個 local 的上限：霓虹、紋章的常數與函式都收進一張表（Neon／Herald），不開新的檔案層 local
+local Neon = {
+    AURA_PUSH = 4,                                  -- 貼著框的光環列往外讓多少（光暈 4 ＋ 外框 1 實體像素 − 原本的 1）
+    BRACKET = { r = 1, g = 1, b = 1, a = 0.9 },     -- L 括號
+}
+
+-- 頭像兩個對角的 L 括號（左上、右下；鏡像後是右上、左下）：x1／y1 ＝ 左上外角、x2／y2 ＝ 右下外角（y 往下為正）、arm ＝ 臂長、粗 1
+function Neon.Brackets(X, x1, y1, x2, y2, arm)
+    local function D(x, y, w, h)
+        return { x = X(x, w), y = -y, w = w, h = h, color = Col(Neon.BRACKET), level = 4 }
+    end
+    return {
+        D(x1, y1, arm, 1), D(x1, y1, 1, arm),                        -- 左上：橫、直
+        D(x2 - arm, y2 - 1, arm, 1), D(x2 - 1, y2 - arm, 1, arm),    -- 右下：橫、直
+    }
+end
+
+-- 方形頭像、黑底、外框 1 單位色；不畫 1px 邊（外框是襯底）。mode 不動（方形可以 3D）。層級明寫 3（首領框預設 0，同像素）
+function Neon.Portrait(els, x, y, size)
+    if els.portrait then
+        Put(els.portrait, { enabled = true, x = x, y = y, w = size, h = size, shape = "square", ring = "none", level = 3,
+                            border = false, bg = { r = 0, g = 0, b = 0, a = 1 }, outline = 1, outlineColor = "unit" })
+    end
+end
+
+-- 兩條（層級 2、血條十格＋亮點）＋百分比（名字行的遠端，掛在血條文字上、y 為正）
+function Neon.Bars(els, bx, bw, hTop, HP, mTop, MP, hpTexts)
+    Put(els.hpbar, { x = bx, y = -hTop, w = bw, h = HP, barAlpha = 1, level = 2, ticks = 10, spark = true, texts = hpTexts })
+    els.hpbar.bgLevel = nil
+    Put(els.mpbar, { x = bx, y = -mTop, w = bw, h = MP, texts = {}, level = 2 })
+end
+
+function Neon.Big(u, unitKey)
+    local els = u.elements
+    local narrow = NARROW[unitKey] == true
+    local right = TARGET_SIDE[unitKey] == true
+    local W, H = narrow and 150 or 220, narrow and 32 or 48
+    local function X(x, w) return right and (W - x - w) or x end
+    local far  = right and "LEFT" or "RIGHT"
+    local near = right and "RIGHT" or "LEFT"
+    local PX, PS = narrow and 4 or 5, narrow and 24 or 38           -- 頭像的 x（＝ y）與邊長
+    local bx, bw = narrow and 33 or 49, narrow and 111 or 164       -- 兩條：右緣 144／213
+    local ny, T = narrow and 2 or 3, narrow and 11 or 14            -- 名字行的 y 與高
+    local hTop, HP = narrow and 16 or 22, narrow and 7 or 9
+    local mTop, MP = narrow and 26 or 35, narrow and 3 or 4
+    -- 百分比的右緣（框座標）：大框 220 − 6 ＝ 214（比血條右緣 213 多 1）、窄框 150 − 6 ＝ 144（＝ 血條右緣）⇒ 相對血條往遠端推 px
+    local px = narrow and 0 or 1
+    -- 百分比字寬（「100%」）＋ 跟名字留 6：大框 15 號約 36 ＋ 6 ＝ 42、窄框 10 號約 26 ＋ 6 ＝ 32
+    local nw = (bx + bw + px) - (narrow and 32 or 42) - bx           -- 名字寬：123／79
+    Put(u.frame, { w = W, h = H, panel = true, panelStyle = "neon", panelChamfer = narrow and 6 or 8,
+                   panelAlpha = 0.8, panelFlip = right })
+    Neon.Portrait(els, X(PX, PS), -PX, PS)
+    -- 百分比：大框 15 號，文字框 y 1..19（高 18、中線 10 ＝ 名字行中線）；窄框 10 號、就用名字行 2..13
+    local pTop, pH = narrow and ny or 1, narrow and T or 18
+    local hpTexts = {
+        TextDef{ pattern = "[perchp]%", x = right and -px or px, y = hTop - pTop, w = bw, h = pH,
+                 size = narrow and 10 or 15, justifyH = far, justifyV = "MIDDLE" },
+    }
+    if not narrow then
+        -- 目前血量在條裡近端、內距 3、8 號
+        tinsert(hpTexts, 1, TextDef{ pattern = "[curhp]", x = right and -3 or 3, y = 0, w = bw, h = HP, size = 8,
+                                     justifyH = near, justifyV = "MIDDLE", color = Col(GRAY_TEXT) })
+    end
+    Neon.Bars(els, X(bx, bw), bw, hTop, HP, mTop, MP, hpTexts)
+    els.texts = {
+        TextDef{ pattern = NameOf(unitKey), x = X(bx, nw), y = -ny, w = nw, h = T, size = narrow and 9.5 or 11,
+                 justifyH = near, justifyV = "MIDDLE" },
+        StatusText(unitKey, X(bx, bw), -hTop, bw, HP, 9),
+    }
+    -- L 括號：頭像外框（每邊外擴 1）再外面一格
+    local o1, o2 = PX - 2, PX + PS + 2                              -- 大框 3／45、窄框 2／30
+    u.frame.decor = Neon.Brackets(X, o1, o1, o2, o2, narrow and 4 or 6)
+    -- 施法條蓋住名字行＋兩條、不蓋頭像：大框 x 49..213 y 3..39、窄框（寵物）x 33..144 y 2..29；專注走 FocusCastbar。
+    -- 觀察鈕（目標）浮在右邊頭像的右上角（同頭像卡：x ＝ 220 − 25 ＋ 5）
+    BigTail(u, unitKey, W, H, { cx = X(bx, bw), cw = bw, cy = -ny, ch = mTop + MP - ny,
+                                rtx = X(PX + PS - 15, 20),
+                                inspectX = W - INSPECT_SIZE + 5, inspectY = 5 })
+    -- 光暈讓位（見上面）：貼著框只隔 1 的光環列往外讓 4
+    if unitKey == "focus" then
+        Aura(els, "debuffs", { y = -(H + 1 + Neon.AURA_PUSH) })
+        Aura(els, "buffs",   { y = -(H + 1 + Neon.AURA_PUSH) - 19 - 1 })
+    elseif unitKey == "pet" then
+        Aura(els, "debuffs", { y = 1 + Neon.AURA_PUSH })
+    end
+end
+
+function Neon.Party(u)
+    local els = u.elements
+    local W, H = P_W, 32
+    local PX, PS = 4, 24
+    local bx, bw = 33, 121                                          -- 右緣 154
+    local ny, T, hTop, HP, mTop, MP = 2, 11, 16, 7, 26, 3
+    Put(u.frame, { w = W, h = H, panel = true, panelStyle = "neon", panelChamfer = 6, panelAlpha = 0.8, panelFlip = false })
+    Neon.Portrait(els, PX, -PX, PS)
+    -- 百分比在名字行的遠端、右緣 154（＝ 血條右緣）
+    Neon.Bars(els, bx, bw, hTop, HP, mTop, MP, {
+        TextDef{ pattern = "[perchp]%", x = 0, y = hTop - ny, w = bw, h = T, size = 10,
+                 justifyH = "RIGHT", justifyV = "MIDDLE" },
+    })
+    -- 職責 12 見方在名字行最前面 (33, 1.5..13.5)；名字 33 ＋ 14 ＝ 47 起、寬讓出遠端的「100%」：154 − 32 − 47 ＝ 75
+    els.texts = {
+        TextDef{ pattern = "[name]", x = bx + 14, y = -ny, w = bx + bw - 32 - (bx + 14), h = T, size = 9.5,
+                 justifyV = "MIDDLE" },
+        StatusText("party", bx, -hTop, bw, HP, 9),
+    }
+    Icon(els, "role", bx, -(ny + (T - 12) / 2), 12)
+    u.frame.decor = Neon.Brackets(function(x) return x end, PX - 2, PX - 2, PX + PS + 2, PX + PS + 2, 4)
+    -- 施法條蓋住名字行＋兩條（2..29）；團標收進頭像右下角內側（inPortrait 照頭像右下角 4 ＋ 24 ＝ 28 擺：13..27）
+    PartyTail(u, H, { cx = bx, cw = bw, cy = -ny, ch = mTop + MP - ny, inPortrait = PX + PS })
+    -- inPortrait 的隊長是照「頭像貼在 (0, 0)」擺的；霓虹的頭像在 (4, 4) ⇒ 挪進頭像左上角內側 (5, 5)（同像素）
+    Icon(els, "leader", PX + 1, -(PX + 1), 10)
+end
+
+------------------------------------------------------------
+-- 紋章（herald）
+--
+-- 盾形頭像（shape "shield"，Elements/Portrait.lua：一張盾形遮罩、強制 2D）＋金色粗外框（outline、outlineColor 金），
+-- 名字裝在單位色的燕尾緞帶裡（文字底板 boxStyle "ribbon"，Elements/Texts.lua：深色的單位色、金色外框），
+-- 血條與能量條金色粗外框，血條兩端各一顆金色菱形（frame.decor，tex "diamond"）。百分比淡金字。
+-- 金 GOLD (0.84, 0.70, 0.38)、暗金 (0.59, 0.47, 0.24)、淡金字 (0.93, 0.83, 0.55)。
+-- 頭像側同霓虹：玩家／寵物／隊伍在左；目標／專注／首領在右（TARGET_SIDE），區間寫成「y 往下為正」。
+--   大框 220 × 50：盾 x 0..40 y 0..50（40 × 50 ＝ 0.8，跟 shape-shield.png 128 × 160 同比例、不變形），外框 1.6、層級 3
+--     緞帶 x 44 y 3..19（11.5 號、置中、白字）、外框 0.9 金；百分比 x 162..216 y 3..19（框層文字、12 號淡金、靠右）
+--     血條 x 46..214 y 24..38（高 14）外框 0.9 金，目前血量在條裡 x 10、9.5 號；能量條 x 54..206 y 41..46（高 5）外框 0.6 暗金、層級 2
+--     菱形 13 × 19、中心在血條兩端 (46, 31)、(214, 31) ⇒ 矩形 (39.5, 21.5)、(207.5, 21.5)
+--   窄框 150 × 34：盾 27 × 34（27 ÷ 34 ＝ 0.79）；名字不用緞帶 x 33 y 0..12、10 號；百分比在名字行遠端 10 號淡金、右緣 144
+--     血條 x 33..144 y 13..24（高 11）外框 0.9 金、菱形 10 × 15（中心 (33, 18.5)、(144, 18.5)）；能量條 x 41..136 y 27..31（高 4）外框 0.6 暗金
+--   隊伍 160 × 34：同窄框、條寬 121（33..154、能量條 41..146）；職責 12 見方放名字前面
+-- 計畫沒寫或改掉的（理由寫在用到的地方）：
+--   * 緞帶寬 150 ⇒ 136：百分比 x 162..216 跟緞帶 44..194 疊在同一行，滿血「100%」12 號約 30 寬、左緣 ≈ 186 會壓進緞帶右端
+--     的燕尾（外框到 195.9）。改 136 ⇒ 緞帶到 180、外框到 180 ＋ 2.08 × 0.9 ≈ 181.9，跟「100%」留 4
+--   * 菱形層級 5 ⇒ 8：血條自己的疊加層在 ＋1..＋3（吸收盾 5、治療預估與溢盾光暈 6、治療吸收 7，Elements/Health.lua），
+--     層級 5 跟吸收盾同層、前後不保證（盾從空的那端長回來，正好蓋在右邊那顆菱形上）。血條層級明寫 4 ⇒ 菱形 4 ＋ 4 ＝ 8
+--   * 窄框／隊伍的盾外框 1.2（1.6 × 34 ÷ 50 ≈ 1.09，取新粗獷窄框的 1.2）
+--   * 血條拿掉獨立底色框（bgLevel）：底色放回 clip（同像素、霓虹），外框的襯底子框在 血條 − 1 ＝ 3，各單位一致
+-- 盾形頭像不進視覺框體（光暈、滑鼠框只框兩條，同斜切）；菱形是畫、不收。
+-- 凸出框外（SKILL 2.4）：盾的外框凸出框頂框底 1.6（窄框 1.2）、頭像那一側 1.6；右邊那顆菱形凸出框右緣 0.5（目標側在左）。
+--   目標的增益列 −(H ＋ 4) 跟外框留 2.4、減益列 4 留 2.4，不動；專注框下方兩排 −(H ＋ 1) 會壓到盾的外框 0.2 ⇒ 往下 2（−(H ＋ 3)）；
+--   寵物框上方的減益 1 同理 ⇒ 3（同新粗獷，頂 3 ＋ 19 ＝ 22 剛好貼著寵物的目標）；「某某的目標」往外推 4（SHAPE_ANCHOR.herald）
+-- 團標：名字行在條上方 ⇒ 跨在盾的右上角：x 22..42（緞帶外框從 42.1 起；目標側 178..198，觀察鈕從 200 起）
+------------------------------------------------------------
+local Herald = {
+    GOLD = { r = 0.84, g = 0.70, b = 0.38, a = 1 },
+    DARK = { r = 0.59, g = 0.47, b = 0.24, a = 1 },     -- 暗金（能量條的外框）
+    PALE = { r = 0.93, g = 0.83, b = 0.55, a = 1 },     -- 淡金字（百分比）
+    HP_LEVEL = 4,
+}
+Herald.GEM_LEVEL = Herald.HP_LEVEL + 4                  -- 菱形：壓在血條所有疊加層（＋1..＋3）之上（理由見上面）
+
+function Herald.Portrait(els, x, w, h, outline)
+    if els.portrait then
+        -- 一律 2D（盾形遮罩掛不上 PlayerModel，Elements/Portrait.lua 的 Update 看 shape 自己走 2D）；外框全靠 outline（border ＝ false）
+        Put(els.portrait, { enabled = true, x = x, y = 0, w = w, h = h, mode = "2d", shape = "shield", ring = "none", level = 3,
+                            border = false, outline = outline, outlineColor = Col(Herald.GOLD),
+                            bg = { r = PORTRAIT_BG.r, g = PORTRAIT_BG.g, b = PORTRAIT_BG.b, a = 1 } })
+    end
+end
+
+-- 兩條：血條外框 0.9 金、能量條外框 0.6 暗金（層級 2）
+function Herald.Bars(els, hx, hTop, HP, hw, mx, mTop, MP, mw, hpTexts)
+    Put(els.hpbar, { x = hx, y = -hTop, w = hw, h = HP, barAlpha = 1, level = Herald.HP_LEVEL,
+                     outline = 0.9, outlineColor = Col(Herald.GOLD), texts = hpTexts })
+    els.hpbar.bgLevel = nil
+    Put(els.mpbar, { x = mx, y = -mTop, w = mw, h = MP, texts = {}, level = 2,
+                     outline = 0.6, outlineColor = Col(Herald.DARK) })
+end
+
+-- 血條兩端的菱形：中心在 (cx, cy)（y 往下為正），gw × gh
+function Herald.Gem(X, cx, cy, gw, gh)
+    return { x = X(cx - gw / 2, gw), y = -(cy - gh / 2), w = gw, h = gh, tex = "diamond",
+             color = Col(Herald.GOLD), level = Herald.GEM_LEVEL }
+end
+
+function Herald.Big(u, unitKey)
+    local els = u.elements
+    local narrow = NARROW[unitKey] == true
+    local right = TARGET_SIDE[unitKey] == true
+    local W, H = narrow and 150 or 220, narrow and 34 or 50
+    local function X(x, w) return right and (W - x - w) or x end
+    local far  = right and "LEFT" or "RIGHT"
+    local near = right and "RIGHT" or "LEFT"
+    local PW = narrow and 27 or 40                                 -- 盾寬（高 ＝ 框高）
+    local hx, hTop, HP, hw = narrow and 33 or 46, narrow and 13 or 24, narrow and 11 or 14, narrow and 111 or 168
+    local mx, mTop, MP, mw = narrow and 41 or 54, narrow and 27 or 41, narrow and 4 or 5, narrow and 95 or 152
+    Put(u.frame, { w = W, h = H })
+    Herald.Portrait(els, X(0, PW), PW, H, narrow and 1.2 or 1.6)
+    local hpTexts = {}
+    if narrow then
+        -- 百分比：名字行（y 0..12）的遠端、右緣 144 ＝ 血條右緣（相對血條頂往上 13）
+        hpTexts[1] = TextDef{ pattern = "[perchp]%", x = 0, y = hTop, w = hw, h = 12, size = 10,
+                              justifyH = far, justifyV = "MIDDLE", color = Col(Herald.PALE) }
+    else
+        -- 目前血量在條裡、離近端 10
+        hpTexts[1] = TextDef{ pattern = "[curhp]", x = right and -10 or 10, y = 0, w = hw, h = HP, size = 9.5,
+                              justifyH = near, justifyV = "MIDDLE", color = Col(GRAY_TEXT) }
+    end
+    Herald.Bars(els, X(hx, hw), hTop, HP, hw, X(mx, mw), mTop, MP, mw, hpTexts)
+    if narrow then
+        -- 名字（不用緞帶）：x 33 y 0..12、寬讓出遠端的「100%」（10 號約 26 ＋ 留 6 ⇒ 32）：144 − 32 − 33 ＝ 79
+        local nw = hx + hw - 32 - hx
+        els.texts = {
+            TextDef{ pattern = NameOf(unitKey), x = X(hx, nw), y = 0, w = nw, h = 12, size = 10,
+                     justifyH = near, justifyV = "MIDDLE" },
+            StatusText(unitKey, X(hx, hw), -hTop, hw, HP, 10),
+        }
+    else
+        -- 緞帶 x 44 y 3..19、寬 136（計畫 150，理由見檔頭）；百分比 x 162..216 y 3..19、12 號淡金、靠遠端
+        local rx, rw = 44, 136
+        els.texts = {
+            TextDef{ pattern = NameOf(unitKey), x = X(rx, rw), y = -3, w = rw, h = 16, size = 11.5,
+                     justifyH = "CENTER", justifyV = "MIDDLE",
+                     box = true, boxStyle = "ribbon", outlineColor = Col(Herald.GOLD), boxOutline = 0.9 },
+            TextDef{ pattern = "[perchp]%", x = X(162, 54), y = -3, w = 54, h = 16, size = 12,
+                     justifyH = far, justifyV = "MIDDLE", color = Col(Herald.PALE) },
+            StatusText(unitKey, X(hx, hw), -hTop, hw, HP, 11),
+        }
+    end
+    -- 菱形：中心在血條兩端、血條的中線上（大框 24 ＋ 14 ÷ 2 ＝ 31、窄框 13 ＋ 11 ÷ 2 ＝ 18.5）
+    local gw, gh = narrow and 10 or 13, narrow and 15 or 19
+    local cy = hTop + HP / 2
+    u.frame.decor = { Herald.Gem(X, hx, cy, gw, gh), Herald.Gem(X, hx + hw, cy, gw, gh) }
+    -- 施法條蓋住名字行＋兩條、不蓋頭像：大框 x 44..216 y 3..46、窄框（寵物）x 33..144 y 0..31；專注走 FocusCastbar。
+    -- 觀察鈕（目標）浮在盾的右上角（盾的上半是直邊，同頭像卡：x ＝ 220 − 25 ＋ 5）
+    local cx, cw = narrow and hx or 44, narrow and hw or 172
+    local cy0, ch = narrow and 0 or 3, narrow and (mTop + MP) or 43
+    BigTail(u, unitKey, W, H, { cx = X(cx, cw), cw = cw, cy = -cy0, ch = ch,
+                                rtx = X(PW - 18, 20),
+                                inspectX = W - INSPECT_SIZE + 5, inspectY = 5 })
+    -- 盾的外框凸出框頂框底（見檔頭）：專注框下方兩排往下 2、寵物框上方的減益往上 2
+    if unitKey == "focus" then
+        Aura(els, "debuffs", { y = -(H + 3) })
+        Aura(els, "buffs",   { y = -(H + 3) - 19 - 1 })
+    elseif unitKey == "pet" then
+        Aura(els, "debuffs", { y = 3 })
+    end
+end
+
+function Herald.Party(u)
+    local els = u.elements
+    local W, H, PW = P_W, 34, 27
+    local hx, hTop, HP, hw = 33, 13, 11, 121                       -- 血條 33..154
+    local mx, mTop, MP, mw = 41, 27, 4, 105                        -- 能量條 41..146（兩端各內縮 8，同窄框）
+    Put(u.frame, { w = W, h = H })
+    Herald.Portrait(els, 0, PW, H, 1.2)
+    Herald.Bars(els, hx, hTop, HP, hw, mx, mTop, MP, mw, {
+        TextDef{ pattern = "[perchp]%", x = 0, y = hTop, w = hw, h = 12, size = 10,
+                 justifyH = "RIGHT", justifyV = "MIDDLE", color = Col(Herald.PALE) },
+    })
+    -- 職責 12 見方在名字行最前面 (33, 0)；名字 33 ＋ 14 ＝ 47 起、寬讓出遠端的「100%」：154 − 32 − 47 ＝ 75
+    els.texts = {
+        TextDef{ pattern = "[name]", x = hx + 14, y = 0, w = hx + hw - 32 - (hx + 14), h = 12, size = 10,
+                 justifyV = "MIDDLE" },
+        StatusText("party", hx, -hTop, hw, HP, 10),
+    }
+    Icon(els, "role", hx, 0, 12)
+    local cy = hTop + HP / 2                                        -- 18.5
+    u.frame.decor = { Herald.Gem(function(x) return x end, hx, cy, 10, 15),
+                      Herald.Gem(function(x) return x end, hx + hw, cy, 10, 15) }
+    -- 施法條蓋住名字行＋兩條（0..31）、不蓋頭像；隊長收進盾的左上角（上半是直邊）
+    PartyTail(u, H, { cx = hx, cw = hw, cy = 0, ch = mTop + MP, inPortrait = PW })
+    -- 團標：inPortrait 照方形的右下角擺（12..26），盾的下半往尖收：y 14..28 那段盾寬 ≈ 20.2（v ＝ 28 ÷ 34 處，
+    -- shapes.py 的盾形：半寬 0.5·√(1 − t^1.6)、t ＝ (v − 0.55) ÷ 0.45）⇒ 置中 (27 − 14) ÷ 2 ＝ 6.5 才整顆在盾裡
+    Icon(els, "raidtarget", (PW - 14) / 2, -14, 14)
+end
+
+------------------------------------------------------------
 -- 「某某的目標」的小號版本（目標的目標／目標的目標的目標／專注的目標／寵物的目標／隊伍的目標／首領的目標）
 --
 -- 這些框沒有頭像與施法條，寬度維持各自經典的寬（120／120／70／120／90／120）——它們是貼在主框
@@ -2627,11 +2948,13 @@ local function MiniBuild(u, unitKey, host)
     end
     local BW = W - 2 * inset
     u.frame.panel = host.frame.panel and true or false
-    -- 底板的樣式（像素面板：panelStyle／panelPixel）與不透明度跟著主框（像素的 0.92 跟預設 0.6 不同，不抄的話小框淡一截）。
+    -- 底板的樣式（像素面板：panelStyle／panelPixel；霓虹面板：panelChamfer／panelFlip）與不透明度跟著主框
+    -- （像素的 0.92、霓虹的 0.8 跟預設 0.6 不同，不抄的話小框淡一截）。
     -- 其餘樣式兩邊都是預設值，抄了一樣；主框沒有這個鍵（頭像方塊給隊伍的目標的假主框 TOKEN_PT_HOST）就留自己的
-    for _, k in ipairs({ "panelStyle", "panelPixel", "panelAlpha" }) do
+    for _, k in ipairs({ "panelStyle", "panelPixel", "panelAlpha", "panelChamfer", "panelFlip" }) do
         if host.frame[k] ~= nil then u.frame[k] = host.frame[k] end
     end
+    local neon = host.frame.panel and host.frame.panelStyle == "neon"
     -- 主框是水墨 ⇒ 這裡也墊同一款墨跡。這些框沒有頭像：Core/Ink.lua 走「貼圖左緣對齊條」那條路
     u.frame.ink = host.frame.ink or "none"
     -- 主框的名字有底板（頁籤）⇒ 名字照樣裝底板，貼著血條頂（跟條共用 1px）。
@@ -2644,8 +2967,10 @@ local function MiniBuild(u, unitKey, host)
         end
     end
     -- 新粗獷的名牌（白底／黑底、粗框＋硬陰影）：字色與描邊也要抄（白底配預設的白字描邊就看不見），
-    -- 位置照主框名牌的 y 與高（見下面）
+    -- 位置照主框名牌的 y 與高（見下面）。紋章的緞帶（燕尾、外框 0.9）同理不壓血條：位置照主框，外框色與粗細一起抄
     local brutal = box and (boxStyle == "brutal" or boxStyle == "brutalDark")
+    local ribbon = box and boxStyle == "ribbon"
+    local plate = brutal or ribbon
     local T, HP = -(hhp.y or 0), hhp.h          -- 血條上方那一行的高、血條高
     local wide = W >= 90
     -- 經典那份若有狀態文字（首領的目標有），樣式照樣留一條
@@ -2665,8 +2990,9 @@ local function MiniBuild(u, unitKey, host)
     local ty = above and -(T - th) or -T        -- 相對框頂
     box = box and above
     -- 新粗獷的名牌往下凸出粗框＋陰影 4.5：照預設貼著血條頂的話會壓進血條 ⇒ 照主框名牌的 y 與高擺
-    -- （離血條的距離跟主框一樣：大框 0..17、血條 22 起），同一行的百分比跟著對齊名牌
-    if box and brutal then
+    -- （離血條的距離跟主框一樣：大框 0..17、血條 22 起），同一行的百分比跟著對齊名牌。
+    -- 紋章的緞帶同理（外框 0.9 往下凸、預設那樣壓血條 1 的話會蓋到血條的金框）：大框 3..19、血條 24 起
+    if box and plate then
         ty, th = nameDef.y or ty, nameDef.h or th
     end
     -- 主框的百分比壓在血條裡、而且這裡的血條放得下（頁籤）⇒ 百分比也壓在條裡，上面那行整行給名字
@@ -2687,14 +3013,16 @@ local function MiniBuild(u, unitKey, host)
                               justifyH = "RIGHT", justifyV = "MIDDLE" }
     end
     -- 條的形狀與陰影（斜切／膠囊／分格，Core/Shapes.lua）照抄主框：一排看過去是同一套條。主框的裝飾（frame.decor）不帶。
-    -- 分格的格數、粗外框、硬陰影的偏移一起抄（其餘樣式兩邊都是預設值，抄了一樣）
+    -- 分格的格數、粗外框、硬陰影的偏移、外框色（紋章的金框）、尾端亮點（霓虹）一起抄（其餘樣式兩邊都是預設值，抄了一樣）
     Put(els.hpbar, { x = inset, y = hhp.y or 0, w = BW, h = HP, barAlpha = 1, texts = hpTexts,
                      ticks = (tonumber(hhp.ticks) or 0) >= 2 and 4 or 0,
                      shape = hhp.shape, shapeFlip = hhp.shapeFlip, shadow = hhp.shadow,
-                     segments = hhp.segments, outline = hhp.outline, shadowOffset = hhp.shadowOffset })
+                     segments = hhp.segments, outline = hhp.outline, shadowOffset = hhp.shadowOffset,
+                     outlineColor = DeepCopy(hhp.outlineColor), spark = hhp.spark })
     Put(els.mpbar, { x = inset, y = hmp.y or 0, w = BW, h = hmp.h, texts = {}, level = hmp.level,
                      shape = hmp.shape, shapeFlip = hmp.shapeFlip, shadow = hmp.shadow,
-                     segments = hmp.segments, outline = hmp.outline, shadowOffset = hmp.shadowOffset })
+                     segments = hmp.segments, outline = hmp.outline, shadowOffset = hmp.shadowOffset,
+                     outlineColor = DeepCopy(hmp.outlineColor) })
     -- 粗外框的血條（新粗獷）：硬陰影要墊在能量條底下，底色層級一起抄（襯底子框 ＝ 最底層 − 1，理由見 BrutalBig）
     local hostOut = math.max(0, tonumber(hhp.outline) or 0)
     if hostOut > 0 then els.hpbar.bgLevel = hhp.bgLevel end
@@ -2710,15 +3038,20 @@ local function MiniBuild(u, unitKey, host)
     end
     if box then
         -- 底板：寬到 76 為止（窄框整個框寬）、高＝那一行 ＋ 1（壓在血條最上面那 1px 上）；
-        -- 新粗獷的名牌不壓血條（高＝主框名牌的高），字色與描邊照主框。同一行右端有百分比時名牌讓開它：
-        -- 寬 ≤ W − 1 − 百分比寬 − 粗框與陰影 4.5（隊伍的目標 90 寬 ⇒ 46.5；目標的目標 120 寬照舊 76）
+        -- 新粗獷的名牌與紋章的緞帶不壓血條（高＝主框名牌的高），字色、描邊、外框色與外框粗細照主框。
+        -- 同一行右端有百分比時名牌讓開它：寬 ≤ W − 1 − 百分比寬 − 名牌凸出右緣的量
+        --   新粗獷：粗框與陰影 4.5（隊伍的目標 90 寬 ⇒ 46.5；目標的目標 120 寬照舊 76）
+        --   緞帶：燕尾外框往右凸出 2.08 × 0.9 ≈ 1.9 取 2（隊伍的目標 90 寬 ⇒ 49）
         local plateW = math.min(W, 76)
-        if brutal and wide and not pctInBar then plateW = math.min(plateW, W - 1 - pctW - 4.5) end
+        local plateOut = (brutal and 4.5) or (ribbon and 2) or 0
+        if plateOut > 0 and wide and not pctInBar then plateW = math.min(plateW, W - 1 - pctW - plateOut) end
         els.texts = {
-            TextDef{ pattern = "[name]", x = 0, y = ty, w = plateW, h = brutal and th or (th + 1), size = 10,
+            TextDef{ pattern = "[name]", x = 0, y = ty, w = plateW, h = plate and th or (th + 1), size = 10,
                      justifyH = "CENTER", justifyV = "MIDDLE", box = true, boxAccent = boxAccent,
                      boxStyle = boxStyle, boxFlip = boxFlip,
-                     color = brutal and DeepCopy(nameDef.color) or nil, flags = brutal and nameDef.flags or nil },
+                     color = plate and DeepCopy(nameDef.color) or nil, flags = plate and nameDef.flags or nil,
+                     outlineColor = plate and DeepCopy(nameDef.outlineColor) or nil,
+                     boxOutline = plate and nameDef.boxOutline or nil },
         }
     else
         local nx = inset + (above and 1 or 3)
@@ -2737,6 +3070,9 @@ local function MiniBuild(u, unitKey, host)
     -- （＝ 血條粗框 ＋ 陰影偏移：大框 1.6 ＋ 3 ＝ 4.6，蓋過能量條底凸出的 1.2 ＋ 2）；名牌的粗框凸出框頂 1.5 ⇒
     -- 框上方的減益列從 1 讓到 3。其餘樣式 pad 0、沒有粗框名牌 ＝ 不動
     local pad = hostOut > 0 and (hostOut + (hhp.shadow == "hard" and (tonumber(hhp.shadowOffset) or 3) or 0)) or 0
+    -- 霓虹面板的光暈（寬 4 ＋ 外框 1 實體像素）四邊都凸出框外 ⇒ 光環列與團標往外讓 Neon.AURA_PUSH（同 Neon.Big），
+    -- 框上方的減益列從 1 讓到 5
+    if neon then pad = math.max(pad, Neon.AURA_PUSH) end
     -- 光環（預設多半是關的）：同經典的擺法，只把框高代進去。
     --   專注的目標：兩排都在框下方（減益貼框底留 1、增益接在下面）；其餘：減益在框上方（y = 1 不動）、增益貼框底留 1
     if unitKey == "focustarget" then
@@ -2745,6 +3081,7 @@ local function MiniBuild(u, unitKey, host)
     else
         Aura(els, "buffs", { y = -(H + 1 + pad) })
         if box and brutal then Aura(els, "debuffs", { y = 3 }) end
+        if neon then Aura(els, "debuffs", { y = 1 + Neon.AURA_PUSH }) end
     end
     -- 團標：框**右邊外側**、對著名字與兩條那一段垂直置中，大小維持經典。
     -- 不放框頂正中：名字在條上方那一行的樣式，標記會直接壓在名字上（實機回報）。
@@ -2868,6 +3205,12 @@ local BUILDERS = {
     brutal = function(u, unitKey)
         if unitKey == "party" then BrutalParty(u) else BrutalBig(u, unitKey) end
     end,
+    neon = function(u, unitKey)
+        if unitKey == "party" then Neon.Party(u) else Neon.Big(u, unitKey) end
+    end,
+    herald = function(u, unitKey)
+        if unitKey == "party" then Herald.Party(u) else Herald.Big(u, unitKey) end
+    end,
 }
 -- 水墨四款：同一套排法，frame.ink 帶樣式 id（首領另有 InkBossFix，見 Styles.Build）
 for _, id in ipairs(INK_IDS) do
@@ -2877,7 +3220,7 @@ for _, id in ipairs(INK_IDS) do
 end
 -- 專注目標的經典版面沒有頭像元件；這幾個樣式要一個
 local FOCUS_NEEDS_PORTRAIT = { card = true, banner = true, badge = true, token = true, plaque = true,
-                               slant = true, pill = true, pixel = true, brutal = true }
+                               slant = true, pill = true, pixel = true, brutal = true, neon = true, herald = true }
 for _, id in ipairs(INK_IDS) do FOCUS_NEEDS_PORTRAIT[id] = true end
 
 -- 一張完整的單位設定表（跟 BuildDefaults().units[unitKey] 同形狀、全新的表）。

@@ -772,3 +772,10 @@ L["Bold"] = "굵은 테두리"
 L["Bold (dark)"] = "굵은 테두리 (어둡게)"
 L["Backdrop style"] = "배경 패널 스타일"
 L["HUD"] = "기본"
+
+-- 形狀第三批：霓虹、紋章（Core/Styles.lua、Core/Shapes.lua、Options/Tab_Unit.lua）
+L["Neon"] = "네온"
+L["Heraldry"] = "문장"
+L["Fill spark"] = "채움 끝 반짝임"
+L["Shield"] = "방패"
+L["Ribbon"] = "리본"
