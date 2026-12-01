@@ -18,6 +18,7 @@ Libs\MiliUIWidgets\Metro.lua
 Libs\Callbacks.lua
 
 Config\Luxthos_Platynator.lua
+Config\Platynator_Migrate.lua
 Config\MiliUI_CooldownManager.lua
 Config\BugSack.lua
 
