@@ -19,7 +19,7 @@
 --
 -- ⚠ 樣式庫掛 UIParent、strata FULLSCREEN、不開 toplevel：設定視窗是 toplevel（子孫的 strata 在繪製上
 --   失效、點一下會 Raise），同 strata 的兩扇視窗前後會亂，要疊在它上面就得跨 strata
---   （.claude/notes/wow-toplevel-flattens-child-strata.md）。「要不要搬位置」的彈窗掛在樣式庫底下
+--   （.claude/notes/wow-toplevel-flattens-child-strata.md）。套用選項的彈窗（BuildOptionsPopup）掛在樣式庫底下
 --   （FULLSCREEN_DIALOG），才不會被樣式庫蓋住。
 --
 -- 卡片上半是**示意圖**，不是實際繪製：用 Styles.Build 算出來的頭像／血條／能量條矩形，
@@ -52,6 +52,38 @@ ns.Options.StylePicker = Picker
 
 -- 套用範圍（只活在這次登入：每次開設定頁預設「只套用這個單位」比較不會手滑）
 local scope = "unit"
+
+-- 套用時的選項（Core/Styles.lua 的 Styles.OPTIONS）：[樣式 id] = 這次登入在彈窗裡挑過的（只活在記憶體）。
+-- 試穿與彈窗的預選依序看：這次挑過的 → 這個單位存檔裡套用中的（udb.styleOpts，樣式要對得上）→ 預設
+local lastChoices = {}
+local function InitialChoices(unitKey, id)
+    if lastChoices[id] then return lastChoices[id] end
+    local udb = ns.GetUnitDB(unitKey)
+    if udb and udb.style == id then return udb.styleOpts end
+    return nil
+end
+
+local LABELS            -- [樣式 id] = 顯示名
+local function StyleLabel(id)
+    if not LABELS then
+        LABELS = {}
+        for _, def in ipairs(Styles.LIST) do LABELS[def.id] = def.label end
+    end
+    return id and LABELS[id] or nil
+end
+
+-- 會改長相的選項（沒有 apply 的）選了哪一個，接成一串顯示名（表單那一列的灰字）；這款沒有這種選項 ⇒ nil
+local function ChoiceSummary(id, raw)
+    local ch, parts = Styles.ResolveChoices(id, raw), {}
+    for _, opt in ipairs(Styles.OPTIONS[id] or {}) do
+        if not opt.apply then
+            for _, c in ipairs(opt.choices or {}) do
+                if c.value == ch[opt.key] then parts[#parts + 1] = c.label end
+            end
+        end
+    end
+    return #parts > 0 and table.concat(parts, " · ") or nil
+end
 
 -- 目前在畫的列（弱鍵：面板丟掉之後 frame 刪不掉、但參照可以放掉）
 -- [列的 frame] = refresh。試穿被設定頁以外的地方脫掉（進編輯模式、換設定檔、關面板）時靠它更新
@@ -488,7 +520,7 @@ local function BuildCards(parent, unitKey)
             if ns.Preview.OverrideTag(unitKey) == self.styleId then
                 ns.Preview.ClearOverride(unitKey)
             else
-                local tbl = Styles.Compose(unitKey, self.styleId)
+                local tbl = Styles.Compose(unitKey, self.styleId, InitialChoices(unitKey, self.styleId))
                 if tbl then ns.Preview.SetOverride(unitKey, tbl, self.styleId) end
             end
         end)
@@ -535,8 +567,7 @@ local GAL_W    = GAL_PAD * 2 + CARDS_W + SCROLL_W
 local ACT_ONE, ACT_TWO = 30, 58     -- 動作列：一列放得下／按鈕換到第二列
 
 local gallery               -- 建一次重用；.unit ＝ 現在開給哪個單位
--- 「要不要連位置一起搬」的彈窗：建一次重用，這次要套用的東西放 placeArgs
-local placePopup, placeArgs
+local optPopup              -- 套用選項的彈窗（OpenOptions），建一次重用
 
 -- unitKey 有給＝表單那一列被藏起來時叫的（換單位／換分頁／關設定視窗／表單重建）。
 -- 套用樣式之後表單會在下一幀重建、舊的那一列被藏起來，那不是玩家要走：套用後的一小段時間內不收
@@ -579,6 +610,170 @@ local function ApplyTarget(unitKey)
         end
     end
     return nil
+end
+
+------------------------------------------------------------
+-- 套用選項的彈窗（2026-12-01 使用者要求；取代對戰原本「搬過去／留在原位」那個兩鈕彈窗）
+--
+-- 樣式有要玩家挑的東西（Core/Styles.lua 的 Styles.OPTIONS：對戰搬不搬位置、一個入口底下的幾種變體、以後的施法條樣式…）
+-- 時，樣式庫的「套用樣式」先跳這個，挑完按彈窗裡的「套用樣式」才真的套；沒有選項的樣式照舊直接套。
+--   版面由上往下：標題＝樣式名（區段標題）→ 每個選項一節：白字小標、一排選項按鈕（選中的 primary、其餘 normal——
+--   開關型的「開」＝ primary，.claude/notes/project-miliui-button-variants.md；放不下換排）、底下灰字（選項的說明，
+--   下一行接選中那一個的說明）→ 最底下靠右「套用樣式」（primary）「取消」（normal）。Esc ＝ 取消，背後一層遮罩擋住樣式庫。
+--   會改長相的選項（沒有 apply 的）一按，預覽孿生就換成那個選擇（試穿跟著走）；搬位置這種套用當下才做的動作看不到。
+--   挑過的（會改長相的那幾個）記在 lastChoices：取消也留著（預覽上已經是那個樣子了，下次開彈窗、點卡片試穿都從它開始）；
+--   搬位置這種動作不記，每次都從預設（不搬）開始。
+-- 每款樣式的那幾節各建一次（frame 刪不掉，建了就留著），開的時候只亮這次要問的（Styles.OptionsFor 照套用範圍過濾）。
+-- 掛在樣式庫底下、FULLSCREEN_DIALOG（樣式庫是 FULLSCREEN），同共用層的確認彈窗。
+------------------------------------------------------------
+local POP_W, POP_PAD, POP_BTN_H = 360, 14, 22
+local POP_TITLE = 10 + 22 + 10        -- 標題列：上緣 10＋區段標題 22＋到第一節 10
+local function BuildOptionsPopup(g)
+    local mask = CreateFrame("Frame", nil, g, "BackdropTemplate")
+    mask:SetAllPoints(g)
+    mask:SetFrameStrata("FULLSCREEN_DIALOG")
+    mask:SetFrameLevel(400)
+    mask:EnableMouse(true)
+    mask:SetBackdrop({ bgFile = "Interface\\BUTTONS\\WHITE8X8" })
+    mask:SetBackdropColor(0.15, 0.15, 0.15, 0.7)
+    mask:Hide()
+
+    local p = W.CreateFrame(nil, g, POP_W, 120)
+    W.CloseOnEscape(p)
+    p:SetFrameStrata("FULLSCREEN_DIALOG")
+    p:SetFrameLevel(410)
+    p:SetBackdropBorderColor(W.Accent(1))
+    p:SetPoint("CENTER", g, "CENTER")
+    p.sets = {}             -- [樣式 id] = { [選項 key] = 那一節 }
+    p.shown = {}
+    local inner = POP_W - 2 * POP_PAD
+
+    p.title = W.CreateSectionTitle(p, "", inner)
+    p.title:SetPoint("TOPLEFT", POP_PAD, -10)
+
+    local cancel = W.CreateButton(p, CANCEL, "normal", 60, POP_BTN_H)
+    W.FitButton(cancel, 60, POP_BTN_H)
+    cancel:SetPoint("BOTTOMRIGHT", -POP_PAD, POP_PAD)
+    local ok = W.CreateButton(p, L["Apply style"], "primary", 60, POP_BTN_H)
+    W.FitButton(ok, 60, POP_BTN_H)
+    ok:SetPoint("RIGHT", cancel, "LEFT", -6, 0)
+
+    -- 一節：小標＋一排選項按鈕＋灰字
+    local function Section(opt)
+        local s = { opt = opt, buttons = {} }
+        s.label = p:CreateFontString(nil, "OVERLAY")
+        s.label:SetFontObject(W.fontNormal)
+        s.label:SetJustifyH("LEFT")
+        s.label:SetText(opt.label)
+        s.row = CreateFrame("Frame", nil, p)
+        s.row:SetWidth(inner)
+        for i, c in ipairs(opt.choices or {}) do
+            local b = W.CreateButton(s.row, c.label, "normal", 60, POP_BTN_H)
+            W.FitButton(b, 60, POP_BTN_H)
+            b.value = c.value
+            b:SetScript("OnClick", function() p.Pick(opt, c.value) end)
+            s.buttons[i] = b
+        end
+        s.desc = p:CreateFontString(nil, "OVERLAY")
+        s.desc:SetFontObject(W.fontSmall)
+        s.desc:SetJustifyH("LEFT")
+        s.desc:SetWordWrap(true)
+        s.desc:SetWidth(inner)
+        return s
+    end
+
+    -- 選中的按鈕換 primary、灰字換成這個選擇的說明
+    function p.Paint()
+        for _, s in ipairs(p.shown) do
+            local v = p.choices[s.opt.key]
+            local lines = { s.opt.desc }
+            for i, c in ipairs(s.opt.choices or {}) do
+                W.SetButtonVariant(s.buttons[i], c.value == v and "primary" or "normal")
+                if c.value == v and c.desc then lines[#lines + 1] = c.desc end
+            end
+            s.desc:SetText(table.concat(lines, "\n"))
+        end
+    end
+
+    -- 由上往下排、照內容定高（灰字的行數跟著選擇變）
+    function p.Layout()
+        local y = -POP_TITLE
+        for _, s in ipairs(p.shown) do
+            s.label:ClearAllPoints()
+            s.label:SetPoint("TOPLEFT", POP_PAD, y)
+            y = y - 18
+            local _, h = W.FlowLayout(s.row, s.buttons, inner, 6, 6, POP_BTN_H)
+            s.row:ClearAllPoints()
+            s.row:SetPoint("TOPLEFT", POP_PAD, y)
+            s.row:SetHeight(h)
+            y = y - h
+            local text = s.desc:GetText()
+            if text and text ~= "" then
+                s.desc:ClearAllPoints()
+                s.desc:SetPoint("TOPLEFT", POP_PAD, y - 6)
+                local dh = s.desc:GetStringHeight() or 0
+                if dh <= 0 then dh = 14 end
+                y = y - 6 - dh
+            end
+            y = y - 14
+        end
+        P.Height(p, -y + POP_BTN_H + POP_PAD)
+    end
+
+    function p.Pick(opt, value)
+        p.choices[opt.key] = value
+        -- 只記會改長相的選擇；搬位置這種動作每次都從預設（不搬）開始，免得下次一按就又搬一次
+        local keep = {}
+        for _, o in ipairs(Styles.OPTIONS[p.id] or {}) do
+            if not o.apply then keep[o.key] = p.choices[o.key] end
+        end
+        lastChoices[p.id] = keep
+        p.Paint()
+        p.Layout()
+        -- 會改長相的選項：預覽孿生換成這個選擇
+        if not opt.apply and g.unit then
+            local tbl = Styles.Compose(g.unit, p.id, p.choices)
+            if tbl then ns.Preview.SetOverride(g.unit, tbl, p.id) end
+        end
+    end
+
+    function p.Open(id, keys)
+        p.id, p.keys = id, keys
+        p.choices = Styles.ResolveChoices(id, InitialChoices(g.unit, id))
+        for _, set in pairs(p.sets) do
+            for _, s in pairs(set) do s.label:Hide(); s.row:Hide(); s.desc:Hide() end
+        end
+        local set = p.sets[id] or {}
+        p.sets[id] = set
+        p.shown = {}
+        for _, opt in ipairs(Styles.OptionsFor(id, keys)) do
+            local s = set[opt.key] or Section(opt)
+            set[opt.key] = s
+            s.label:Show(); s.row:Show(); s.desc:Show()
+            p.shown[#p.shown + 1] = s
+        end
+        p.title.text:SetText(StyleLabel(id) or id)
+        p.Paint()
+        p:Show()
+        p.Layout()
+    end
+
+    ok:SetScript("OnClick", function()
+        if InCombatLockdown() then
+            Say(L["Can't change settings during combat"])
+            return
+        end
+        local id, keys, ch = p.id, p.keys, p.choices
+        p:Hide()
+        if id and keys then ApplyKeep(keys, id, { choices = ch }) end
+    end)
+    cancel:SetScript("OnClick", function() p:Hide() end)
+    -- HookScript 不是 SetScript：W.CreateFrame 掛的 1px 外框對帳在 OnShow 上，蓋掉會少一條邊
+    p:HookScript("OnShow", function() mask:Show() end)
+    p:HookScript("OnHide", function() mask:Hide() end)
+    -- 建完先關掉：建出來預設是顯示的，對已經顯示的框 Show() 不會觸發 OnShow（遮罩出不來），同共用層的彈窗
+    p:Hide()
+    return p
 end
 
 local function BuildGallery()
@@ -642,21 +837,13 @@ local function BuildGallery()
             return
         end
         local keys = (scope == "all") and Styles.UNITS or { unitKey }
-        -- 有些樣式是為特定位置設計的（對戰＝畫面上方中央）：套用前問一次要不要連位置一起搬，
-        -- 選「搬」才動位置；按 Esc 關掉＝什麼都不做
-        if Styles.HasPlacement(id, keys) then
-            if not placePopup then
-                placePopup = W.CreateChoicePopup(g, 380,
-                    L["This style is designed for the top centre of the screen. Move the player and target frames there?"], {
-                        { text = L["Move them"],     onClick = function() if placeArgs then ApplyKeep(placeArgs.keys, placeArgs.id, { place = true }) end end },
-                        { text = L["Keep position"], onClick = function() if placeArgs then ApplyKeep(placeArgs.keys, placeArgs.id) end end },
-                    })
-            end
-            placeArgs = { keys = keys, id = id }
-            placePopup:Show()
+        -- 這款樣式套用時有要挑的（對戰搬不搬位置、幾種變體…）：先跳選項彈窗，挑完才套；Esc／取消＝什麼都不做
+        if #Styles.OptionsFor(id, keys) > 0 then
+            optPopup = optPopup or BuildOptionsPopup(g)
+            optPopup.Open(id, keys)
             return
         end
-        ApplyKeep(keys, id)
+        ApplyKeep(keys, id, { choices = InitialChoices(unitKey, id) })
     end)
     close:SetScript("OnClick", function() g:Hide() end)
 
@@ -670,7 +857,7 @@ local function BuildGallery()
 
     -- 關掉＝脫掉試穿（套用之後 Styles 已經先脫了，這裡是空轉）
     g:SetScript("OnHide", function(self)
-        if placePopup then placePopup:Hide() end
+        if optPopup then optPopup:Hide() end
         if self.unit then ns.Preview.ClearOverride(self.unit) end
     end)
 
@@ -736,35 +923,27 @@ end
 ------------------------------------------------------------
 -- 表單那一列：目前樣式＋更換／復原
 ------------------------------------------------------------
-local LABELS            -- [樣式 id] = 顯示名
-local function StyleLabel(id)
-    if not LABELS then
-        LABELS = {}
-        for _, def in ipairs(Styles.LIST) do LABELS[def.id] = def.label end
-    end
-    return id and LABELS[id] or nil
-end
-
 local function CurrentRow(unitKey)
     return function(parent, x, y, width)
         local ROW_H, BTN_ROW_H = 30, 28
-        -- 小示意圖：每個樣式一張，用到才建（frame 刪不掉，換樣式時藏舊的、亮新的）
+        -- 小示意圖：每個樣式（＋套用時選的變體）一張，用到才建（frame 刪不掉，換樣式時藏舊的、亮新的）
         local minis = {}
-        local function Mini(id)
-            if minis[id] == nil then
-                local sk = Skeleton(Styles.Build(unitKey, id))
+        local function Mini(id, opts, sig)
+            local k = id .. "|" .. (sig or "")
+            if minis[k] == nil then
+                local sk = Skeleton(Styles.Build(unitKey, id, opts))
                 local sw, sh = sk.r - sk.l, sk.t - sk.b
                 if sw <= 0 or sh <= 0 then
-                    minis[id] = false
+                    minis[k] = false
                 else
                     local f = CreateFrame("Frame", nil, parent)
                     f:SetSize(MINI_W, MINI_H)
                     f:SetPoint("LEFT", parent, "TOPLEFT", x, y - ROW_H / 2)
                     DrawSkeleton(f, sk, math.min(MINI_W / sw, MINI_H / sh), MINI_W, MINI_H)
-                    minis[id] = f
+                    minis[k] = f
                 end
             end
-            return minis[id] or nil
+            return minis[k] or nil
         end
 
         local undoBtn = W.CreateButton(parent, L["Undo last"], "normal", 60, BTN_H)
@@ -802,7 +981,10 @@ local function CurrentRow(unitKey)
             local cur = udb and udb.style
             local label = StyleLabel(cur)
             if not label then cur = nil end
-            local shown = cur and Mini(cur)
+            -- 套用時選的變體（Styles.OPTIONS）：灰字接在名字後面，小示意圖也照它畫
+            local summary = cur and ChoiceSummary(cur, udb.styleOpts)
+            if summary then label = label .. "  |cff999999" .. summary .. "|r" end
+            local shown = cur and Mini(cur, udb.styleOpts, summary)
             for _, f in pairs(minis) do
                 if f then f:SetShown(f == shown) end
             end

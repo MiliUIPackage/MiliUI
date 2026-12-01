@@ -2575,7 +2575,7 @@ local PROFILE_MIGRATIONS = {
         for unitKey, udb in pairs(units) do
             local els = type(udb) == "table" and udb.elements
             local old = type(els) == "table" and OLD[udb.style] and OLD[udb.style][unitKey]
-            local new = old and Styles.Build(unitKey, udb.style)
+            local new = old and Styles.Build(unitKey, udb.style, udb.styleOpts)
             local nels = type(new) == "table" and new.elements
             if type(nels) == "table" then
                 local cb, ncb = els.castbar, nels.castbar
