@@ -63,8 +63,8 @@ Shapes.SHADOW_ALPHA = 0.5
 Shapes.STRIPE_W = 4             -- 斜切文字底板的強調色斜條寬（版面單位，水平量）
 
 -- 端蓋貼圖：[形狀][鏡像] = { 左端, 右端 }，每個方向各一張**預先翻好**的圖，遮罩的 texcoord 一律 (0, 1, 0, 1)。
--- ⚠ 不要用 SetTexCoord 去翻遮罩：2026-12-01 實機，斜切／膠囊只有不翻的左端蓋生效，右端與鏡像（翻過的）全部沒切到
---   （另一個可能是「一張貼圖只吃第一張遮罩」，探針確認中；預翻的圖兩種情況都不會更糟）。
+-- ⚠ 不要用 SetTexCoord 去翻遮罩：2026-12-01 實機，翻過座標的端蓋（右端、鏡像）全部沒切到；
+--   換成預先翻好的圖、座標不翻之後兩端都正常（一張貼圖掛兩張遮罩沒問題）。
 --   圖由 .claude/skills/miliui-uf-shape-textures/scripts/shapes.py 的 flipped_variants() 產生。
 local function capFiles(l, r) return { MEDIA_PATH .. l .. ".png", MEDIA_PATH .. r .. ".png" } end
 Shapes.CAP_FILE = {

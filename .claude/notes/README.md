@@ -151,6 +151,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-miliui-uf-party-styles.md](project-miliui-uf-party-styles.md) | 隊伍框架 party1-4（預設關、stackIndex 與 bossIndex 分工、換人比 GUID）；樣式快速選擇＝一包設定值（PRESERVE 保留清單、試穿走 Preview.SetOverride、快照只留一層）；樣式版面數字未實機 |
 | [project-miliui-uf-ink-styles.md](project-miliui-uf-ink-styles.md) | 水墨四款樣式（潑墨／水墨／朱墨／一筆）：框後面墊 Gemini 墨跡（Core/Ink.lua 的 Geometry 純函式）、圓形頭像強制 2D＋圓相、光暈只框條（含魔力小條）、錨定推開；未實機 |
 | [project-miliui-uf-shape-styles.md](project-miliui-uf-shape-styles.md) | 形狀樣式八款分三批：Core/Shapes.lua 的端蓋遮罩、襯底、三段陰影、frame.decor、斜切底板；1a 斜切／膠囊的數字與未實機 |
+| [wow-masktexture-texcoord-flip.md](wow-masktexture-texcoord-flip.md) | MaskTexture 用 SetTexCoord 翻轉無效（要翻就預存翻好的圖）；一張貼圖掛兩張遮罩可以，效果是交集 |
 | [wow-ping-unit-detection.md](wow-ping-unit-detection.md) | ping 標記＝鏡射暴雪精簡團隊框上的 pingIconFrame（hooksecurefunc ShowPing／ClearPing）；UNIT_PING_PIN_ADDED 插件收不到、聊天文字做法已移除；前提是 CompactRaidFrameManager 不解事件 |
 | [project-miliui-tooltip.md](project-miliui-tooltip.md) | MiliUI_Tooltip：取代 TinyTooltip 的自製滑鼠提示；taint 接觸面清單、接管清單含 FriendsTooltip 與 `MiliUITip_API.Adopt`；戰鬥中秘密 token 與 Leatrix 殘留兩次破案的規則 |
 | [project-miliui-uf-visibility-gate.md](project-miliui-uf-visibility-gate.md) | 顯示條件用兩層閘框（DB v19 顯示時機 OR＋限制優先）：外層 `RegisterStateDriver` 戰鬥中照樣切、內層只剩副本；超出距離預設疊暗色不降 alpha；血量不滿不淡出走曲線、模型要 SetIgnoreParentAlpha |
@@ -262,7 +263,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-tinyinspect-secret-guid.md](project-tinyinspect-secret-guid.md) | TinyInspect 秘密 GUID —— 讀不到就退回比對 unit token |
 
 <!-- notes-index:start -->
-## 全部筆記（自動產生，共 190 篇）
+## 全部筆記（自動產生，共 191 篇）
 
 由 `python3 .claude/scripts/notes-index.py` 從各篇 frontmatter 的 `description` 產生；`sync-notes.sh` 匯出後會自動重寫。上面的分組索引是人手整理的，這裡保證不漏篇。
 
@@ -342,6 +343,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [wow-lua-duplicate-local-after-merge.md](wow-lua-duplicate-local-after-merge.md) | 兩條分支各自在同一支檔案加了同名的頂層 local（TABS_Y），git 自動合併乾淨、luac／check-all 都不報，後宣告的那個遮蔽先宣告的 ⇒ 位置常數悄悄變成別人的值；自動合併同一支檔後要掃重複的 local 名 |
 | [wow-luac-global-scan.md](wow-luac-global-scan.md) | luac -p 只驗語法抓不到未宣告的全域；用 luac -l 掃 _ENV 讀取才找得出「該是 local 卻寫成全域」 |
 | [wow-macroframe-select-taint.md](wow-macroframe-select-taint.md) | 插件呼叫 MacroFrame:SelectMacro/SaveMacro 或改巨集格欄數，會讓快捷列上的巨集施法被擋、一路髒到 /reload |
+| [wow-masktexture-texcoord-flip.md](wow-masktexture-texcoord-flip.md) | MaskTexture 用 SetTexCoord 翻轉（左右或上下）完全沒有作用——要翻就預先存一張翻好的圖；一張貼圖掛兩張遮罩是可以的 |
 | [wow-mplus-enemy-forces-fields.md](wow-mplus-enemy-forces-fields.md) | M+ 敵軍進度的 criteria 欄位語意是反直覺的——quantity 已經是百分比、quantityString 才是絕對數量（還帶假的 % 號） |
 | [wow-new-file-needs-client-restart.md](wow-new-file-needs-client-restart.md) | TOC 新增的 .lua 檔、新放的媒體檔，/reload 不會載入，要整個重開遊戲；改既有 TOC 的標題／分類等欄位 /reload 就會重讀；交件時要提醒使用者 |
 | [wow-overlay-castbar-hosts.md](wow-overlay-castbar-hosts.md) | 暴雪的替身施法條 OverlayPlayerCastingBarFrame 有五個宿主——只有覆蓋快捷列是「代班玩家施法條」，專精／天賦／專業視窗裡的是視窗自己的進度條；藏暴雪施法條時只能在宿主是 OverrideActionBar 時解它 |

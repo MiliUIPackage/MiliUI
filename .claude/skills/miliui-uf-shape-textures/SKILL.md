@@ -18,8 +18,8 @@ cd "/Applications/World of Warcraft/_retail_/Interface" && python3 .claude/skill
 | `shape-heart.png` | 像素愛心（白色剪影） | `SetVertexColor` 上色 |
 | `shape-shadow-soft.png` | 模糊的正圓，四邊各留 PAD＝0.5 | 三段拼：左半／中段拉伸／右半，每段高＝元件高 ×(1＋2·PAD) |
 
-**⚠ 遮罩不要用 SetTexCoord 翻**（2026-12-01 實機：斜切／膠囊只有不翻的左端蓋生效，右端與鏡像——都是翻過的——全部沒切到；
-另一個可能是「一張貼圖只吃第一張遮罩」，探針 `_MiliMaskProbe` 確認中）⇒ 每個方向各存一張
+**⚠ 遮罩不能用 SetTexCoord 翻**（2026-12-01 實機：翻過座標的端蓋——右端、鏡像——全部沒切到；換成預先翻好的圖、座標不翻之後兩端都正常。
+一張貼圖掛兩張遮罩沒問題）⇒ 每個方向各存一張
 預先翻好的圖（`flipped_variants()`），`Core/Shapes.lua` 的 `CAP_FILE[形狀][鏡像] = { 左, 右 }`，遮罩 texcoord 一律 (0, 1, 0, 1)。
 
 **端蓋的道理**：一整張形狀遮罩拉到條的大小，條一長斜角就變斜、圓頭就變扁。改成兩端各掛一張「端蓋」遮罩、
