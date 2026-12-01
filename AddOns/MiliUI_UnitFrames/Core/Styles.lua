@@ -112,8 +112,9 @@ local INK_RIGHT = { target = true, focus = true, boss = true, pet = true }
 --     前景透明度 barAlpha 不在這裡：精簡條／頭像卡要不透明的條，那是長相的一部分。
 --   * 施法條的開關一定要留：關掉施法條時暴雪原生施法條是放出來的（Core/HideBlizzard.lua
 --     看「我們的施法條實際建出來沒有」），樣式把它打開的話兩條疊在一起直到 /reload。
---     例外：套用彈窗的「施法條」選項（不顯示／重疊／不重疊）是玩家明講要關／開，在 CopyPreserved 最後覆寫
---     （Styles.CastbarEnable；之後照設定頁「顯示」那顆開關的同一條路 ns.ApplySettings 生效）；沒選就照留。
+--     例外：玩家在套用彈窗裡**親手點過**「施法條」那一題（不顯示／重疊／不重疊）＝明講要關／開 ⇒ Compose 在表上掛
+--     castbarForce 旗標、CopyPreserved 最後照它覆寫（見 Styles.CastbarForce；之後照設定頁「顯示」那顆開關的同一條路
+--     ns.ApplySettings 生效）。沒點過（接受預選）、點卡片試穿 ⇒ 照留。
 --     施法條的上色選項（職業色填充、不可打斷灰、斷法就緒、重要法術）是顏色，一起留。
 --   * 光環：開關、過濾模式、只看自己的、黑白名單、右鍵取消 —— 「顯示哪些」不是版面。
 --   * 玩家框掛在框底下的資源條（classpower）與魔力小條（manabar）整組不動：兩個都是
@@ -397,7 +398,7 @@ end
 -- 試穿期間拖曳孿生、改顏色寫的是存檔，孿生要跟著反映。
 function Styles.CopyPreserved(dst, src, unitKey, dstStyle, dstChoices)
     if type(dst) ~= "table" or type(src) ~= "table" then return dst end
-    -- dst 這次的選項：Compose 給的，沒給（預覽孿生重建）就看 Compose 記在 dst.styleOpts 的那份
+    -- dst 這次的選項（寵物的目標的貼法要看）：Compose 給的，沒給（預覽孿生重建）就看 Compose 記在 dst.styleOpts 的那份
     dstChoices = dstChoices or dst.styleOpts
     local own = StyleAnchor(unitKey, dstStyle, dstChoices)
     local stale = type(src.frame) == "table"
@@ -432,8 +433,10 @@ function Styles.CopyPreserved(dst, src, unitKey, dstStyle, dstChoices)
         dst.frame.anchor = own and DeepCopy(own) or nil
     end
     for _, r in ipairs(restore) do PathSet(dst, r[1], r[2]) end
-    -- 施法條選了不顯示／重疊／不重疊：開關在保留清單裡，抄完才覆寫（見 Styles.CastbarEnable）
-    if dstChoices then Styles.CastbarEnable(dst, unitKey, dstStyle, dstChoices) end
+    -- 玩家在彈窗裡親手點過施法條那一題：開關在保留清單裡，抄完才照 Compose 掛的旗標覆寫（見 Styles.CastbarForce）。
+    -- 旗標掛在 dst 上，預覽孿生每次重建（Options/Preview.lua 的 Rebuild）也讀得到；ApplyMany 寫進存檔前拿掉
+    local cb = type(dst.elements) == "table" and dst.elements.castbar
+    if dst.castbarForce ~= nil and type(cb) == "table" then cb.enabled = dst.castbarForce end
     return dst
 end
 
@@ -983,6 +986,38 @@ function Styles.SlantCastbar(cb, x, y, w, h, small, inside)
     else
         Put(cb.castTarget, { x = 0, y = 12, w = w, h = 12, size = 9, justifyH = "RIGHT", justifyV = "BOTTOM" })
     end
+end
+
+------------------------------------------------------------
+-- 跨在框頂角落的小圖示（隊長 7..19、狀態 −8..6，頂都在 10；PvP、觀察鈕）跟浮在框頂上方的施法條撞到 ⇒ 條的那一端往內縮到
+-- 離圖示 3（開關不看：位置是給玩家打開時用的）。撞到 ＝ 有交集，或貼在一起（差不到 1：邊貼邊看起來是黏著的，
+-- 例：掛牌目標的條底剛好落在隊長圖示的頂 10）。
+--   x1／x2 ＝ 條的左右（不含外框）；vB／vT ＝ 條含外框與陰影的下／上緣；ex ＝ 外框左右外擴；d ＝ 硬陰影往右下偏
+-- 用的地方：浮空的施法條（FloatCastbar）、膠囊／水彩浮在名字行上方的圓頭施法條（PillBig、Craft.WaterBig：目標的條從 0／6 起，
+-- 原本跟左上角的隊長、狀態圖示疊在一起，2026-12-01 修）
+-- ⚠ 掛在 Styles 上、不開檔案層 local：這支檔的 main chunk 貼著 Lua 200 個 local 的上限
+------------------------------------------------------------
+function Styles.CornerHits(e, x1, x2, vB, vT, ex, d)
+    if type(e) ~= "table" then return false end
+    local l, tp = tonumber(e.x) or 0, tonumber(e.y) or 0
+    local r, b = l + (tonumber(e.w) or 0), tp - (tonumber(e.h) or 0)
+    return r > l and tp > b and tp > vB - 1 and b < vT + 1 and l < x2 + ex + d + 1 and r > x1 - ex - 1
+end
+
+function Styles.ClearCorners(els, x1, x2, vB, vT, ex, d)
+    local icons = els.icons or {}
+    for _, e in ipairs({ icons.leader or false, icons.status or false, icons.pvp or false, els.inspect or false }) do
+        if Styles.CornerHits(e, x1, x2, vB, vT, ex, d) then
+            local l = tonumber(e.x) or 0
+            local r = l + (tonumber(e.w) or 0)
+            if (l + r) / 2 < (x1 + x2) / 2 then
+                x1 = math.max(x1, r + 3 + ex)
+            else
+                x2 = math.min(x2, l - 3 - ex - d)
+            end
+        end
+    end
+    return x1, x2
 end
 
 local function BigTail(u, unitKey, W, H, o)
@@ -1549,13 +1584,17 @@ Styles.OPTIONS.ow2 = Styles.OPTIONS.ow
 --   separate 不重疊 ＝ 施法條不蓋血條與能量條：玩家／目標／寵物／隊伍浮在框頂上方（Styles.FloatCastbar，長相跟著這款的血條）、
 --                     專注照原本浮在框上方（FocusCastbar）、首領照原本在框下方（BossFix）
 --   overlap  重疊   ＝ 施法時蓋住條：多數樣式原本的排法；專注改成蓋住它的條那一欄（Styles.OverlapCastbar）
---   hidden   不顯示 ＝ 施法條關掉（castbar.enabled ＝ false；在保留清單裡 ⇒ 在 CopyPreserved 最後覆寫，見 Styles.CastbarEnable）
+--   hidden   不顯示 ＝ 施法條關掉（castbar.enabled ＝ false）；排法照原本。**不存進 styleOpts**（開關本身才是事實）
+-- 開關（castbar.enabled，在保留清單裡）**只在玩家這次在彈窗裡親手點過這一題時才動**（2026-12-01 使用者定案）：
+--   點過 ⇒ 不顯示＝關、重疊／不重疊＝開（這次套用的每個有施法條、能用那個選擇的單位）；沒點過（接受預選）、點卡片試穿 ⇒ 不動，
+--   只照選擇改排法。機制：Compose 的第四個參數 ⇒ 表上掛暫時旗標 castbarForce（true／false／nil）⇒ CopyPreserved 最後照它
+--   覆寫（預覽孿生重建也走 CopyPreserved，所以試穿看得到）⇒ ApplyMany 寫進存檔前拿掉旗標。
 -- 每一款、每個有施法條的單位都問（units）；不能用的選擇在彈窗裡反灰（allow ＝ Styles.CastbarModes，理由見那支）。
 -- 彈窗的預選（沒存過、或存的值這次不能用時）走 preselect（Styles.CastbarPreselect）。
 -- **沒有預設值**：ResolveChoices 對這題沒給／認不得 ⇒ nil ＝ 每個單位照樣式原本的排法（Styles.CastbarNatural）⇒
 --   沒重新套用的人、regress 都一個數字不變、不用遷移。選的跟原本一樣也不動。
 -- 範圍裡只有部分單位不能用某個選擇（例：全部套用選「重疊」，首領不能用）⇒ 那些單位當作沒選（照原本的排法）。
--- 沒有 apply ⇒ 跟變體一樣存進 udb.styleOpts。
+-- 沒有 apply ⇒ 跟變體一樣存進 udb.styleOpts（不重疊／重疊；不顯示不存，見 noStore）。
 -- ⚠ 掛在 Styles 上、不開檔案層 local：這支檔的 main chunk 貼著 Lua 200 個 local 的上限
 ------------------------------------------------------------
 -- 「重疊」不能選的樣式：膠囊、水彩是使用者特地把施法條搬離血條的（圓頭施法條浮在名字行上方／只蓋名字行）；
@@ -1564,7 +1603,9 @@ Styles.CASTBAR_FIXED = { pill = true, watercolor = true, token = true }
 Styles.CASTBAR_OPTION = { key = "castbar", label = L["Cast bar"],
     units = { player = true, target = true, focus = true, pet = true, party = true, boss = true },
     allow = function(styleId, unitKey, value) return Styles.CastbarModes(styleId, unitKey)[value] == true end,
-    preselect = function(styleId, unitKey, unitKeys) return Styles.CastbarPreselect(styleId, unitKey, unitKeys) end,
+    preselect = function(styleId, unitKey, unitKeys, stored) return Styles.CastbarPreselect(styleId, unitKey, unitKeys, stored) end,
+    -- 不存進 styleOpts／lastChoices 的值（Styles.StoredChoices）：不顯示的事實是開關本身
+    noStore = { hidden = true },
     choices = {
         { value = "separate", label = L["Separate"],
           desc = L["The cast bar stays off the health and power bars (above the frame for most units, below it for boss frames), shaped like this style's bars. Debuffs and small icons in its way move aside."] },
@@ -1620,39 +1661,40 @@ function Styles.ChoiceAllowed(styleId, opt, value, unitKeys)
     return any, all
 end
 
--- 彈窗的預選（沒存過、或存的值這次不能用時）：開彈窗的那個單位施法條關著 ⇒ 不顯示，否則 ⇒ 它這一款原本的樣子；
--- 那個單位沒有施法條（「某某的目標」）⇒ 看範圍裡第一個有施法條的單位。預選的值反灰的話 ⇒ 照選項順序第一個能用的
-function Styles.CastbarPreselect(styleId, unitKey, unitKeys)
+-- 彈窗的預選，依序（2026-12-01 使用者定案）：
+--   1. 開彈窗的那個單位施法條現在關著 ⇒ 不顯示
+--   2. 存過的不重疊／重疊（stored：這次登入挑過的、或這個單位存檔裡套用中的 styleOpts.castbar），這次範圍能用才算
+--   3. 這一款原本的樣子（Styles.CastbarNaturalFor）
+-- 那個單位沒有施法條（「某某的目標」）⇒ 1 與 3 看範圍裡第一個有施法條的單位。預選的值反灰的話 ⇒ 照選項順序第一個能用的
+function Styles.CastbarPreselect(styleId, unitKey, unitKeys, stored)
     local key = Styles.CASTBAR_OPTION.units[unitKey] and unitKey or nil
     if not key then
         for _, k in ipairs(unitKeys or Styles.UNITS) do
             if Styles.CASTBAR_OPTION.units[k] then key = k break end
         end
     end
-    local v
+    local function ok(v) return v ~= nil and (Styles.ChoiceAllowed(styleId, Styles.CASTBAR_OPTION, v, unitKeys)) end
     if key then
         local udb = ns.GetUnitDB and ns.GetUnitDB(key)
         local cb = udb and udb.elements and udb.elements.castbar
-        v = (type(cb) == "table" and cb.enabled == false) and "hidden" or Styles.CastbarNaturalFor(styleId, key)
+        if type(cb) == "table" and cb.enabled == false then return "hidden" end
     end
-    if v and Styles.ChoiceAllowed(styleId, Styles.CASTBAR_OPTION, v, unitKeys) then return v end
+    if (stored == "separate" or stored == "overlap") and ok(stored) then return stored end
+    local v = key and Styles.CastbarNaturalFor(styleId, key)
+    if ok(v) then return v end
     for _, c in ipairs(Styles.CASTBAR_OPTION.choices) do
         if Styles.ChoiceAllowed(styleId, Styles.CASTBAR_OPTION, c.value, unitKeys) then return c.value end
     end
     return nil
 end
 
--- 施法條的開關（hidden ⇒ 關、separate／overlap ⇒ 開、nil 或這個單位不能用 ⇒ 不動）。castbar.enabled 在保留清單裡，
--- 所以在 CopyPreserved 抄完保留欄位之後才寫（Compose 與預覽孿生的試穿重建都走 CopyPreserved）
-function Styles.CastbarEnable(u, unitKey, styleId, choices)
-    local cb = u and u.elements and u.elements.castbar
-    if type(cb) ~= "table" or type(choices) ~= "table" then return end
-    local mode = Styles.CastbarChoice(styleId, unitKey, choices.castbar)
-    if mode == "hidden" then
-        cb.enabled = false
-    elseif mode then
-        cb.enabled = true
-    end
+-- 玩家親手點過施法條那一題時，這個單位的開關要寫成什麼：不顯示 ⇒ false、不重疊／重疊 ⇒ true；
+-- 沒選、認不得、這個單位不能用那個選擇（照原本的排法）或沒有施法條 ⇒ nil（不動）。Compose 把它掛成 u.castbarForce
+function Styles.CastbarForce(styleId, unitKey, value)
+    local mode = Styles.CastbarChoice(styleId, unitKey, value)
+    if mode == "hidden" then return false end
+    if mode then return true end
+    return nil
 end
 
 -- 這款樣式套用時的全部選項：樣式自己的（Styles.OPTIONS，排前面）＋ 共用的施法條。
@@ -1664,13 +1706,15 @@ function Styles.OptionList(styleId)
     return out
 end
 
--- 存進 udb.styleOpts 的那幾個（會改長相的、沒有 apply 的；值是 nil 的不存 ⇒ 沒挑施法條、又沒有變體的樣式照舊是 nil）
+-- 存進 udb.styleOpts 的那幾個（會改長相的、沒有 apply 的；值是 nil 的不存 ⇒ 沒挑施法條、又沒有變體的樣式照舊是 nil；
+-- 選項的 noStore 列的值也不存：施法條的「不顯示」，事實是開關本身）。彈窗的 lastChoices 也用這支
 function Styles.StoredChoices(styleId, ch)
     local stored
     for _, opt in ipairs(Styles.OptionList(styleId)) do
-        if not opt.apply and type(ch) == "table" and ch[opt.key] ~= nil then
+        local v = type(ch) == "table" and ch[opt.key] or nil
+        if not opt.apply and v ~= nil and not (opt.noStore and opt.noStore[v]) then
             stored = stored or {}
-            stored[opt.key] = ch[opt.key]
+            stored[opt.key] = v
         end
     end
     return stored
@@ -2583,7 +2627,7 @@ end
 -- 圓形頭像不進視覺框體（光暈只框兩條）。團標：名字那一行在條上方 ⇒ 不放條欄正中，改跨在頭像右上
 -- （x ＝ 46 − 18 ＝ 28 ⇒ 28..48，跟施法條的左緣 50 留 2；目標側 172..192，施法條到 170、觀察鈕從 200 起）。
 -- 施法條（2026-12-01 使用者指定，Styles.RoundCastbar）：兩端圓頭，浮在名字那一行**上方**、跟條那一欄等寬，不蓋血條：
---   大框：x 50..220（目標側 0..170）、高 13、下緣離框頂 3 ⇒ y ＝ 3 ＋ 13 ＝ 16
+--   大框：x 50..220（目標側 0..170，左端再讓開左上角的隊長／狀態圖示 ⇒ 23..170，Styles.ClearCorners）、高 13、下緣離框頂 3 ⇒ y ＝ 3 ＋ 13 ＝ 16
 --     （頭像白圈凸出框頂 2，但白圈右緣 46 ＋ 2 ＝ 48 ＜ 50，水平上就讓開了）
 --     ⇒ 框上方的減益列讓到施法條之上：y ＝ 16 ＋ 4 ＝ 20；目標的左緣本來就 ＝ 施法條左緣 0
 --   專注：x 0..114、高 11、下緣離框頂 2 ⇒ y 13（取代 FocusCastbar 的整框寬細條；專注的光環都在框下方）
@@ -2641,8 +2685,11 @@ local function PillBig(u, unitKey)
         if unitKey == "pet" then
             Styles.RoundCastbar(els.castbar, X(hx, bw), -nTop, bw, NH, right, true)
         else
-            local ch = narrow and 11 or 13
-            Styles.RoundCastbar(els.castbar, X(hx, bw), (narrow and 2 or 3) + ch, bw, ch, right, narrow)
+            -- 跨在框頂角落的隊長／狀態圖示：條的那一端往內縮（Styles.ClearCorners；目標的條原本從 0 起、疊在它們上面 ⇒ 23..170）。
+            -- 圓頭的 1px 襯底左右外擴 1（Media.BorderInset，版面單位當 1）；柔和陰影是淡的，不算
+            local ch, cg = narrow and 11 or 13, narrow and 2 or 3
+            local x1, x2 = Styles.ClearCorners(els, X(hx, bw), X(hx, bw) + bw, cg - 1, cg + ch + 1, 1, 0)
+            Styles.RoundCastbar(els.castbar, x1, cg + ch, x2 - x1, ch, right, narrow)
             els.castbar.shadow = "soft"
         end
     end
@@ -3428,15 +3475,18 @@ function Craft.WaterBig(u, unitKey)
     -- 施法條（2026-12-01 使用者指定，排法同膠囊，見 Styles.RoundCastbar）：兩端圓頭、白色細外框（同血條），
     -- 浮在名字那一行上方、跟血條等寬，不蓋血條：
     --   大框 x 52..214（目標側 6..168）、高 13、下緣離框頂 3 ⇒ y 16（團標 28..48、頭像白圈 0..45 都在 52 左邊）
-    --     ⇒ 框上方的減益列讓到 16 ＋ 4 ＝ 20；目標的減益列左緣對齊施法條（6，右緣 6 ＋ 199 ＝ 205 ＜ 220）
+    --     ⇒ 框上方的減益列讓到 16 ＋ 4 ＝ 20；目標的減益列左緣對齊血條（6，右緣 6 ＋ 199 ＝ 205 ＜ 220）
+    --     目標的條左端讓開左上角的隊長／狀態圖示（Styles.ClearCorners）⇒ 23..168
     --   專注 x 6..114、高 11、y 13；寵物（上方是寵物的目標）只蓋名字那一行：x 6..114、高 12、置中在 1..14 ⇒ y −1.5
     if els.castbar then
         local cx = X(hx, hw)
         if unitKey == "pet" then
             Styles.RoundCastbar(els.castbar, cx, -(nTop + (NH - 12) / 2), hw, 12, right, true)
         else
-            local ch = narrow and 11 or 13
-            Styles.RoundCastbar(els.castbar, cx, (narrow and 2 or 3) + ch, hw, ch, right, narrow)
+            -- 跨在框頂角落的隊長／狀態圖示：條的那一端往內縮（Styles.ClearCorners，同膠囊；目標的條原本從 6 起 ⇒ 23..168）。白色外框 1 左右外擴 1
+            local ch, cg = narrow and 11 or 13, narrow and 2 or 3
+            local x1, x2 = Styles.ClearCorners(els, cx, cx + hw, cg - 1, cg + ch + 1, 1, 0)
+            Styles.RoundCastbar(els.castbar, x1, cg + ch, x2 - x1, ch, right, narrow)
         end
         Put(els.castbar, { outline = 1, outlineColor = Col(Craft.WATER_LINE) })
         if not narrow then
@@ -4550,7 +4600,8 @@ end
 --     貼著框頂，團標的底改成至少離它們 1（中線往上偏 1～1.5）。
 --     隊伍：收到框左邊外側下半（同 PartyTail；框頂上方是減益列、右邊外側貼著隊伍的目標）。
 --     對戰：兩個框朝中央只隔 16，框外放不下 ⇒ 收在條的遠端、條讓出來（FLOAT_RT_INSIDE）。
---   減益列（往上長、y 釘底邊）：原本在框上方的 ⇒ 新 y ＝ 條頂（含外框）＋ 原本離框本體的縫（＝ 原 y − 框本體在減益列那一段的最高點，至少 1），
+--   減益列（往上長、y 釘底邊）：原本在框上方的 ⇒ 新 y ＝ 條頂（含外框）＋ 原本離框本體的縫（＝ 原 y − 框本體在減益列那一段的最高點，
+--     至少 FLOAT_DEBUFF_GAP ＝ 2：水墨原本離圓相只有 1，那是對著柔邊的墨跡量的，換成邊緣俐落的施法條看起來擠，2026-12-01 改），
 --     但不低於原本的 y（原本已經為了更高的東西讓過的就照原位）。
 --   隊伍：格距（frame.spacing，autoSpacing 關掉時的備用）加上減益列往上搬的量；自動步距（ns.AutoStackStep）自己算得到條與減益列。
 --   寵物：寵物的目標（預設貼在寵物上方）往上抬同一個量，見 Styles.CastbarAnchor。
@@ -4564,6 +4615,7 @@ Styles.FLOAT_CB_LOOK = { "shape", "shapeFlip", "segments", "border", "borderColo
 --     只碰到光暈最外面那一格（alpha 剩幾 %，同隊伍、目標的減益列隔 4 的道理，見 Neon 那一節）
 Styles.FLOAT_CB_TOP = { neon = 2 }
 Styles.FLOAT_RT_INSIDE = { versus = true }
+Styles.FLOAT_DEBUFF_GAP = 2
 -- 水墨的圓相凸出頭像外 0.386R（同 INK_OUT_BIG 等的算式）
 Styles.ENSO_OUT = 0.386
 
@@ -4695,25 +4747,11 @@ function Styles.FloatCastbar(u, unitKey, styleId)
         local x, y = tonumber(e.x) or 0, tonumber(e.y) or 0
         return x, y, x + (tonumber(e.w) or 0), y - (tonumber(e.h) or 0)
     end
-    -- 撞到 ＝ 有交集，或貼在一起（差不到 1：邊貼邊看起來是黏著的，例：掛牌目標的條底剛好落在隊長圖示的頂 10）
-    local function Hits(e)
-        if type(e) ~= "table" then return false end
-        local l, tp, r, b = Rect(e)
-        return r > l and tp > b and tp > vB - 1 and b < vT + 1 and l < x2 + ex + d + 1 and r > x1 - ex - 1
-    end
+    local function Hits(e) return Styles.CornerHits(e, x1, x2, vB, vT, ex, d) end
 
-    -- 跨在框頂角落的小圖示：那一端往內縮到離圖示 3（開關不看：位置是給玩家打開時用的）
+    -- 跨在框頂角落的小圖示：那一端往內縮到離圖示 3（Styles.ClearCorners）
     local icons = els.icons or {}
-    for _, e in ipairs({ icons.leader or false, icons.status or false, icons.pvp or false, els.inspect or false }) do
-        if Hits(e) then
-            local l, _, r = Rect(e)
-            if (l + r) / 2 < (x1 + x2) / 2 then
-                x1 = math.max(x1, r + 3 + ex)
-            else
-                x2 = math.min(x2, l - 3 - ex - d)
-            end
-        end
-    end
+    x1, x2 = Styles.ClearCorners(els, x1, x2, vB, vT, ex, d)
 
     -- 團標（理由見上面檔頭）
     local rt = icons.raidtarget
@@ -4769,7 +4807,7 @@ function Styles.FloatCastbar(u, unitKey, styleId)
         if dl < x2 + ex + d and dl + rw > x1 - ex then
             -- 不會比原本低：原本已經為了更高的東西往上讓過的（例：頭頂凸出框頂的頭像），條比那個東西矮 ⇒ 照原位
             local oldY = tonumber(db.y)
-            local newY = math.max(oldY, vT + math.max(1, oldY - Styles.FloatBodyTop(u, dl, dl + rw)))
+            local newY = math.max(oldY, vT + math.max(Styles.FLOAT_DEBUFF_GAP, oldY - Styles.FloatBodyTop(u, dl, dl + rw)))
             Aura(els, "debuffs", { y = newY })
             lift = newY - oldY
         end
@@ -4836,11 +4874,15 @@ end
 --
 -- 範圍 ＝ 專注的「條那一欄」：水平 ＝ 血條的 x／w；垂直 ＝ 血條頂到能量條底（能量條在血條下方、左右跟血條有重疊才算進去，
 --   不然只蓋血條）。例：精簡條專注 120 × 27 ⇒ (0, 0, 120, 27)；膠囊那種血條與能量條之間有縫的，縫一起蓋。
+--   那一段不到 OVERLAP_CB_MIN（14）高 ⇒ 往上一路蓋到框頂（名字那一行一起蓋，2026-12-01 使用者定案）：細條的款
+--   （刊頭、大數字 6、儀表、面板 8、名條 10、掛牌／水墨 11、橫幅／徽章／像素 12）只蓋條的話字與圖示塞不進去。
 -- 長相照這款**寵物**那種蓋上去的施法條（使用者指定）：寵物的施法條（Styles.Build("pet", 樣式)）的形狀、邊框、外框、陰影、
 --   填充透明度、火花照抄；排法照 RectCastbar（圖示 ＝ 高 − 8、最大 20、垂直置中，窄框的字級）。
 --   寵物的施法條是斜切的（之後的鬥陣特攻兩款，Styles.SlantCastbar）就照它排，圖示才不會被斜邊切掉。
--- 團標與光環不動：專注的光環都在框下方；團標原本就為了讓開浮在框上方的施法條搬到框左邊外側（BigTail），那裡照樣空著。
+-- 光環不動（專注的光環都在框下方）。團標多半原本就為了讓開浮在框上方的施法條搬到框左邊外側（BigTail），那裡照樣空著；
+-- 還壓在條那一欄上的（經典的團標跨在框頂正中 (52, 12)）⇒ 搬到同一個位置：框左邊外側、垂直置中（x −20、16 見方）。
 ------------------------------------------------------------
+Styles.OVERLAP_CB_MIN = 14
 Styles.OVERLAP_CB_LOOK = { "shape", "shapeFlip", "segments", "border", "borderColor", "outline", "outlineColor",
                            "shadow", "shadowOffset", "shadowAlpha", "barAlpha", "showSpark" }
 function Styles.OverlapCastbar(u, unitKey, styleId)
@@ -4855,6 +4897,7 @@ function Styles.OverlapCastbar(u, unitKey, styleId)
         local mBot = mTop - (tonumber(mp.h) or 0)
         if mTop <= top and mBot < bottom and mx < x + w and mx + mw > x then bottom = mBot end
     end
+    if top - bottom < Styles.OVERLAP_CB_MIN then top = 0 end
     -- 長相：照抄寵物的施法條（沒有的鍵不寫 nil：MergeDefaults 會補回預設；形狀另外清成矩形）
     local pet = Styles.Build("pet", styleId)
     local pcb = pet and pet.elements.castbar or {}
@@ -4867,6 +4910,14 @@ function Styles.OverlapCastbar(u, unitKey, styleId)
         Styles.SlantCastbar(cb, x, top, w, top - bottom, true)
     else
         RectCastbar(cb, x, top, w, top - bottom, true)
+    end
+    local rt = els.icons and els.icons.raidtarget
+    if type(rt) == "table" then
+        local rx, ry, rw, rh = tonumber(rt.x) or 0, tonumber(rt.y) or 0, tonumber(rt.w) or 0, tonumber(rt.h) or 0
+        if rx < x + w and rx + rw > x and ry > bottom and ry - rh < top then
+            local H = tonumber(u.frame.h) or 0
+            Icon(els, "raidtarget", -20, -(H - 16) / 2, 16)
+        end
     end
 end
 
@@ -5016,7 +5067,7 @@ function Styles.Build(unitKey, styleId, choices)
             end
         end
         -- 施法條（套用時選的，Styles.CASTBAR_OPTION）：樣式排完之後再改；經典（沒有 builder）也走。
-        -- 沒選、這個單位不能用、選的跟原本一樣 ⇒ 上面排好的原樣，什麼都不動。不顯示只關開關（Styles.CastbarEnable），版面照原樣
+        -- 沒選、這個單位不能用、選的跟原本一樣 ⇒ 上面排好的原樣，什麼都不動。不顯示的版面照原樣（開關只在玩家親手點過時才關，見 Styles.Compose）
         local mode = Styles.CastbarChoice(styleId, unitKey, ch.castbar)
         if (mode == "separate" or mode == "overlap") and mode ~= Styles.CastbarNaturalFor(styleId, unitKey, u) then
             if mode == "separate" then
@@ -5038,12 +5089,15 @@ end
 
 -- 樣式 ＋ 玩家現有設定的保留欄位。試穿與套用都用這一份，兩邊才會一模一樣。
 -- 套用時的選項（會改長相的那幾個）記在 u.styleOpts：ApplyMany 照樣寫進存檔（同一份）；試穿時預覽孿生每次重建都會
--- 再過一次 CopyPreserved（Options/Preview.lua 的 Rebuild，只帶樣式 id），靠它知道選了什麼（施法條的開關、寵物的目標的貼法）
-function Styles.Compose(unitKey, styleId, choices)
+-- 再過一次 CopyPreserved（Options/Preview.lua 的 Rebuild，只帶樣式 id），靠它知道選了什麼（寵物的目標的貼法）。
+-- castbarTouched：玩家這次在彈窗裡親手點過施法條那一題 ⇒ 掛暫時旗標 u.castbarForce（Styles.CastbarForce），
+--   CopyPreserved 最後照它覆寫開關；沒點過（接受預選）、點卡片試穿 ⇒ 不掛、開關照存檔。⚠ 旗標不能進存檔（ApplyMany 拿掉）
+function Styles.Compose(unitKey, styleId, choices, castbarTouched)
     local u = Styles.Build(unitKey, styleId, choices)
     if not u then return nil end
     local ch = Styles.ResolveChoices(styleId, choices)
     u.styleOpts = Styles.StoredChoices(styleId, ch)
+    if castbarTouched then u.castbarForce = Styles.CastbarForce(styleId, unitKey, ch.castbar) end
     return Styles.CopyPreserved(u, ns.GetUnitDB(unitKey), unitKey, styleId, ch)
 end
 
@@ -5075,6 +5129,7 @@ end
 
 -- 回傳 true；戰鬥中或參數不對回 false（呼叫端印訊息）
 -- opts.choices＝套用時的選項（Styles.OPTIONS，設定頁的彈窗問過玩家才帶；nil ＝ 全部預設）
+-- opts.castbarTouched＝玩家在彈窗裡親手點過施法條那一題（開關才照選擇寫，見 Styles.Compose）
 function Styles.ApplyMany(unitKeys, styleId, opts)
     if InCombatLockdown() then return false end
     if not (KNOWN[styleId] and ns.db and type(unitKeys) == "table") then return false end
@@ -5085,7 +5140,7 @@ function Styles.ApplyMany(unitKeys, styleId, opts)
     local keys, built, snap = {}, {}, {}
     for _, key in ipairs(unitKeys) do
         local live = ns.GetUnitDB(key)
-        local u = live and Styles.Compose(key, styleId, ch)
+        local u = live and Styles.Compose(key, styleId, ch, opts and opts.castbarTouched)
         if u then
             for _, opt in ipairs(list) do
                 if opt.apply and (not opt.units or opt.units[key]) then opt.apply(u, key, ch[opt.key]) end
@@ -5098,6 +5153,7 @@ function Styles.ApplyMany(unitKeys, styleId, opts)
     if #keys == 0 then return false end
     for _, key in ipairs(keys) do
         local u = built[key]
+        u.castbarForce = nil       -- Compose 的暫時旗標（開關已經照它寫好了），不進存檔
         u.style = styleId          -- 不進預設值：舊玩家是 nil ＝ 沒有哪一張卡是「目前」
         u.styleOpts = stored and DeepCopy(stored) or nil   -- 同上，不進預設值
         Replace(ns.GetUnitDB(key), u)
