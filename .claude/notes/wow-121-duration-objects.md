@@ -5,7 +5,7 @@ metadata:
   node_type: memory
   type: reference
   originSessionId: de450f90-cdd7-4e1f-8c62-1e9716828626
-  modified: 2026-08-17T20:11:57.231Z
+  modified: 2026-12-01T13:07:24.618Z
 ---
 
 **任何「起始時間＋持續時間」在 12.1 變成秘密值之後，倒數的通解是 duration 物件。**
@@ -72,6 +72,12 @@ Secret values are only allowed during untainted execution for this argument.
 |---|---|
 | 引擎給的現成物件（`UnitCastingDuration` / `UnitChannelDuration` / `C_Spell.GetSpellCooldownDuration`） | **可用** |
 | 自己 `CreateDuration` + `SetTimeFromStart` | 餵秘密值**不可**；戰鬥外 arm 後進戰鬥照跑（見下節） |
+
+**施法條：條交給引擎物件跑，旁邊自己記的「起點＋總長」只是近似，不能單獨拿來收條**（2026-12-01，MUF 與 MiliUI_Focus 同時中）。
+被打會推遲施法（`UNIT_SPELLCAST_DELAYED`），引擎的條跟著挪、自己記的不會；保險收條照「原本結束時間＋0.3 秒」收 ⇒
+「被怪打兩三下條就不見、其實還在唱」。規則：延遲／引導更新事件時用 `UnitCastingInfo` 的 startTime（明文時）與物件的
+`GetTotalDuration()` 重對；保險收條收之前一定先確認 `UnitCastingInfo(u) == nil and UnitChannelInfo(u) == nil`（nil 比較秘密安全）。
+新寫施法條照抄 `MiliUI_UnitFrames/Elements/Castbar.lua` 的 `SyncSecretClock`／`SecretTick`。
 
 ## ⚠ 但「拿不到值」≠「不能有倒數」
 

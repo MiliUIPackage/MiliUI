@@ -5,7 +5,7 @@ metadata:
   node_type: memory
   type: project
   originSessionId: 2aeeef14-4373-4d84-82b8-ae51f26d7f01
-  modified: 2026-11-01T19:09:51.033Z
+  modified: 2026-12-01T13:07:50.876Z
 ---
 
 2026-11-02 研究結論（Forever 2026-11-04 上市；本機 `/Applications/World of Warcraft/_forever_` 已裝 1.60.1.70707，`Interface/` 還沒建）。
@@ -107,6 +107,16 @@ Forever 獨有：`Blizzard_SwingTimer`、`Blizzard_LegacySystem`、`Blizzard_Leg
 - **法力 `UnitPower` 永遠是秘密值（脫戰也是）**；`GetManaRegen()` 脫戰明文（基礎 6.251／施法中 0.001）、戰鬥中秘密，而且**施法後數字不變** ⇒ 五秒規則的結束沒有訊號可對時，只能從施法那一刻起算固定 5 秒。沒有任何五秒規則／回魔跳動的 API。
 - **獵人在永恆版用法力**（猛禽一擊耗魔 10）。
 - 同類插件（FiveSecondRule、LH MP5、Full Mana Forever）在永恆都是「施法事件＋法術耗魔」起算；永恆有沒有兩秒一跳的回魔，各家說法矛盾，沒查證。
+
+## 快捷列／微型選單／背包列（2026-11-30，做 Masque 與背包列時查的）
+
+- **獅鷲獸（端蓋）是獨立的編輯模式系統** `Enum.EditModeSystem.MainActionBarEndCap`（左右各一、設定只有 `Hidden`），不跟「隱藏快捷列美術」走；
+  正式服沒有這個列舉（端蓋跟著 hideBarArt）。程式照列舉在不在判斷，不寫版本：`MiliUI/Enhance/MasqueBlizzBars_HideBarArt.lua`。
+- **每次進世界、手把⇄鍵鼠切換都會 `MicroMenu:Show()`**（`MainActionBar_InitializeMKB`，事件 `INPUT_DEVICE_INTERFACE_TRANSITION` 只有永恆有）
+  ⇒ 用 state driver 藏微型選單的要能重推，而重推有個坑，見 [[project-miliui-infobar]] 第 2 條。
+- **背包列的收合箭頭被暴雪關掉了**（`BagsBar.hideExpandToggle`，暴雪框欄位不能寫；只設 CVar `expandBagBar` 沒用，
+  `OnExpandBarChanged` 第一行就擋掉沒有箭頭的列）⇒ 箭頭、收合、排位置全部自己做，細節在 `MiliUI_Skin/Bars/BagsBar.lua` 開頭註解。
+- 背包鈕被 Masque 換過皮之後，**只設 alpha 0 的話 Masque 的外框還留在畫面上**（原因沒查到）⇒ 要藏就 Hide＋alpha 一起，還原時只 Show 自己藏的那幾顆。
 
 ## 名字長度（2026-12-01 查原始碼）
 

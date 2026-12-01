@@ -5,7 +5,7 @@ metadata:
   node_type: memory
   type: reference
   originSessionId: f1b7b639-5461-453c-bd27-5aa2c80bde5f
-  modified: 2026-10-20T19:07:04.014Z
+  modified: 2026-12-01T13:07:35.190Z
 ---
 
 12.1.0 PTR 7（2026-07-23, build 68914）起，**unit identity 為 secret 時**這些 API 全部回傳 secret：
@@ -17,6 +17,8 @@ metadata:
 **受限時哪些還是明文（2026-10-21：live API 文件逐支查 ＋ 探針 `_MiliProbe_SecretUnit` 在兇殺路（M）與 M+ 納羅拉克之穴（脫戰、戰鬥、首領戰，224 筆）實測）**：
 - **什麼時候受限**：進副本就是（`Map` 限制、還沒開怪）；開放世界脫戰不受限。M+ 裡的限制組合：`ChallengeMode,Chat,Map`＋戰鬥加 `Combat`、首領戰加 `Encounter`——受限的欄位在這些組合下都一樣。
 - 轉秘密（實測）：`UnitName`、`UnitGUID`、`UnitCreatureType`（兩個回傳都是）、`UnitIsPVP`、目標的名字、`UnitIsUnit(x.."target","player")`。
+  另外 **`UnitInRange`（與 `UNIT_IN_RANGE_UPDATE` 的參數）受限時是秘密布林**（不在上面那次探針裡，是 Cell 踩到的：9.8.2 距離淡出、
+  2026-11-30 快速施法在登入流程丟錯）——`if` 它就炸，改交 `SetAlphaFromBoolean(v, 1, 淡出值)` 讓引擎決定，見 [[project-cell-auracontainer-rewrite]]。
   文件另標 `UnitCreatureFamily`、`UnitFullName`、`UnitNameUnmodified`、`UnitPVPName`、`UnitTokenFromGUID`；`UnitName` 標的是 `SecretWhenUnitNameIdentityRestricted`（PvP 對戰中的玩家例外）。
 - **明文（實測）**：`UnitLevel`、`UnitEffectiveLevel`、`UnitClassification`、`UnitReaction`、`UnitSelectionType`、`UnitIsTapDenied`、`UnitIsDeadOrGhost`、
   `UnitPlayerControlled`、`UnitIsPlayer`、`UnitIsBossMob`、`UnitExists`（含 `mouseovertarget`）、`C_Secrets.ShouldUnitIdentityBeSecret`、`ShouldUnitComparisonBeSecret(u,"player")`＝false。

@@ -5,7 +5,7 @@ metadata:
   node_type: memory
   type: project
   originSessionId: 47adb948-8bd2-4804-9bff-d58a154ecf7c
-  modified: 2026-11-01T14:08:49.117Z
+  modified: 2026-12-01T13:05:59.369Z
 ---
 
 Cell 的光環指示器從舊的 spell-ID 比對（路線 B）改成 Blizzard AuraContainer（路線 A，見 [[wow-121-aura-containers]]），讓分類全走 Blizzard-side candidateFilters，照 DandersFrames v5 作法「一個都不少」。使用者 2026-08 選定路線 A。**已上線使用**（master，Cell r283-MiliUI）。
@@ -490,3 +490,6 @@ buff 矩形／色塊多一個 `glowTiming`（`"none"`／`"aura"`／`"pandemic"`�
 - **設定存的是施放 ID、includeSpellIDs 要光環 ID**（先見 409311 → 410089）：`QC_AURA_IDS` 對照表＋脫戰時用名字學到的 ID 存 `CellDB["quickCastAuraIds"]`，學到新的就重建。
 - 設定（法術／顏色／大小）變了＝簽章變了＝丟掉舊容器重建；換人只 `SetUnit`＋彈 host。戰鬥中一律延到 PLAYER_REGEN_ENABLED。
 - 放棄的：內圈在外圈沒亮時放大填滿、增益發光隨剩餘時間變淡（都要讀秘密）。設定頁的預覽按鈕仍走手動假計時。
+- **症狀→病因：「暴雪團隊框跟 Cell 同時出現（沒被藏掉）」＝ Cell 登入流程中途報錯**（2026-11-30）。藏暴雪框排在登入那一串的後面，
+  前面任何一處丟錯整串就斷；那次是 `QuickCast_UpdateInRange` 拿 `UnitInRange` 的秘密布林去 `if`（從 `CheckUnit` 一路叫上來）。
+  看到這個症狀先開 BugSack 找 Cell 的錯，別去查 hider。秘密布林改交 `SetAlphaFromBoolean(ir, 1, 0.25)`、秘密名字原樣 `SetText`。

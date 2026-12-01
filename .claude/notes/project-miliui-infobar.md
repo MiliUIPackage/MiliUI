@@ -5,7 +5,7 @@ metadata:
   node_type: memory
   type: project
   originSessionId: c0d1056b-afe5-4f0b-a0d1-24a0f3f4c05d
-  modified: 2026-10-14T00:00:00.000Z
+  modified: 2026-12-01T13:07:18.628Z
 ---
 
 `AddOns/MiliUI_InfoBar/`（2026-08-29 新增，`/mib`）。純色方底一長條：資訊區塊（裝等／耐久／天賦／擲骰／金幣／時鐘／FPS／延遲／CPU／記憶體／地區／
@@ -23,6 +23,11 @@ metadata:
    而**「有人申請入隊」的音效掛在它的 `EyeHighlightAnim` 迴圈 `OnLoop` 上**——藏容器連聲音都沒了。
    MicroMenuContainer 是 Edit Mode 管理框，insecure `:Hide()` 會污染 managed frame system（症狀：離開載具時 ActionBarController_UpdateAll 被封鎖）。
    `SecureHandlerStateTemplate` 的 `_onstate-vis` ＋ RegisterStateDriver **常數狀態**——snippet 只跑一次，外力（載入畫面、編輯模式）Show 回來要靠 force 重推。
+   ⚠ **重推前要先 `SetAttribute("state-vis", nil)`**（2026-11-30 才發現，之前的 force 重推一直是空操作）：state driver 只在算出的值
+   跟屬性現值**不同**時才寫，`_onstate-vis` 又只在屬性變了才跑 ⇒ 同一個 `"hide"` 再註冊一次什麼都不會發生。snippet 要對 nil 不動作。
+   永恆每次進世界（以及手把⇄鍵鼠切換，`INPUT_DEVICE_INTERFACE_TRANSITION`）`MainActionBar_InitializeMKB` 都會直接 `MicroMenu:Show()`，沒清就藏不回去。
+   （`RegisterStateDriver(f, "visibility", …)` 不吃這個虧：那一型每 0.2 秒評估都直接 `Show()`／`Hide()`、不比現值，外力 Show 回來最多 0.2 秒就收掉；
+   這裡用的是自訂的 `vis` state 由 snippet 轉手 Hide 暴雪框，所以才要清。來源：`Blizzard_RestrictedAddOnEnvironment/SecureStateDriver.lua` 的 `resolveDriver`。）
    ⚠ 區域變數不要叫 `MicroMenu`——暴雪 DF 起有全域框就叫這名字。
 3. **bar 是隱式保護框**：裝了 secure 子按鈕後整條連祖先都被保護，戰鬥中 Show/Hide/SetPoint/SetSize 全被封鎖，只有 SetText/SetVertexColor/SetAlpha 合法。
    ApplyAll 與 Layout 進戰鬥一律整包 `ns.Defer` 到脫戰；寵物對戰只降 alpha。編輯模式選取框掛在 bar 上，連坐被保護；
