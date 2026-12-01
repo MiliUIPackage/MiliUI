@@ -1,7 +1,7 @@
 ------------------------------------------------------------
 -- MiliUI_QoL: 快捷列／背包列的淡出與滑過顯示
 --
--- 暴雪編輯模式點選一條快捷列（或背包列），設定視窗底下多兩列：
+-- 暴雪編輯模式點選一條快捷列（或背包列），設定視窗下緣多接一塊面板，裡面兩列：
 --
 --   顯示方式    一直顯示 ／ 滑鼠移過才顯示 ／ 戰鬥中或滑鼠移過才顯示
 --   淡出時透明度  0%～100%（預設 0%；顯示方式不是「一直顯示」才出現）
@@ -32,10 +32,17 @@
 --   `EditModeSystemSettingsDialog:OnSettingValueChanged`（→ 存一個不存在的 setting），
 --   所以下拉、滑桿都自己拼一份同外觀的。細節見 .claude/notes/wow-editmode-custom-setting-row.md
 --
+-- 為什麼是視窗外的面板、不是視窗裡多兩列：
+--   2026-11-30 第一版把列塞進 `EditModeSystemSettingsDialog.Settings`（暴雪的 LayoutFrame），
+--   暴雪排版讀到我們寫的 layoutIndex，整條「選取系統」的流程跟著髒 → 快捷列的 isSelected
+--   髒 → 離開編輯模式後戰鬥中快捷鍵 `ClearAttribute` 被擋、點名本插件（12-01 永恆回報）。
+--   所以面板掛 UIParent、錨在視窗外緣，暴雪的框一個子框都不給它多。
+--
 -- 滑過偵測用自己的小框輪詢 `IsMouseOver`，不去掛按鈕的 OnEnter／OnLeave：那些是保護框上的
 -- 暴雪按鈕，而且按鈕之間有間距，逐顆掛會在縫上閃。沒有任何一條列在淡出時輪詢框是藏著的。
 --
--- 對暴雪的框只呼叫 SetAlpha／IsMouseOver／IsShown／GetName，一個欄位都不寫。
+-- 對暴雪的框只呼叫 SetAlpha／IsMouseOver／IsShown／GetTop／GetBottom（面板錨在設定視窗上），
+-- 一個欄位都不寫、一支暴雪的 Lua 都不叫。
 ------------------------------------------------------------
 local _, ns = ...
 if ns.legacyCore then return end
@@ -63,14 +70,88 @@ local STEP_PERCENT = 5      -- 滑桿一格 5%
 local FADE_IN, FADE_OUT = 0.15, 0.35
 
 -- 尺寸抄暴雪的設定列範本（EditModeSettingDropdownTemplate／SliderTemplate），
--- 新增的列才會跟暴雪原本那幾列等寬等高，視窗寬度不會被撐開。
-local ROW_WIDTH, ROW_HEIGHT = 343, 32
+-- 面板裡的列才會跟設定視窗裡那幾列等寬等高，上下看起來是同一套。
+local ROW_WIDTH, ROW_HEIGHT, ROW_SPACING = 343, 32, 2
 local LABEL_WIDTH, SLIDER_WIDTH, DROPDOWN_WIDTH = 100, 200, 225
+local PANEL_PAD_Y = 16
+local DIALOG_LEVEL = 200    -- 暴雪那個視窗的 frameLevel（XML 寫死的；DIALOG strata）
+-- 面板接在設定視窗外緣的順序：MiliUI_Skin 的背包列面板是 20，接在這塊後面
+local DOCK_ORDER = 10
 
--- 暴雪自己那幾條是 1..N（`UpdateSettings` 裡用 ipairs 的 index），排在後面就好。
--- ⚠ layoutIndex 撞號會被 `LayoutIndexComparator` 拋 GMError。
---   MiliUI_Skin 的背包列樣式那一列用 120，別撞。
-local LAYOUT_INDEX = 100
+------------------------------------------------------------
+-- 設定視窗外緣的面板堆疊
+--
+-- ⚠ 這一段 MiliUI_QoL/Modules/BarFade.lua 與 MiliUI_Skin/Bars/BagsBar.lua 各一份，**兩份要一字不差**
+--   （全域表先到先贏，版本號大的蓋過小的；改了要兩邊一起改、DOCK_VERSION 加一）。
+--
+-- 自己的設定列**不能**掛進 `EditModeSystemSettingsDialog`（或它的 `.Settings`）底下：
+-- 兩個都是 LayoutFrame，暴雪每次排版都會讀子框的 layoutIndex／ignoreInLayout，讀到插件
+-- 寫的值，那條執行流程就髒了 —— 一路染到 `<快捷列>.isSelected`，離開編輯模式後戰鬥中
+-- 快捷鍵的 `UpdatePingAttributes` 被擋（2026-12-01 永恆實例）。所以面板掛 UIParent、
+-- 錨在視窗外緣，暴雪的 `Layout`／`UpdateSizeAndAnchors` 一支都不叫。
+-- 細節見 .claude/notes/wow-editmode-custom-setting-row.md
+--
+-- 兩支插件的面板可能同時出現（永恆點背包列：淡出＋正式服樣式），照 order 接成一串，
+-- 視窗下面放得下就往下接，放不下改往上。
+------------------------------------------------------------
+local DOCK_VERSION = 1
+local dock = _G.MiliUI_EditDialogDock
+if type(dock) ~= "table" then
+    dock = { panels = {} }
+    _G.MiliUI_EditDialogDock = dock
+end
+if (tonumber(dock.version) or 0) < DOCK_VERSION then
+    dock.version = DOCK_VERSION
+    local GAP = 2
+
+    function dock:Register(panel, order)
+        panel.dockOrder = order
+        table.insert(self.panels, panel)
+        table.sort(self.panels, function(a, b) return a.dockOrder < b.dockOrder end)
+        self.key = nil
+    end
+
+    -- 面板顯示／藏起來／換高度之後叫；「接哪幾塊、往上還往下」沒變就不重錨。
+    -- 視窗被拖動不用管：錨點是相對的，整串自己跟著走。
+    function dock:Relayout()
+        local dialog = EditModeSystemSettingsDialog
+        if not dialog then return end
+        local total, key = 0, 0
+        for i, panel in ipairs(self.panels) do
+            if panel:IsShown() then
+                total = total + panel:GetHeight() + GAP
+                key = key + 2 ^ i
+            end
+        end
+        if key == 0 then
+            self.key = nil
+            return
+        end
+        local below = true
+        local bottom, top = dialog:GetBottom(), dialog:GetTop()
+        if type(bottom) == "number" and type(top) == "number"
+            and not (issecretvalue and (issecretvalue(bottom) or issecretvalue(top))) then
+            below = bottom >= total or bottom >= UIParent:GetHeight() - top
+        end
+        if below then key = -key end
+        if key == self.key then return end
+        self.key = key
+        local prev = dialog
+        for _, panel in ipairs(self.panels) do
+            if panel:IsShown() then
+                panel:ClearAllPoints()
+                if below then
+                    panel:SetPoint("TOPLEFT", prev, "BOTTOMLEFT", 0, -GAP)
+                    panel:SetPoint("TOPRIGHT", prev, "BOTTOMRIGHT", 0, -GAP)
+                else
+                    panel:SetPoint("BOTTOMLEFT", prev, "TOPLEFT", 0, GAP)
+                    panel:SetPoint("BOTTOMRIGHT", prev, "TOPRIGHT", 0, GAP)
+                end
+                prev = panel
+            end
+        end
+    end
+end
 
 ------------------------------------------------------------
 -- 設定值
@@ -250,18 +331,25 @@ local function SetAlpha(name, alpha)
 end
 
 ------------------------------------------------------------
--- 編輯模式設定視窗裡的兩列
+-- 編輯模式設定視窗下緣的面板（兩列）
 ------------------------------------------------------------
-local modeRow, alphaRow, initInProgress
+local panel, modeRow, alphaRow, initInProgress
 local current           -- 設定視窗現在掛著的那條列的名字（不是我們管的就是 nil）
-local RefreshRows       -- 下面才建得出來，先宣告
+local RefreshPanel      -- 下面才建得出來，先宣告
 
-local function BuildRows(dialog)
+local function BuildPanel()
+    panel = CreateFrame("Frame", nil, UIParent)
+    panel:SetFrameStrata("DIALOG")
+    panel:SetFrameLevel(DIALOG_LEVEL)
+    panel:EnableMouse(true)     -- 點到面板空白處不要穿下去
+    panel:Hide()
+    -- 跟暴雪那個視窗同一款外框（NineSlice，自己 setAllPoints）
+    CreateFrame("Frame", nil, panel, "DialogBorderTranslucentTemplate")
+
     -- 顯示方式（下拉）
-    modeRow = CreateFrame("Frame", nil, dialog.Settings)
+    modeRow = CreateFrame("Frame", nil, panel)
     modeRow:SetSize(ROW_WIDTH, ROW_HEIGHT)
-    modeRow:Hide()
-    modeRow.layoutIndex = LAYOUT_INDEX
+    modeRow:SetPoint("TOP", 0, -PANEL_PAD_Y)
 
     local label = modeRow:CreateFontString(nil, "ARTWORK", "GameFontHighlightMedium")
     label:SetJustifyH("LEFT")
@@ -279,7 +367,7 @@ local function BuildRows(dialog)
                 function(value)
                     if not current then return end
                     SetMode(current, value)
-                    RefreshRows()
+                    RefreshPanel()
                 end,
                 mode)
         end
@@ -287,10 +375,10 @@ local function BuildRows(dialog)
     modeRow.dropdown = dropdown
 
     -- 淡出時透明度（滑桿）
-    alphaRow = CreateFrame("Frame", nil, dialog.Settings)
+    alphaRow = CreateFrame("Frame", nil, panel)
     alphaRow:SetSize(ROW_WIDTH, ROW_HEIGHT)
+    alphaRow:SetPoint("TOP", modeRow, "BOTTOM", 0, -ROW_SPACING)
     alphaRow:Hide()
-    alphaRow.layoutIndex = LAYOUT_INDEX + 1
 
     local alphaLabel = alphaRow:CreateFontString(nil, "ARTWORK", "GameFontHighlightMedium")
     alphaLabel:SetJustifyH("LEFT")
@@ -314,19 +402,31 @@ local function BuildRows(dialog)
             if initInProgress or not current then return end
             SetAlpha(current, value / 100)
         end, alphaRow)
+
+    -- 視窗關掉、或改掛到別的系統上（沒經過 UpdateSettings 的路）就自己收起來。
+    -- 只讀暴雪的框，不掛它的腳本。
+    panel:SetScript("OnUpdate", function(self)
+        local dialog = EditModeSystemSettingsDialog
+        if not (current and dialog and dialog:IsShown() and dialog.attachedToSystem == frames[current]) then
+            current = nil
+            self:Hide()
+            return
+        end
+        dock:Relayout()
+    end)
+    panel:SetScript("OnHide", function() dock:Relayout() end)
+    dock:Register(panel, DOCK_ORDER)
 end
 
--- 照 current 重畫兩列。回傳有沒有改到顯示狀態（要不要重排）
+-- 照 current 重畫面板（沒有就收起來）
 -- ⚠ 滑桿 `Init` 裡的 `SetValue` 是在**舊的** OnValueChanged 腳本還掛著的時候跑的，
 --   不擋一下會把上一次的值又寫回 DB（暴雪自己也用同一個 initInProgress 手法）。
-function RefreshRows()
-    if not modeRow then return end
+function RefreshPanel()
+    if not panel then return end
     if not current then
-        modeRow:Hide()
-        alphaRow:Hide()
+        panel:Hide()
         return
     end
-    modeRow:Show()
     if modeRow.dropdown.GenerateMenu then modeRow.dropdown:GenerateMenu() end
     local fading = GetMode(current) ~= "always"
     if fading then
@@ -334,41 +434,29 @@ function RefreshRows()
         alphaRow.slider:Init(GetAlpha(current) * 100, 0, 100, 100 / STEP_PERCENT, alphaRow.formatters)
         initInProgress = false
     end
-    if alphaRow:IsShown() ~= fading then
-        alphaRow:SetShown(fading)
-        local dialog = EditModeSystemSettingsDialog
-        if dialog and dialog.Settings and dialog.Settings.Layout then
-            dialog.Settings:Layout()
-            -- 多／少一列，視窗高度要跟著重算
-            if dialog.UpdateSizeAndAnchors and dialog.attachedToSystem then
-                dialog:UpdateSizeAndAnchors(dialog.attachedToSystem)
-            end
-        end
-    end
+    alphaRow:SetShown(fading)
+    panel:SetHeight(PANEL_PAD_Y * 2 + ROW_HEIGHT + (fading and (ROW_SPACING + ROW_HEIGHT) or 0))
+    panel:Show()
+    dock:Relayout()
 end
 
 local installed
 local function Install()
     if installed then return true end
-    if not (EditModeSystemSettingsDialog and EditModeSystemSettingsDialog.Settings
+    if not (EditModeSystemSettingsDialog and EditModeSystemSettingsDialog.UpdateSettings
         and EditModeManagerFrame and MinimalSliderWithSteppersMixin) then
         return false
     end
     installed = true
 
-    BuildRows(EditModeSystemSettingsDialog)
+    BuildPanel()
 
+    -- 後置勾：暴雪那一整段跑完才輪到我們，這裡只動自己的面板
     hooksecurefunc(EditModeSystemSettingsDialog, "UpdateSettings", function(dialog, systemFrame)
         -- 暴雪這支對「不是目前掛著的系統」整段跳過，我們跟著跳過
         if systemFrame ~= dialog.attachedToSystem then return end
-
         current = NameOf(systemFrame)
-        RefreshRows()
-
-        -- 暴雪在 UpdateSettings 中段就 Layout 過一次了 —— 那時我們的列還沒 Show，
-        -- 它自己那幾條的高度也還沒定案（高度是後面 SetupSetting 才設的）。這裡補排
-        -- 一次，接在後面的 UpdateSizeAndAnchors 才量得到正確高度。
-        dialog.Settings:Layout()
+        RefreshPanel()
     end)
 
     -- 「還原變更」只會還原暴雪自己的設定。進編輯模式時記一份，按下去的時候
@@ -392,7 +480,7 @@ local function Install()
             bar.mode, bar.alpha = old.mode, old.alpha
             Apply(name)
             UpdateFader()
-            RefreshRows()
+            RefreshPanel()
         end)
     end
 
@@ -418,13 +506,14 @@ ns.BarFade = {
     GetMode   = GetMode,
     GetAlpha  = GetAlpha,
     SetMode   = function(name, mode)
-        if MODE_TEXT[mode] then SetMode(name, mode); RefreshRows() end
+        if MODE_TEXT[mode] then SetMode(name, mode); RefreshPanel() end
     end,
-    SetAlpha  = function(name, alpha) SetAlpha(name, alpha); RefreshRows() end,
+    SetAlpha  = function(name, alpha) SetAlpha(name, alpha); RefreshPanel() end,
     -- 設定列沒出現／沒有淡出的時候看現場：`/run MiliUIQoL.BarFade.Debug()`
     Debug = function()
-        print("|cff338FFFMiliUI QoL 列淡出|r 已掛進設定視窗:", tostring(installed),
-            "輪詢中:", tostring(fader:IsShown()), "視窗掛在:", tostring(current))
+        print("|cff338FFFMiliUI QoL 列淡出|r 已掛上編輯模式:", tostring(installed),
+            "輪詢中:", tostring(fader:IsShown()), "視窗掛在:", tostring(current),
+            "面板:", tostring(panel and panel:IsShown() or false))
         for _, name in ipairs(BAR_NAMES) do
             local frame = frames[name]
             print(("  %s 存在=%s 方式=%s 淡出=%d%% 目前=%s"):format(name, tostring(frame ~= nil),

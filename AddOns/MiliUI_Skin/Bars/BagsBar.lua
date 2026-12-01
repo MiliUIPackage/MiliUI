@@ -8,7 +8,7 @@
 --   淡出／滑過顯示歸 MiliUI_QoL 的 Modules/BarFade.lua）。
 --
 -- 做什麼（只在永恆版；正式服本來就是這個樣子，整支不動）：
---   暴雪編輯模式點「背包」，設定視窗底下多一個勾選框「正式服樣式（圓形＋收納箭頭）」，
+--   暴雪編輯模式點「背包」，設定視窗外緣多接一塊面板，勾選框「正式服樣式（圓形＋收納箭頭）」，
 --   存在 `MiliUI_Skin_DB.bagsBar.retailStyle`（預設開）；收合狀態存 `.collapsed`。
 --   背包鈕換成正式服的圓形樣式，主背包旁邊多一顆收納箭頭。
 --
@@ -18,7 +18,7 @@
 --   收合、排位置全部自己做：
 --   · 收合預設只藏「一般背包」那四格；箭袋／彈藥包、材料包、鑰匙圈留著。
 --     `.collapseAll`（預設關）開著就連那三樣一起收，只留主背包 —— 設定視窗裡
---     縮排在「正式服樣式」底下的第二個勾選框，或是右鍵點收納箭頭切換
+--     面板裡縮排在「正式服樣式」底下的第二個勾選框，或是右鍵點收納箭頭切換
 --   · 游標拿著物品時暫時展開，才換得了背包
 --   · 圓形外框用正式服的 atlas（`bag-border` 那組）；客戶端沒有那組圖就只做箭頭與
 --     收合，按鈕維持永恆的樣子
@@ -40,13 +40,88 @@ if not ns.IS_FOREVER then return end
 
 local L = ns.L
 
--- 尺寸抄暴雪的設定列範本，新增的列才會跟暴雪原本那幾列等寬等高
-local ROW_WIDTH, ROW_HEIGHT = 343, 32
--- 暴雪自己那幾條是 1..N；MiliUI_QoL 的淡出兩列用 100、101。
--- ⚠ layoutIndex 撞號會被 `LayoutIndexComparator` 拋 GMError。
-local LAYOUT_INDEX = 120
-local LAYOUT_INDEX_ALL = 121
+-- 尺寸抄暴雪的設定列範本，面板裡的列才會跟設定視窗裡那幾列等寬等高
+local ROW_WIDTH, ROW_HEIGHT, ROW_SPACING = 343, 32, 2
+local PANEL_PAD_Y = 16
+local DIALOG_LEVEL = 200    -- 暴雪那個視窗的 frameLevel（XML 寫死的；DIALOG strata）
+-- 面板接在設定視窗外緣的順序：MiliUI_QoL 的淡出面板是 10，這塊接在它後面
+local DOCK_ORDER = 20
 local SUB_INDENT = 22       -- 第二個勾選框縮排：它是「正式服樣式」底下的子選項
+
+------------------------------------------------------------
+-- 設定視窗外緣的面板堆疊
+--
+-- ⚠ 這一段 MiliUI_QoL/Modules/BarFade.lua 與 MiliUI_Skin/Bars/BagsBar.lua 各一份，**兩份要一字不差**
+--   （全域表先到先贏，版本號大的蓋過小的；改了要兩邊一起改、DOCK_VERSION 加一）。
+--
+-- 自己的設定列**不能**掛進 `EditModeSystemSettingsDialog`（或它的 `.Settings`）底下：
+-- 兩個都是 LayoutFrame，暴雪每次排版都會讀子框的 layoutIndex／ignoreInLayout，讀到插件
+-- 寫的值，那條執行流程就髒了 —— 一路染到 `<快捷列>.isSelected`，離開編輯模式後戰鬥中
+-- 快捷鍵的 `UpdatePingAttributes` 被擋（2026-12-01 永恆實例）。所以面板掛 UIParent、
+-- 錨在視窗外緣，暴雪的 `Layout`／`UpdateSizeAndAnchors` 一支都不叫。
+-- 細節見 .claude/notes/wow-editmode-custom-setting-row.md
+--
+-- 兩支插件的面板可能同時出現（永恆點背包列：淡出＋正式服樣式），照 order 接成一串，
+-- 視窗下面放得下就往下接，放不下改往上。
+------------------------------------------------------------
+local DOCK_VERSION = 1
+local dock = _G.MiliUI_EditDialogDock
+if type(dock) ~= "table" then
+    dock = { panels = {} }
+    _G.MiliUI_EditDialogDock = dock
+end
+if (tonumber(dock.version) or 0) < DOCK_VERSION then
+    dock.version = DOCK_VERSION
+    local GAP = 2
+
+    function dock:Register(panel, order)
+        panel.dockOrder = order
+        table.insert(self.panels, panel)
+        table.sort(self.panels, function(a, b) return a.dockOrder < b.dockOrder end)
+        self.key = nil
+    end
+
+    -- 面板顯示／藏起來／換高度之後叫；「接哪幾塊、往上還往下」沒變就不重錨。
+    -- 視窗被拖動不用管：錨點是相對的，整串自己跟著走。
+    function dock:Relayout()
+        local dialog = EditModeSystemSettingsDialog
+        if not dialog then return end
+        local total, key = 0, 0
+        for i, panel in ipairs(self.panels) do
+            if panel:IsShown() then
+                total = total + panel:GetHeight() + GAP
+                key = key + 2 ^ i
+            end
+        end
+        if key == 0 then
+            self.key = nil
+            return
+        end
+        local below = true
+        local bottom, top = dialog:GetBottom(), dialog:GetTop()
+        if type(bottom) == "number" and type(top) == "number"
+            and not (issecretvalue and (issecretvalue(bottom) or issecretvalue(top))) then
+            below = bottom >= total or bottom >= UIParent:GetHeight() - top
+        end
+        if below then key = -key end
+        if key == self.key then return end
+        self.key = key
+        local prev = dialog
+        for _, panel in ipairs(self.panels) do
+            if panel:IsShown() then
+                panel:ClearAllPoints()
+                if below then
+                    panel:SetPoint("TOPLEFT", prev, "BOTTOMLEFT", 0, -GAP)
+                    panel:SetPoint("TOPRIGHT", prev, "BOTTOMRIGHT", 0, -GAP)
+                else
+                    panel:SetPoint("BOTTOMLEFT", prev, "TOPLEFT", 0, GAP)
+                    panel:SetPoint("BOTTOMRIGHT", prev, "TOPRIGHT", 0, GAP)
+                end
+                prev = panel
+            end
+        end
+    end
+end
 
 ------------------------------------------------------------
 -- 背包系統框
@@ -457,19 +532,17 @@ local function SetCollapseAll(on)
 end
 
 ------------------------------------------------------------
--- 編輯模式設定視窗裡的勾選框
+-- 編輯模式設定視窗外緣的勾選框面板
 --
 -- 外觀抄 `EditModeSettingCheckboxTemplate`（32×32 的勾選框往左凸 5px、標籤接在右邊）。
 -- 不直接用範本：它的 OnClick 通往暴雪的 setting 存檔（存一個不存在的 setting）。
 -- 細節見 .claude/notes/wow-editmode-custom-setting-row.md
 ------------------------------------------------------------
-local row, rowAll, installed
+local panel, row, rowAll, installed
 
-local function BuildCheckRow(dialog, layoutIndex, indent, text, onClick)
-    local r = CreateFrame("Frame", nil, dialog.Settings)
+local function BuildCheckRow(parent, indent, text, onClick)
+    local r = CreateFrame("Frame", nil, parent)
     r:SetSize(ROW_WIDTH, ROW_HEIGHT)
-    r:Hide()
-    r.layoutIndex = layoutIndex
 
     local check = CreateFrame("CheckButton", nil, r)
     check:SetSize(32, 32)
@@ -491,7 +564,7 @@ local function BuildCheckRow(dialog, layoutIndex, indent, text, onClick)
 end
 
 -- 兩列照存檔值重畫。子選項在「正式服樣式」沒勾時變灰不能點（不整列消失：
--- 視窗高度不會跳，玩家也看得到有這個選項）
+-- 面板高度不會跳，玩家也看得到有這個選項）
 function RefreshRows()
     if not row then return end
     local retail = GetRetail()
@@ -506,42 +579,67 @@ function RefreshRows()
     end
 end
 
-local function BuildRow(dialog)
-    row = BuildCheckRow(dialog, LAYOUT_INDEX, 0,
+-- 設定視窗現在是不是還掛在背包列上（每幀輪詢用，只讀暴雪的框的欄位、不叫它的 Lua）
+local function DialogOnBags()
+    local dialog = EditModeSystemSettingsDialog
+    local attached = dialog and dialog:IsShown() and dialog.attachedToSystem
+    return attached ~= nil and attached ~= false and attached == BagsSystem()
+end
+
+local function BuildPanel()
+    panel = CreateFrame("Frame", nil, UIParent)
+    panel:SetFrameStrata("DIALOG")
+    panel:SetFrameLevel(DIALOG_LEVEL)
+    panel:EnableMouse(true)     -- 點到面板空白處不要穿下去
+    panel:SetHeight(PANEL_PAD_Y * 2 + ROW_HEIGHT * 2 + ROW_SPACING)
+    panel:Hide()
+    -- 跟暴雪那個視窗同一款外框（NineSlice，自己 setAllPoints）
+    CreateFrame("Frame", nil, panel, "DialogBorderTranslucentTemplate")
+
+    row = BuildCheckRow(panel, 0,
         L["Retail style (round buttons + collapse arrow)"],
         function(checked)
             SetRetail(checked)
             RefreshRows()
         end)
-    rowAll = BuildCheckRow(dialog, LAYOUT_INDEX_ALL, SUB_INDENT,
+    row:SetPoint("TOP", 0, -PANEL_PAD_Y)
+    rowAll = BuildCheckRow(panel, SUB_INDENT,
         L["Also collapse quiver and keyring"], SetCollapseAll)
+    rowAll:SetPoint("TOP", row, "BOTTOM", 0, -ROW_SPACING)
+
+    -- 視窗關掉、或改掛到別的系統上就自己收起來。只讀暴雪的框，不掛它的腳本。
+    panel:SetScript("OnUpdate", function(self)
+        if not DialogOnBags() then
+            self:Hide()
+            return
+        end
+        dock:Relayout()
+    end)
+    panel:SetScript("OnHide", function() dock:Relayout() end)
+    dock:Register(panel, DOCK_ORDER)
 end
 
 local function Install()
     if installed then return true end
-    if not (EditModeSystemSettingsDialog and EditModeSystemSettingsDialog.Settings
+    if not (EditModeSystemSettingsDialog and EditModeSystemSettingsDialog.UpdateSettings
         and EditModeManagerFrame) then
         return false
     end
     installed = true
 
-    BuildRow(EditModeSystemSettingsDialog)
+    BuildPanel()
 
+    -- 後置勾：暴雪那一整段跑完才輪到我們，這裡只動自己的面板
     hooksecurefunc(EditModeSystemSettingsDialog, "UpdateSettings", function(dialog, systemFrame)
         -- 暴雪這支對「不是目前掛著的系統」整段跳過，我們跟著跳過
         if systemFrame ~= dialog.attachedToSystem then return end
-
         if systemFrame == BagsSystem() and RetailSupported() then
             RefreshRows()
-            row:Show()
-            rowAll:Show()
+            panel:Show()
         else
-            row:Hide()
-            rowAll:Hide()
+            panel:Hide()
         end
-        -- 暴雪在 UpdateSettings 中段就 Layout 過一次了，那時我們這一列還沒 Show；
-        -- 補排一次，接在後面的 UpdateSizeAndAnchors 才量得到正確高度
-        dialog.Settings:Layout()
+        dock:Relayout()
     end)
 
     -- 「還原變更」只會還原暴雪自己的設定，這一列也跟著還原
@@ -609,7 +707,7 @@ MiliUI_BagsBar = {
         local frame = BagsSystem()
         local attached = dialog and dialog.attachedToSystem
         print(ns.PREFIX_COLOR .. "MiliUI Skin 背包列|r",
-            "已掛進設定視窗:", tostring(installed),
+            "已掛上編輯模式:", tostring(installed), "面板:", tostring(panel and panel:IsShown() or false),
             "背包系統框:", frame and (frame.GetName and frame:GetName() or "(無名)") or "nil",
             "視窗掛在:", attached and (attached.GetName and attached:GetName() or "(無名)") or "nil",
             "正式服樣式:", tostring(GetRetail()), "（可用:", tostring(RetailSupported()),

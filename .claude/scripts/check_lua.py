@@ -68,6 +68,7 @@ ALLOWED_GLOBAL_WRITES = {
     "MiliUICrafterTableCellRewardsMixin",
     "MiliUIQoL", "MiliUIQoL_OnAddonCompartmentClick",   # MiliUI_QoL 的命名空間與收納選單入口
     "MiliUI_LootToast",               # MiliUI_QoL 戰利品通知過濾的對外開關（Modules/LootToast.lua）
+    "MiliUI_EditDialogDock",          # 編輯模式設定視窗外緣的面板堆疊（QoL BarFade／Skin BagsBar 各一份，先到先贏）
     # 各 Enhance 模組的對外開關（設定面板要叫得到）
     "MiliUI_AHFilter", "MiliUI_BagsBar", "MiliUI_BaganatorKeystone",
     "MiliUI_BonusRollFilter",
