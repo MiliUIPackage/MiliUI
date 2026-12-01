@@ -915,6 +915,10 @@ local function Update(uf, edb, bucket)
                 f.tex2d:SetShown(f.tex2d:GetTexture() ~= nil)
             end
         end
+        -- 六角頭像（3D 頭頂凸出）的 V 形底板只在模型真的載到時才顯示：它是用來蓋住模型框長方形的下緣。
+        -- 模型載不到、退回 2D（fallback2D）時 2D 圖整張裁在六角裡，底板會把臉的下半蓋掉一塊 ⇒ 藏起來
+        -- （使用者 2026-12-02：「留意退 2D 的時候要六角形放進裡面」；設定頁直接選 2D 時 Build 本來就不顯示底板）
+        if f.hexPlate and edb.ring == "hex" then f.hexPlate:SetShown(ok and true or false) end
         return
     end
 
