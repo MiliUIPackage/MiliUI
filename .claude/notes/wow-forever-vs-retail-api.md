@@ -107,3 +107,7 @@ Forever 獨有：`Blizzard_SwingTimer`、`Blizzard_LegacySystem`、`Blizzard_Leg
 - **法力 `UnitPower` 永遠是秘密值（脫戰也是）**；`GetManaRegen()` 脫戰明文（基礎 6.251／施法中 0.001）、戰鬥中秘密，而且**施法後數字不變** ⇒ 五秒規則的結束沒有訊號可對時，只能從施法那一刻起算固定 5 秒。沒有任何五秒規則／回魔跳動的 API。
 - **獵人在永恆版用法力**（猛禽一擊耗魔 10）。
 - 同類插件（FiveSecondRule、LH MP5、Full Mana Forever）在永恆都是「施法事件＋法術耗魔」起算；永恆有沒有兩秒一跳的回魔，各家說法矛盾，沒查證。
+
+## 名字長度（2026-12-01 查原始碼）
+
+建角的「名」「姓」兩個輸入框都是 `letters="12"`（`Blizzard_CharacterCreate/Camelot`，註解寫來自 `CharacterNameStringConsts::CHARACTERNAME`／`SURNAMEUSERINPUT`），zhTW／zhCN 的 Localization 也設 12；`letters` 算字不算位元組，中文一字算一字。伺服器對中文有沒有更嚴沒查證（錯誤字串只有「名稱過長」沒數字）。顯示用全名＝名＋`Constants.CharacterNameSeparatorConsts.CHARACTERNAME_SURNAME_SEPARATOR`＋姓，最長 25 字 —— 名條／框上的名字寬度要照這個估，見 [[project-platynator-preset]]。
