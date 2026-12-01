@@ -178,7 +178,9 @@ for spec in styles:gmatch("[^,]+") do
                                pips = ns.Shapes.PIPS,
                                -- 第六批（鬥陣特攻第二版）：六角框的比例（Core/Shapes.lua 的 HEX_*）
                                hexinner = ns.Shapes.HEX_RING_INNER, hexpad = ns.Shapes.HEX_GLOW_PAD,
-                               hexover = ns.Shapes.HEX_OVERLAP, hexglowa = ns.Shapes.HEX_GLOW_ALPHA }
+                               hexover = ns.Shapes.HEX_OVERLAP, hexglowa = ns.Shapes.HEX_GLOW_ALPHA,
+                               -- 第七批（鬥陣特攻 2 第五版）：環的粗細、模型框寬比、環的前後切線（舊版本沒有就是 nil、出圖用預設）
+                               hexring = ns.Shapes.HEX_RING, hexmodelw = ns.Shapes.HEX_MODEL_W, hexback = ns.Shapes.HEX_RING_BACK }
             end
             if uk == "player" then
                 -- 資源條兩份：沒有魔力小條的角色（增強薩）照原位、有的（貓德）替魔力小條讓位

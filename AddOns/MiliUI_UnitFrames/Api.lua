@@ -1063,6 +1063,9 @@ SlashCmdList.MILIUIUF = function(msg)
         MaxHPReport()
     elseif msg == "maxhp clear" then
         MaxHPReport(true)
+    elseif msg == "cam" or msg:find("^cam%s") then
+        -- 頭像鏡頭的種族×性別校正（Elements/Portrait.lua 的 ns.PortraitCam）
+        ns.PortraitCam((msg:gsub("^cam%s*", "")))
     else
         ns.OpenOptions()
     end
