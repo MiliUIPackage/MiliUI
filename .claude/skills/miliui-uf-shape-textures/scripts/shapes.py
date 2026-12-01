@@ -268,11 +268,39 @@ def hex_shapes():
     save_alpha(glow.astype(np.float32), "portrait-hexglow.png", (GW, GH))
 
 
+# V 形底板（鬥陣特攻六角頭像的 3D 模式）：跟 Core/Shapes.lua 的 HEX_MODEL_W、HEX_PLATE_TOP 綁在一起。
+#   模型框是長方形（PlayerModel 不能掛遮罩），下緣那一刀照 Shapes.HexModelBox 落在外框高 ≈ 0.813：
+#     模型半寬 a ＝ HEX_MODEL_W × 內六角寬 ÷ 2 ＝ 0.7 × (cos30° × HEX_RING_INNER) ÷ 2 ≈ 0.254（外框高 ＝ 1）
+#     下緣 ＝ 1 − HEX_RING ÷ (2 cos30°) − a ÷ (2 cos30°) ≈ 0.813
+#   底板 ＝ 內六角裡、V 線以下的區域；V 線跟六角下緣平行（斜率 tan30°），中心在 HEX_PLATE_TOP（比模型下緣高 0.02）
+#   ⇒ 模型下緣整條（含兩個直角）都在底板裡，看到的切線是一條跟六角下緣平行的 V（參考 OwD／Quafe UI 的做法：前面蓋一塊 V 形的板）
+HEX_MODEL_W = 0.7
+HEX_PLATE_TOP = 0.793
+
+
+def hex_plate():
+    """portrait-hexplate.png：跟 portrait-hexring.png 同一張畫布（外六角貼圖邊），灰階＋alpha：上緣一道亮線、往下由亮漸暗"""
+    W, H = 256, 296
+    y, x = (np.mgrid[0:H * SS, 0:W * SS] + 0.5) / SS
+    u, v = x / W * HEX_C30, y / H
+    t = HEX_C30 / 2 - _hex_dist(u, v)              # 離外緣的垂直距離（裡面為正）
+    vline = HEX_PLATE_TOP - np.tan(np.radians(30)) * np.abs(u - HEX_C30 / 2)
+    plate = (t >= HEX_RING * 0.5) & (v >= vline)   # 外緣壓進環帶一半（環在上面，不露縫）
+    # 上緣亮線（V 線往下 0.012）＋ 板面從 0.92 漸到 0.72
+    edge = (v - vline) < 0.012
+    gray = np.where(edge, 1.0, 0.92 - 0.2 * np.clip((v - HEX_PLATE_TOP + 0.1) / 0.3, 0, 1))
+    _save_gray_alpha(gray.astype(np.float32), plate.astype(np.float32), "portrait-hexplate.png", (W, H))
+
+
 if __name__ == "__main__":
     import sys
     if sys.argv[1:] == ["pips"]:
         # 只產斜格那一組（既有的圖被 shrink 過，全部重產會整批變動）
         pips()
+        sys.exit(0)
+    if sys.argv[1:] == ["hexplate"]:
+        # 只產 V 形底板（同上）
+        hex_plate()
         sys.exit(0)
     if sys.argv[1:] == ["hex"]:
         # 只產六角那三張（同上）

@@ -142,6 +142,10 @@ Shapes.HEX_MODEL_W = 0.7
 Shapes.HEX_RING_BACK = 0.25
 Shapes.HEXRING_FILE = MEDIA_PATH .. "portrait-hexring.png"
 Shapes.HEXGLOW_FILE = MEDIA_PATH .. "portrait-hexglow.png"
+-- V 形底板（3D 頭頂凸出時蓋在模型前面，藏住模型框長方形的下緣；參考 OwD／Quafe UI 的做法）：跟 portrait-hexring.png 同一張畫布、同樣拉到環的矩形。
+-- HEX_PLATE_TOP ＝ V 線中心離外框頂多遠（÷ 外框高），跟 shapes.py 的 hex_plate() 綁在一起；要比 HexModelBox 的模型下緣（≈ 0.813）高
+Shapes.HEXPLATE_FILE = MEDIA_PATH .. "portrait-hexplate.png"
+Shapes.HEX_PLATE_TOP = 0.793
 -- 印章頭像框（頭像的 ring "seal"，Elements/Portrait.lua）：印章的邊長 ＝ 頭像邊長 ÷ (Media.CRAFT_SEAL.inner ＋ SEAL_OVERLAP)
 -- ⇒ 頭像比印章的開口每邊大 SEAL_OVERLAP ÷ 2（以印章邊長計），壓在印泥底下才不露縫：
 --   印章開口的四個內角是圓的，方形頭像的角要整個藏進印泥裡。例：頭像 39 ⇒ 印章 39 ÷ (0.7574 ＋ 0.09) ≈ 46，
