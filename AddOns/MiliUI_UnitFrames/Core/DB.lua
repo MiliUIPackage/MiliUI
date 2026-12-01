@@ -113,6 +113,15 @@ local function frameDef(o)
     -- 新鍵由 MergeDefaults 補、預設關，不必遷移
     if o.panel == nil then o.panel = false end
     if o.panelAlpha == nil then o.panelAlpha = 0.6 end
+    -- 底板的樣式（像素樣式，Core/Shapes.lua 的 PixelFrame）："hud"＝上面那種、"pixel"＝缺角黑框＋深紫內填＋斜面、
+    -- "neon"＝霓虹面板（兩個角切角的深色內填＋掃描線＋單位色外框＋框外光暈，Core/Shapes.lua 的 NeonPanel）；
+    -- panelPixel＝像素面板的粗細（版面單位）。新鍵由 MergeDefaults 補、預設 hud ＝ 跟加這兩個鍵以前一樣，不必遷移
+    if o.panelStyle == nil then o.panelStyle = "hud" end
+    if o.panelPixel == nil then o.panelPixel = 2 end
+    -- 霓虹面板（panelStyle "neon"，Core/Shapes.lua 的 NeonPanel）：panelChamfer＝兩個切角的邊長（版面單位）、
+    -- panelFlip＝切右上＋左下（頭像在右的框；false 切左上＋右下）。只有霓虹面板讀，新鍵由 MergeDefaults 補、不必遷移
+    if o.panelChamfer == nil then o.panelChamfer = 6 end
+    if o.panelFlip == nil then o.panelFlip = false end
     -- 框後面的墨跡（水墨四款樣式會打開，其他樣式也可以自己開，Core/Ink.lua 的 ns.ApplyInk）。
     -- 新鍵由 MergeDefaults 補、預設不畫，不必遷移
     if o.ink == nil then o.ink = "none" end
@@ -1639,12 +1648,23 @@ function DB.BuildDefaults()
             --   條  shape "rect"｜"slant"｜"pill"、shapeFlip（斜切鏡像成「\」）、shadow "none"｜"soft"
             --   頭像 shapeFlip、shadow、ringWidth（白圈每邊比頭像大多少；shape 與 ring 本來就在字面表裡）
             -- 預設值＝矩形、不鏡像、沒有陰影 ⇒ 跟加這幾個鍵以前一模一樣
+            -- 1b（像素、新粗獷）再加，一樣不遷移：
+            --   條  segments（shape "segments" 的格數，預設 10）、outline（粗外框，版面單位，0 ＝ 照舊 1px 邊）、
+            --       shadowOffset（shadow "hard" 往右下偏多少，預設 3）
+            --   頭像 outline、shadowOffset 同上；inset（模型與 2D 圖往內縮，0 ＝ 鋪滿）。ring 多一種 "pixel"（像素框，外擴 ringWidth）
+            -- 2（霓虹、紋章）再加，一樣不遷移：
+            --   血條 spark（填充遠端的亮點＋上緣亮線，Elements/Health.lua；預設關）
+            --   外框色 outlineColor（條、頭像、文字底板）不放預設值：nil ＝ 照舊 borderColor，樣式要的時候自己給
             for _, name in ipairs({ "hpbar", "mpbar" }) do
                 local e = els[name]
                 if type(e) == "table" then
                     if e.shape == nil then e.shape = "rect" end
                     if e.shapeFlip == nil then e.shapeFlip = false end
                     if e.shadow == nil then e.shadow = "none" end
+                    if e.segments == nil then e.segments = 10 end
+                    if e.outline == nil then e.outline = 0 end
+                    if e.shadowOffset == nil then e.shadowOffset = 3 end
+                    if name == "hpbar" and e.spark == nil then e.spark = false end
                 end
             end
             local p = els.portrait
@@ -1652,6 +1672,9 @@ function DB.BuildDefaults()
                 if p.shapeFlip == nil then p.shapeFlip = false end
                 if p.shadow == nil then p.shadow = "none" end
                 if p.ringWidth == nil then p.ringWidth = 2 end
+                if p.outline == nil then p.outline = 0 end
+                if p.shadowOffset == nil then p.shadowOffset = 3 end
+                if p.inset == nil then p.inset = 0 end
             end
         end
     end
@@ -2478,6 +2501,43 @@ local PROFILE_MIGRATIONS = {
                 Raise(udb.elements.texts, "[name]")
                 local hp = udb.elements.hpbar
                 if type(hp) == "table" then Raise(hp.texts, "[perchp]%") end
+            end
+        end
+    end,
+
+    -- v33（2026-12-01）：兩款剛發佈的形狀樣式改了版面，已套用的存檔補上（值閘：只動還是舊值的欄位）。
+    --   膠囊（pill）：血條不再伸進頭像底下（使用者回報：殘血看起來是空的、滑鼠框從頭像上劃過）。
+    --     左緣 28（大框）／20（窄框、隊伍）→ 50／36，寬照右緣不動扣回去（192 → 170、130 → 114、140 → 124）；
+    --     頭像在右的框血條本來就從 0 起，只改寬。目前血量（大框）的文字 x ±24 → ±8（讓開圓頭）。頭像層級 5 → 3。
+    --   像素（pixel）：頭像圖往內縮一格（inset ＝ 像素框粗細），斜面亮線才不會被頭像蓋掉。
+    [33] = function(profile)
+        local units = profile.units
+        if type(units) ~= "table" then return end
+        local PILL = { [220] = { old = 28, new = 50, w = 192 }, [150] = { old = 20, new = 36, w = 130 },
+                       [160] = { old = 20, new = 36, w = 140 } }
+        for _, udb in pairs(units) do
+            local els = type(udb) == "table" and udb.elements
+            if type(els) == "table" and udb.style == "pill" then
+                local W = type(udb.frame) == "table" and tonumber(udb.frame.w)
+                local rule = W and PILL[W]
+                local hp = els.hpbar
+                if rule and type(hp) == "table" and hp.w == rule.w and (hp.x == rule.old or hp.x == 0) then
+                    local d = rule.new - rule.old
+                    if hp.x == rule.old then hp.x = rule.new end
+                    hp.w = rule.w - d
+                    for _, t in ipairs(type(hp.texts) == "table" and hp.texts or {}) do
+                        if type(t) == "table" and t.pattern == "[curhp]" and (t.x == 24 or t.x == -24) then
+                            t.x = t.x > 0 and 8 or -8
+                        end
+                    end
+                end
+                local p = els.portrait
+                if type(p) == "table" and p.shape == "circle" and p.level == 5 then p.level = 3 end
+            elseif type(els) == "table" and udb.style == "pixel" then
+                local p = els.portrait
+                if type(p) == "table" and p.ring == "pixel" and (p.inset == nil or p.inset == 0) then
+                    p.inset = tonumber(p.ringWidth) or 2
+                end
             end
         end
     end,

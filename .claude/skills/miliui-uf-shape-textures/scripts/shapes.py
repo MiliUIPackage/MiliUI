@@ -101,9 +101,74 @@ def soft_shadow():
     print("shape-shadow-soft.png", (W, H), "PAD", PAD)
 
 
+def flipped_variants():
+    """預先翻好的端蓋。2026-12-01 實機：端蓋遮罩用 SetTexCoord 翻轉（右端、鏡像）完全沒有作用，只有不翻的左端蓋生效
+    ⇒ 每個方向各存一張、遮罩一律用 (0, 1, 0, 1)。
+      slant-end      「/」左端（原圖）     slant-end-r    「/」右端（轉 180°）
+      slant-end-ml   「\」左端（上下翻）   slant-end-mr   「\」右端（左右翻）
+      pill-end       左端（原圖）          pill-end-r     右端（左右翻）"""
+    for src, outs in (("shape-slant-end.png", (("shape-slant-end-r.png", Image.ROTATE_180),
+                                                ("shape-slant-end-ml.png", Image.FLIP_TOP_BOTTOM),
+                                                ("shape-slant-end-mr.png", Image.FLIP_LEFT_RIGHT))),
+                      ("shape-pill-end.png", (("shape-pill-end-r.png", Image.FLIP_LEFT_RIGHT),))):
+        im = Image.open(os.path.join(OUT, src)).convert("RGBA")
+        for name, op in outs:
+            im.transpose(op).save(os.path.join(OUT, name))
+            print(name, im.size)
+
+
+def batch2():
+    """第二批（霓虹、紋章）。全部預先翻好、遮罩座標不翻（MaskTexture 的 SetTexCoord 翻轉無效）。
+      chamfer-tl／-br   切角：c × c 的角落遮罩，左上／右下那個三角透明（範圍外 CLAMPTOWHITE 保留）
+      chamfer-tr／-bl   鏡像的框（頭像在右）用：右上／左下
+      scanline          掃描線平鋪磚 4 × 4：第一列白、其餘透明（REPEAT 平鋪）
+      shield            盾形頭像遮罩（整張拉到頭像矩形；頭像比例固定 0.8，不變形）
+      fork-end／-r      燕尾緞帶的左端／右端：從端點往內切一個 V 字缺口（端蓋寬＝高 × 0.4）
+      diamond           菱形（條兩端的金飾，白色剪影上色）"""
+    W = 64
+    y, x = (np.mgrid[0:W * SS, 0:W * SS] + 0.5) / SS
+    tl = (x + y >= W).astype(np.float32)                       # 左上三角透明
+    save_alpha(tl, "shape-chamfer-tl.png", (W, W))
+    save_alpha(tl[::-1, ::-1].copy(), "shape-chamfer-br.png", (W, W))   # 轉 180°：右下三角透明
+    save_alpha(tl[:, ::-1].copy(), "shape-chamfer-tr.png", (W, W))      # 左右翻：右上（鏡像的框）
+    save_alpha(tl[::-1, :].copy(), "shape-chamfer-bl.png", (W, W))      # 上下翻：左下（鏡像的框）
+    tile = np.zeros((4, 4), np.float32)
+    tile[0] = 1
+    im = Image.fromarray((tile * 255).astype(np.uint8), "L")
+    out = Image.new("RGBA", (4, 4), (255, 255, 255, 0))
+    out.putalpha(im)
+    out.save(os.path.join(OUT, "shape-scanline.png"))
+    print("shape-scanline.png", (4, 4))
+    # 盾：上半直邊、下半兩段圓弧收成尖（寬 128、高 160）
+    SW, SH = 128, 160
+    y, x = (np.mgrid[0:SH * SS, 0:SW * SS] + 0.5) / SS
+    u = x / SW
+    v = y / SH
+    top = v <= 0.55
+    # 下半：|u − 0.5| ≤ 0.5·cos(...)，從 v 0.55 收到 1 的尖
+    t = np.clip((v - 0.55) / 0.45, 0, 1)
+    half = 0.5 * np.sqrt(np.clip(1 - t ** 1.6, 0, 1))
+    bottom = (v > 0.55) & (np.abs(u - 0.5) <= half)
+    save_alpha((top | bottom).astype(np.float32), "shape-shield.png", (SW, SH))
+    # 燕尾：端蓋 cw × h、cw ＝ 0.4h ⇒ 圖 52 × 128；V 字缺口頂點在 (cw, h/2)
+    FW, FH = 52, 128
+    y, x = (np.mgrid[0:FH * SS, 0:FW * SS] + 0.5) / SS
+    keep = x >= FW * np.abs(y - FH / 2) / (FH / 2) * -1 + FW   # 右邊保留；左邊 V 形缺口透明
+    keep = x >= FW * (1 - np.abs(y - FH / 2) / (FH / 2))
+    save_alpha(keep.astype(np.float32), "shape-fork-end.png", (FW, FH))
+    save_alpha(keep[:, ::-1].copy().astype(np.float32), "shape-fork-end-r.png", (FW, FH))
+    # 菱形
+    DW = 64
+    y, x = (np.mgrid[0:DW * SS, 0:DW * SS] + 0.5) / SS
+    dia = (np.abs(x - DW / 2) + np.abs(y - DW / 2) <= DW / 2 - 1).astype(np.float32)
+    save_alpha(dia, "shape-diamond.png", (DW, DW))
+
+
 if __name__ == "__main__":
+    batch2()
     slant_end()
     pill_end()
+    flipped_variants()
     segmask(8)
     heart()
     soft_shadow()

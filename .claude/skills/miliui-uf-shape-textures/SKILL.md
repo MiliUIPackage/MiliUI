@@ -12,11 +12,15 @@ cd "/Applications/World of Warcraft/_retail_/Interface" && python3 .claude/skill
 
 | 檔 | 是什麼 | 怎麼用（Core/Shapes.lua） |
 |---|---|---|
-| `shape-slant-end.png` | 「/」平行四邊形的**左端**：左上三角透明 | 端蓋寬＝k·h；右端 `SetTexCoord(1,0,1,0)`；鏡像「\」左端 `(0,1,1,0)`、右端 `(1,0,0,1)` |
-| `shape-pill-end.png` | 膠囊的**左端**：半圓（圓心在端蓋右緣中點） | 端蓋寬＝h/2；右端 `SetTexCoord(1,0,0,1)` |
+| `shape-slant-end.png`／`-r`／`-ml`／`-mr` | 「/」的左端（左上三角透明）／右端（轉 180°）；「\」的左端（上下翻）／右端（左右翻） | 端蓋寬＝k·h |
+| `shape-pill-end.png`／`-r` | 膠囊的左端（半圓）／右端（左右翻） | 端蓋寬＝h/2 |
 | `shape-segmask-8.png` | 分格：左 7/8 不透明、右 1/8 透明 | `SetTexture(檔, "REPEAT", "CLAMPTOWHITE")`，遮罩寬＝節距；做法同冷卻管理器的 segmask |
 | `shape-heart.png` | 像素愛心（白色剪影） | `SetVertexColor` 上色 |
 | `shape-shadow-soft.png` | 模糊的正圓，四邊各留 PAD＝0.5 | 三段拼：左半／中段拉伸／右半，每段高＝元件高 ×(1＋2·PAD) |
+
+**⚠ 遮罩不能用 SetTexCoord 翻**（2026-12-01 實機：翻過座標的端蓋——右端、鏡像——全部沒切到；換成預先翻好的圖、座標不翻之後兩端都正常。
+一張貼圖掛兩張遮罩沒問題）⇒ 每個方向各存一張
+預先翻好的圖（`flipped_variants()`），`Core/Shapes.lua` 的 `CAP_FILE[形狀][鏡像] = { 左, 右 }`，遮罩 texcoord 一律 (0, 1, 0, 1)。
 
 **端蓋的道理**：一整張形狀遮罩拉到條的大小，條一長斜角就變斜、圓頭就變扁。改成兩端各掛一張「端蓋」遮罩、
 `SetTexture(檔, "CLAMPTOWHITE", "CLAMPTOWHITE")`（遮罩範圍外一律保留），兩張取交集就是整條的形狀，長度怎麼變都不變形

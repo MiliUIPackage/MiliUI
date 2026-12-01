@@ -15,9 +15,10 @@ local function Build(uf, edb)
     ns.ArmPingReceiver(uf, f, uf.unitKey == "player" and "player-resource" or "unit")
 
     local texture = Media.BarTexture(ns.db.global.barTexture)
-    -- 形狀（斜切／膠囊）：內容鋪滿元件矩形、邊框改畫襯底（理由同 Elements/Health.lua）
+    -- 形狀（斜切／膠囊／分格）與粗外框：內容鋪滿元件矩形、邊框改畫襯底（理由同 Elements/Health.lua）
     local shaped = ns.Shapes.IsShaped(edb.shape)
-    local inset = (edb.border ~= false and not shaped) and Media.BorderInset() or 0
+    local ownBorder = ns.Shapes.OwnsBorder(edb)
+    local inset = (edb.border ~= false and not ownBorder) and Media.BorderInset() or 0
 
     -- 背景兩種擺法（同血條）：沒設 bgLevel → 貼在 f 自己的 BACKGROUND 層（保證在 bar 之下）；
     -- 有設 bgLevel → 獨立框。不能一律獨立框又同層，繪製順序不保證
@@ -61,7 +62,7 @@ local function Build(uf, edb)
 
     -- 邊框層級 = 元件層級 +1。預設版面裡 mp 條(0) 壓在頭像(2) 底下、
     -- 只露出右下 8px 的錯位邊，邊框層級一高過頭像就會從半透明血條底下透出來
-    if edb.border ~= false and not shaped then
+    if edb.border ~= false and not ownBorder then
         if not f.borderFrame then
             f.borderFrame = CreateFrame("Frame", nil, f, "BackdropTemplate")
             f.borderFrame:SetAllPoints(f)
@@ -74,10 +75,11 @@ local function Build(uf, edb)
     end
 
     -- 形狀（Core/Shapes.lua）：兩張底色＋填充（f.bar 整個掃，含漸染疊層）都掛端蓋；襯底與陰影墊在最底下。
-    -- 能量條常在 0 層（經典），沒有更低的層 ⇒ 退回畫在底色所在的框上，靠 sublevel 墊在底色下面
+    -- 能量條常在 0 層（經典），沒有更低的層 ⇒ 退回畫在底色所在的框上，靠 sublevel 墊在底色下面。
+    -- uf：外框色 outlineColor "unit" 要登記進這個框的單位色（同血條）
     local targets = { f.bgOnSelf, f.bgSeparate }
     ns.Shapes.Regions(f.bar, targets)
-    ns.Shapes.ApplyBar(f, edb, targets, edb.bgLevel and f.bgFrame or f)
+    ns.Shapes.ApplyBar(f, edb, targets, edb.bgLevel and f.bgFrame or f, uf)
     f.shapeOmbrePending = shaped and Media.IsOmbre() or nil
 
     f:Show()

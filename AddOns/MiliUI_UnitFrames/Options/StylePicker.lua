@@ -10,6 +10,10 @@
 --     SetOverride），再點同一張＝脫掉
 --     下一列：套用範圍下拉 ＋「套用樣式」（primary）＋「關閉」（normal）
 --     再下一列：灰字說明
+--     視窗跟設定視窗等高（上下緣錨在設定面板的上下緣）：動作列與灰字釘在底部，卡片區在中間捲動
+--     （共用層 W.CreateScrollFrame，跟設定表單同一款捲動條）。2026-12-01 起；之前視窗照卡片撐高，
+--     十八款排到六列以上就比畫面高、被 SetClampedToScreen 往上推
+--     （使用者指定）
 --   樣式庫一關＝脫掉試穿（看不到卡片卻還穿著，看起來像設定被改了）。表單那一列被藏起來
 --   （換單位／換 chip／換分頁／關設定視窗／套用後表單重建）樣式庫就跟著關，不另外訂事件。
 --
@@ -22,7 +26,11 @@
 -- 等比例縮小後拿幾塊純色貼圖拼骨架（所以目標側會自己鏡像、經典的能量條會錯開那一截）。
 -- 水墨樣式多畫一層灰色的墨跡（墊在骨架底下）與圓形頭像＋圓相，見 Skeleton／DrawSkeleton。
 -- 形狀樣式（斜切／膠囊）的條與頭像用畫面上同一組端蓋遮罩切（Core/Shapes.lua，遮罩建在示意圖區那個框上），
--- 框的裝飾（frame.decor，斜切的速度線）畫成中灰；白圈、陰影省略。
+-- 框的裝飾（frame.decor，斜切的速度線）畫成中灰（像素的愛心照它自己的色）；白圈、柔和陰影省略。
+-- 第二批：分格條掛同一張 REPEAT 遮罩；像素面板（frame.panelStyle "pixel"）與頭像的像素框用同一支 Shapes.PixelFrame 拼；
+-- 粗外框（outline）與硬陰影照比例畫黑框與往右下偏的黑塊、頭像的圖內縮露出底色 —— 不畫的話像素／新粗獷跟別款分不出來。
+-- 第三批：霓虹面板（frame.panelStyle "neon"）畫成兩個角切角的深色塊＋中灰外框（同一組切角遮罩圖）；盾形頭像掛同一張盾形遮罩；
+-- 外框色（outlineColor）照它的色畫（"unit" 畫成職業色，同示意圖的血條）；菱形裝飾（decor 的 tex "diamond"）照它自己的色。
 -- 真正的預覽是畫面上的孿生。
 --
 -- 三態（.claude/skills/miliui-color-states）：卡片沒有身分色，走 Widgets 的中性那套 ——
@@ -83,8 +91,16 @@ local function Skeleton(u)
             items[#items + 1] = { kind = kind, x = e.x or 0, y = e.y or 0, w = e.w, h = e.h,
                                   level = e.level or level, order = #items,
                                   circle = e.shape == "circle", ring = e.ring == "enso", ringFlip = e.ringFlip and true or false,
-                                  -- 斜切／膠囊（條的 shape、頭像的 shape "slant"）；其餘 nil ＝ 照舊畫矩形
-                                  shape = ns.Shapes.IsShaped(e.shape) and e.shape or nil, flip = e.shapeFlip and true or false }
+                                  -- 斜切／膠囊／分格（條的 shape、頭像的 shape "slant"）；其餘 nil ＝ 照舊畫矩形
+                                  shape = ns.Shapes.IsShaped(e.shape) and e.shape or nil, flip = e.shapeFlip and true or false,
+                                  segments = tonumber(e.segments),
+                                  -- 粗外框、硬陰影、圖內縮（新粗獷）、像素框（像素）
+                                  outline = math.max(0, tonumber(e.outline) or 0),
+                                  hard = e.shadow == "hard" and (tonumber(e.shadowOffset) or ns.Shapes.HARD_OFFSET) or nil,
+                                  inset = math.max(0, tonumber(e.inset) or 0), bg = type(e.bg) == "table" and e.bg or nil,
+                                  pixel = e.ring == "pixel" and (tonumber(e.ringWidth) or 2) or nil,
+                                  -- 外框色（紋章的金框、霓虹頭像的單位色框）：表 ＝ 那個色、"unit" ＝ 職業色、nil ＝ 黑
+                                  ocolor = (type(e.outlineColor) == "table" or e.outlineColor == "unit") and e.outlineColor or nil }
         end
     end
     add("mp", els.mpbar, 0)
@@ -102,6 +118,18 @@ local function Skeleton(u)
         r = r and math.max(r, x2) or x2
         b = b and math.min(b, y2) or y2
     end
+    -- 像素面板（frame.panelStyle "pixel"）、霓虹面板（"neon"）：面板就是整個框，算進 l/t/r/b（不然面板的邊被裁掉）。
+    -- 一般的 HUD 底板照舊不畫（第一批的卡長怎樣維持怎樣）
+    local fdb = u and u.frame
+    local panel
+    if type(fdb) == "table" and fdb.panel and (fdb.panelStyle == "pixel" or fdb.panelStyle == "neon") then
+        panel = { w = tonumber(fdb.w) or 0, h = tonumber(fdb.h) or 0, p = tonumber(fdb.panelPixel) or 2,
+                  neon = fdb.panelStyle == "neon", c = tonumber(fdb.panelChamfer) or 6, flip = fdb.panelFlip == true }
+        if l then
+            l, t = math.min(l, 0), math.max(t, 0)
+            r, b = math.max(r, panel.w), math.min(b, -panel.h)
+        end
+    end
     -- 經典版面的「三明治」：血條背景在頭像底下 ⇒ 示意圖不畫血條底，缺血那段露出頭像
     local hp, pt = els.hpbar, els.portrait
     local sandwich = type(hp) == "table" and type(pt) == "table" and pt.enabled ~= false
@@ -109,18 +137,19 @@ local function Skeleton(u)
     local ink = ns.Ink and ns.Ink.Geometry(u) or nil
     -- 框的裝飾（frame.decor）：跟墨跡一樣不算進 l/t/r/b（伸出骨架的部分裁掉）
     local decor
-    local fdb = u and u.frame
     if type(fdb) == "table" and type(fdb.decor) == "table" then
         decor = {}
         for _, d in ipairs(fdb.decor) do
             if type(d) == "table" and (tonumber(d.w) or 0) > 0 and (tonumber(d.h) or 0) > 0 then
                 decor[#decor + 1] = { x = tonumber(d.x) or 0, y = tonumber(d.y) or 0, w = d.w, h = d.h,
-                                      shape = d.shape, flip = d.flip and true or false }
+                                      shape = d.shape, flip = d.flip and true or false,
+                                      heart = d.tex == "heart", diamond = d.tex == "diamond",
+                                      color = type(d.color) == "table" and d.color or nil }
             end
         end
     end
     return { items = items, l = l or 0, t = t or 0, r = r or 1, b = b or -1, sandwich = sandwich, ink = ink,
-             decor = decor }
+             decor = decor, panel = panel }
 end
 
 local function Rect(parent, sub, x, y, w, h, r, g, b)
@@ -155,10 +184,32 @@ end
 -- 朱墨的底層照預設的朱色（Core/DB.lua 的 DB.INK_ACCENT）。框的裝飾（速度線）也畫中灰
 local INK_GRAY, RING_GRAY = 0.42, 0.75
 
--- 一張貼圖套形狀（斜切／膠囊）：遮罩建在示意圖區 sch 上，錨在 anchor（那一塊的矩形），端蓋寬照那一塊的高 h。
--- 示意圖建一次就留著，art 用完即丟（不會再改形狀）
-local function ShapeTex(sch, anchor, shape, flip, texs, h)
-    ns.Shapes.Mask({}, anchor, shape, flip, texs, h)
+-- 一張貼圖套形狀（斜切／膠囊／分格）：遮罩建在示意圖區 sch 上，錨在 anchor（那一塊的矩形），端蓋寬照那一塊的高 h；
+-- 分格的節距照 anchor 的寬 w 與格數 n（Core/Shapes.lua 的 SegPitch）。示意圖建一次就留著，art 用完即丟（不會再改形狀）
+local function ShapeTex(sch, anchor, shape, flip, texs, h, w, n)
+    ns.Shapes.Mask({}, anchor, shape, flip, texs, h, w, n)
+end
+
+-- 霓虹面板的兩個切角：corners 那兩個角各掛一張切角遮罩（Core/Shapes.lua 的 CHAMFER_FILE，該角的三角透明、c × c、
+-- 錨在 anchor 的那個角；範圍外 CLAMPTOWHITE）。同畫面上那支 NeonPanel 的做法（遮罩不翻、預翻的圖）
+local CORNER_POINT = { tl = "TOPLEFT", tr = "TOPRIGHT", bl = "BOTTOMLEFT", br = "BOTTOMRIGHT" }
+local function ChamferTex(host, tex, anchor, c, corners)
+    for _, k in ipairs(corners) do
+        local m = host:CreateMaskTexture()
+        m:SetTexture(ns.Shapes.CHAMFER_FILE[k], "CLAMPTOWHITE", "CLAMPTOWHITE")
+        m:SetPoint(CORNER_POINT[k], anchor, CORNER_POINT[k], 0, 0)
+        m:SetSize(math.max(c, 0.01), math.max(c, 0.01))
+        tex:AddMaskTexture(m)
+    end
+end
+
+-- 看不見的矩形，給像素框（Shapes.PixelFrame）當錨點：host 上的 (X, Y, w, h)
+local function AnchorRect(host, X, Y, w, h)
+    local a = host:CreateTexture(nil, "BACKGROUND")
+    a:SetColorTexture(0, 0, 0, 0)
+    a:SetPoint("TOPLEFT", host, "TOPLEFT", X, Y)
+    a:SetSize(math.max(w, 0.01), math.max(h, 0.01))
+    return a
 end
 
 -- 畫進 sch（schW × schH）。s ＝ 整組卡共用的縮放（各樣式的相對大小才看得出來）。
@@ -172,11 +223,32 @@ local function DrawSkeleton(sch, sk, s, schW, schH)
     local oy = -(schH - (sk.t - sk.b) * s) / 2
     local overflow = sk.ink ~= nil
     for _, it in ipairs(sk.items) do
-        if it.kind == "portrait" and it.ring then overflow = true end
+        if it.kind == "portrait" and (it.ring or it.pixel) then overflow = true end
+        if it.hard or it.outline > 0 then overflow = true end
     end
     if sk.decor and #sk.decor > 0 then overflow = true end
-    -- 墨跡、圓相、裝飾會伸出骨架範圍：示意圖區裁掉超出的部分（見 CroppedTex）
+    -- 墨跡、圓相、裝飾、粗外框與硬陰影會伸出骨架範圍：示意圖區裁掉超出的部分（見 CroppedTex）
     if overflow then sch:SetClipsChildren(true) end
+    -- 像素面板：整個框，畫在骨架底下（內填 BACKGROUND 0、黑框與斜面 BORDER；同畫面上那支 PixelFrame）
+    local pn = sk.panel
+    if pn and pn.neon then
+        -- 霓虹面板：中灰外框（每邊外擴 1px、切角 c ＋ (2 − √2)·px，同畫面上的算法）墊在深色內填（切角 c）底下。
+        -- 內填畫成不透明（卡片底色上看不出半透明），掃描線與光暈省略
+        local X, Y = ox + (0 - sk.l) * s, oy - (sk.t - 0) * s
+        local w, h, c = pn.w * s, pn.h * s, pn.c * s
+        local corners = pn.flip and { "tr", "bl" } or { "tl", "br" }
+        local outer = Rect(sch, -8, X - px, Y + px, w + 2 * px, h + 2 * px, INK_GRAY, INK_GRAY, INK_GRAY)
+        outer:SetDrawLayer("BACKGROUND", -8)
+        ChamferTex(sch, outer, outer, c + (2 - math.sqrt(2)) * px, corners)
+        local f = ns.Shapes.NEON_FILL
+        local fill = Rect(sch, -7, X, Y, w, h, f.r + 0.03, f.g + 0.03, f.b + 0.03)
+        fill:SetDrawLayer("BACKGROUND", -7)
+        ChamferTex(sch, fill, fill, c, corners)
+    elseif pn then
+        local c = ns.Shapes.PIXEL_FILL
+        local a = AnchorRect(sch, ox + (0 - sk.l) * s, oy - (sk.t - 0) * s, pn.w * s, pn.h * s)
+        ns.Shapes.PixelFrame({}, sch, a, { p = pn.p * s, out = 0, fill = { r = c.r, g = c.g, b = c.b, a = 0.92 } })
+    end
     -- 墨跡畫在骨架**底下**（BACKGROUND；朱墨兩層 sublevel 0／1，朱色在下）
     local g = sk.ink
     if g then
@@ -188,42 +260,83 @@ local function DrawSkeleton(sch, sk, s, schW, schH)
                        c and c.r or INK_GRAY, c and c.g or INK_GRAY, c and c.b or INK_GRAY)
         end
     end
-    -- 框的裝飾（斜切的速度線）：中灰，畫在骨架底下（BACKGROUND，墨跡之上）；形狀照畫面上同一組端蓋
+    -- 框的裝飾（斜切的速度線）：中灰，畫在骨架底下（BACKGROUND，墨跡之上）；形狀照畫面上同一組端蓋。
+    -- 像素的愛心：同一張 shape-heart.png、照它自己的色（灰的愛心認不出來）
     for _, d in ipairs(sk.decor or {}) do
         local X = ox + (d.x - sk.l) * s
         local Y = oy - (sk.t - d.y) * s
         local tex = ns.Media.NoSnap(sch:CreateTexture(nil, "BACKGROUND", nil, 2))
-        tex:SetColorTexture(INK_GRAY, INK_GRAY, INK_GRAY, 1)
+        if d.heart or d.diamond then
+            -- 像素的愛心、紋章的菱形：照它自己的色（灰的認不出來）
+            local c = d.color
+            tex:SetTexture(d.heart and ns.Shapes.HEART_FILE or ns.Shapes.DIAMOND_FILE)
+            tex:SetVertexColor(c and c.r or INK_GRAY, c and c.g or INK_GRAY, c and c.b or INK_GRAY, 1)
+        else
+            tex:SetColorTexture(INK_GRAY, INK_GRAY, INK_GRAY, 1)
+        end
         tex:SetPoint("TOPLEFT", sch, "TOPLEFT", X, Y)
         tex:SetSize(math.max(d.w * s, 0.01), math.max(d.h * s, 0.01))
         if ns.Shapes.IsShaped(d.shape) then ShapeTex(sch, tex, d.shape, d.flip, { tex }, d.h * s) end
     end
     for i, it in ipairs(sk.items) do
-        -- 每塊用三個子層（底／填充／邊框），整張最多三塊 ⇒ -7 … 1，落在 -8 … 7 之內
-        local sub = -7 + (i - 1) * 3
+        -- 每塊用四個子層（硬陰影／襯底或底／底或填充／填充或邊框），整張最多三塊 ⇒ -8 … 3，落在 -8 … 7 之內
+        local sub = -8 + (i - 1) * 4
         local X = ox + (it.x - sk.l) * s
         local Y = oy - (sk.t - it.y) * s
         local w, h = it.w * s, it.h * s
         local iw, ih = w - 2 * px, h - 2 * px
-        if it.shape then
-            -- 斜切／膠囊：三個子層改成 襯底（黑、每邊大 1px，端蓋照襯底自己的高）／底／填充，不畫四條邊。
-            -- 底與填充鋪滿那一塊的矩形、掛同一組端蓋（錨在底那張上）⇒ 填充的右端是垂直切口，同畫面上的條
-            local under = Rect(sch, sub, X - px, Y + px, w + 2 * px, h + 2 * px, 0, 0, 0)
-            ShapeTex(sch, under, it.shape, it.flip, { under }, h + 2 * px)
+        local capped = it.shape and ns.Shapes.IsCapped(it.shape)
+        local whole = it.shape and ns.Shapes.IsWhole(it.shape)              -- 盾形：一張遮罩拉到那一塊的矩形
+        local seg = it.shape == "segments"
+        local ot = it.outline * s                                 -- 粗外框（示意圖的比例）
+        -- 硬陰影：外輪廓（外擴粗外框）往右下偏；沒有粗外框的分格條照分格切（同 Core/Shapes.lua 的 Backing）
+        if it.hard then
+            local d = it.hard * s
+            local hd = Rect(sch, sub, X - ot + d, Y + ot - d, w + 2 * ot, h + 2 * ot, 0, 0, 0)
+            if capped then
+                ShapeTex(sch, hd, it.shape, it.flip, { hd }, h + 2 * ot)
+            elseif seg and ot <= 0 then
+                ShapeTex(sch, hd, "segments", nil, { hd }, h, w, it.segments)
+            end
+        end
+        if it.shape or ot > 0 then
+            -- 斜切／膠囊／分格／粗外框：子層改成 襯底（黑、端蓋形狀每邊大 1px，粗外框每邊大外框粗細）／底／填充，不畫四條邊。
+            -- 分格沒有襯底（格距透出底下）。底與填充鋪滿那一塊的矩形、掛同一組遮罩（錨在底那張上）⇒ 填充的右端是垂直切口，
+            -- 同畫面上的條
+            local t = (ot > 0) and ot or ((capped or whole) and px or 0)
+            if t > 0 then
+                -- 外框色（outlineColor）：表 ＝ 那個色（紋章的金）、"unit" ＝ 職業色（同示意圖的血條）、沒有 ＝ 黑
+                local oc = it.ocolor
+                local r0, g0, b0 = 0, 0, 0
+                if oc == "unit" then
+                    r0, g0, b0 = ar, ag, ab
+                elseif type(oc) == "table" then
+                    r0, g0, b0 = oc.r or 0, oc.g or 0, oc.b or 0
+                end
+                local under = Rect(sch, sub + 1, X - t, Y + t, w + 2 * t, h + 2 * t, r0, g0, b0)
+                if capped or whole then ShapeTex(sch, under, it.shape, it.flip, { under }, h + 2 * t) end
+            end
             local base
             if it.kind == "portrait" then
-                base = Rect(sch, sub + 1, X, Y, w, h, 0.30, 0.30, 0.30)
-                ShapeTex(sch, base, it.shape, it.flip, { base }, h)
+                -- 圖內縮（新粗獷）：底色鋪滿、灰色的圖往內縮 ⇒ 露出一圈底色
+                local ins = it.inset * s
+                if ins > 0 and it.bg then
+                    base = Rect(sch, sub + 2, X, Y, w, h, it.bg.r or 0, it.bg.g or 0, it.bg.b or 0)
+                    Rect(sch, sub + 3, X + ins, Y - ins, w - 2 * ins, h - 2 * ins, 0.30, 0.30, 0.30)
+                else
+                    base = Rect(sch, sub + 2, X, Y, w, h, 0.30, 0.30, 0.30)
+                end
+                if it.shape then ShapeTex(sch, base, it.shape, it.flip, { base }, h, w, it.segments) end
             else
-                base = Rect(sch, sub + 1, X, Y, w, h, 0.12, 0.12, 0.12)
+                base = Rect(sch, sub + 2, X, Y, w, h, 0.12, 0.12, 0.12)
                 local k = (it.kind == "hp") and 0.85 or 0.45
                 local frac = (it.kind == "hp") and 0.72 or 0.6
-                local fill = Rect(sch, sub + 2, X, Y, w * frac, h, ar * k, ag * k, ab * k)
-                ShapeTex(sch, base, it.shape, it.flip, { base, fill }, h)
+                local fill = Rect(sch, sub + 3, X, Y, w * frac, h, ar * k, ag * k, ab * k)
+                if it.shape then ShapeTex(sch, base, it.shape, it.flip, { base, fill }, h, w, it.segments) end
             end
         elseif it.kind == "portrait" and it.circle then
             -- 圓形頭像：整塊套同一張圓形遮罩（Elements/Portrait.lua 用的那張），不畫方框
-            local disc = Rect(sch, sub, X, Y, w, h, 0.30, 0.30, 0.30)
+            local disc = Rect(sch, sub + 1, X, Y, w, h, 0.30, 0.30, 0.30)
             local mask = sch:CreateMaskTexture()
             mask:SetTexture(ns.Media.CIRCLE_MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
             mask:SetPoint("TOPLEFT", sch, "TOPLEFT", X, Y)
@@ -233,26 +346,34 @@ local function DrawSkeleton(sch, sk, s, schW, schH)
             if it.ring then
                 local enso = ns.Media.INK_ENSO
                 local side = math.min(w, h) / enso.inner
-                CroppedTex(sch, "ARTWORK", sub + 2, enso.file, X + w / 2 - side / 2, Y - h / 2 + side / 2,
+                CroppedTex(sch, "ARTWORK", sub + 3, enso.file, X + w / 2 - side / 2, Y - h / 2 + side / 2,
                            side, side, it.ringFlip, schW, schH, RING_GRAY, RING_GRAY, RING_GRAY)
             end
         elseif it.kind == "portrait" then
-            Rect(sch, sub, X + px, Y - px, iw, ih, 0.30, 0.30, 0.30)
+            Rect(sch, sub + 1, X + px, Y - px, iw, ih, 0.30, 0.30, 0.30)
         else
             -- 經典的三明治：血條沒有自己的底（頭像從缺血那段透出來）
             if not (it.kind == "hp" and sk.sandwich) then
-                Rect(sch, sub, X + px, Y - px, iw, ih, 0.12, 0.12, 0.12)
+                Rect(sch, sub + 1, X + px, Y - px, iw, ih, 0.12, 0.12, 0.12)
             end
             local k = (it.kind == "hp") and 0.85 or 0.45
             local frac = (it.kind == "hp") and 0.72 or 0.6
-            Rect(sch, sub + 1, X + px, Y - px, iw * frac, ih, ar * k, ag * k, ab * k)
+            Rect(sch, sub + 2, X + px, Y - px, iw * frac, ih, ar * k, ag * k, ab * k)
         end
-        -- 1px 黑邊畫成四條（不是整塊鋪黑再內縮：三明治的血條那樣會把底下的頭像整塊蓋黑）。圓形頭像、形狀塊不畫
-        if not (it.kind == "portrait" and it.circle) and not it.shape then
-            Rect(sch, sub + 2, X, Y, w, px, 0, 0, 0)
-            Rect(sch, sub + 2, X, Y - h + px, w, px, 0, 0, 0)
-            Rect(sch, sub + 2, X, Y, px, h, 0, 0, 0)
-            Rect(sch, sub + 2, X + w - px, Y, px, h, 0, 0, 0)
+        -- 1px 黑邊畫成四條（不是整塊鋪黑再內縮：三明治的血條那樣會把底下的頭像整塊蓋黑）。圓形頭像、形狀塊、粗外框不畫
+        if not (it.kind == "portrait" and it.circle) and not it.shape and ot <= 0 then
+            Rect(sch, sub + 3, X, Y, w, px, 0, 0, 0)
+            Rect(sch, sub + 3, X, Y - h + px, w, px, 0, 0, 0)
+            Rect(sch, sub + 3, X, Y, px, h, 0, 0, 0)
+            Rect(sch, sub + 3, X + w - px, Y, px, h, 0, 0, 0)
+        end
+        -- 頭像的像素框（像素）：同畫面上那支 PixelFrame（外擴 p、內填透明），畫在比示意圖區高一層的子框上 ⇒ 壓在頭像上
+        if it.kind == "portrait" and it.pixel then
+            local rf = CreateFrame("Frame", nil, sch)
+            rf:SetAllPoints(sch)
+            rf:SetFrameLevel(sch:GetFrameLevel() + 1)
+            local p = it.pixel * s
+            ns.Shapes.PixelFrame({}, rf, AnchorRect(rf, X, Y, w, h), { p = p, out = p })
         end
     end
 end
@@ -374,10 +495,14 @@ end
 ------------------------------------------------------------
 -- 樣式庫（獨立視窗）
 ------------------------------------------------------------
-local BTN_H   = 22
-local GAL_PAD = 12
-local GAL_GAP = 6          -- 與設定視窗之間
-local GAL_W   = GAL_PAD * 2 + COLS * CARD_W + (COLS - 1) * CARD_GAP
+local BTN_H    = 22
+local GAL_PAD  = 12
+local GAL_GAP  = 6         -- 與設定視窗之間
+local GAL_TOP  = 38        -- 標題列佔掉的高度（卡片區從這裡往下）
+local SCROLL_W = 20        -- 共用層 W.CreateScrollFrame 給捲動條留的右側寬度
+local CARDS_W  = COLS * CARD_W + (COLS - 1) * CARD_GAP
+local GAL_W    = GAL_PAD * 2 + CARDS_W + SCROLL_W
+local ACT_ONE, ACT_TWO = 30, 58     -- 動作列：一列放得下／按鈕換到第二列
 
 local gallery               -- 建一次重用；.unit ＝ 現在開給哪個單位
 -- 「要不要連位置一起搬」的彈窗：建一次重用，這次要套用的東西放 placeArgs
@@ -463,6 +588,21 @@ local function BuildGallery()
     note:SetText(L["Click a style to try it on the preview frames; nothing is saved until you press Apply. A style sets sizes, element positions, texts and icons. It keeps your frame position, scale, visibility rules, colours and aura filters."])
     g.note = note
 
+    -- 由下往上：灰字貼底、動作列（一列 30／兩列 58）在灰字上面隔 4、卡片區在動作列上面隔 8、頂到標題列底下。
+    -- 灰字沒給高度＝照字自己長，動作列與卡片區都錨在它的上緣，不用量字高
+    note:SetPoint("BOTTOMLEFT", g, "BOTTOMLEFT", GAL_PAD, GAL_PAD)
+    local actH = g.oneLine and ACT_ONE or ACT_TWO
+    close:SetPoint("RIGHT", note, "TOPRIGHT", 0, 4 + 15)
+    apply:SetPoint("RIGHT", close, "LEFT", -6, 0)
+    dd:SetPoint("LEFT", note, "TOPLEFT", 0, 4 + actH - 15)
+
+    -- 卡片區：捲動。右邊 SCROLL_W 是捲動條，卡片只排在左邊 CARDS_W 裡。
+    -- 各單位的整組卡建在 scroll.child 底下（ToggleGallery），同一時間只亮一組
+    local area = CreateFrame("Frame", nil, g)
+    area:SetPoint("TOPLEFT", g, "TOPLEFT", GAL_PAD, -GAL_TOP)
+    area:SetPoint("BOTTOMRIGHT", note, "TOPRIGHT", 0, 4 + actH + 8)
+    g.scroll = W.CreateScrollFrame(area)
+
     apply:SetScript("OnClick", function()
         local unitKey = g.unit
         local id = ApplyTarget(unitKey)
@@ -510,20 +650,24 @@ local function BuildGallery()
 end
 
 -- 貼在設定視窗旁邊：哪一邊空位多放哪一邊；兩邊都放不下時夾在螢幕內（會疊到設定視窗上，
--- 樣式庫的 strata 比較高所以看得到）
+-- 樣式庫的 strata 比較高所以看得到）。
+-- 上下兩個角都錨在設定面板上 ⇒ 跟設定視窗等高（面板的縮放跟樣式庫不同也照樣對齊）
 local function PlaceGallery(g)
     local panel = ns.Options.panel
     g:ClearAllPoints()
     if not panel then
         g:SetPoint("CENTER")
+        P.Height(g, ns.Options.PANEL_H)
         return
     end
     local l, r = panel:GetLeft(), panel:GetRight()
     local sw = UIParent:GetWidth()
     if l and r and sw and (sw - r) < l then
         g:SetPoint("TOPRIGHT", panel, "TOPLEFT", -GAL_GAP, 0)
+        g:SetPoint("BOTTOMRIGHT", panel, "BOTTOMLEFT", -GAL_GAP, 0)
     else
         g:SetPoint("TOPLEFT", panel, "TOPRIGHT", GAL_GAP, 0)
+        g:SetPoint("BOTTOMLEFT", panel, "BOTTOMRIGHT", GAL_GAP, 0)
     end
 end
 
@@ -539,33 +683,22 @@ local function ToggleGallery(unitKey)
     for _, set in pairs(g.sets) do set.frame:Hide() end
     local set = g.sets[unitKey]
     if not set then
-        local holder = CreateFrame("Frame", nil, g)
-        holder:SetPoint("TOPLEFT", g, "TOPLEFT", GAL_PAD, -38)
+        local child = g.scroll.child
+        local holder = CreateFrame("Frame", nil, child)
+        holder:SetPoint("TOPLEFT", child, "TOPLEFT", 0, 0)
         local h, refresh = BuildCards(holder, unitKey)
-        holder:SetSize(GAL_W - 2 * GAL_PAD, h)
+        holder:SetSize(CARDS_W, h)
         set = { frame = holder, height = h, refresh = refresh }
         g.sets[unitKey] = set
     end
     set.frame:Show()
     g.unit = unitKey
 
-    -- 由上往下：標題 38、卡片、動作列（一列 30／兩列 58）、灰字
-    local y = -38 - set.height - 8
-    g.dd:ClearAllPoints()
-    g.dd:SetPoint("LEFT", g, "TOPLEFT", GAL_PAD, y - 15)
-    local by = g.oneLine and (y - 15) or (y - 15 - 28)
-    g.close:ClearAllPoints()
-    g.close:SetPoint("RIGHT", g, "TOPRIGHT", -GAL_PAD, by)
-    g.apply:ClearAllPoints()
-    g.apply:SetPoint("RIGHT", g.close, "LEFT", -6, 0)
-    y = y - (g.oneLine and 30 or 58)
-    g.note:ClearAllPoints()
-    g.note:SetPoint("TOPLEFT", g, "TOPLEFT", GAL_PAD, y - 4)
-    local noteH = g.note:GetStringHeight()
-    if not noteH or noteH <= 0 then noteH = 48 end
-    P.Height(g, -y + 4 + math.ceil(noteH) + GAL_PAD)
-
+    -- 先定位再設內容高：SetContentHeight 會讀捲動框的寬，沒錨好之前量到的是 0。
+    -- 每次打開（含換單位）都從最上面一列看起
     PlaceGallery(g)
+    g.scroll:SetContentHeight(set.height)
+    g.scroll:SetVerticalScroll(0)
     g:Show()
     g.Refresh()
 end

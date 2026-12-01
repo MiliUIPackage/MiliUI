@@ -89,7 +89,11 @@ y 本來就從能量條底邊起算。**開了底板**的樣式起算點是面�
 
 ### 2.6 設定資料
 
-- 新的設定鍵放預設值、由 MergeDefaults 補，**不遷移**；只有改了**已發佈**樣式的資料才要開 DB 版本遷移。
+- 新的設定鍵放預設值、由 MergeDefaults 補，**不遷移**；只有改了**已發佈**樣式的資料才要開 DB 版本遷移，而且**要不要遷移先問使用者**（哪些算已發佈由使用者判斷，[feedback-ask-before-migration](../../notes/feedback-ask-before-migration.md)）。
+- **樣式要拿掉一個預設有值的鍵，寫 `false`、不寫 `nil`**：套用是整張表換掉（當下看起來對），下次載入 MergeDefaults 只補 nil 的鍵 ⇒
+  `nil` 會被補回預設。2026-12-01 像素／霓虹／紋章的血條 `bgLevel = nil`，重載後補回 2、底色框跟填充同層，隊伍框整條看不到填充。
+  讀的那一側要是 `if x`／`tonumber(x)` 這種把 false 當沒設的寫法。`muf_dump.lua` 會把補回來的鍵印成「⚠ 存檔來回」警告。
+- **共用層的 `DeepCopy(nil)` 會報錯**（`pairs(nil)`）：可能是 nil 的欄位先判再拷（`x and DeepCopy(x)`）。MiniBuild 抄主框外框色時中過一次——大部分樣式沒有外框色，「全部套用」建迷你框時中斷、整批沒套。
 - `PRESERVE`：位置、顏色、行為留玩家的；長相由樣式給。新鍵要決定進不進（例：墨色進、墨跡開關不進）。
 - 樣式卡示意圖（`Options/StylePicker.lua` 的 `Skeleton`）只畫頭像與兩條的矩形 —— 長得只差裝飾的幾款，示意圖要把裝飾畫出來，不然卡片一模一樣。
 - 語系九份、label 是 `L["…"]` 單一字面值；歐語標籤看一下有沒有比既有最長的（德文「Deckkraft des Hintergrunds」）還長。
@@ -126,7 +130,7 @@ python3 .claude/skills/miliui-uf-style-workflow/scripts/regress.py --base master
   這次刻意新增的預設鍵用 `--ignore` 排除。
 - 原理：`muf_dump.lua` 用本機 Lua 5.5 載入真的 `Core/Media、DB、Styles、UnitFrame、Ink、Shapes` 與 `Elements/Texts`，
   魔獸 API 全用「什麼都回自己」的假物件頂著，只呼叫純設定表運算的函式（`Styles.Build`、`BodyBounds`、`FollowSpan`、`Ink.Geometry`）。
-  新的 Core 檔有純運算要給出圖用就加進 `FILES`（兩支腳本各一份清單）。限制：文字是近似字型、3D 模型畫成灰塊、光環只畫第一排、
+  新的 Core 檔有純運算要給出圖用就加進 `FILES`（兩支腳本各一份清單）。共用層 `Libs/MiliUIDB.lua` 載入**真的**那份（以前用自己寫的寬鬆 DeepCopy，吃得下 nil，遮掉了上面那個中斷）。stderr 有「⚠ 存檔來回」或載入錯誤都要處理掉再交件。限制：文字是近似字型、3D 模型畫成灰塊、光環只畫第一排、
   數值是假資料；**它證明的是數字與規則，不是最終觀感**——觀感還是要實機。
 
 ## 5. 交件

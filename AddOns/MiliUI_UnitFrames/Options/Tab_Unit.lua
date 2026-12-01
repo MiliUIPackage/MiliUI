@@ -491,6 +491,13 @@ local function FrameSpecs(unitKey)
     tinsert(list, { type = "header", label = L["Backdrop"] })
     tinsert(list, { type = "toggle", root = "frame", key = "panel", label = L["Backdrop panel"] })
     tinsert(list, { type = "text", label = L["Fills the frame rectangle with translucent black and a 1px border in your class color."] })
+    -- 底板的樣式（Core/UnitFrame.lua 的 ns.ApplyPanel）：一般＝上面那句說的；像素＝缺角黑框＋深紫內填＋斜面（像素樣式）；
+    -- 霓虹＝兩個角切角的深色內填＋掃描線＋跟著血條色的外框與光暈（霓虹樣式；切角大小與方向由樣式給、不開放）
+    tinsert(list, { type = "dropdown", root = "frame", key = "panelStyle", label = L["Backdrop style"], items = {
+        { text = L["HUD"],   value = "hud" },
+        { text = L["Pixel"], value = "pixel" },
+        { text = L["Neon"],  value = "neon" },
+    } })
     tinsert(list, { type = "slider", root = "frame", key = "panelAlpha", label = L["Backdrop opacity"], min = 0, max = 1, step = 0.05 })
 
     -- 框後面的墨跡（Core/Ink.lua）。值就是水墨樣式的 id；四款水墨樣式會打開，其他樣式也能自己加。
@@ -580,10 +587,15 @@ local function TextCountOf(unitKey, listName)
     return arr and #arr or 0
 end
 
--- 文字底板的樣式（Elements/Texts.lua）：一般（半透明黑底＋1px 邊）／斜切（斜切樣式的名牌）
+-- 文字底板的樣式（Elements/Texts.lua）：一般（半透明黑底＋1px 邊）／斜切（斜切樣式的名牌）／
+-- 粗框、粗框（深）（新粗獷的白底名牌與黑底數字牌：粗黑框＋硬陰影，字色與描邊照這條文字自己的設定）
+-- 緞帶（紋章的名字底板：燕尾兩端、深色的單位色、外框；外框色由樣式給、不開放）
 local BOX_STYLE_ITEMS = {
-    { text = L["Plain"],   value = "plain" },
-    { text = L["Slanted"], value = "slant" },
+    { text = L["Plain"],       value = "plain" },
+    { text = L["Slanted"],     value = "slant" },
+    { text = L["Bold"],        value = "brutal" },
+    { text = L["Bold (dark)"], value = "brutalDark" },
+    { text = L["Ribbon"],      value = "ribbon" },
 }
 
 local function TextListSpecs(list, unitKey, listName)
@@ -850,10 +862,12 @@ local BAR_SHAPE_ITEMS = {
     { text = L["Rectangle"], value = "rect" },
     { text = L["Slanted"],   value = "slant" },
     { text = L["Capsule"],   value = "pill" },
+    { text = L["Segmented"], value = "segments" },
 }
 local SHADOW_ITEMS = {
     { text = L["None"], value = "none" },
     { text = L["Soft"], value = "soft" },
+    { text = L["Hard"], value = "hard" },
 }
 
 local function BarSpecs(name, isHP, unitKey)
@@ -879,14 +893,27 @@ local function BarSpecs(name, isHP, unitKey)
         { type = "slider", sub = name, key = "level", label = L["Foreground layer"], min = 0, max = 15, step = 1 },
         { type = "slider", sub = name, key = "bgLevel", label = L["Background layer"], min = 0, max = 15, step = 1 },
         { type = "text", label = L["With the background below the portrait layer and the foreground above it, the 3D portrait sits inside the health bar and the model shows through the missing-health area."] },
-        -- 形狀與陰影（Core/Shapes.lua）：斜切／膠囊的條兩端掛端蓋、邊框改畫襯底；陰影任何形狀都可以開。
+        -- 形狀與陰影（Core/Shapes.lua）：斜切／膠囊的條兩端掛端蓋、邊框改畫襯底；分格掛一張 REPEAT 遮罩（格數只對分格有作用：
+        -- 表單的 requires 只支援勾選、比不了下拉值，緊接在形狀下面讀得出是它的一部分）；陰影任何形狀都可以開。
         -- 斜切的鏡像（shapeFlip，「\」）由樣式給、不開放：在這裡自己選斜切的是「/」
+        -- 外框粗細（outline）：0 ＝ 照舊的 1px 邊（下面「邊框」那一節）；> 0 改畫這個粗細的外框（矩形也是），取代 1px 邊
         { type = "header", label = L["Style"] },
         { type = "dropdown", sub = name, key = "shape", label = L["Shape"], items = BAR_SHAPE_ITEMS },
+        { type = "slider", sub = name, key = "segments", label = L["Segment count"], min = 2, max = 20, step = 1 },
         { type = "dropdown", sub = name, key = "shadow", label = L["Shadow"], items = SHADOW_ITEMS },
+        { type = "slider", sub = name, key = "outline", label = L["Outline thickness"], min = 0, max = 4, step = 0.5 },
         { type = "header", label = L["Border"] },
         { type = "toggle", sub = name, key = "border", label = L["Show border"] },
     }
+    if isHP then
+        -- 尾端亮點（Elements/Health.lua 的 spark，霓虹樣式）：接在外框粗細後面、同一節「樣式」裡
+        for i, spec in ipairs(list) do
+            if spec.key == "outline" then
+                tinsert(list, i + 1, { type = "toggle", sub = name, key = "spark", label = L["Fill spark"] })
+                break
+            end
+        end
+    end
     if isHP then
         -- 說明緊接在填充方向下拉後面（PosSize 之後那一格，見上面的清單）
         for i, spec in ipairs(list) do
@@ -965,15 +992,18 @@ local function PortraitSpecs()
         { type = "header", label = L["Position and size"] },
         PosSize("portrait"),
         { type = "header", label = L["Style"] },
-        -- 形狀與外框（Elements/Portrait.lua）：水墨樣式是圓形＋圓相。圓形一律畫 2D，所以放在「方式」前面
+        -- 形狀與外框（Elements/Portrait.lua）：水墨樣式是圓形＋圓相、紋章是盾形。圓形／斜切／盾形一律畫 2D，所以放在「方式」前面
         { type = "dropdown", sub = "portrait", key = "shape", label = L["Shape"],
           items = { { text = L["Square"], value = "square" }, { text = L["Circle"], value = "circle" },
-                    { text = L["Slanted"], value = "slant" } } },
-        -- 白圈（膠囊樣式）只對圓形頭像有作用
+                    { text = L["Slanted"], value = "slant" }, { text = L["Shield"], value = "shield" } } },
+        -- 白圈（膠囊樣式）只對圓形頭像有作用；像素框（像素樣式）給方形頭像，外擴的粗細照 ringWidth
         { type = "dropdown", sub = "portrait", key = "ring", label = L["Ring"],
           items = { { text = L["None"], value = "none" }, { text = L["Ensō ring"], value = "enso" },
-                    { text = L["White ring"], value = "white" } } },
+                    { text = L["White ring"], value = "white" }, { text = L["Pixel frame"], value = "pixel" } } },
         { type = "dropdown", sub = "portrait", key = "shadow", label = L["Shadow"], items = SHADOW_ITEMS },
+        -- 粗外框與圖內縮（新粗獷）：外框 > 0 取代下面的 1px 邊框；內縮＝模型與 2D 圖往內縮、底色不縮（露出一圈底色）
+        { type = "slider", sub = "portrait", key = "outline", label = L["Outline thickness"], min = 0, max = 4, step = 0.5 },
+        { type = "slider", sub = "portrait", key = "inset", label = L["Image inset"], min = 0, max = 6, step = 0.5 },
         { type = "text", label = L["Circle portraits always use the 2D image: 3D models can't be clipped to a circle."] },
         { type = "dropdown", sub = "portrait", key = "mode", label = L["Mode"],
           items = { { text = L["3D model"], value = "3d" }, { text = L["2D image"], value = "2d" } } },

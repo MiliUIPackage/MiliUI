@@ -151,6 +151,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-miliui-uf-party-styles.md](project-miliui-uf-party-styles.md) | 隊伍框架 party1-4（預設關、stackIndex 與 bossIndex 分工、換人比 GUID）；樣式快速選擇＝一包設定值（PRESERVE 保留清單、試穿走 Preview.SetOverride、快照只留一層）；樣式版面數字未實機 |
 | [project-miliui-uf-ink-styles.md](project-miliui-uf-ink-styles.md) | 水墨四款樣式（潑墨／水墨／朱墨／一筆）：框後面墊 Gemini 墨跡（Core/Ink.lua 的 Geometry 純函式）、圓形頭像強制 2D＋圓相、光暈只框條（含魔力小條）、錨定推開；未實機 |
 | [project-miliui-uf-shape-styles.md](project-miliui-uf-shape-styles.md) | 形狀樣式八款分三批：Core/Shapes.lua 的端蓋遮罩、襯底、三段陰影、frame.decor、斜切底板；1a 斜切／膠囊的數字與未實機 |
+| [wow-masktexture-texcoord-flip.md](wow-masktexture-texcoord-flip.md) | MaskTexture 用 SetTexCoord 翻轉無效（要翻就預存翻好的圖）；一張貼圖掛兩張遮罩可以，效果是交集 |
 | [wow-ping-unit-detection.md](wow-ping-unit-detection.md) | ping 標記＝鏡射暴雪精簡團隊框上的 pingIconFrame（hooksecurefunc ShowPing／ClearPing）；UNIT_PING_PIN_ADDED 插件收不到、聊天文字做法已移除；前提是 CompactRaidFrameManager 不解事件 |
 | [project-miliui-tooltip.md](project-miliui-tooltip.md) | MiliUI_Tooltip：取代 TinyTooltip 的自製滑鼠提示；taint 接觸面清單、接管清單含 FriendsTooltip 與 `MiliUITip_API.Adopt`；戰鬥中秘密 token 與 Leatrix 殘留兩次破案的規則 |
 | [project-miliui-uf-visibility-gate.md](project-miliui-uf-visibility-gate.md) | 顯示條件用兩層閘框（DB v19 顯示時機 OR＋限制優先）：外層 `RegisterStateDriver` 戰鬥中照樣切、內層只剩副本；超出距離預設疊暗色不降 alpha；血量不滿不淡出走曲線、模型要 SetIgnoreParentAlpha |
@@ -165,6 +166,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [feedback-preview-shares-real-paint-code.md](feedback-preview-shares-real-paint-code.md) | 設定頁的預覽／樣本要用實際元件的同一批函式、同順序、同疊層，不另寫一份——預覽同時是樣式與上色的檢查 |
 | [feedback-zhtw-blizzard-terms.md](feedback-zhtw-blizzard-terms.md) | zhTW 用暴雪官方詞彙：focus 是「專注目標」不是「焦點」，後者只留給輸入焦點 |
 | [feedback-plan-opus-verify-workflow.md](feedback-plan-opus-verify-workflow.md) | 較大的功能走「寫 plan → Opus 子代理在 worktree 實作 → 驗收 → commit＋merge」；push 另等指示，遠端叫 `MiliUIPackage` |
+| [feedback-ask-before-migration.md](feedback-ask-before-migration.md) | 要不要開 DB 版本遷移先問使用者：推上 master 不等於已發佈；沒問到就不寫遷移，請使用者重新套用 |
 | [feedback-watermark-mock-heights.md](feedback-watermark-mock-heights.md) | 浮水印／裝飾圖案先用 Pillow 草稿畫各種面板高度（含最矮的）看過再定常數；剪影＋程式上色、最小尺寸規則 |
 | [feedback-organic-strokes-ai-not-procedural.md](feedback-organic-strokes-ai-not-procedural.md) | 毛筆／水墨這類有機筆觸：形狀用 AI 生圖＋腳本後製，純程序算的筆畫收尾被嫌突兀 |
 | [feedback-uf-offline-preview.md](feedback-uf-offline-preview.md) | 動 MUF 樣式／版面一律先跑離線出圖（實際 Styles.Build／BodyBounds 的對照圖＋照錨定的整個畫面）給使用者看、regress.py 比原有樣式；流程照技能 miliui-uf-style-workflow |
@@ -262,7 +264,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-tinyinspect-secret-guid.md](project-tinyinspect-secret-guid.md) | TinyInspect 秘密 GUID —— 讀不到就退回比對 unit token |
 
 <!-- notes-index:start -->
-## 全部筆記（自動產生，共 190 篇）
+## 全部筆記（自動產生，共 192 篇）
 
 由 `python3 .claude/scripts/notes-index.py` 從各篇 frontmatter 的 `description` 產生；`sync-notes.sh` 匯出後會自動重寫。上面的分組索引是人手整理的，這裡保證不漏篇。
 
@@ -317,7 +319,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [wow-damagemeter-c-api-design.md](wow-damagemeter-c-api-design.md) | 走 C_DamageMeter 的「輕量傷害統計」設計哲學——不解析戰鬥記錄、成本只跟可見列數走；API 面（source 有什麼、沒什麼）、事件名、分段判定、秘密值紀律；從 EUIStandaloneDamageMeters 拆解而來 |
 | [wow-delve-detection.md](wow-delve-detection.md) | 探究（Delve）的三種偵測——在不在裡面、探究等級、詞綴（豐碩／宿敵） |
 | [wow-editmode-blizzard-grid.md](wow-editmode-blizzard-grid.md) | 暴雪的編輯模式本來就有格線與吸附；插件不要自己畫，讀它的設定就好；判斷暴雪格線「看得到」要問 Grid:IsVisible() 不是 IsShown()（旗標在編輯模式外也是 true） |
-| [wow-editmode-custom-setting-row.md](wow-editmode-custom-setting-row.md) | 在暴雪編輯模式的設定視窗裡多掛一條自己的設定列；三個非做不可的細節 |
+| [wow-editmode-custom-setting-row.md](wow-editmode-custom-setting-row.md) | 在暴雪編輯模式的設定視窗裡多掛一條自己的設定列；⚠ 2026-12-01 發現下面這套「掛進 Settings」做法本身會染髒編輯模式→快捷列，待改成外掛面板 |
 | [wow-editmode-setpoint-hook-saves-our-name.md](wow-editmode-setpoint-hook-saves-our-name.md) | 後掛勾編輯模式系統框的 SetPoint 同步把它錨回自己的框 ⇒ 暴雪把我們的框名存進編輯模式版面，登入報 Couldn't find region named |
 | [wow-find-creature-displayid.md](wow-find-creature-displayid.md) | 查 WoW 生物 NPC ID / displayID 的可用管道（wowhead 搜尋是 JS 抓不到，wago.tools CSV 端點可以） |
 | [wow-find-season-currency-id.md](wow-find-season-currency-id.md) | 查新賽季貨幣代碼的標準手段：遊戲內掃 ID 區間，再用貨幣面板確認哪個是當季的 |
@@ -342,6 +344,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [wow-lua-duplicate-local-after-merge.md](wow-lua-duplicate-local-after-merge.md) | 兩條分支各自在同一支檔案加了同名的頂層 local（TABS_Y），git 自動合併乾淨、luac／check-all 都不報，後宣告的那個遮蔽先宣告的 ⇒ 位置常數悄悄變成別人的值；自動合併同一支檔後要掃重複的 local 名 |
 | [wow-luac-global-scan.md](wow-luac-global-scan.md) | luac -p 只驗語法抓不到未宣告的全域；用 luac -l 掃 _ENV 讀取才找得出「該是 local 卻寫成全域」 |
 | [wow-macroframe-select-taint.md](wow-macroframe-select-taint.md) | 插件呼叫 MacroFrame:SelectMacro/SaveMacro 或改巨集格欄數，會讓快捷列上的巨集施法被擋、一路髒到 /reload |
+| [wow-masktexture-texcoord-flip.md](wow-masktexture-texcoord-flip.md) | MaskTexture 用 SetTexCoord 翻轉（左右或上下）完全沒有作用——要翻就預先存一張翻好的圖；一張貼圖掛兩張遮罩是可以的 |
 | [wow-mplus-enemy-forces-fields.md](wow-mplus-enemy-forces-fields.md) | M+ 敵軍進度的 criteria 欄位語意是反直覺的——quantity 已經是百分比、quantityString 才是絕對數量（還帶假的 % 號） |
 | [wow-new-file-needs-client-restart.md](wow-new-file-needs-client-restart.md) | TOC 新增的 .lua 檔、新放的媒體檔，/reload 不會載入，要整個重開遊戲；改既有 TOC 的標題／分類等欄位 /reload 就會重讀；交件時要提醒使用者 |
 | [wow-overlay-castbar-hosts.md](wow-overlay-castbar-hosts.md) | 暴雪的替身施法條 OverlayPlayerCastingBarFrame 有五個宿主——只有覆蓋快捷列是「代班玩家施法條」，專精／天賦／專業視窗裡的是視窗自己的進度條；藏暴雪施法條時只能在宿主是 OverrideActionBar 時解它 |
@@ -456,6 +459,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 
 | 檔案 | description |
 |---|---|
+| [feedback-ask-before-migration.md](feedback-ask-before-migration.md) | 要不要開 DB 版本遷移（PROFILE_MIGRATIONS、bump DB_VERSION）先問使用者——推上 master 不等於「已發佈」，由使用者判斷 |
 | [feedback-button-no-ellipsis.md](feedback-button-no-ellipsis.md) | 按鈕文字結尾不加「…」／「...」（全套組）；「（N）」筆數照留；選單項目、輸入框提示、讀取中狀態不在此限 |
 | [feedback-cell-retail-only.md](feedback-cell-retail-only.md) | 我們的 Cell fork 只支援正式服（TOC 只有 1200xx），不要為經典版加保護或保留經典版路徑 |
 | [feedback-emphasis-note-yellow.md](feedback-emphasis-note-yellow.md) | 使用者說「黃字說明」＝共用層 W.fontEmphasis（1, 0.82, 0）；整列寬、放在底部灰字說明正上方 |

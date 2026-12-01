@@ -78,6 +78,11 @@ end
 --   交給引擎截斷（寬度拿不到，沒得算）。
 ------------------------------------------------------------
 local FIT_MIN_RATIO, FIT_MIN_SIZE = 0.7, 8
+-- 新粗獷底板（boxStyle "brutal"／"brutalDark"，見 BuildOne）：粗框預設 1.5、硬陰影往右下 3（版面單位）、框與陰影黑色
+local BRUTAL_OUTLINE, BRUTAL_SHADOW = 1.5, 3
+local BRUTAL_INK = { r = 0, g = 0, b = 0, a = 1 }
+-- 緞帶底板（boxStyle "ribbon"，見 BuildOne）：外框預設 0.9（版面單位）、單位色上面疊的黑 0.45
+local RIBBON_OUTLINE, RIBBON_SHADE = 0.9, 0.45
 local NAME_TAGS = { "[name", "[firstname", "[fullname", "[surname" }
 
 local function HasNameTag(pattern)
@@ -176,8 +181,21 @@ local function BuildOne(uf, frames, anchor, entry, index)
     --   左端（鏡像時右端）一條 Shapes.STRIPE_W 寬的強調色斜條（boxAccent 開著用自己的職業色，否則邊框色），
     --   一樣掛斜切端蓋：斜條的矩形寬 ＝ 端蓋寬 ＋ 4，兩端各掛一張 ⇒ 兩條平行斜邊、水平距離 4。
     --   字在斜條那一側多讓「端蓋寬 ＋ boxPadL」（斜切的這兩個內距都算在斜條那一側，鏡像時在右）。
+    -- entry.boxStyle "brutal"／"brutalDark"（新粗獷的名牌與數字牌）：白底／黑底（boxAlpha 沒設 ＝ 不透明）、
+    --   黑色粗框（entry.boxOutline，版面單位，預設 BRUTAL_OUTLINE）、黑色硬陰影往右下偏 BRUTAL_SHADOW（Core/Shapes.lua 的
+    --   Backing：外框是外擴的襯底、陰影是外輪廓往右下偏，都畫在文字框自己的 BACKGROUND −7／−8，框外也畫得到）。
+    --   不畫原本的 1px 邊。字色與描邊由條目自己的 color／flags 決定（白底要配黑字、flags ""，樣式自己給）
+    -- entry.boxStyle "ribbon"（紋章的名字緞帶）：底板兩端掛燕尾端蓋（Core/Shapes.lua 的 fork，端蓋寬 ＝ FORK_K × 底板高），
+    --   色 ＝ 單位色（跟著血條填充色，Shapes.RegisterUnitTint）；上面疊一層同形狀的黑色 RIBBON_SHADE ⇒ 深色的單位色
+    --   （秘密色不能做算術，要變暗只能疊一層）。外框：同形狀的襯底、外擴 entry.boxOutline（預設 RIBBON_OUTLINE）。
+    --   字在兩端各多讓一個端蓋寬（V 字缺口伸進來那麼深），置中才不會壓到缺口。
+    -- entry.outlineColor（{r,g,b,a}｜"unit"）：襯底畫的外框（粗框底板、緞帶）的顏色；沒設＝粗框黑、緞帶照全域邊框色
+    -- 單位色登記的 key ＝ 這個文字框（一個框一組：緞帶的底＋unit 色的外框）
     local padL, padR = 0, 0
     local slantBox = entry.box and entry.boxStyle == "slant"
+    local brutalBox = entry.box and (entry.boxStyle == "brutal" or entry.boxStyle == "brutalDark")
+    local ribbonBox = entry.box and entry.boxStyle == "ribbon"
+    local tint = {}            -- 這個框要跟著血條上色的貼圖（最後一次登記）
     if entry.box then
         if not f.boxBg then
             f.boxBg = Media.NoSnap(f:CreateTexture(nil, "BACKGROUND"))
@@ -185,9 +203,28 @@ local function BuildOne(uf, frames, anchor, entry, index)
             f.boxBorder = CreateFrame("Frame", nil, f, "BackdropTemplate")
             f.boxBorder:SetAllPoints(f)
         end
-        f.boxBg:SetColorTexture(0, 0, 0, tonumber(entry.boxAlpha) or 0.68)
+        if ribbonBox then
+            -- 白色貼圖 × 頂點色（下面登記進單位色時換成單位色）；上面疊一層黑
+            f.boxBg:SetTexture(Media.WHITE8X8)
+            tint[#tint + 1] = f.boxBg
+            if not f.boxShade then
+                f.boxShade = Media.NoSnap(f:CreateTexture(nil, "BACKGROUND", nil, 2))
+                f.boxShade:SetAllPoints(f)
+            end
+            f.boxShade:SetColorTexture(0, 0, 0, RIBBON_SHADE)
+            f.boxShade:Show()
+        else
+            -- 上一次是緞帶的話底板的頂點色還是單位色：換回白（SetColorTexture 的色會跟頂點色相乘）
+            f.boxBg:SetVertexColor(1, 1, 1, 1)
+            if brutalBox then
+                local v = entry.boxStyle == "brutalDark" and 0 or 1
+                f.boxBg:SetColorTexture(v, v, v, tonumber(entry.boxAlpha) or 1)
+            else
+                f.boxBg:SetColorTexture(0, 0, 0, tonumber(entry.boxAlpha) or 0.68)
+            end
+        end
         f.boxBg:Show()
-        if slantBox then
+        if slantBox or brutalBox or ribbonBox then
             f.boxBorder:Hide()
         else
             Media.ApplyBorder(f.boxBorder, entry.boxAccent and ns.AccentColor() or nil)
@@ -200,11 +237,18 @@ local function BuildOne(uf, frames, anchor, entry, index)
         f.boxBg:Hide()
         f.boxBorder:Hide()
     end
-    -- 斜切底板的端蓋與斜條（不是斜切就把端蓋拿掉、斜條藏起來）
+    if f.boxShade and not ribbonBox then f.boxShade:Hide() end
+    -- 斜切／燕尾底板的端蓋（都不是就把端蓋拿掉）；緞帶的黑色疊層掛同一組
     local boxH = ns.P.Scale(entry.h or 12)
     if f.boxBg then
         f.boxArt = f.boxArt or {}
-        ns.Shapes.Mask(f.boxArt, f, slantBox and "slant" or "rect", entry.boxFlip, { f.boxBg }, boxH)
+        local boxShape = (slantBox and "slant") or (ribbonBox and "fork") or "rect"
+        ns.Shapes.Mask(f.boxArt, f, boxShape, entry.boxFlip, ribbonBox and { f.boxBg, f.boxShade } or { f.boxBg }, boxH)
+    end
+    if ribbonBox then
+        -- 字讓開兩端的燕尾缺口
+        local cw = ns.Shapes.CapWidth("fork", boxH)
+        padL, padR = padL + cw, padR + cw
     end
     if slantBox then
         local Shapes = ns.Shapes
@@ -239,6 +283,24 @@ local function BuildOne(uf, frames, anchor, entry, index)
     elseif f.boxStripe then
         f.boxStripe:Hide()
     end
+    -- 新粗獷底板的粗框與硬陰影、緞帶的燕尾外框（都不是就藏起來）。外框色 entry.outlineColor 優先
+    if brutalBox or ribbonBox then
+        f.boxBackArt = f.boxBackArt or {}
+        local g = ns.db.global
+        local color, unitColor = ns.Shapes.OutlineColor(entry,
+            brutalBox and BRUTAL_INK or (g.borderColor or BRUTAL_INK))
+        local outline = tonumber(entry.boxOutline) or (brutalBox and BRUTAL_OUTLINE or RIBBON_OUTLINE)
+        local b = ns.Shapes.Backing(f.boxBackArt, f, {
+            region = f, w = ns.P.Scale(entry.w or 100), h = boxH, shape = brutalBox and "rect" or "fork",
+            t = ns.P.Scale(outline), color = color,
+            hard = brutalBox, offset = ns.P.Scale(BRUTAL_SHADOW),
+        })
+        if unitColor and b and outline > 0 then tint[#tint + 1] = b.under end
+    elseif f.boxBackArt then
+        ns.Shapes.ClearBacking(f.boxBackArt)
+    end
+    -- 跟著血條上色的（緞帶的底、unit 色的外框）一次登記；沒有就把這個框拿掉
+    ns.Shapes.RegisterUnitTint(uf, f, tint)
     f.boxPad = (padL + padR > 0) and (padL + padR) or nil
     fs:ClearAllPoints()
     fs:SetPoint("TOPLEFT", f, "TOPLEFT", padL, 0)

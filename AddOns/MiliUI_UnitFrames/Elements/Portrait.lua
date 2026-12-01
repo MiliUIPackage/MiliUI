@@ -2,7 +2,12 @@
 -- 頭像：3D PlayerModel；拿不到就不畫（明確選 2D 模式才畫 2D）
 -- 圓形頭像（shape = "circle"，水墨／膠囊樣式）一律畫 2D、套圓形遮罩，外面可以再加一圈圓相（ring = "enso"）或白圈（ring = "white"）
 -- 斜切頭像（shape = "slant"，斜切樣式）同理一律畫 2D、掛斜切端蓋（Core/Shapes.lua），外框改畫斜切的襯底
--- 任何形狀都可以墊一層柔和陰影（shadow = "soft"）
+-- 盾形頭像（shape = "shield"，紋章樣式）同理一律畫 2D、掛一張盾形遮罩（整張拉到頭像矩形），外框是同一張盾形的襯底
+-- 外框色 outlineColor（{r,g,b,a}｜"unit" ＝ 跟著血條填充色）：給了就取代 borderColor（只對襯底畫的外框：粗外框、斜切、盾形）
+-- 任何形狀都可以墊一層柔和陰影（shadow = "soft"）或硬陰影（shadow = "hard"，往右下偏 shadowOffset）
+-- 粗外框（outline > 0，新粗獷）：照頭像的形狀畫外擴 outline 的襯底（方形＝矩形、圓形＝圓）；圖內縮（inset）：
+--   模型與 2D 圖往內縮、底色不縮 ⇒ 露出來的那圈就是底色。像素框（ring = "pixel"，像素樣式）：Core/Shapes.lua 的
+--   PixelFrame 繞著頭像畫（外擴 ringWidth、內填透明），方形頭像照樣可以 3D
 --
 -- 12.1 副本裡的敵人／首領是受限身分，SetUnit 拿不到模型。首領戰有合法後門：
 -- Encounter Journal 的 EJ_GetCreatureInfo(index, encounterID) 回的 displayInfo 是明文
@@ -296,6 +301,15 @@ end
 local function Build(uf, edb)
     local f = uf.elements.portrait or ns.CreateElementBase(uf, "portrait", "Frame", "BackdropTemplate")
     ns.ApplyElementBase(uf, f, edb)
+    -- 層級：非方形頭像（圓形／斜切／盾形）是擺在條旁邊的「畫」，不進視覺框體，滑鼠框／選取框的細線
+    -- 不該從它上面劃過去（2026-12-01 使用者：「白框層級在頭像之下」）⇒ 至少墊到細線之上（HIGHLIGHT_LEVEL ＋ 1 ＝ 20），
+    -- 仍在覆蓋層（21 起：文字、施法條、小圖示）底下。方形頭像照設定（經典的頭像要夾在血條之間）。
+    -- 下面模型、邊框、圓相、像素框的層級都從這個 lvl 起算
+    local lvl = edb.level or 2
+    if edb.shape ~= nil and edb.shape ~= "square" then
+        lvl = math.max(lvl, (ns.HIGHLIGHT_LEVEL or 19) + 1)
+        f:SetFrameLevel(lvl)
+    end
     -- 頭像也是資源 ping（玩家框只有名字字形是一般 ping），見 ArmPingReceiver
     ns.ArmPingReceiver(uf, f, uf.unitKey == "player" and "player-resource" or "unit")
     f.modelKey = nil        -- 設定可能改了模式／示範 ID，下次 Update 一律重載
@@ -318,12 +332,15 @@ local function Build(uf, edb)
     local shape = edb.shape or "square"
     local circle = shape == "circle"
     local slant = shape == "slant"
-    if edb.border == true and shape == "square" then
+    local shield = shape == "shield"
+    -- 粗外框（outline > 0）取代 1px 邊框（不看 border：新粗獷的頭像 border ＝ false、外框全靠它）
+    local outline = ns.Shapes.OutlineOf(edb)
+    if edb.border == true and shape == "square" and outline <= 0 then
         if not f.borderFrame then
             f.borderFrame = CreateFrame("Frame", nil, f, "BackdropTemplate")
             f.borderFrame:SetAllPoints(f)
         end
-        f.borderFrame:SetFrameLevel((edb.level or 2) + 1)
+        f.borderFrame:SetFrameLevel(lvl + 1)
         Media.ApplyBorder(f.borderFrame, edb.borderColor)
         f.borderFrame:Show()
     elseif f.borderFrame then
@@ -334,7 +351,7 @@ local function Build(uf, edb)
         f.model = CreateFrame("PlayerModel", nil, f)
         f.model:SetAllPoints(f)
     end
-    f.model:SetFrameLevel(edb.level or 2)
+    f.model:SetFrameLevel(lvl)
     -- 模型自己的透明度：這裡只存值，實際寫入在 ApplyOcclusion（見那支上方的說明），
     -- Build 結尾的 ScheduleOcclusion 會把它套下去。
     -- 跟血條的 barAlpha 是兩件事 —— 淡掉的是模型本身，血條顏色完全不受影響。
@@ -358,6 +375,23 @@ local function Build(uf, edb)
     end
     f.tex2d:Hide()
 
+    -- 圖內縮（inset，版面單位，新粗獷）：模型與 2D 圖各邊往內縮，底色（f.bg）照舊鋪滿 ⇒ 露出一圈底色。
+    -- 值變了才重錨（0 ＝ 鋪滿，切回來不殘留；沒用過的框不動模型的錨點）；模型只改錨點、不 Hide
+    -- （PlayerModel 隱藏會丟模型，見 Update）
+    local ins = ns.P.Scale(math.max(0, tonumber(edb.inset) or 0))
+    if f.imgInset ~= ins then
+        for _, obj in ipairs({ f.model, f.tex2d }) do
+            obj:ClearAllPoints()
+            if ins > 0 then
+                obj:SetPoint("TOPLEFT", f, "TOPLEFT", ins, -ins)
+                obj:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -ins, ins)
+            else
+                obj:SetAllPoints(f)
+            end
+        end
+        f.imgInset = ins
+    end
+
     -- 圓形頭像（水墨樣式）：底色與 2D 圖套圓形遮罩。模型不套 —— PlayerModel 不能加遮罩，
     -- 所以圓形一律走 2D（見 Update）。遮罩建一次，切回方形時拿掉（f.circleOn 記現在有沒有掛）
     if circle then
@@ -378,23 +412,34 @@ local function Build(uf, edb)
     end
 
     -- 斜切頭像（斜切樣式）：底色與 2D 圖掛斜切端蓋（Core/Shapes.lua；頭像在右的框 shapeFlip ＝ 鏡像「\」）。
-    -- 不是斜切就拿掉（Mask 對 "rect" 是全部拿掉）
+    -- 盾形頭像（紋章樣式）：同兩張掛一張盾形遮罩（Shapes.Mask 的整張遮罩，SetAllPoints 頭像；圖已經是盾形，鏡像不用翻）。
+    -- 都不是就拿掉（Mask 對 "rect" 是全部拿掉）
     local h = ns.P.Scale(edb.h or 10)
     f.shapeArt = f.shapeArt or {}
-    ns.Shapes.Mask(f.shapeArt, f, slant and "slant" or "rect", edb.shapeFlip, { f.bg, f.tex2d }, h)
+    ns.Shapes.Mask(f.shapeArt, f, (slant or shield) and shape or "rect", edb.shapeFlip, { f.bg, f.tex2d }, h)
     -- 襯底與陰影畫在頭像自己的框上（BACKGROUND −7／−8，底色在 0）：
-    --   斜切＋外框（border = true）⇒ 每邊外擴一圈邊框粗細的斜切襯底當外框（粗細、顏色同方形頭像的邊框：
+    --   斜切／盾形＋外框（border = true）⇒ 每邊外擴一圈邊框粗細的同形襯底當外框（粗細、顏色同方形頭像的邊框：
     --     全域邊框粗細，edb.borderColor 沒設就是全域邊框色，預設黑）
-    --   shadow = "soft" ⇒ 柔和陰影（圓形：寬＝高 ⇒ 中段寬 0 ＝ 正圓）
-    local t = (slant and edb.border == true) and Media.BorderInset() or 0
-    if t > 0 or edb.shadow == "soft" then
+    --   粗外框（outline > 0）⇒ 粗細改照 outline，方形也畫（新粗獷）；盾形的襯底是同一張盾形遮罩拉到外擴後的矩形（紋章）
+    --   外框色 outlineColor：表 ＝ 那個色、"unit" ＝ 登記進單位色（key "portraitOutline"）；沒設照舊 borderColor
+    --   shadow = "soft" ⇒ 柔和陰影（圓形：寬＝高 ⇒ 中段寬 0 ＝ 正圓）；"hard" ⇒ 硬陰影（襯底外輪廓往右下偏 shadowOffset）
+    -- 圓形頭像的襯底與硬陰影走膠囊的端蓋：寬＝高的膠囊就是正圓
+    local t = outline
+    if t <= 0 and (slant or shield) and edb.border == true then t = Media.BorderInset() end
+    local soft, hard = edb.shadow == "soft", edb.shadow == "hard"
+    if t > 0 or soft or hard then
         local g = ns.db.global
+        local color, unitColor = ns.Shapes.OutlineColor(edb, edb.borderColor or g.borderColor)
         ns.Shapes.Backing(f.shapeArt, f, {
-            region = f, w = ns.P.Scale(edb.w or 10), h = h, shape = slant and "slant" or "rect", flip = edb.shapeFlip,
-            t = t, color = edb.borderColor or g.borderColor, shadow = edb.shadow == "soft",
+            region = f, w = ns.P.Scale(edb.w or 10), h = h,
+            shape = (slant and "slant") or (circle and "pill") or (shield and "shield") or "rect", flip = edb.shapeFlip,
+            t = t, color = color, shadow = soft,
+            hard = hard, offset = ns.Shapes.ShadowOffset(edb),
+            uf = uf, tintKey = "portraitOutline", unitColor = unitColor,
         })
     else
         ns.Shapes.ClearBacking(f.shapeArt)
+        ns.Shapes.RegisterUnitTint(uf, "portraitOutline", nil)
     end
 
     -- 白圈（ring = "white"，膠囊樣式）：白色純色貼圖套圓形遮罩，每邊比頭像大 ringWidth（預設 2），墊在頭像底色下面
@@ -431,7 +476,7 @@ local function Build(uf, edb)
             f.ringTex = Media.NoSnap(f.ringFrame:CreateTexture(nil, "ARTWORK"))
             f.ringTex:SetAllPoints(f.ringFrame)
         end
-        f.ringFrame:SetFrameLevel((edb.level or 2) + 1)
+        f.ringFrame:SetFrameLevel(lvl + 1)
         local R = math.min(tonumber(edb.w) or 10, tonumber(edb.h) or 10) / 2
         local side = ns.P.Scale(2 * R / enso.inner)
         f.ringFrame:ClearAllPoints()
@@ -446,6 +491,24 @@ local function Build(uf, edb)
         f.ringFrame:Show()
     elseif f.ringFrame then
         f.ringFrame:Hide()
+    end
+
+    -- 像素框（ring = "pixel"，像素樣式）：Core/Shapes.lua 的 PixelFrame 繞著頭像畫，外擴 ringWidth（＝ 面板的 p），
+    -- 內填透明 ⇒ 只有缺角黑框（在頭像外面那一圈）與斜面（壓在頭像最外面 p 那一圈上）。
+    -- 層級＝頭像＋1 的子框：要壓在模型上（模型是頭像層級的子框，畫在頭像自己的貼圖之上）。不吃滑鼠、不進視覺框體
+    if edb.ring == "pixel" then
+        if not f.pixelRing then
+            f.pixelRing = CreateFrame("Frame", nil, f)
+            f.pixelRing:EnableMouse(false)
+            f.pixelRing:SetAllPoints(f)
+            f.pixelRingArt = {}
+        end
+        f.pixelRing:SetFrameLevel(lvl + 1)
+        local p = ns.P.Scale(tonumber(edb.ringWidth) or 2)
+        ns.Shapes.PixelFrame(f.pixelRingArt, f.pixelRing, f, { p = p, out = p })
+        f.pixelRing:Show()
+    elseif f.pixelRing then
+        f.pixelRing:Hide()
     end
 
     f:Show()
@@ -473,7 +536,7 @@ local function Update(uf, edb, bucket)
     -- UNIT_PORTRAIT_UPDATE（portrait 桶）在 3D 模式下沒事要做，一律不清 key。
     if bucket == "model" and not InCombatLockdown() then f.modelKey = nil end
 
-    -- 不是方形的頭像（圓形、斜切）一律走下面的 2D：PlayerModel 不能套遮罩，3D 模型畫在圓裡／斜切裡會露出方形的邊
+    -- 不是方形的頭像（圓形、斜切、盾形）一律走下面的 2D：PlayerModel 不能套遮罩，3D 模型畫在圓裡／斜切裡會露出方形的邊
     -- （模型照規矩 ClearModel 不 Hide，見 2D 那一段）
     if edb.mode == "3d" and (edb.shape or "square") == "square" then
         -- ⚠ PlayerModel 在**隱藏時會丟掉模型**（實地追出來的：載入畫面隱藏框架後，
