@@ -66,6 +66,9 @@ Styles.LIST = {
     -- 形狀第四批（印章框＋宣紙名條＋毛筆條、水彩暈染＋白圈頭像，見下面的 Craft 那一節）；接在紋章後面（2026-12-01）
     { id = "seal",       label = L["Vermilion seal"] },
     { id = "watercolor", label = L["Watercolor"] },
+    -- 鬥陣特攻（競技 HUD：同斜率的「/」頭像、10 格斜格血條、橘色細斜條；浮空／底板兩個變體由套用時的彈窗挑，
+    -- 見 Styles.OPTIONS.ow 與下面的 Ow 那一節）；接在水彩後面（2026-12-01）
+    { id = "ow",         label = L["Overwatch"] },
     { id = "nameline", label = L["Nameline"] },
     { id = "banner",   label = L["Banner portrait"] },
     { id = "twin",     label = L["Twin bars"] },
@@ -80,6 +83,20 @@ Styles.LIST = {
 }
 local KNOWN = {}
 for _, def in ipairs(Styles.LIST) do KNOWN[def.id] = true end
+
+-- 樣式的選項（套用時彈窗讓玩家挑；選中的值以 choices[key] 傳給 builder 的第三個參數）。
+-- 這張表別的檔也會宣告其他樣式的選項 ⇒ 不整張蓋掉，只填自己那一格。label／desc 一律 L["…"] 單一字面值。
+-- 變體的 label 要短：彈窗的表單會在樣式名後面用灰字接選中那一個
+Styles.OPTIONS = Styles.OPTIONS or {}
+-- 鬥陣特攻：浮空（float，預設）＝ 沒有底板；底板（panel）＝ 條的後面墊一塊深色「/」斜底板（見下面的 Ow 那一節）
+Styles.OPTIONS.ow = {
+    { key = "variant", label = L["Look"], default = "float", choices = {
+        { value = "float", label = L["Floating"],
+          desc = L["No backplate: bars and text float over the scene, held up by outlines and soft shadows."] },
+        { value = "panel", label = L["Backplate"],
+          desc = L["A translucent dark slanted panel behind the bars; easier to read on bright scenes."] },
+    } },
+}
 
 -- 目標側：頭像卡的頭像放右邊（跟玩家框鏡像，兩個框面對面）。首領框也算（預設在畫面右邊）
 local TARGET_SIDE = { target = true, focus = true, boss = true }
@@ -346,9 +363,10 @@ local STYLE_FORCE = {
 -- 頭像在右端的樣式（頭像卡／徽章／對戰）按鈕浮在頭像角上，照常留著。開關平常在保留清單裡，
 -- 所以走這張表：玩家自己打開的（存檔不等於這裡帶的 false）換樣式時會留著，重新套用同一款則回到關。
 STYLE_FORCE.target = {}
+-- 鬥陣特攻（ow）：右上角給團標了（跨在頭像可見頂邊的正中），觀察按鈕走 OuterIcons 預設的左邊外側 ⇒ 一樣先關
 for _, id in ipairs({ "slim", "nameline", "banner", "twin", "bignum", "block",
                       "tab", "roster", "token", "panel", "segmented",
-                      "masthead", "gauge", "plaque" }) do
+                      "masthead", "gauge", "plaque", "ow" }) do
     STYLE_FORCE.target[id] = { { "elements", "inspect", "enabled", v = false } }
 end
 local function StyleForce(unitKey, styleId)
@@ -3162,6 +3180,323 @@ function Craft.WaterParty(u)
 end
 
 ------------------------------------------------------------
+-- 鬥陣特攻（ow）
+--
+-- 競技 HUD 的樣子。所有斜邊同一個斜率 K ＝ Shapes.SLANT_K（0.36），一律「/」、**不鏡像**（像斜體字）：
+-- 目標側只把頭像搬到右邊，shapeFlip 一律 false。一個樣式兩個變體（套用時彈窗挑，選項在 Styles.OPTIONS.ow）：
+--   浮空（float，預設）＝ 沒有底板；底板（panel）＝ 條的後面墊一塊深色「/」斜底板。builder 從第三個參數 choices.variant 拿
+-- 長相（兩款共用）：
+--   頭像：「/」平行四邊形（shape slant、強制 2D）、白色細描邊（border ＋ outlineColor 白 0.92，粗細 Media.BorderInset）、
+--     深藍底、硬陰影往右下 1、alpha 0.45（shadowAlpha）
+--   血條：10 格斜格（shape "pips"，Core/Shapes.lua），填充的前緣也切成「/」（edgeCut，Elements/Health.lua），空格 ＝ 底色透出來的
+--     暗槽 ＋ 每格上緣 1 實體像素白線 alpha 0.16（pipRim），格子底下硬陰影同頭像；不畫 1px 邊（border ＝ false）
+--   能量條：同斜率的細條（shape slant、不分格）、border ＝ false、硬陰影同上
+--   文字閱讀順序不鏡像：名字靠左、數字靠右。數字分兩個字串：大號 [perchp] 右對齊、小號「%」固定在最右，基線對齊（Ow.Row）；
+--     大框多一條 [curhp] 小灰字（10 號）在能量條那一列的數字那一側（能量條那一端讓出 40）
+--   等級白籤（只有大框的目標側：目標、首領）：boxStyle "chip"（Elements/Texts.lua）、深色字、內容 [level]；
+--     名字改成 [name][difficulty:classification]（分類照難度色接在名字後面）。窄框（專注）不放籤，名字只放 [name]（放不下）
+--   橘色細斜條（frame.decor、shape slant、固定 OW 橘、層級 3）：跟頭像斜邊平行。B 款它就是底板靠頭像那一側的邊
+--   B 款底板（frame.decor，**不是** frame.panel ⇒ 不進視覺框體，光暈與滑鼠框只框兩條，同斜切）：深色「/」平行四邊形 alpha 0.72、
+--     層級 0；上緣一條 1 實體像素白線 alpha 0.22（decor 的 hairline）、層級 1
+-- 座標（y 往下為正寫在註解裡，元件座標是負的）：
+--   頭像矩形 (px, py, PW, H)：左斜邊 pl(y) ＝ px ＋ K(py ＋ H − y)、右斜邊 pr(y) ＝ px ＋ PW − K(y − py)
+--   內容夾在兩條斜線之間（斜率都是 K）：L(y) 左界、R(y) 右界。條 x ＝ L(條底)、w ＝ R(條頂) − L(條底) ⇒ 兩個斜端剛好貼在線上
+--   浮空：頭像側那條 ＝ 頭像斜邊往內 gap；遠端那條：玩家側通過 (W, H − mb)、目標側通過 (0, mb)（mb ＝ 能量條底）
+--     ⇒ 兩條關於框中心點對稱，玩家框與目標框的條一樣長
+--   底板：框高 ＋ 2v（內容整個往下 v），底板 ＝ 整個框高的「/」平行四邊形：頭像側邊 N(y) ＝ 頭像斜邊往外 acc、
+--     遠端邊 P(y) 通過框角（玩家側 (W, 0)、目標側 (0, 框高)）；內容 L／R ＝ 底板兩邊往內（頭像側：橘條 2 ＋ gapB；遠端 far）
+-- 算出來的數字（Ow.Lay 照上面的式子算；大框 220 寬，玩家側／目標側）：
+--   浮空 220 × 46：L ＝ 60 − Ky／14.76 − Ky、R ＝ 221.8 − Ky／176.56 − Ky；頭像 (0, 0)／(168, 0) 52 × 46
+--     橘條 (40.24, −20, 9.56, 21)／(164.8, …)；血條 (47.76, −20, 166.84, 14)／(2.52, …)；能量條 (45.24, −37, 123.24, 4)／(0, …)
+--     「%」右緣 ＝ R(基線 15) ＝ 216.4／171.16；等級籤（目標側）(9, −4, 24, 12)；名字 x 54.6／37
+--   底板 220 × 52：L ＝ 63.08 − Ky／24.72 − Ky、R ＝ 214 − Ky／175.64 − Ky；頭像往下 3；底板 (37.36, 0, 182.64, 52)／(0, …)
+--     橘條 (37.36, 0, 20.72, 52)／(161.92, …)；血條 (49.76, −23, 155.96, 14)／(11.4, …)；能量條 (47.24, −40, 112.36, 4)／(8.88, …)
+--   窄框 150 × 32（底板 38）、隊伍 160 × 30（底板 34）同一套式子，參數見 Ow.SPEC
+-- 每一塊都在框矩形裡（頭像的細描邊＋影子凸出框右緣 ≈ 2.4，只在頭像右上那個尖角）⇒ 光環列、格距、錨定都不用讓。
+-- 層級：底板 0、白線 1 ＜ 驅散光暈 2 ＜ 能量條 3、橘條 3、頭像 3（非方形頭像 Portrait.lua 會墊到細線之上）＜ 血條 4。
+-- 計畫沒寫、這裡定的：窄框（寵物）的施法條同大框的算法（名字列頂到能量條底：浮空列 1..31、底板 4..34）；
+--   [curhp] 的文字框寬 44、數字框 × 1.4、「%」框 × 2（都靠右對齊，位置不變，只是換字型時不被截成「…」）；等級籤字級 10。
+-- ⚠ 這支檔的 main chunk 貼著 Lua 200 個 local 的上限：常數與函式全部收進這一張表，不開新的檔案層 local
+------------------------------------------------------------
+local Ow = {
+    ORANGE = { r = 0.976, g = 0.620, b = 0.102, a = 1 },        -- OW 橘（249, 158, 26）：唯一的固定點綴色
+    NAVY   = { r = 0.11, g = 0.13, b = 0.20, a = 1 },           -- 頭像底
+    EDGE   = { r = 1, g = 1, b = 1, a = 0.92 },                 -- 頭像的白色細描邊
+    PANEL  = { r = 0.043, g = 0.051, b = 0.075, a = 0.72 },     -- B 款的深色斜底板
+    HAIR   = { r = 1, g = 1, b = 1, a = 0.22 },                 -- B 款底板上緣的白線
+    CHIP_INK = { r = 0.09, g = 0.10, b = 0.12, a = 1 },         -- 等級白籤的字
+    SHADOW_D = 1, SHADOW_A = 0.45,                              -- 硬陰影往右下 1、alpha 0.45（頭像、兩條）
+    RIM = 0.16,                                                 -- 空格上緣白線的 alpha
+    -- 字型下降部 ÷ 字級：思源黑體 ascender 1.058／descender 0.262 ⇒ 0.262 ÷ 1.32 ≈ 0.2（行高照 asc ＋ desc 縮放的話）。
+    -- ⚠ 未實機：萬一遊戲是照 em 縮放（行高 ＝ 字級），下降部就是 0.262 ⇒ 整組只改這個常數
+    DESC = 0.2,
+    LINE = 1.35,                                                -- 文字框高 ＝ 字級 × 1.35
+    -- 參數（y 往下為正；W／H／PW ＝ 框寬／浮空框高／頭像矩形寬；base ＝ 名字與數字的基線；pt..pb 血條、mt..mb 能量條；
+    --   gap ＝ 浮空時頭像斜邊 → 條；acc ＝ 頭像斜邊 → 橘條（寬 2）；v ＝ 底板款內容往下挪；gapB ＝ 橘條 → 條；far ＝ 底板遠端邊 → 條；
+    --   num／pct／name ＝ 數字／「%」／名字字級，numW ＝ 數字文字框寬（計畫的 40／30／26 × 1.4，見下）；pctW ＝「%」字寬、
+    --   n100 ＝「100」字寬（照 num 字級）；
+    --   curhp ＝ 能量條那一端讓給 [curhp] 的寬（只有大框））
+    SPEC = {
+        big    = { W = 220, H = 46, PW = 52, base = 15, pt = 20, pb = 34, mt = 37, mb = 41, gap = 8, acc = 3,
+                   v = 3, gapB = 5, far = 6, num = 21, pct = 11, name = 12.5, numW = 56, pctW = 10.45, n100 = 36.52,
+                   curhp = 40 },
+        narrow = { W = 150, H = 32, PW = 36, base = 11, pt = 15, pb = 26, mt = 28, mb = 31, gap = 7, acc = 2.5,
+                   v = 3, gapB = 4.5, far = 6, num = 15, pct = 9, name = 11, numW = 42, pctW = 8.55, n100 = 26.1 },
+        party  = { W = 160, H = 30, PW = 34, base = 10, pt = 14, pb = 24, mt = 26, mb = 29, gap = 7, acc = 2.5,
+                   v = 2, gapB = 4.5, far = 6, num = 13, pct = 8, name = 10.5, numW = 36.4, pctW = 7.62, n100 = 22.65 },
+    },
+}
+
+-- 一行字（justifyV BOTTOM）：基線 base（往下為正的列）、字級 size ⇒ 文字框下緣 ＝ base ＋ DESC × size、框高 ＝ LINE × size。
+-- 回傳文字框的頂（往下為正的列）與高。例：大框數字 21 號 ⇒ 下緣 15 ＋ 4.2 ＝ 19.2、高 28.35、頂 −9.15（字框伸出框頂，字形不會）
+function Ow.Row(base, size)
+    local h = Ow.LINE * size
+    return base + Ow.DESC * size - h, h
+end
+
+-- 版面的線與列：s ＝ Ow.SPEC 的一份、right ＝ 頭像在右（目標側）、panel ＝ 底板款。回傳 g：
+--   W、H（框高，底板款 ＋ 2v）、px／py（頭像矩形左上，py 往下為正）、L／R／A（內容左界、右界、橘條左緣，y 的函式）、
+--   P／N（底板的遠端邊與頭像側邊，只有底板款）、pt／pb／mt／mb／base（已經往下挪 v 的列）
+function Ow.Lay(s, right, panel)
+    local K = ns.Shapes.SLANT_K
+    local v = panel and s.v or 0
+    local W, H, PW = s.W, s.H, s.PW
+    local HB = H + 2 * v
+    local px = right and (W - PW) or 0
+    local function pl(y) return px + K * (v + H - y) end         -- 頭像左斜邊
+    local function pr(y) return px + PW - K * (y - v) end        -- 頭像右斜邊
+    local g = { W = W, H = HB, PH = H, PW = PW, px = px, py = v, v = v,
+                pt = s.pt + v, pb = s.pb + v, mt = s.mt + v, mb = s.mb + v, base = s.base + v }
+    if not panel then
+        if right then
+            -- 目標側：頭像側 R ＝ pl − gap；遠端 L 通過 (0, mb)；橘條左緣 ＝ pl − acc − 2（橘條右緣離頭像 acc）
+            g.R = function(y) return pl(y) - s.gap end
+            g.L = function(y) return K * (s.mb - y) end
+            g.A = function(y) return pl(y) - s.acc - 2 end
+        else
+            -- 玩家側：頭像側 L ＝ pr ＋ gap；遠端 R 通過 (W, H − mb)；橘條左緣 ＝ pr ＋ acc
+            g.L = function(y) return pr(y) + s.gap end
+            g.R = function(y) return W - K * (y - (H - s.mb)) end
+            g.A = function(y) return pr(y) + s.acc end
+        end
+    else
+        if right then
+            -- 底板頭像側邊 N ＝ pl − acc、遠端邊 P 通過 (0, HB)；橘條 ＝ N 往內 2；內容 R ＝ N − 2 − gapB、L ＝ P ＋ far
+            g.N = function(y) return pl(y) - s.acc end
+            g.P = function(y) return K * (HB - y) end
+            g.A = function(y) return g.N(y) - 2 end
+            g.R = function(y) return g.N(y) - 2 - s.gapB end
+            g.L = function(y) return g.P(y) + s.far end
+        else
+            -- 底板頭像側邊 N ＝ pr ＋ acc、遠端邊 P 通過 (W, 0)；橘條就是 N 往內 2；內容 L ＝ N ＋ 2 ＋ gapB、R ＝ P − far
+            g.N = function(y) return pr(y) + s.acc end
+            g.P = function(y) return W - K * y end
+            g.A = g.N
+            g.L = function(y) return g.N(y) + 2 + s.gapB end
+            g.R = function(y) return g.P(y) - s.far end
+        end
+    end
+    return g
+end
+
+-- 底板（B 款）：x ＝ 左邊那條在框底的 x、w ＝ 右邊那條在框頂的 x − x，整個框高；上緣白線 ＝ 底板頂邊（x ＋ K·H 起、寬 w − K·H）。
+-- 回傳兩塊 decor（底板 0、白線 1）
+function Ow.PanelDecor(x, w, H)
+    local K = ns.Shapes.SLANT_K
+    return {
+        { x = x, y = 0, w = w, h = H, shape = "slant", flip = false, color = Col(Ow.PANEL), level = 0 },
+        { x = x + K * H, y = 0, w = w - K * H, h = 1, hairline = true, color = Col(Ow.HAIR), level = 1 },
+    }
+end
+
+-- 主框是不是底板款：底板的上緣白線（hairline）只有 B 款有（「某某的目標」從主框表判斷，見 MiniFix）
+function Ow.IsPanel(u)
+    for _, d in ipairs(type(u.frame.decor) == "table" and u.frame.decor or {}) do
+        if type(d) == "table" and d.hairline == true then return true end
+    end
+    return false
+end
+
+-- 頭像、裝飾（橘條／底板）、兩條、條上的數字。回傳血條的 x、w（施法條與文字對齊用）
+function Ow.Core(u, s, g, panel, right)
+    local K = ns.Shapes.SLANT_K
+    local els = u.elements
+    if els.portrait then
+        -- 一律 2D（斜切遮罩掛不上 PlayerModel）；外框 ＝ 斜切的襯底（border ＝ true，色照 outlineColor）
+        Put(els.portrait, { enabled = true, x = g.px, y = -g.py, w = s.PW, h = s.H, mode = "2d",
+                            shape = "slant", shapeFlip = false, ring = "none", border = true, outlineColor = Col(Ow.EDGE),
+                            bg = Col(Ow.NAVY), shadow = "hard", shadowOffset = Ow.SHADOW_D, shadowAlpha = Ow.SHADOW_A,
+                            level = 3 })
+    end
+    -- 橘條：浮空只畫兩條那一段（列 pt..mb）、底板款整個框高（＝ 底板靠頭像那一側的邊）。矩形 x ＝ 左緣那條在矩形底的 x、
+    -- 寬 ＝ 2 ＋ K × 高（例：浮空大框 x ＝ A(41) ＝ 52 − K·41 ＋ 3 ＝ 40.24、寬 2 ＋ K·21 ＝ 9.56）
+    local a0, a1 = g.pt, g.mb
+    if panel then a0, a1 = 0, g.H end
+    local decor = {}
+    if panel then
+        local left, rightEdge = right and g.P or g.N, right and g.N or g.P
+        local x = left(g.H)
+        decor = Ow.PanelDecor(x, rightEdge(0) - x, g.H)
+    end
+    decor[#decor + 1] = { x = g.A(a1), y = -a0, w = 2 + K * (a1 - a0), h = a1 - a0, shape = "slant", flip = false,
+                          color = Col(Ow.ORANGE), level = 3 }
+    u.frame.decor = decor
+    -- 兩條：x ＝ L(條底)、w ＝ R(條頂) − L(條底)；能量條那一端讓出 curhp（只有大框）
+    local HP, MP = s.pb - s.pt, s.mb - s.mt
+    local hx = g.L(g.pb)
+    local hw = g.R(g.pt) - hx
+    local mx = g.L(g.mb)
+    local mw = g.R(g.mt) - (s.curhp or 0) - mx
+    -- 數字：「%」右緣 ＝ R(基線)、左緣 ＝ R(基線) − 它的字寬 pctW；數字右緣 ＝「%」左緣 ＋ 0.6（兩個字串之間不留縫）。
+    -- 兩條都靠右對齊 ⇒ 文字框寬不影響位置，只要放得下：計畫給的框寬（「%」＝ 字寬、數字 40）剛好等於思源黑體量的字寬，
+    -- 換成字比較寬的字型（玩家自己換字型、別的語系的預設字型）單行放不下就被截成「…」⇒ 往左放寬：「%」2 倍、數字 1.4 倍。
+    -- 兩條都 justifyV BOTTOM、文字框下緣照各自的字級算（Ow.Row）⇒ 基線對齊。掛在血條的文字上（座標相對血條 TOPLEFT：
+    -- x ＝ 框 x − 血條 x、y ＝ 血條頂列 − 文字框頂列，正的＝在條的上方）；MiniBuild 從這裡找主框百分比的字級
+    local pctR = g.R(g.base)
+    local numR = pctR - s.pctW + 0.6
+    local nTop, nH = Ow.Row(g.base, s.num)
+    local pTop, pH = Ow.Row(g.base, s.pct)
+    local hpTexts = {
+        TextDef{ pattern = "[perchp]", x = numR - s.numW - hx, y = g.pt - nTop, w = s.numW, h = nH, size = s.num,
+                 justifyH = "RIGHT", justifyV = "BOTTOM" },
+        TextDef{ pattern = "%", x = pctR - 2 * s.pctW - hx, y = g.pt - pTop, w = 2 * s.pctW, h = pH, size = s.pct,
+                 justifyH = "RIGHT", justifyV = "BOTTOM" },
+    }
+    if s.curhp then
+        -- 目前血量：能量條那一列的數字那一側，右緣 ＝ R(40 ＋ v)、文字框列 34..46（＋ v，中線 40 ≈ 能量條中線 39）。
+        -- 框寬 44：能量條讓出 40（「1240萬」10 號約 33）、靠右對齊，往左多放一點免得換字型被截（框蓋到能量條的末端沒關係）
+        local cR = g.R(40 + g.v)
+        hpTexts[#hpTexts + 1] = TextDef{ pattern = "[curhp]", x = cR - 44 - hx, y = g.pt - (34 + g.v), w = 44, h = 12,
+                                         size = 10, justifyH = "RIGHT", justifyV = "MIDDLE", color = Col(GRAY_TEXT) }
+    end
+    Put(els.hpbar, { x = hx, y = -g.pt, w = hw, h = HP, barAlpha = 1, level = 4, shape = "pips", shapeFlip = false,
+                     border = false, edgeCut = true, pipRim = Ow.RIM,
+                     shadow = "hard", shadowOffset = Ow.SHADOW_D, shadowAlpha = Ow.SHADOW_A, texts = hpTexts })
+    -- 空格亮線要底色在 clip 裡 ⇒ 拿掉獨立底色框；寫 false 不寫 nil（理由見 PixelBars：預設 bgLevel 2 會被 MergeDefaults 補回來）
+    els.hpbar.bgLevel = false
+    Put(els.mpbar, { x = mx, y = -g.mt, w = mw, h = MP, texts = {}, level = 3, shape = "slant", shapeFlip = false,
+                     border = false, shadow = "hard", shadowOffset = Ow.SHADOW_D, shadowAlpha = Ow.SHADOW_A })
+    return hx, hw
+end
+
+-- 名字：x 起、寬到「數字的「100」再留 6」之前：寬 ＝ (R(基線) − pctW) − n100 − 6 − x
+--   例：浮空大框玩家 (216.4 − 10.45) − 36.52 − 6 − 54.6 ＝ 108.83；目標（籤後面）x 37 ⇒ 81.19
+function Ow.Name(s, g, pattern, x)
+    local top, h = Ow.Row(g.base, s.name)
+    return TextDef{ pattern = pattern, x = x, y = -top, w = (g.R(g.base) - s.pctW) - s.n100 - 6 - x, h = h, size = s.name,
+                    justifyH = "LEFT", justifyV = "BOTTOM" }
+end
+
+function Ow.Big(u, unitKey, panel)
+    local els = u.elements
+    local narrow = NARROW[unitKey] == true
+    local right = TARGET_SIDE[unitKey] == true
+    local s = narrow and Ow.SPEC.narrow or Ow.SPEC.big
+    local g = Ow.Lay(s, right, panel)
+    local K = ns.Shapes.SLANT_K
+    Put(u.frame, { w = g.W, h = g.H })
+    local hx, hw = Ow.Core(u, s, g, panel, right)
+    local texts = {}
+    local nx = g.L(g.base)
+    if right and not narrow then
+        -- 等級白籤：底 ＝ 基線 ＋ 1、高 12、寬 24，左斜邊貼著 L（底左角 ＝ L(底)）；名字接在籤後面 4
+        --   浮空目標 L(16) ＝ 14.76 − K·16 ＝ 9 ⇒ (9, −4)、名字 x 37；底板目標 L(19) ＝ 24.72 − K·19 ＝ 17.88 ⇒ (17.88, −7)、名字 45.88
+        local cb = g.base + 1
+        local cx = g.L(cb)
+        texts[#texts + 1] = TextDef{ pattern = "[level]", x = cx, y = -(cb - 12), w = 24, h = 12, size = 10,
+                                     justifyH = "CENTER", justifyV = "MIDDLE", color = Col(Ow.CHIP_INK), flags = "",
+                                     box = true, boxStyle = "chip", boxPad = 0 }
+        nx = cx + 24 + 4
+        texts[#texts + 1] = Ow.Name(s, g, "[name][difficulty:classification]", nx)
+    else
+        texts[#texts + 1] = Ow.Name(s, g, "[name]", nx)
+    end
+    texts[#texts + 1] = StatusText(unitKey, hx, -g.pt, hw, s.pb - s.pt, narrow and 10 or 11)
+    els.texts = texts
+    -- 施法條（維持矩形）：x／w 照血條，蓋住名字列到能量條底（浮空列 1..mb、底板往下 v）；專注走 FocusCastbar。
+    -- 團標跨在頭像可見頂邊（K·H..PW）的正中：(K·46 ＋ 52) ÷ 2 − 10 ＝ 24.28（目標側 168 ＋ 24.28 ＝ 192.28）。
+    -- 觀察按鈕（只有目標）放左邊外側（OuterIcons 預設；右上角給團標了，預設關，見 STYLE_FORCE.target）
+    BigTail(u, unitKey, g.W, g.H, { cx = hx, cw = hw, cy = -(1 + g.v), ch = s.mb - 1,
+                                    rtx = g.px + (K * s.H + s.PW) / 2 - 10 })
+end
+
+function Ow.Party(u, panel)
+    local els = u.elements
+    local s = Ow.SPEC.party
+    local g = Ow.Lay(s, false, panel)
+    Put(u.frame, { w = g.W, h = g.H })
+    local hx, hw = Ow.Core(u, s, g, panel, false)
+    -- 職責 10 見方：左緣 L(基線)、底在基線 ＋ 1（浮空 (37.4, −1)、底板 (39.4, −3)）；名字接在後面 12
+    local rx = g.L(g.base)
+    Icon(els, "role", rx, -(g.base - 9), 10)
+    els.texts = {
+        Ow.Name(s, g, "[name]", rx + 12),
+        StatusText("party", hx, -g.pt, hw, s.pb - s.pt, 10),
+    }
+    -- 施法條蓋住名字列＋兩條（x／w 照血條、浮空列 0..29、底板 2..31）
+    PartyTail(u, g.H, { cx = hx, cw = hw, cy = -g.v, ch = s.mb })
+    -- 隊長與團標收進斜頭像的可見區（浮空；底板款整個往下 v）：左斜邊 x_l(y) ＝ K(30 − y)、右斜邊 x_r(y) ＝ 34 − K·y
+    --   隊長 10 見方列 1..11：12 ≥ x_l(1) ＝ 10.44、22 ≤ x_r(11) ＝ 30.04
+    --   團標 14 見方列 15..29：7 ≥ x_l(15) ＝ 5.4、21 ≤ x_r(29) ＝ 23.56
+    Icon(els, "leader", 12, -(1 + g.v), 10)
+    Icon(els, "raidtarget", 7, -(15 + g.v), 14)
+end
+
+-- 「某某的目標」（MiniBuild 的最後面叫，只有主框是鬥陣特攻才進來）：MiniBuild 照抄了主框條的 y／h、斜格、硬陰影、
+-- 文字那一行的位置；這裡只重算兩條與文字的 x／w，補抄 MiniBuild 沒抄的新鍵，底板款補底板。浮空／底板從主框表 host 判斷
+-- （Ow.IsPanel：底板上緣那條白線只有 B 款有）——Styles.Build 傳了 choices 的話，主框就是同一份 choices 建出來的
+-- 列（往下為正，從 MiniBuild 的結果讀）：血條 pt..pb、能量條 mt..mb、名字那一行的底 nb；W、H ＝ 這個框的寬高
+--   浮空：L(y) ＝ K(mb − y)、R(y) ＝ W − K(y − pt)（兩條斜線通過框的兩個角落：左下 (0, mb)、右上 (W, pt)）
+--   底板：底板 decor (0, 0, W, H)「/」＋ 上緣白線；L(y) ＝ K(H − y) ＋ 5、R(y) ＝ W − K·y − 5（底板兩邊往內 5）
+--   條：x ＝ L(條底)、w ＝ R(條頂) − L(條底)；名字 x ＝ L(nb)；百分比右緣 ＝ 浮空 W − 1、底板 R(nb)；名字寬讓出百分比
+--   驗算：目標的目標（120 寬、主框浮空大框）血條 x ＝ K·7 ＝ 2.52、w ＝ 120 − 2.52 ＝ 117.48；能量條 x 0、w ＝ R(37) ＝ 120 − K·17 ＝ 113.88
+function Ow.MiniFix(u, host)
+    local K = ns.Shapes.SLANT_K
+    local els = u.elements
+    local hp, mp = els.hpbar, els.mpbar
+    local hhp, hmp = host.elements.hpbar, host.elements.mpbar
+    local W, H = u.frame.w or 120, u.frame.h or 46
+    local pt, pb = -(hp.y or 0), -(hp.y or 0) + (hp.h or 0)
+    local mt, mb = -(mp.y or 0), -(mp.y or 0) + (mp.h or 0)
+    local panel = Ow.IsPanel(host)
+    local L, R
+    if panel then
+        L = function(y) return K * (H - y) + 5 end
+        R = function(y) return W - K * y - 5 end
+        u.frame.decor = Ow.PanelDecor(0, W, H)
+    else
+        L = function(y) return K * (mb - y) end
+        R = function(y) return W - K * (y - pt) end
+    end
+    -- MiniBuild 沒抄的鍵：前緣切斜、空格亮線、硬陰影的透明度；不畫 1px 邊（斜切的能量條不然會補 1px 襯底）、底色放回 clip
+    Put(hp, { x = L(pb), w = R(pt) - L(pb), edgeCut = hhp.edgeCut, pipRim = hhp.pipRim, shadowAlpha = hhp.shadowAlpha,
+              border = false })
+    hp.bgLevel = false
+    Put(mp, { x = L(mb), w = R(mt) - L(mb), shadowAlpha = hmp.shadowAlpha, border = false })
+    -- 文字：名字（框層、沒有底板的那條）與百分比（血條的文字）
+    local name, pct
+    for _, t in ipairs(els.texts or {}) do
+        if not t.box and type(t.pattern) == "string" and t.pattern:find("[name", 1, true) then name = t end
+    end
+    for _, t in ipairs(hp.texts or {}) do
+        if type(t.pattern) == "string" and t.pattern:find("[perchp]", 1, true) then pct = t end
+    end
+    if not name then return end
+    local nb = -(name.y or 0) + (name.h or 0)
+    name.x = L(nb)
+    if pct then
+        local pctR = panel and R(nb) or (W - 1)
+        -- 百分比的寬照 MiniBuild 的 pctW（13 號以上 46、其餘 38）；文字框寬不動（靠右對齊），只把右緣搬到 pctR
+        local pw = (pct.size or 10) >= 13 and 46 or 38
+        pct.x = pctR - (pct.w or 0) - hp.x
+        name.w = pctR - pw - name.x
+    else
+        -- 寬度不到 90（專注的目標）只有名字：寬到 R(nb) 再留 1
+        name.w = R(nb) - 1 - name.x
+    end
+end
+
+------------------------------------------------------------
 -- 「某某的目標」的小號版本（目標的目標／目標的目標的目標／專注的目標／寵物的目標／隊伍的目標／首領的目標）
 --
 -- 這些框沒有頭像與施法條，寬度維持各自經典的寬（120／120／70／120／90／120）——它們是貼在主框
@@ -3344,6 +3679,9 @@ local function MiniBuild(u, unitKey, host)
         local top = above and ty or 0               -- 那一段的頂（頭像方塊：條在整張牌的最底下）
         Icon(els, "raidtarget", W + 2 + pad, top - ((H + top) - size) / 2, size)
     end
+    -- 鬥陣特攻：上面照抄的條的 y／h 與文字列不動，兩條的 x／w 與文字的 x／w 照兩條斜線重算、B 款補底板（Ow.MiniFix）。
+    -- 認法：主框的血條帶 edgeCut（前緣切斜，只有鬥陣特攻會寫）；其餘樣式一律不進來
+    if hhp.edgeCut == true then Ow.MiniFix(u, host) end
 end
 
 ------------------------------------------------------------
@@ -3469,6 +3807,11 @@ local BUILDERS = {
     watercolor = function(u, unitKey)
         if unitKey == "party" then Craft.WaterParty(u) else Craft.WaterBig(u, unitKey) end
     end,
+    -- 鬥陣特攻：choices ＝ 套用時彈窗挑的選項（Styles.OPTIONS.ow）。Styles.Build 還沒傳的版本是 nil ⇒ 當浮空（float）
+    ow = function(u, unitKey, choices)
+        local panel = ((choices and choices.variant) or "float") == "panel"
+        if unitKey == "party" then Ow.Party(u, panel) else Ow.Big(u, unitKey, panel) end
+    end,
 }
 -- 水墨四款：同一套排法，frame.ink 帶樣式 id（首領另有 InkBossFix，見 Styles.Build）
 for _, id in ipairs(INK_IDS) do
@@ -3479,7 +3822,7 @@ end
 -- 專注目標的經典版面沒有頭像元件；這幾個樣式要一個
 local FOCUS_NEEDS_PORTRAIT = { card = true, banner = true, badge = true, token = true, plaque = true,
                                slant = true, pill = true, pixel = true, brutal = true, neon = true, herald = true,
-                               seal = true, watercolor = true }
+                               seal = true, watercolor = true, ow = true }
 for _, id in ipairs(INK_IDS) do FOCUS_NEEDS_PORTRAIT[id] = true end
 
 -- 一張完整的單位設定表（跟 BuildDefaults().units[unitKey] 同形狀、全新的表）。

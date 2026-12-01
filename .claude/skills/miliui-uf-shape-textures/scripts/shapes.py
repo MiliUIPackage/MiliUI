@@ -164,7 +164,41 @@ def batch2():
     save_alpha(dia, "shape-diamond.png", (DW, DW))
 
 
+# 斜格（鬥陣特攻的血條，Core/Shapes.lua 的 shape "pips"）：
+# ⚠ 斜率 PIPS_K ＝ Core/Shapes.lua 的 SLANT_K；寬高比清單 PIPS_ASPECTS ＝ Core/Shapes.lua 的 Shapes.PIPS（同一組數字，
+#   檔名 shape-pips-<寬高比 × 100 四位數>.png），改一邊另一邊要跟著改
+PIPS_K = 0.36
+PIPS_N = 10
+PIPS_GAP = 0.14              # 格距 ＝ 0.14 × 圖高（條高 14 ⇒ 1.96）
+PIPS_ASPECTS = [5.00, 5.50, 6.05, 6.66, 7.32, 8.05, 8.86, 9.74, 10.72, 11.79, 12.97, 14.27]   # 5.00 起每次 ×1.1
+
+
+def pips():
+    """斜格的整張遮罩：10 格「/」平行四邊形，兩端斜切（第一格的左下角在圖的左下角、最後一格的右上角在圖的右上角）。
+    寬 512、高 round(512 ÷ 寬高比)；遊戲裡 SetAllPoints 拉到條的矩形（PlaceWhole），所以**條的寬高比要跟圖一樣**斜率才是 K
+    ⇒ 預先產一組寬高比，執行時照條的 w ÷ h 挑最接近的（Shapes.PipsFile，比 log 差；差 ±5% 以內斜率誤差 ≤ 0.02）。
+    不用 REPEAT 分格＋兩端端蓋：那要一張貼圖掛三張遮罩（實機只驗過兩張），填充還要再掛一張前緣遮罩（edgeCut）。
+    幾何（圖片像素，寬 W、高 H）：可見寬 B ＝ W − K·H、格距 g ＝ 0.14·H、節距 p ＝ (B ＋ g) ÷ 10；
+    第 i 格（0..9）底邊 x ∈ [i·p, i·p ＋ p − g]，頂邊整個往右 K·H（列 y 往下為正時，那一列往右 K·(H − y)）"""
+    W = 512
+    for a in PIPS_ASPECTS:
+        H = int(round(W / a))
+        y, x = (np.mgrid[0:H * SS, 0:W * SS] + 0.5) / SS
+        B = W - PIPS_K * H
+        g = PIPS_GAP * H
+        p = (B + g) / PIPS_N
+        xs = x - PIPS_K * (H - y)            # 把那一列拉回底邊的座標（斜邊變直）
+        i = np.floor(xs / p)
+        keep = (xs >= 0) & (xs <= B) & (xs - i * p <= p - g)
+        save_alpha(keep.astype(np.float32), f"shape-pips-{int(round(a * 100)):04d}.png", (W, H))
+
+
 if __name__ == "__main__":
+    import sys
+    if sys.argv[1:] == ["pips"]:
+        # 只產斜格那一組（既有的圖被 shrink 過，全部重產會整批變動）
+        pips()
+        sys.exit(0)
     batch2()
     slant_end()
     pill_end()
@@ -172,3 +206,4 @@ if __name__ == "__main__":
     segmask(8)
     heart()
     soft_shadow()
+    pips()

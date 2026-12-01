@@ -4,7 +4,7 @@
 -- 斜切頭像（shape = "slant"，斜切樣式）同理一律畫 2D、掛斜切端蓋（Core/Shapes.lua），外框改畫斜切的襯底
 -- 盾形頭像（shape = "shield"，紋章樣式）同理一律畫 2D、掛一張盾形遮罩（整張拉到頭像矩形），外框是同一張盾形的襯底
 -- 外框色 outlineColor（{r,g,b,a}｜"unit" ＝ 跟著血條填充色）：給了就取代 borderColor（只對襯底畫的外框：粗外框、斜切、盾形）
--- 任何形狀都可以墊一層柔和陰影（shadow = "soft"）或硬陰影（shadow = "hard"，往右下偏 shadowOffset）
+-- 任何形狀都可以墊一層柔和陰影（shadow = "soft"）或硬陰影（shadow = "hard"，往右下偏 shadowOffset、不透明度 shadowAlpha）
 -- 粗外框（outline > 0，新粗獷）：照頭像的形狀畫外擴 outline 的襯底（方形＝矩形、圓形＝圓）；圖內縮（inset）：
 --   模型與 2D 圖往內縮、底色不縮 ⇒ 露出來的那圈就是底色。像素框（ring = "pixel"，像素樣式）：Core/Shapes.lua 的
 --   PixelFrame 繞著頭像畫（外擴 ringWidth、內填透明），方形頭像照樣可以 3D
@@ -435,7 +435,8 @@ local function Build(uf, edb)
             region = f, w = ns.P.Scale(edb.w or 10), h = h,
             shape = (slant and "slant") or (circle and "pill") or (shield and "shield") or "rect", flip = edb.shapeFlip,
             t = t, color = color, shadow = soft,
-            hard = hard, offset = ns.Shapes.ShadowOffset(edb),
+            -- 硬陰影的不透明度 shadowAlpha（鬥陣特攻 0.45；沒設＝1，新粗獷的不透明黑影照舊）
+            hard = hard, offset = ns.Shapes.ShadowOffset(edb), alpha = edb.shadowAlpha,
             uf = uf, tintKey = "portraitOutline", unitColor = unitColor,
         })
     else

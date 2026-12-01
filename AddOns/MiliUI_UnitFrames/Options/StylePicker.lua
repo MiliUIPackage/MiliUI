@@ -101,6 +101,9 @@ local function Skeleton(u)
                                   -- 粗外框、硬陰影、圖內縮（新粗獷）、像素框（像素）
                                   outline = math.max(0, tonumber(e.outline) or 0),
                                   hard = e.shadow == "hard" and (tonumber(e.shadowOffset) or ns.Shapes.HARD_OFFSET) or nil,
+                                  hardA = tonumber(e.shadowAlpha) or 1,       -- 硬陰影的不透明度（鬥陣特攻 0.45）
+                                  -- 不畫 1px 邊（同畫面上：頭像要明寫 border ＝ true 才補襯底，條是 border ＝ false 才不補）
+                                  noBorder = (kind == "portrait" and e.border ~= true) or (kind ~= "portrait" and e.border == false),
                                   inset = math.max(0, tonumber(e.inset) or 0), bg = type(e.bg) == "table" and e.bg or nil,
                                   pixel = e.ring == "pixel" and (tonumber(e.ringWidth) or 2) or nil,
                                   -- 外框色（紋章的金框、霓虹頭像的單位色框）：表 ＝ 那個色、"unit" ＝ 職業色、nil ＝ 黑
@@ -312,13 +315,18 @@ local function DrawSkeleton(sch, sk, s, schW, schH)
         local seg = it.shape == "segments"
         local ot = it.outline * s                                 -- 粗外框（示意圖的比例）
         -- 硬陰影：外輪廓（外擴粗外框）往右下偏；沒有粗外框的分格條照分格切（同 Core/Shapes.lua 的 Backing）
+        -- 斜格（pips）：沒有粗外框時影子照斜格切（每一格自己的影子）；有粗外框時外輪廓是「/」平行四邊形（同 Backing）
+        local pips = it.shape == "pips"
         if it.hard then
             local d = it.hard * s
             local hd = Rect(sch, sub, X - ot + d, Y + ot - d, w + 2 * ot, h + 2 * ot, 0, 0, 0)
+            if it.hardA < 1 then hd:SetColorTexture(0, 0, 0, math.max(0, it.hardA)) end
             if capped then
                 ShapeTex(sch, hd, it.shape, it.flip, { hd }, h + 2 * ot)
-            elseif seg and ot <= 0 then
-                ShapeTex(sch, hd, "segments", nil, { hd }, h, w, it.segments)
+            elseif (seg or pips) and ot <= 0 then
+                ShapeTex(sch, hd, it.shape, nil, { hd }, h, w, it.segments)
+            elseif pips then
+                ShapeTex(sch, hd, "slant", it.flip, { hd }, h + 2 * ot)
             end
         end
         if it.shape or ot > 0 then
@@ -326,7 +334,7 @@ local function DrawSkeleton(sch, sk, s, schW, schH)
             -- 分格沒有襯底（格距透出底下）。底與填充鋪滿那一塊的矩形、掛同一組遮罩（錨在底那張上）⇒ 填充的右端是垂直切口，
             -- 同畫面上的條
             -- 沒有粗外框時，端蓋形狀與整張遮罩補 1px 襯底（毛筆不補，同畫面上的 Shapes.AutoBacking）
-            local t = (ot > 0) and ot or (ns.Shapes.AutoBacking(it.shape) and px or 0)
+            local t = (ot > 0) and ot or ((ns.Shapes.AutoBacking(it.shape) and not it.noBorder) and px or 0)
             if t > 0 then
                 -- 外框色（outlineColor）：表 ＝ 那個色（紋章的金）、"unit" ＝ 職業色（同示意圖的血條）、沒有 ＝ 黑
                 local oc = it.ocolor
@@ -337,7 +345,8 @@ local function DrawSkeleton(sch, sk, s, schW, schH)
                     r0, g0, b0 = oc.r or 0, oc.g or 0, oc.b or 0
                 end
                 local under = Rect(sch, sub + 1, X - t, Y + t, w + 2 * t, h + 2 * t, r0, g0, b0)
-                if capped or whole then ShapeTex(sch, under, it.shape, it.flip, { under }, h + 2 * t) end
+                if capped or whole then ShapeTex(sch, under, it.shape, it.flip, { under }, h + 2 * t)
+                elseif pips then ShapeTex(sch, under, "slant", it.flip, { under }, h + 2 * t) end
             end
             local base
             if it.kind == "portrait" then

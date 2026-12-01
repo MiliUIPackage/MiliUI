@@ -147,6 +147,109 @@ local function AnchorToFillEdge(obj, hpTex, reversed)
 end
 
 ------------------------------------------------------------
+-- 斜的前緣（edb.edgeCut，鬥陣特攻的斜格血條；條的形狀是「/」的斜切或斜格才生效）
+--
+-- 前緣是一條跟斜格同斜率的「/」，殘血那一格是小一號的平行四邊形。做法是**補**、不是切：
+--   StatusBar 在「長過去的那一端」讓出 c ＝ K × 條高（FitBar），前緣外面接一塊 c 寬、同材質同色的楔形（EdgeWedge），
+--   楔形掛一張斜切端蓋，只留斜邊內側那個三角 ⇒ 填充＋楔形的前緣，頂端在 起點 ＋ c ＋ 值 × (W − c)、底端再往回 c。
+--   值 0 時斜邊剛好疊在條起點的斜端上（楔形整個在斜格遮罩外）、值 1 時剛好疊在終點的斜端上 ⇒ **顯示的比例就是血量比例**。
+--   ⚠ 不要改回「把填充的前緣切掉一個三角」：那樣斜邊頂端永遠比血量少 c（大框約全長 3%），3% 以下的殘血整條看起來是空的
+--     （2026-12-01 驗收時離線出圖抓到的）。
+--   從左往右長：楔形在填充右緣外，端蓋用「/」的右端（CAP_FILE.slant[false][2]，右下三角透明 ⇒ 留左上）
+--   從右往左長：楔形在填充左緣外，端蓋用「/」的左端（[1]，左上三角透明 ⇒ 留右下）
+-- 填充、兩條吸收盾、治療吸收（各自的 StatusBar）都這樣做；楔形的顏色：填充的在 ApplyColors 跟著填充上色（秘密值只傳不讀），
+--   疊加層的是它們固定的設定色。
+-- 貼著前緣的疊加層：扣血暗化（clip 的貼圖，在填充 StatusBar 底下）不用動——楔形蓋在它上面；治療預估（在填充之上）
+--   的近端掛一張反方向的端蓋（從左往右：左端 [1]），斜邊正好跟楔形的斜邊互補、不露縫。它的遠端維持直的（再切就是第三張遮罩）。
+-- 只錨定、不讀位置：填充貼圖吃過秘密值，幾何讀不得（同尾端亮點 spark 的做法）。
+-- 遮罩建在貼圖自己所在的框上（GetParent），每張貼圖一張、記在 f.edgeCutArt[key] ＝ { tex, mask, on }。
+-- ⚠ 一張貼圖最多兩張遮罩：斜格一張（Shapes.Mask）＋ 端蓋一張 ＝ 2（填充本身不掛端蓋，只有斜格那一張）。
+-- 冪等：edgeCut 關掉（換樣式）時楔形藏起來、遮罩拿掉，StatusBar 回到鋪滿 clip
+------------------------------------------------------------
+local function EdgeCutMask(f, key, tex, anchor, leftEnd, cw, on)
+    f.edgeCutArt = f.edgeCutArt or {}
+    local e = f.edgeCutArt[key]
+    if e and (not on or e.tex ~= tex) then
+        if e.on then pcall(e.tex.RemoveMaskTexture, e.tex, e.mask) end
+        e.on = false
+        e.mask:Hide()
+        -- 貼圖換了一顆：舊遮罩留在舊的框上藏著，在新貼圖的框上另建（只是關掉 ⇒ tex 是 nil，留著那一筆下次直接掛回去）
+        if tex ~= nil and e.tex ~= tex then
+            e = nil
+            f.edgeCutArt[key] = nil
+        end
+    end
+    if not (on and tex and tex.AddMaskTexture and tex.GetParent and anchor) then return end
+    if not e then
+        local host = tex:GetParent()
+        if not (host and host.CreateMaskTexture) then return end
+        e = { tex = tex, mask = host:CreateMaskTexture(), on = false }
+        f.edgeCutArt[key] = e
+    end
+    local m = e.mask
+    m:SetTexture(ns.Shapes.CAP_FILE.slant[false][leftEnd and 1 or 2], "CLAMPTOWHITE", "CLAMPTOWHITE")
+    m:SetTexCoord(0, 1, 0, 1)           -- 一律不翻（MaskTexture 的 SetTexCoord 翻轉無效，用預先翻好的圖）
+    m:ClearAllPoints()
+    if leftEnd then
+        m:SetPoint("TOPLEFT", anchor, "TOPLEFT", 0, 0)
+        m:SetPoint("BOTTOMLEFT", anchor, "BOTTOMLEFT", 0, 0)
+    else
+        m:SetPoint("TOPRIGHT", anchor, "TOPRIGHT", 0, 0)
+        m:SetPoint("BOTTOMRIGHT", anchor, "BOTTOMRIGHT", 0, 0)
+    end
+    m:SetWidth(cw)
+    m:Show()
+    if not e.on then
+        tex:AddMaskTexture(m)
+        e.on = true
+    end
+end
+
+-- StatusBar 鋪滿 clip，但在「長過去的那一端」讓出 cw（斜的前緣用；cw ＝ 0 ＝ 鋪滿，同 SetAllPoints）。rev ＝ 從右往左長
+local function FitBar(sb, clip, rev, cw)
+    sb:ClearAllPoints()
+    if rev then
+        sb:SetPoint("TOPLEFT", clip, "TOPLEFT", cw, 0)
+        sb:SetPoint("BOTTOMRIGHT", clip, "BOTTOMRIGHT", 0, 0)
+    else
+        sb:SetPoint("TOPLEFT", clip, "TOPLEFT", 0, 0)
+        sb:SetPoint("BOTTOMRIGHT", clip, "BOTTOMRIGHT", -cw, 0)
+    end
+end
+
+-- 前緣外的楔形（見上面那一節）：建在 sb 自己身上（跟填充貼圖同框、同層；一個在前緣內、一個在前緣外，不重疊）。
+-- file ＝ 跟填充同一張材質；顏色由呼叫端上。on ＝ false ⇒ 藏起來、端蓋拿掉。回傳楔形貼圖（關掉時 nil）
+local function EdgeWedge(f, key, sb, rev, cw, on, file)
+    f.edgeWedges = f.edgeWedges or {}
+    local w = f.edgeWedges[key]
+    if not (on and sb) then
+        if w then w:Hide() end
+        EdgeCutMask(f, key, nil, nil, false, 0, false)
+        return nil
+    end
+    if not w or w:GetParent() ~= sb then
+        if w then w:Hide() end
+        w = Media.NoSnap(sb:CreateTexture(nil, "ARTWORK"))
+        f.edgeWedges[key] = w
+    end
+    w:SetTexture(file)
+    w:SetTexCoord(0, 1, 0, 1)
+    local tex = sb:GetStatusBarTexture()
+    w:ClearAllPoints()
+    if rev then
+        w:SetPoint("TOPRIGHT", tex, "TOPLEFT", 0, 0)
+        w:SetPoint("BOTTOMRIGHT", tex, "BOTTOMLEFT", 0, 0)
+    else
+        w:SetPoint("TOPLEFT", tex, "TOPRIGHT", 0, 0)
+        w:SetPoint("BOTTOMLEFT", tex, "BOTTOMRIGHT", 0, 0)
+    end
+    w:SetWidth(cw)
+    w:Show()
+    EdgeCutMask(f, key, w, w, rev, cw, true)
+    return w
+end
+
+------------------------------------------------------------
 -- 最大生命值損失（debuff 把血量上限壓低的那一截）
 --
 -- 上限被壓低之後 UnitHealthMax 跟著變小，血條以新上限為滿 —— 看起來還是滿血，
@@ -333,8 +436,8 @@ local function Build(uf, edb)
 
     if not f.bar then
         f.bar = CreateFrame("StatusBar", nil, f.clip)
-        f.bar:SetAllPoints(f.clip)
     end
+    -- 錨點每次重設：斜的前緣（edgeCut）讓出長過去那一端的 c，關掉時回到鋪滿 clip（FitBar，cutW 在下面算）
     f.bar:SetStatusBarTexture(texture)
     Media.NoSnap(f.bar)      -- 填充跟邊框相接：關像素貼齊（Media.NoSnap）
     f.bar:SetFrameLevel(edb.level or 4)
@@ -352,6 +455,11 @@ local function Build(uf, edb)
     local innerW = ns.P.Scale(edb.w or 10) - inset * 2
     local innerH = ns.P.Scale(edb.h or 10) - inset * 2
     local hpTex = f.bar:GetStatusBarTexture()
+    -- 斜的前緣（edgeCut，見 EdgeWedge 那一節）：c ＝ K × 條高（內容高；形狀條不內縮 ⇒ 就是條高）。
+    -- 只對斜格生效：矩形或圓頭的條滿血時楔形的三角補不滿終點那一端；斜切條本身就掛兩張端蓋，楔形再加一張就是三張
+    local edgeCut = edb.edgeCut == true and ns.Shapes.Normalize(edb.shape) == "pips"
+    local cutW = edgeCut and ns.Shapes.SLANT_K * innerH or 0
+    FitBar(f.bar, f.clip, reversed, cutW)
 
     ------------------------------------------------------------
     -- 最大生命值損失段：錨在 clip 遠端的**外側**，所以掛在 f 上不掛 clip
@@ -408,6 +516,7 @@ local function Build(uf, edb)
     end
     local lossA = edb.lossAlpha or 0
     if lossA > 0 then
+        -- 斜的前緣不用動它：它是 clip 的貼圖、在填充 StatusBar 底下，楔形蓋在它上面（見 EdgeWedge 那一節）
         AnchorToFillEdge(f.loss, hpTex, reversed)
         if reversed then
             f.loss:SetPoint("BOTTOMLEFT", f.clip, "BOTTOMLEFT", 0, 0)
@@ -419,6 +528,31 @@ local function Build(uf, edb)
         f.loss:Show()
     else
         f.loss:Hide()
+    end
+
+    ------------------------------------------------------------
+    -- 空格上緣亮線（edb.pipRim ＝ alpha，鬥陣特攻的斜格血條；沒設或 ≤ 0 ＝ 不畫）
+    --
+    -- clip 上一張白色貼圖，貼 clip 的上緣、高 1 實體像素（P.Pixel(1)），加進下面形狀的 targets ⇒ 跟著斜格遮罩切成一格一格。
+    -- 疊層：ARTWORK sublevel 1 ＝ 底色（BACKGROUND）與扣血暗化（f.loss，同框 ARTWORK 0）之上、填充（f.bar 是 clip 的子框，
+    -- 畫在 clip 所有貼圖上面）之下 ⇒ 只有空格看得到。計畫原本寫 BACKGROUND 1，但那樣會被扣血暗化（玩家框預設 0.9 黑）
+    -- 蓋掉、空格的亮線幾乎看不見。底色要在 clip 裡（樣式給 bgLevel ＝ false），獨立底色框的話亮線照樣在、只是蓋在底色框上
+    ------------------------------------------------------------
+    local rimA = tonumber(edb.pipRim) or 0
+    if rimA > 0 then
+        if not f.pipRim then
+            f.pipRim = Media.NoSnap(f.clip:CreateTexture(nil, "ARTWORK", nil, 1))
+            f.pipRim:SetTexture(Media.WHITE8X8)
+        end
+        local rim = f.pipRim
+        rim:ClearAllPoints()
+        rim:SetPoint("TOPLEFT", f.clip, "TOPLEFT", 0, 0)
+        rim:SetPoint("TOPRIGHT", f.clip, "TOPRIGHT", 0, 0)
+        rim:SetHeight(ns.P.Pixel(1))
+        rim:SetVertexColor(1, 1, 1, math.min(1, rimA))
+        rim:Show()
+    elseif f.pipRim then
+        f.pipRim:Hide()
     end
 
     ------------------------------------------------------------
@@ -436,8 +570,8 @@ local function Build(uf, edb)
         for _, key in ipairs({ "shieldbar", "shieldbarR" }) do
             local sb = EnsureOverlayBar(f.clip, key, (edb.level or 4) + 1)
             f[key] = sb          -- ⚠ EnsureOverlayBar 存在 f.clip 上，這裡要掛回 f
-            sb:ClearAllPoints()
-            sb:SetAllPoints(f.clip)
+            -- 斜的前緣：長過去那一端讓出 cutW（楔形補在前緣外，見 EdgeWedge 那一節）；沒開 ＝ 鋪滿 clip
+            FitBar(sb, f.clip, (key == "shieldbarR") ~= reversed, cutW)
             sb:SetStatusBarTexture(Media.SHIELD_TEXTURE)
             Media.NoSnap(sb)
             sb:SetReverseFill((key == "shieldbarR") ~= reversed)
@@ -482,8 +616,7 @@ local function Build(uf, edb)
     if edb.showHealAbsorb then
         local hab = EnsureOverlayBar(f.clip, "healAbsorbBar", (edb.level or 4) + 3)
         f.healAbsorbBar = hab
-        hab:ClearAllPoints()
-        hab:SetAllPoints(f.clip)
+        FitBar(hab, f.clip, not reversed, cutW)      -- 同吸收盾（斜的前緣讓出 cutW）
         hab:SetReverseFill(not reversed)
         hab:SetStatusBarTexture(Media.SHIELD_TEXTURE)
         Media.NoSnap(hab)
@@ -498,6 +631,8 @@ local function Build(uf, edb)
     if edb.showHealPrediction then
         local ib = EnsureOverlayBar(f.clip, "incbar", (edb.level or 4) + 2)
         f.incbar = ib
+        -- 斜的前緣：近端照舊貼填充貼圖的前緣，下面掛一張反方向的端蓋、跟楔形的斜邊互補（見 EdgeWedge 那一節）。
+        -- 遠端（它自己的前緣）維持直的：再切就是第三張遮罩
         AnchorToFillEdge(ib, hpTex, reversed)
         if reversed then
             ib:SetPoint("BOTTOMRIGHT", hpTex, "BOTTOMLEFT", 0, 0)
@@ -644,12 +779,46 @@ local function Build(uf, edb)
     -- 分格（shape "segments"）同一份清單：每張貼圖掛同一張 REPEAT 遮罩，格距整條挖空（含底色 ⇒ 透出底下的面板）。
     -- 矩形條也跑一次：剛從斜切換回矩形時把遮罩拿掉、襯底藏起來（粗外框與硬陰影矩形條也有）
     ------------------------------------------------------------
+    ------------------------------------------------------------
+    -- 斜的前緣（edgeCut，見 EdgeWedge 那一節）：填充、兩條吸收盾、治療吸收各接一塊楔形；治療預估的近端掛反方向的端蓋。
+    -- 要排在下面收形狀 targets 之前：楔形也要跟著斜格切（填充的楔形在 f.bar 上，Shapes.Regions 會收到；
+    -- 疊加層的楔形在各自的 StatusBar 上，下面明列）。長的方向：填充與 shieldbar 照 reversed，shieldbarR 與治療吸收反過來
+    -- （見上面建它們的那幾段）。不寫成 `x and reversed or not reversed`：reversed 是 false 時會掉到 or 後面（and/or 地雷）
+    ------------------------------------------------------------
+    local wedges = {}
+    f.fillWedge = EdgeWedge(f, "wedge:fill", f.bar, reversed, cutW, edgeCut, texture)
+    for _, key in ipairs({ "shieldbar", "shieldbarR", "healAbsorbBar" }) do
+        local sb = f[key]
+        local rev, shown, c
+        if key == "shieldbar" then rev = reversed else rev = not reversed end
+        if key == "healAbsorbBar" then
+            shown = edb.showHealAbsorb
+            c = edb.healAbsorbColor or { r = 1, g = 0.1, b = 0.1, a = 1 }
+        else
+            shown = edb.showAbsorb
+            c = shieldC
+        end
+        local w = EdgeWedge(f, "wedge:" .. key, sb, rev, cutW, (edgeCut and shown and sb) and true or false,
+                            Media.SHIELD_TEXTURE)
+        if w then
+            w:SetVertexColor(c.r, c.g, c.b, c.a or 1)
+            wedges[#wedges + 1] = w
+        end
+    end
+    if f.incbar then
+        EdgeCutMask(f, "incbar", f.incbar:GetStatusBarTexture(), f.incbar, not reversed, cutW,
+                    (edgeCut and edb.showHealPrediction) and true or false)
+    end
+
+    -- 斜格（shape "pips"）：同一份清單掛一張整張遮罩（Shapes.ApplyBar 給了 w，照寬高比挑檔）；空格亮線（pipRim）一起切
     local targets = { f.bgInClip, f.bgSeparate, f.loss, f.overShieldGlow, f.overShieldGlowR }
+    if f.pipRim then targets[#targets + 1] = f.pipRim end
     ns.Shapes.Regions(f.bar, targets)
     for _, key in ipairs({ "shieldbar", "shieldbarR", "healAbsorbBar", "incbar" }) do
         local sb = f[key]
         if sb then targets[#targets + 1] = sb:GetStatusBarTexture() end
     end
+    for _, w in ipairs(wedges) do targets[#targets + 1] = w end
     if f.maxLoss then
         targets[#targets + 1] = f.maxLoss.fill
         targets[#targets + 1] = f.maxLoss.divider
@@ -660,6 +829,7 @@ local function Build(uf, edb)
     ns.Shapes.ApplyBar(f, edb, targets, edb.bgLevel and f.bgFrame or nil, uf)
     -- 漸染疊層要等第一次上色才建：記一下，ApplyColors 上完色補掛一次
     f.shapeOmbrePending = shaped and Media.IsOmbre() or nil
+
     -- 吸收盾獨立細條在條的上／下緣外側，不在條的矩形裡：照它自己的矩形套同一個形狀（跟條等寬 ⇒ 分格的節距也一樣）
     if f.absorbStrip then
         f.absorbStripArt = f.absorbStripArt or {}
@@ -686,11 +856,14 @@ local function ApplyColors(uf, f, edb)
         -- 玩家框的填充預設只有 0.5（要透出 3D 頭像），沿用的話紅色會被模型吃掉一半
         local tc = edb.threatColor or { r = 1, g = 0.1, b = 0.1, a = 0.8 }
         tex:SetVertexColor(tc.r, tc.g, tc.b, tc.a or 0.8)
+        if f.fillWedge then f.fillWedge:SetVertexColor(tc.r, tc.g, tc.b, tc.a or 0.8) end
         -- 登記了「跟著血條」的貼圖（框的裝飾 color "unit"、霓虹面板的外框與光暈、outlineColor "unit" 的外框、緞帶底板，
         -- Core/Shapes.lua 的單位色登記）跟著填充**實際上的**色走。沒有登記也要叫：色要記下來，之後才建的貼圖沿用
         ns.Shapes.TintUnitDecor(uf, tc.r, tc.g, tc.b)
     else
         Media.PaintBar(tex, r, g, b, a)      -- 選了漸染材質就畫雙色漸層，否則就是 SetVertexColor
+        -- 斜的前緣的楔形（EdgeWedge）：同一組色、純色（漸染材質時前緣那一小塊是起點色，不跟漸層）
+        if f.fillWedge then f.fillWedge:SetVertexColor(r, g, b, a) end
         -- 同上：同一組 r,g,b（可能是秘密值，只傳不讀），不另外算一次
         ns.Shapes.TintUnitDecor(uf, r, g, b)
     end

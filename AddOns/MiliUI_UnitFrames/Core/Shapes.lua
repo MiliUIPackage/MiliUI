@@ -53,6 +53,17 @@
 --     毛筆不補 1px 襯底（Shapes.AutoBacking）：筆畫的邊就是邊，外面再描一圈 1px 會很怪。
 --   印章頭像框的重疊量 SEAL_OVERLAP（Elements/Portrait.lua 的 ring "seal"）。
 --
+-- 4（鬥陣特攻）加的：
+--   斜格（shape "pips"，條用）：整張遮罩，圖裡畫好 10 格「/」平行四邊形＋兩端斜切（shape-pips-<寬高比>.png）。
+--     圖是拉到條的矩形的 ⇒ 條的寬高比要跟圖一樣斜率才是 K：預先產一組寬高比（Shapes.PIPS），照條的 w ÷ h 挑最接近的
+--     （Shapes.PipsFile）。所以**每個可能收到 pips 的 Shapes.Mask 呼叫都要給 w**（換算後）。
+--     不用 REPEAT 分格＋兩端端蓋：那要一張貼圖掛三張遮罩；填充還要再掛一張前緣遮罩（Elements/Health.lua 的 edgeCut）。
+--     ⚠ 任何一張貼圖最多掛兩張遮罩（實機驗過的上限）：斜格一張 ＋ 前緣一張 ＝ 2。
+--     格數固定 10（不看 segments）、一律「/」（不看鏡像：遮罩轉 180° 不變，左右翻要另一組圖，用不到）。
+--     不補 1px 襯底（AutoBacking，同分格：格距要透出底下）；開了粗外框的話外輪廓照「/」平行四邊形畫（見 Backing）。
+--   硬陰影的透明度（o.alpha，條與頭像的設定鍵 shadowAlpha；沒設＝1 照舊）。
+--   框的裝飾多一種 hairline（1 實體像素高的細線，見 ApplyDecor）。
+--
 -- ⚠ 遮罩一律用預先翻好的圖、texcoord (0, 1, 0, 1)：MaskTexture 的 SetTexCoord 翻轉實機無效（.claude/notes/wow-masktexture-texcoord-flip.md）。
 --
 -- 只看設定值、不讀任何 frame 的幾何（條的 StatusBar 吃過秘密值，整個物件的幾何都是秘密，見 notes 的 wow-121-secret-values）。
@@ -128,6 +139,12 @@ Shapes.SHADOW_FILE = MEDIA_PATH .. "shape-shadow-soft.png"
 Shapes.SEG_FILE = MEDIA_PATH .. "shape-segmask-8.png"
 Shapes.SEG_DEN = 8
 Shapes.HEART_FILE = MEDIA_PATH .. "shape-heart.png"   -- 框的裝飾（frame.decor 的 tex "heart"）
+-- ⚠ 斜格（shape "pips"）遮罩的寬高比清單：跟 .claude/skills/miliui-uf-shape-textures/scripts/shapes.py 的 PIPS_ASPECTS
+--   是**同一組數字**（檔名 shape-pips-<寬高比 × 100 四位數>.png），改一邊另一邊要跟著改。5.00 起每次 ×1.1 到 ≥ 14：
+--   相鄰兩張差 10% ⇒ 挑最接近的那張，寬高比差 ±5% 以內、斜率誤差 ≤ 0.36 × 0.05 ≈ 0.02（看不出來）。
+--   格數固定 PIPS_N（畫在圖裡）
+Shapes.PIPS = { 5.00, 5.50, 6.05, 6.66, 7.32, 8.05, 8.86, 9.74, 10.72, 11.79, 12.97, 14.27 }
+Shapes.PIPS_N = 10
 Shapes.HARD_OFFSET = 3          -- 硬陰影預設往右下偏多少（版面單位；設定鍵 shadowOffset）
 -- 像素框（PixelFrame）的顏色：內填深紫（alpha 由呼叫端給，面板是 panelAlpha）、上左亮斜面、下右暗斜面
 Shapes.PIXEL_FILL  = { r = 0.14, g = 0.12, b = 0.20 }
@@ -140,13 +157,13 @@ Shapes.PIXEL_DARK  = { r = 0, g = 0, b = 0, a = 0.35 }
 -- 純函式
 ------------------------------------------------------------
 -- 認得的形狀照回，其餘（nil、舊存檔、打錯字）一律 "rect"＝現狀
-local KNOWN_SHAPE = { slant = true, pill = true, segments = true, fork = true, shield = true, brush = true }
+local KNOWN_SHAPE = { slant = true, pill = true, segments = true, fork = true, shield = true, brush = true, pips = true }
 function Shapes.Normalize(shape)
     if KNOWN_SHAPE[shape] then return shape end
     return "rect"
 end
 
--- 有遮罩的形狀（斜切、膠囊、分格、燕尾、盾形、毛筆）：條不畫 backdrop 的 1px 邊、內容鋪滿元件矩形（Elements/Health.lua、Power.lua）
+-- 有遮罩的形狀（斜切、膠囊、分格、燕尾、盾形、毛筆、斜格）：條不畫 backdrop 的 1px 邊、內容鋪滿元件矩形（Elements/Health.lua、Power.lua）
 function Shapes.IsShaped(shape)
     return KNOWN_SHAPE[shape] == true
 end
@@ -174,7 +191,7 @@ function Shapes.BarFlip(edb)
 end
 
 -- 沒有粗外框時，條的 1px 邊要不要改畫成同形狀的襯底：端蓋形狀與整張遮罩要（分格不要：格距要透出底下；
--- 毛筆不要：筆畫的邊就是邊，外面再描一圈 1px 會很怪）。
+-- 毛筆不要：筆畫的邊就是邊，外面再描一圈 1px 會很怪）。斜格同分格不要（IsWhole 不含它，這裡自然是 false）。
 -- 不靠樣式寫 border ＝ false 排除毛筆：border 是設定頁「邊框」那一節玩家自己開關的值，玩家一打開毛筆就長出外框
 function Shapes.AutoBacking(shape)
     return (Shapes.IsCapped(shape) or Shapes.IsWhole(shape)) and shape ~= "brush"
@@ -186,6 +203,20 @@ function Shapes.CapSlope(shape)
     if shape == "slant" then return Shapes.SLANT_K end
     if shape == "fork" then return 2 * Shapes.FORK_K end
     return 0
+end
+
+-- 斜格的遮罩檔：照元件的寬高比 w ÷ h 挑 Shapes.PIPS 裡最接近的那張（比 log 差：差 ×1.1 跟差 ÷1.1 一樣遠）。
+-- 例：鬥陣特攻大框血條 166.84 × 14 ⇒ 11.92 ⇒ 11.79（差 1.1%）；窄框 111.32 × 11 ⇒ 10.12 ⇒ 9.74（差 3.9%）。
+-- w、h 讀不到（沒給、0）⇒ 當 10（中間那一段），照樣有形狀、斜率差一點
+function Shapes.PipsFile(w, h)
+    w, h = tonumber(w) or 0, tonumber(h) or 0
+    local a = (w > 0 and h > 0) and (w / h) or 10
+    local best, bd
+    for _, x in ipairs(Shapes.PIPS) do
+        local d = math.abs(math.log(a / x))
+        if not bd or d < bd then best, bd = x, d end
+    end
+    return MEDIA_PATH .. ("shape-pips-%04d.png"):format(math.floor(best * 100 + 0.5))
 end
 
 -- 分格的節距（版面單位）：n 格、格距 g ＝ p ÷ SEG_DEN，n·p − g ＝ W ⇒ p ＝ W ÷ (n − 1/SEG_DEN)。
@@ -328,13 +359,15 @@ local function Attach(art, tex, placed)
     local p = host and Pair(art, host)
     if not p then return end
     local seg = art.shape == "segments"
-    local whole = Shapes.IsWhole(art.shape)
+    -- 斜格也是整張遮罩（一張、拉到元件矩形），只是檔案照元件的寬高比挑（PipsFile），不分鏡像
+    local pips = art.shape == "pips"
+    local whole = pips or Shapes.IsWhole(art.shape)
     if not placed[host] then
         if seg then
             PlaceSeg(p[1], art.anchor, art.pitch)
             p[2]:Hide()
         elseif whole then
-            PlaceWhole(p[1], art.anchor, Shapes.WHOLE_FILE[art.shape][art.flip])
+            PlaceWhole(p[1], art.anchor, pips and Shapes.PipsFile(art.w, art.h) or Shapes.WHOLE_FILE[art.shape][art.flip])
             p[2]:Hide()
         else
             local cw = Shapes.CapWidth(art.shape, art.h)
@@ -357,7 +390,7 @@ local function Attach(art, tex, placed)
 end
 
 -- anchor：形狀的矩形（元件框，或襯底那張貼圖自己）；h：它的高（版面單位，跟 anchor 實際的高一致）
--- targets：要掛的貼圖。w、n：分格才用——anchor 的寬（版面單位、已換算）與格數（見 SegPitch）。
+-- targets：要掛的貼圖。w：anchor 的寬（版面單位、已換算）——分格算節距、斜格挑遮罩檔（寬高比）要用；n：分格的格數（見 SegPitch）。
 -- 回傳形狀有沒有生效
 function Shapes.Mask(art, anchor, shape, flip, targets, h, w, n)
     art.on = art.on or {}
@@ -370,7 +403,7 @@ function Shapes.Mask(art, anchor, shape, flip, targets, h, w, n)
         return false
     end
     art.shape, art.flip, art.anchor, art.h = shape, flip and true or false, anchor, tonumber(h) or 0
-    art.pitch = pitch
+    art.pitch, art.w = pitch, tonumber(w)
     local want, placed = {}, {}
     for _, tex in ipairs(targets or {}) do
         if Attach(art, tex, placed) then want[tex] = true end
@@ -422,7 +455,10 @@ end
 --   t       襯底每邊外擴多少（0／nil ＝ 不畫襯底）。t > 0 時矩形也畫（粗外框）
 --   color   { r, g, b, a } 襯底色（＝邊框色）
 --   shadow  true ＝ 畫柔和陰影
---   hard    true ＝ 畫硬陰影；offset ＝ 往右下偏多少（已 Scale）；n ＝ 分格的格數（沒有襯底的分格條照分格切影子）
+--   hard    true ＝ 畫硬陰影；offset ＝ 往右下偏多少（已 Scale）；n ＝ 分格的格數（沒有襯底的分格條照分格切影子）；
+--           alpha ＝ 硬陰影的不透明度（設定鍵 shadowAlpha，沒設＝1 照舊的不透明黑）
+--   （斜格 "pips"：襯底照「/」平行四邊形畫——外框是整條的外輪廓、格距透出外框色，同分格的矩形襯底；
+--     沒有襯底時硬陰影照斜格切，每一格自己的影子）
 --   uf, tintKey   給了就把襯底登記進 uf 的單位色（unitColor ＝ true 而且有畫襯底）、否則把這個 key 拿掉（Shapes.RegisterUnitTint）
 --   unitColor     true ＝ 襯底跟著血條填充色（outlineColor "unit"）；color 只是登記前的底色
 -- }
@@ -469,8 +505,10 @@ function Shapes.Backing(art, host, o)
     end
     local b = BackOf(art, host)
     local region, shape = o.region, Shapes.Normalize(o.shape)
-    -- 襯底與硬陰影只認端蓋形狀與整張遮罩（盾形：同一張圖拉到外擴後的矩形）；分格與矩形畫矩形
-    local capShape = (Shapes.IsCapped(shape) or Shapes.IsWhole(shape)) and shape or "rect"
+    -- 襯底與硬陰影只認端蓋形狀與整張遮罩（盾形：同一張圖拉到外擴後的矩形）；分格與矩形畫矩形；
+    -- 斜格的外輪廓是「/」平行四邊形 ⇒ 照斜切畫（斜邊外擴同斜切的 1.42t）
+    local capShape = (shape == "pips" and "slant")
+        or ((Shapes.IsCapped(shape) or Shapes.IsWhole(shape)) and shape) or "rect"
     local t = tonumber(o.t) or 0
     if t < 0 then t = 0 end
     local h = tonumber(o.h) or 0
@@ -499,7 +537,7 @@ function Shapes.Backing(art, host, o)
     if o.uf and o.tintKey ~= nil then
         Shapes.RegisterUnitTint(o.uf, o.tintKey, (t > 0 and o.unitColor) and { b.under } or nil)
     end
-    -- 硬陰影：襯底的外輪廓（沒有襯底就是元件本身）整塊往右下偏 d，黑色不透明，墊在襯底底下（−8）
+    -- 硬陰影：襯底的外輪廓（沒有襯底就是元件本身）整塊往右下偏 d，黑色（不透明度 o.alpha，沒設＝1），墊在襯底底下（−8）
     if o.hard then
         if not b.hard then
             b.hard = Media.NoSnap(host:CreateTexture(nil, "BACKGROUND", nil, -8))
@@ -507,13 +545,16 @@ function Shapes.Backing(art, host, o)
         end
         local hd = b.hard
         local d = tonumber(o.offset) or 0
+        local ha = tonumber(o.alpha) or 1
+        if ha < 0 then ha = 0 elseif ha > 1 then ha = 1 end
         hd:ClearAllPoints()
         hd:SetPoint("TOPLEFT", region, "TOPLEFT", -ex + d, t - d)
         hd:SetPoint("BOTTOMRIGHT", region, "BOTTOMRIGHT", ex + d, -t - d)
-        hd:SetVertexColor(0, 0, 0, 1)
-        if shape == "segments" and t <= 0 then
-            -- 沒有襯底的分格條：影子也是一格一格的（同一個節距，從影子自己的左緣起算 ⇒ 剛好是每一格往右下偏 d）
-            Shapes.Mask(b.hardMask, hd, "segments", nil, { hd }, h, tonumber(o.w) or 0, o.n)
+        hd:SetVertexColor(0, 0, 0, ha)
+        if (shape == "segments" or shape == "pips") and t <= 0 then
+            -- 沒有襯底的分格／斜格條：影子也是一格一格的（分格：同一個節距，從影子自己的左緣起算；斜格：同一張圖拉到
+            -- 跟元件一樣大的影子矩形 ⇒ 剛好是每一格往右下偏 d）。t ＝ 0 ⇒ ex ＝ 0、影子跟元件同寬 o.w
+            Shapes.Mask(b.hardMask, hd, shape, nil, { hd }, h, tonumber(o.w) or 0, o.n)
         else
             Shapes.Mask(b.hardMask, hd, capShape, o.flip, { hd }, h + 2 * t)
         end
@@ -561,7 +602,7 @@ end
 -- 條（Elements/Health.lua、Power.lua）
 --
 -- f       元件框（形狀的矩形；我們自己的框，狀態記在 f.shapeArt）
--- edb     條的設定（shape／shapeFlip／segments／shadow／shadowOffset／outline／outlineColor／border／borderColor／level／bgLevel）
+-- edb     條的設定（shape／shapeFlip／segments／shadow／shadowOffset／shadowAlpha／outline／outlineColor／border／borderColor／level／bgLevel）
 -- targets 條矩形裡畫的每一張貼圖
 -- bgHost  底色所在的框。條最底下那層已經是 0、沒有更低的層可以放襯底時，改畫在這個框上
 --         （同一個框靠 BACKGROUND sublevel 墊在底色下面）；nil ＝ 沒得退，照樣自己建子框（同層，前後不保證）
@@ -607,7 +648,7 @@ function Shapes.ApplyBar(f, edb, targets, bgHost, uf)
     Shapes.Backing(art, host, {
         region = f, w = w, h = h, shape = shape, flip = flip,
         t = t, color = color, shadow = soft,
-        hard = hard, offset = Shapes.ShadowOffset(edb), n = edb.segments,
+        hard = hard, offset = Shapes.ShadowOffset(edb), n = edb.segments, alpha = edb.shadowAlpha,
         uf = uf, tintKey = tintKey, unitColor = unitColor,
     })
     return shaped
@@ -762,7 +803,9 @@ end
 --   tex（預設 "white"）："heart" ＝ shape-heart.png（像素愛心的白色剪影，連四周一格透明邊是 9 × 8 格 ⇒ 矩形照 9:8 給）、
 --     "diamond" ＝ shape-diamond.png（菱形，紋章的金飾），一樣靠 color 上色
 --   x／y／w／h 是元件座標（相對框 TOPLEFT、往下為負）；color "unit" ＝ 跟著血條目前的填充色
---   （單位色登記，key "decor"；不另外算顏色）、"accent" ＝ 自己的職業色。
+--   （單位色登記，key "decor"；不另外算顏色）、"accent" ＝ 自己的職業色；表的 a 照用（半透明的底板、細線）。
+--   hairline ＝ true（鬥陣特攻底板上緣那條白線）：高度改成 1 實體像素（P.Pixel(1)，照 .claude/notes/wow-1px-border-rules.md），
+--     不看 h 的換算、不掛形狀遮罩（當矩形）。
 -- 不吃滑鼠、不進視覺框體（Core/UnitFrame.lua 的 BodyBounds 只看條與頭像）。
 -- 一塊一個子框（層級各自設）＋一張貼圖，池化：框刪不掉，換樣式只藏不丟（uf.decorPool）。
 -- 真實框與預覽孿生都走 ns.BuildElements ⇒ 兩邊都畫。
@@ -779,7 +822,8 @@ function ns.ApplyDecor(uf)
     local unitTex = {}
     local n = 0
     for _, d in ipairs(list or {}) do
-        if type(d) == "table" and (tonumber(d.w) or 0) > 0 and (tonumber(d.h) or 0) > 0 then
+        local hair = type(d) == "table" and d.hairline == true
+        if type(d) == "table" and (tonumber(d.w) or 0) > 0 and (hair or (tonumber(d.h) or 0) > 0) then
             n = n + 1
             local pc = pool[n]
             if not pc then
@@ -796,8 +840,10 @@ function ns.ApplyDecor(uf)
             f:SetFrameLevel(tonumber(d.level) or 2)
             f:ClearAllPoints()
             f:SetPoint("TOPLEFT", uf, "TOPLEFT", ns.P.Scale(tonumber(d.x) or 0), ns.P.Scale(tonumber(d.y) or 0))
-            f:SetSize(ns.P.Scale(d.w), ns.P.Scale(d.h))
-            Shapes.Mask(pc.art, f, d.shape, d.flip, { tex }, ns.P.Scale(d.h))
+            local w, h = ns.P.Scale(d.w), hair and ns.P.Pixel(1) or ns.P.Scale(d.h)
+            f:SetSize(w, h)
+            -- w 也給：形狀是斜格時要照寬高比挑遮罩檔（樣式目前沒有斜格的裝飾，給了無妨）
+            Shapes.Mask(pc.art, f, not hair and d.shape or "rect", d.flip, { tex }, h, w)
             local c = d.color
             if c == "unit" then
                 -- 下面一起登記進單位色（立刻套上一次血條的色，可能是秘密值：只傳不讀；沒有就先中灰）

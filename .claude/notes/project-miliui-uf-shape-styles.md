@@ -5,7 +5,7 @@ metadata:
   node_type: memory
   type: project
   originSessionId: 85efe53f-c3d0-4584-ad7d-a4ee2700ea06
-  modified: 2026-11-30T21:40:22.296Z
+  modified: 2026-12-01T13:23:25.190Z
 ---
 
 2026-12-01 使用者看了八款新樣式草稿（斜切、膠囊、霓虹、朱印、紋章、水彩、像素、新粗獷），回「八款都做」。分三批：
@@ -42,11 +42,21 @@ metadata:
 - MiniBuild `DeepCopy(hhp.outlineColor)`：大部分樣式外框色是 nil，共用層 DeepCopy(nil) 報錯 ⇒ 「全部套用」建迷你框時中斷、整批沒套（霓虹實機回報）。離線工具的假 DeepCopy 吃得下 nil 所以沒抓到；muf_dump 現在載真的 MiliUIDB，並印「存檔來回」警告。
 
 **第三批（2026-12-01）**：
-- 朱印 seal：方形頭像＋印章框（ring "seal"，邊長 ＝ 頭像 ÷ (inner 0.7982 ＋ SEAL_OVERLAP 0.05)，色 frame.inkAccent，可 3D）、宣紙名條（boxStyle "paper"，保留紙色、新鍵 boxPadR 讓出同一行的百分比）、毛筆條（shape "brush"，整張遮罩 craft-brush.png，從 ink-stroke.png 衍生、濃墨主幹 88%、不補 1px 襯底 `Shapes.AutoBacking`）。目標側名字用不上難度色的 `[level][classification] [name]`（米色紙上黃字看不見）。
+- 朱印 seal：方形頭像＋印章框（ring "seal"，邊長 ＝ 頭像 ÷ (inner ＋ SEAL_OVERLAP)，兩者的和維持 ≈ 0.848 讓 39 的頭像配 46 的印章貼滿框高；2026-12-01 換斑駁版 0.7574 ＋ 0.09，舊圖 0.7982 ＋ 0.05；色 frame.inkAccent，可 3D）、宣紙名條（boxStyle "paper"，保留紙色、新鍵 boxPadR 讓出同一行的百分比）、毛筆條（shape "brush"，整張遮罩 craft-brush.png，從 ink-stroke.png 衍生、濃墨主幹 88%、不補 1px 襯底 `Shapes.AutoBacking`）。目標側名字用不上難度色的 `[level][classification] [name]`（米色紙上黃字看不見）。
 - **毛筆的起筆一律在填充的起點**（`Shapes.BarFlip`：shape brush 時看 fillDirection、不看 shapeFlip）。計畫與草稿原本是起筆在頭像側，但目標框預設從左往右填 ⇒ 填充從飛白長起、殘血只剩幾絲有色。
 - 水彩 watercolor：走 Core/Ink.lua（frame.ink "watercolor"、`M.INK.watercolor` 寫在 Media.lua 的 CRAFT 段，不能寫進 ink build.py 整段照貼的 M.INK）；color "unit"（RegisterUnitTint key "ink"）、alphaScale 0.78、沒圓形頭像換 small（翻過來貼、bleed 8）。頭像側用 INK_RIGHT（寵物在右、pet anchor x −20），「某某的目標」走 InkAnchor，但**不進 INK_STYLE**（那張表還管 InkBossFix）。
 - Styles.lua 新常數與函式全收進 `Craft` 表（main chunk local 211 → 212）。
 
 **第三批實機（2026-12-01）**：使用者全部確認「很 ok」（毛筆遮罩拉伸、印章壓 3D 模型、宣紙小字、樣式庫示意圖），毛筆條粗細維持現狀（主幹約條高七成五）。
+
+**膠囊／水彩的圓頭施法條（2026-12-01 使用者指定位置：名字那一行正上方、跟條那一欄等寬、左右圓頭、光環要讓）**：
+施法條支援形狀了（Elements/Castbar.lua：`edb.shape` 走 `Shapes.ApplyBar(f, edb, targets, f, nil, 0)`，第六個參數 baseLevel 0 ⇒ 襯底畫在施法條自己的 BACKGROUND −7，
+照 edb.level 會建到覆蓋層底下；火花不掛遮罩）、圖示可以是圓形（`icon.shape "circle"`＋`ringWidth`，白圈＝套圓形遮罩的白色貼圖、圖示內縮套圓形遮罩）。
+排法 `Styles.RoundCastbar`（掛在 Styles 上：main chunk local 上限）：圖示就是頭像那一側的圓頭（直徑＝條高）、填充不透明（barAlpha 1）、showSpark 寫 false（不寫 nil）。
+大框高 13、下緣離框頂 3（y 16）⇒ 減益列 y 20（水彩目標的減益列左緣對齊施法條 6）；膠囊團標 31 → 28 讓開施法條左緣 50；專注高 11、y 13；
+寵物（上方是寵物的目標）與隊伍（上方是減益列）只蓋名字那一行、隊伍讓開職責圖示；首領照 BossFix 在框下方、秒數讓開圓頭。
+膠囊帶柔和陰影（只蓋名字行的不帶）、水彩帶白色外框 1。**DB v34 遷移**（使用者要求：套用中的是這兩款就要遷移）：只動 udb.style 是這兩款的單位，
+值閘＝施法條矩形還是 v33 樣式給的（表 OLD）、減益列還在 (0, 4)、膠囊團標 x 還是 31／169；新值一律從 `Styles.Build` 拿（＝重新套用），保留清單的鍵與文字顏色不碰。
+離線驗過（舊版 Build → 遷移 → 等於新版 Build、拖過的不動，45 項）。未實機。
 
 **未實機**：漸染補掛、0 層條的襯底前後、秘密值下的單位色（含水彩暈染）。相關：[[project-miliui-uf-ink-styles]]、[[feedback-uf-offline-preview]]。

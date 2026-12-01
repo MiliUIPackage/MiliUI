@@ -869,6 +869,9 @@ local BAR_SHAPE_ITEMS = {
     { text = L["Segmented"], value = "segments" },
     -- 毛筆（朱印）：一筆毛筆的整張遮罩、沒有外框；起筆在哪一端跟著上面的填充方向（Core/Shapes.lua 的 BarFlip），不另外開放
     { text = L["Brush stroke"], value = "brush" },
+    -- 斜格（鬥陣特攻）：10 格「/」平行四邊形的整張遮罩（Core/Shapes.lua 的 pips）。格數固定 10、畫在圖裡，
+    -- 下面的「格數」滑桿只對「分格」有作用（同其他形狀：表單的 requires 比不了下拉值，滑桿照舊留著）
+    { text = L["Slanted segments"], value = "pips" },
 }
 local SHADOW_ITEMS = {
     { text = L["None"], value = "none" },

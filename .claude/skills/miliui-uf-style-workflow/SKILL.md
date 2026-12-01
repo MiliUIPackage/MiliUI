@@ -120,6 +120,8 @@ bash .claude/skills/miliui-uf-style-workflow/scripts/preview.sh <樣式,樣式�
 python3 .claude/skills/miliui-uf-style-workflow/scripts/regress.py --base master --ignore <這次新增的預設鍵,…>
 ```
 
+- 有選項的樣式（`Styles.OPTIONS`，套用時彈窗挑的變體）：樣式寫成 `id:值`（例 `ow,ow:panel`）⇒ 把 `{ variant = 值 }` 當 choices
+  傳給 builder，圖上的欄名寫成 id 接值（`owpanel`、`scene_owpanel.png`）。兩個變體都要出圖看。
 - `preview.sh` 產兩種圖（輸出資料夾給自己的暫存區，不進 repo）：
   - `grid.png`：樣式 × 十二種單位，淺色／暗色背景上下接；**玩家框拆四列＝2.3 的四種資源組合**。
     紫色外圈＝光暈範圍，是**遊戲的 `BodyBounds` 算出來的**；白色虛線＝框架矩形；`--castbar` 加畫施法條範圍（黃色虛線）。

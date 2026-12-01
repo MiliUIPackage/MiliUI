@@ -2,6 +2,7 @@
 # 一鍵出圖：樣式 × 單位的對照圖（含玩家框四種資源組合）＋照實際錨定擺的整個畫面。
 #   bash .claude/skills/miliui-uf-style-workflow/scripts/preview.sh <樣式,樣式…> [輸出資料夾] [--castbar]
 # 輸出資料夾預設 $TMPDIR/muf-preview（出圖是驗收用的，不進 repo；agent 請給自己的暫存區）。
+# 有選項的樣式寫成 id:值（例 ow,ow:panel）⇒ choices ＝ { variant ＝ 值 }，見 muf_dump.lua 檔頭。
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ADDON="$(git -C "$HERE" rev-parse --show-toplevel)/AddOns/MiliUI_UnitFrames"

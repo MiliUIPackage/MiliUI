@@ -3,6 +3,11 @@
 -- 用法（在插件資料夾裡跑，或第一個參數給插件路徑）：
 --   lua muf_dump.lua <AddOns/MiliUI_UnitFrames> <樣式,樣式…> <單位,單位…>
 --
+-- 有選項的樣式（Styles.OPTIONS，套用時彈窗挑的變體）：樣式寫成 `id:值`（例 `ow:panel`）⇒ 把 { variant = 值 } 當 choices
+-- 傳給 builder（輸出的 style 欄位寫成 id 接值，例 owpanel）。只寫 id ＝ choices 是 nil（builder 用預設值）。
+--   Styles.Build 還沒把 choices 傳給 builder 的版本：載入 Core/Styles.lua 時把 `fn(u, unitKey)` 改成多帶一個
+--   MUF_OFFLINE_CHOICES（只改這份離線載入的原始碼，遊戲裡的檔案不動）；已經會傳的版本就直接當 Build 的第三個參數給
+--
 -- 跑的是**實際的**程式：Core/Media、DB、Styles、UnitFrame（BodyBounds／FollowSpan）、Ink、Shapes（斜率與陰影常數、印章的重疊量）、Elements/Texts。
 -- 魔獸的 API 一律用「什麼都回自己」的假物件頂著（只為了讓檔案載得進來；我們只呼叫純設定表運算的函式）。
 -- 新的 Core 檔如果有純運算要給出圖用，加進下面的 FILES。
@@ -45,9 +50,23 @@ local FILES = { "Core/Media.lua", "Core/DB.lua", "Core/Styles.lua", "Core/UnitFr
                 "Elements/Texts.lua" }
 -- 載入期間 ns 上別的檔案才建的表（ns.Events…）也回假物件；載完拿掉，之後查不到就是 nil
 setmetatable(ns, { __index = function() return any end })
+-- Core/Styles.lua 的 builder 呼叫：還沒傳 choices 的版本補一個（見檔頭）。rawget：_G 查不到的會回萬用假物件
+local function LoadStyles(path)
+    local fh = io.open(path, "rb")
+    if not fh then return nil end
+    local src = fh:read("a")
+    fh:close()
+    local patched, n = src:gsub("([^%w_])fn%(u, unitKey%)", "%1fn(u, unitKey, rawget(_G, \"MUF_OFFLINE_CHOICES\"))")
+    if n == 0 and styles:find(":", 1, true) then
+        io.stderr:write("（Styles.Build 的 builder 呼叫寫法變了：choices 改當 Styles.Build 的第三個參數傳）\n")
+    end
+    return load(patched, "@" .. path)
+end
+
 for _, file in ipairs(FILES) do
     -- 檔案不存在（舊版本還沒有這支）就跳過；載入出錯只警告，出圖少了它的部分
-    local f = loadfile(root .. "/" .. file)
+    local f
+    if file == "Core/Styles.lua" then f = LoadStyles(root .. "/" .. file) else f = loadfile(root .. "/" .. file) end
     if f then
         local ok, err = pcall(f, "MiliUI_UnitFrames", ns)
         if not ok then io.stderr:write("載入 " .. file .. " 失敗（出圖少了它的部分）：" .. tostring(err) .. "\n") end
@@ -132,18 +151,24 @@ local function RoundTripWarnings(u, defaults, path, out)
 end
 
 local out = {}
-for sid in styles:gmatch("[^,]+") do
+for spec in styles:gmatch("[^,]+") do
+    -- `id:值` ⇒ choices ＝ { variant ＝ 值 }（見檔頭）；輸出的 style 欄位寫成 id 接值（ow:panel ⇒ owpanel，檔名用得上）
+    local sid, val = spec:match("^([^:]+):(.+)$")
+    sid = sid or spec
+    local choices = val and { variant = val } or nil
+    rawset(_G, "MUF_OFFLINE_CHOICES", choices)
+    local label = val and (sid .. val) or sid
     for uk in units:gmatch("[^,]+") do
-        local u = ns.Styles.Build(uk, sid)
+        local u = ns.Styles.Build(uk, sid, choices)
         local defaults = u and ns.DB and ns.DB.BuildDefaults and ns.DB.BuildDefaults().units[uk]
         if type(defaults) == "table" then
             local warn = {}
             RoundTripWarnings(u, defaults, uk, warn)
-            for _, w in ipairs(warn) do io.stderr:write("⚠ 存檔來回（" .. sid .. "）：" .. w .. "\n") end
+            for _, w in ipairs(warn) do io.stderr:write("⚠ 存檔來回（" .. label .. "）：" .. w .. "\n") end
         end
         if u then
             local e = u.elements
-            local rec = { style = sid, unit = uk, frame = u.frame, hpbar = e.hpbar, mpbar = e.mpbar,
+            local rec = { style = label, unit = uk, frame = u.frame, hpbar = e.hpbar, mpbar = e.mpbar,
                           portrait = e.portrait, texts = e.texts, debuffs = e.debuffs, buffs = e.buffs,
                           castbar = e.castbar and { x = e.castbar.x, y = e.castbar.y, w = e.castbar.w, h = e.castbar.h },
                           anchor = u.frame.anchor }
@@ -159,7 +184,9 @@ for sid in styles:gmatch("[^,]+") do
                                neonglow = ns.Shapes.NEON_GLOW_W, neonglowa = ns.Shapes.NEON_GLOW_ALPHA,
                                -- 第四批：印章框的開口比例與重疊量（Core/Media.lua 的 CRAFT_SEAL、Core/Shapes.lua 的 SEAL_OVERLAP）
                                sealinner = ns.Media and ns.Media.CRAFT_SEAL and ns.Media.CRAFT_SEAL.inner,
-                               sealover = ns.Shapes.SEAL_OVERLAP }
+                               sealover = ns.Shapes.SEAL_OVERLAP,
+                               -- 第五批（鬥陣特攻）：斜格遮罩的寬高比清單（Shapes.PIPS，出圖照同一套挑法挑 shape-pips-*.png）
+                               pips = ns.Shapes.PIPS }
             end
             if uk == "player" then
                 rec.below = { manabar = BelowRect(u, "manabar", 1), classpower = BelowRect(u, "classpower", 1) }
