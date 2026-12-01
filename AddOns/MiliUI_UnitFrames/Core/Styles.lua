@@ -2264,23 +2264,25 @@ end
 ------------------------------------------------------------
 -- 膠囊（pill）
 --
--- 圓頭像（2D、白圈、柔和陰影）壓在膠囊血條的左端上面（頭像層級 5 ＞ 血條 4），能量條是底下一條細膠囊。
+-- 圓頭像（2D、白圈、柔和陰影）在左，膠囊血條緊接在白圈外面，能量條是底下一條細膠囊、跟血條左緣對齊。
+-- ⚠ 血條**不伸進頭像底下**（2026-12-01 實機回饋：原本從 x 28 起、前 9% 的填充藏在頭像後面，殘血時看起來是空的；
+--   滑鼠框照血條範圍畫，還會從頭像上劃過去）。條的左緣 ＝ 頭像 ＋ 白圈 ＋ 2（滑鼠框／光暈的粗細往外長，要留縫）。
 -- 頭像側同斜切：玩家／寵物／隊伍在左、目標／專注／首領在右（TARGET_SIDE；圓形左右對稱，形狀不用鏡像）。
---   大框 220 × 46：頭像 46；血條 x 28（0.62 × 46 ＝ 28.52 取 28，左圓頭藏在頭像底下）y 21..35、寬 192 到框右緣；
+--   大框 220 × 46：頭像 46；血條 x 50（46 ＋ 白圈 2 ＋ 2）y 21..35、寬 170 到框右緣；
 --     能量條 x 50 y 38..42、寬 150；名字 x 52 y 2..19（13 號），寬到 216（目標側靠右對齊到 168）
---   窄框 150 × 32：頭像 32；名字 x 38 y 0..12；血條 x 20（0.62 × 32 ＝ 19.84）y 14..25、寬 130；能量條 x 36 y 27..30、寬 100
---   隊伍 160 × 32：同窄框、寬 160（血條 140、能量條 110）；職責 12 見方放名字前面
--- 百分比在血條裡的遠端、讓開圓頭（x ＝ 條高 ÷ 2 ＝ 半徑）；大框的目前血量在血條裡、讓開頭像（46 − 28 ＋ 6 ＝ 24）。
+--   窄框 150 × 32：頭像 32；名字 x 38 y 0..12；血條 x 36（32 ＋ 1.5 ＋ 2 ＝ 35.5 取 36）y 14..25、寬 114；能量條 x 36 y 27..30、寬 100
+--   隊伍 160 × 32：同窄框、寬 160（血條 124、能量條 110）；職責 12 見方放名字前面
+-- 百分比在血條裡的遠端、目前血量（大框）在近端，兩個都讓開圓頭（x ＝ 條高 ÷ 2 ＝ 半徑，目前血量再 ＋ 1）。
 -- 白圈外擴 2（窄框 1.5）凸出框頂框底：減益列在框上方 4、增益列在框下方 4 起，都碰不到。
 -- 圓形頭像不進視覺框體（光暈只框兩條）。團標：名字那一行在條上方 ⇒ 不放條欄正中，改跨在頭像右上
 -- （x ＝ 46 − 15 ＝ 31 ⇒ 31..51，名字從 52 起；目標側 169..189，名字到 168、觀察鈕從 200 起）。
 ------------------------------------------------------------
 local function PillPortrait(els, x, size, ringW)
     if els.portrait then
-        -- 層級 5：壓在血條（4）左圓頭上面；白圈與陰影畫在頭像自己的框上（Elements/Portrait.lua）
+        -- 層級 3（同其他樣式）：條不伸進頭像底下，不必壓在血條上；白圈與陰影畫在頭像自己的框上（Elements/Portrait.lua）
         Put(els.portrait, { enabled = true, x = x, y = 0, w = size, h = size, mode = "2d",
                             shape = "circle", ring = "white", ringWidth = ringW, shadow = "soft", border = false,
-                            bg = { r = PORTRAIT_BG.r, g = PORTRAIT_BG.g, b = PORTRAIT_BG.b, a = 1 }, level = 5 })
+                            bg = { r = PORTRAIT_BG.r, g = PORTRAIT_BG.g, b = PORTRAIT_BG.b, a = 1 }, level = 3 })
     end
 end
 
@@ -2294,8 +2296,8 @@ local function PillBig(u, unitKey)
     local near = right and "RIGHT" or "LEFT"
     Put(u.frame, { w = W, h = H })
     PillPortrait(els, X(0, H), H, narrow and 1.5 or 2)
-    local hx, hTop, HP = narrow and 20 or 28, narrow and 14 or 21, narrow and 11 or 14
-    local bw = W - hx                                           -- 192／130
+    local hx, hTop, HP = narrow and 36 or 50, narrow and 14 or 21, narrow and 11 or 14
+    local bw = W - hx                                           -- 170／114
     local mx, mTop, MP, mw = narrow and 36 or 50, narrow and 27 or 38, narrow and 3 or 4, narrow and 100 or 150
     local nx, nTop, NH = mx + 2, narrow and 0 or 2, narrow and 12 or 17     -- 名字 52／38
     local nameW = W - nx - (narrow and 2 or 4)                  -- 164（到 216）／110
@@ -2304,7 +2306,7 @@ local function PillBig(u, unitKey)
                  size = narrow and 9.5 or 11, justifyH = far, justifyV = "MIDDLE" },
     }
     if not narrow then
-        tinsert(hpTexts, 1, TextDef{ pattern = "[curhp]", x = right and -(H - hx + 6) or (H - hx + 6), y = 0, w = bw, h = HP,
+        tinsert(hpTexts, 1, TextDef{ pattern = "[curhp]", x = right and -(HP / 2 + 1) or (HP / 2 + 1), y = 0, w = bw, h = HP,
                                      size = 9.5, justifyH = near, justifyV = "MIDDLE", color = GRAY_TEXT })
     end
     Put(els.hpbar, { x = X(hx, bw), y = -hTop, w = bw, h = HP, barAlpha = 1,
@@ -2326,8 +2328,8 @@ local function PillParty(u)
     local els = u.elements
     local W, H = P_W, 32
     PillPortrait(els, 0, H, 1.5)
-    local hx, hTop, HP = 20, 14, 11
-    local bw = W - hx                                           -- 140
+    local hx, hTop, HP = 36, 14, 11                             -- 32 ＋ 白圈 1.5 ＋ 2 ＝ 35.5 取 36（同窄框，不伸進頭像）
+    local bw = W - hx                                           -- 124
     local mx, mTop, MP, mw = 36, 27, 3, 110
     Put(u.frame, { w = W, h = H })
     Put(els.hpbar, { x = hx, y = -hTop, w = bw, h = HP, barAlpha = 1, shape = "pill", shadow = "soft",
