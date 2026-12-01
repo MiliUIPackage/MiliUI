@@ -403,7 +403,11 @@ local function Build(uf, edb)
     --   左右 ＝ 頭像矩形的左右（內六角的兩條垂直邊；外面那 HEX_OVERLAP 壓在環底下）
     --   上緣 ＝ 頭像矩形頂往上 popout（頭從六角頂冒出去；六角上半的兩條斜邊外側也看得到模型，那就是「破框」）
     --   下緣 ＝ 頭像矩形頂往下 0.75 × 高（下半段垂直邊的終點）：一刀水平切在下面兩條斜邊開始之前 ⇒ 下三角露出底色、等級牌壓著
-    -- 底色（深藍）照舊掛六角整張遮罩、畫在頭像矩形裡；環與等級牌壓在模型上面（環在 層級 ＋ 1 的子框，見六角框那一節）。
+    -- 底色（深藍）照舊掛六角整張遮罩、畫在頭像矩形裡。環拆兩半：上半在模型底下（頭擋在框前面）、下半壓在模型上（見六角框那一節）；
+    -- 等級牌是文字覆蓋層，壓在最上面。
+    -- 上緣要高：模型框透明的地方看不見，但頭（帽子、角、髮型）碰到模型框上緣就被切平（2026-12-01 實機截圖：帽子被切平）
+    -- ⇒ 樣式給 popout ≈ 0.45 × 六角外框高（Core/Styles.lua 的 OwHex.SPEC）。
+    -- 鏡頭（zoom、modelOffsetX／Y）照設定：構圖未實機，玩家可以在頭像設定的縮放、位移調；調好的值再寫回樣式
     -- 模型的其餘行為（永遠 Show、ClearModel、SetPortraitZoom／Rotation／Position、遮擋時 alpha 歸零）全部照舊，只改錨點。
     -- 玩家改成 2D 或 popout 0 ⇒ UsesModel 是 false、走 2D，模型回到鋪滿（下面的錨點 key 會變）
     ------------------------------------------------------------
@@ -566,20 +570,31 @@ local function Build(uf, edb)
     --   柔光 ＝ 環的外六角每邊外擴 HEX_GLOW_PAD × 環高，alpha HEX_GLOW_ALPHA
     -- 圖都是灰階／白 ＋ alpha，頂點色 ＝ ringColor：表 ＝ 那個色；"unit" ＝ 跟著血條填充色（單位色登記 "portraitRing"／
     --   "portraitGlow"，Core/Shapes.lua 的 RegisterUnitTint；秘密色只傳不讀）；沒設 ＝ 白
-    -- 疊層：環在一個**層級 ＝ 頭像 ＋ 1 的子框**（同印章框）：頭頂凸出的 3D 模型是頭像框的子框（層級 ＝ 頭像），
-    --   子框畫在父框的貼圖之上 ⇒ 環放在頭像框自己的 OVERLAY 會被模型蓋掉。2D 時一樣放那裡（壓在 2D 圖上）。
+    -- 環拆成上下兩半（同一張圖用 texcoord 切半，分界 ＝ 六角的水平中線、頭像的中心）：
+    --   頭頂凸出（3D ＋ popout，見上面的 pop）⇒ **上半畫在頭像框自己的 OVERLAY**：模型是頭像框的子框（層級 ＝ 頭像），
+    --     子框畫在父框的貼圖之上 ⇒ 頭（與肩膀）擋到的地方看不到框的上半、其他地方照樣看得到（OW 原作：頭擋在框前面）；
+    --     **下半畫在層級 ＝ 頭像 ＋ 1 的子框**（同印章框）⇒ 壓在模型上（框的下半在身體前面，下三角的底色＋等級牌）。
+    --   2D（或 popout 0）⇒ 兩半都在 ＋ 1 的子框（整圈壓在 2D 圖上，同以前）。上半有兩張貼圖（父框一張、子框一張），
+    --     照模式只顯示一張 ⇒ 換樣式／改模式時兩邊都擺對、不殘留（冪等）
     --   柔光在一個**層級 1 的子框**：頭像框被墊到細線之上（≈ 20），光畫在頭像框自己的 BACKGROUND 的話會蓋在旁邊的橘條、
     --   底板、條的邊上；子框可以比父框低 ⇒ 光墊到驅散光暈（2）、裝飾與條底下，只在空的地方透出來
     -- 不吃滑鼠、不進視覺框體（BodyBounds 只收方形頭像）
     ------------------------------------------------------------
     if edb.ring == "hex" then
         local Shapes = ns.Shapes
-        if not f.hexRing then
+        if not f.hexRingFrame then
             f.hexRingFrame = CreateFrame("Frame", nil, f)
             f.hexRingFrame:EnableMouse(false)
             f.hexRingFrame:SetAllPoints(f)
-            f.hexRing = Media.NoSnap(f.hexRingFrame:CreateTexture(nil, "OVERLAY", nil, 7))
-            f.hexRing:SetTexture(Shapes.HEXRING_FILE)
+            local function Half(host, top)
+                local t = Media.NoSnap(host:CreateTexture(nil, "OVERLAY", nil, 7))
+                t:SetTexture(Shapes.HEXRING_FILE)
+                if top then t:SetTexCoord(0, 1, 0, 0.5) else t:SetTexCoord(0, 1, 0.5, 1) end
+                return t
+            end
+            f.hexRingTopUnder = Half(f, true)                   -- 上半，在模型底下（頭頂凸出時用）
+            f.hexRingTopOver = Half(f.hexRingFrame, true)       -- 上半，在模型上面（2D 時用）
+            f.hexRingBottom = Half(f.hexRingFrame, false)       -- 下半，一律在上面
             f.hexGlowFrame = CreateFrame("Frame", nil, f)
             f.hexGlowFrame:EnableMouse(false)
             f.hexGlowFrame:SetAllPoints(f)
@@ -589,29 +604,35 @@ local function Build(uf, edb)
         f.hexGlowFrame:SetFrameLevel(1)
         f.hexRingFrame:SetFrameLevel(lvl + 1)
         local rw, rh, gw, gh = Shapes.HexRingSize(ns.P.Scale(edb.w or 10), h)
-        f.hexRing:ClearAllPoints()
-        f.hexRing:SetPoint("CENTER", f, "CENTER", 0, 0)
-        f.hexRing:SetSize(rw, rh)
+        local rings = { f.hexRingTopUnder, f.hexRingTopOver, f.hexRingBottom }
+        for i, t in ipairs(rings) do
+            t:ClearAllPoints()
+            -- 上半：下緣貼頭像中心；下半：上緣貼頭像中心（兩張共用同一個點，接縫不錯位）
+            t:SetPoint(i < 3 and "BOTTOM" or "TOP", f, "CENTER", 0, 0)
+            t:SetSize(rw, rh / 2)
+        end
+        f.hexRingTopUnder:SetShown(pop > 0)
+        f.hexRingTopOver:SetShown(pop <= 0)
+        f.hexRingBottom:Show()
         f.hexGlow:ClearAllPoints()
         f.hexGlow:SetPoint("CENTER", f, "CENTER", 0, 0)
         f.hexGlow:SetSize(gw, gh)
         local rc = edb.ringColor
         if rc == "unit" then
-            -- 立刻套上一次血條的色（沒有就先中灰），之後血條上色那一處一起刷
-            Shapes.RegisterUnitTint(uf, "portraitRing", { f.hexRing }, 1)
+            -- 立刻套上一次血條的色（沒有就先中灰），之後血條上色那一處一起刷（三張都登記：藏著的那張也跟著，切換時不用重刷）
+            Shapes.RegisterUnitTint(uf, "portraitRing", rings, 1)
             Shapes.RegisterUnitTint(uf, "portraitGlow", { f.hexGlow }, Shapes.HEX_GLOW_ALPHA)
         else
             Shapes.RegisterUnitTint(uf, "portraitRing", nil)
             Shapes.RegisterUnitTint(uf, "portraitGlow", nil)
             local c = type(rc) == "table" and rc or { r = 1, g = 1, b = 1 }
-            f.hexRing:SetVertexColor(c.r or 1, c.g or 1, c.b or 1, c.a or 1)
+            for _, t in ipairs(rings) do t:SetVertexColor(c.r or 1, c.g or 1, c.b or 1, c.a or 1) end
             f.hexGlow:SetVertexColor(c.r or 1, c.g or 1, c.b or 1, Shapes.HEX_GLOW_ALPHA)
         end
-        f.hexRing:Show()
         f.hexRingFrame:Show()
         f.hexGlowFrame:Show()
-    elseif f.hexRing then
-        f.hexRing:Hide()
+    elseif f.hexRingFrame then
+        f.hexRingTopUnder:Hide()
         f.hexRingFrame:Hide()
         f.hexGlowFrame:Hide()
         ns.Shapes.RegisterUnitTint(uf, "portraitRing", nil)
