@@ -934,7 +934,7 @@ MiliUI_PlatynatorProfile = {
 ["r"] = 0.9686275124549866,
 },
 ["layer"] = 2,
-["maxWidth"] = 1.04,
+["maxWidth"] = 0,
 ["autoColors"] = {
 {
 ["colors"] = {
@@ -2271,7 +2271,7 @@ MiliUI_PlatynatorProfile = {
 
 MiliUI_PlatynatorProfile.kind = "profile"
 MiliUI_PlatynatorProfile.addon = "Platynator"
-MiliUI_PlatynatorVersion = 20260608
+MiliUI_PlatynatorVersion = 20261201
 
 -- 內建版本較新時，是否「強制覆蓋」用戶現有的 MiliUI profile：
 --   true  ：登入時若 MiliUI_PlatynatorVersion 比存檔記錄新，強制重新匯入最新預設值（會覆蓋用戶自訂）

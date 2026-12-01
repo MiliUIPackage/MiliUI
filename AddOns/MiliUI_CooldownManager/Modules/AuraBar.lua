@@ -133,16 +133,27 @@ end
 -- 挖的寬度比格距多 1 實體像素（兩側各半）：格距的黑邊貼像素、遮罩節距是浮點，誤差藏在邊底下。
 -- 跨框遮罩沒有文件依據（Core/Shape.lua 同一條），遮罩建在按鈕上 ⇒ 幾何進簽章，列寬／格距變了換容器。
 -- 貼圖由 .claude/skills/miliui-cdm-segment-masks 的腳本產生，den 清單兩邊要一致。
+-- 從右往左填（st.reversed）整套鏡像：錨在條右緣、用預先左右翻好的 segmask-<den>-r.png（透明段在左端）。
+-- **不能用 SetTexCoord(1, 0, 0, 1) 翻同一張**：MaskTexture 的 SetTexCoord 翻轉完全沒作用（2026-12-01 MiliUI_UnitFrames
+-- 端蓋遮罩實機確認），舊寫法翻不過來，格距沒挖到、反而在下一格開頭挖一截。
 -- （2026-10-12 秘法齊射 25 格回報：格距 2 時分隔是 4px 實心黑，點數型同設定是「邊＋透出世界＋邊」）
 ------------------------------------------------------------
 local MASK_DENS = { 2, 4, 8, 16, 32, 64, 128 }
-local MASK_FILE = "Interface\\AddOns\\MiliUI_CooldownManager\\Media\\segmask-%d.png"
+local MASK_FILE = "Interface\\AddOns\\MiliUI_CooldownManager\\Media\\segmask-%d%s.png"
 AB.MASK_DENS = MASK_DENS
-function AB.MaskFile(den) return MASK_FILE:format(den) end
+-- reversed ⇒ 左右翻好的那張（-r：透明段在左端）
+function AB.MaskFile(den, reversed) return MASK_FILE:format(den, reversed and "-r" or "") end
+
+-- 一張遮罩的錨點：正向錨條左緣、往右 m.x；反向錨條右緣、往左 m.x（鏡像）→ 上錨點、下錨點、x 位移
+function AB.MaskAnchor(m, reversed)
+    if reversed then return "TOPRIGHT", "BOTTOMRIGHT", -m.x end
+    return "TOPLEFT", "BOTTOMLEFT", m.x
+end
 
 -- period ＝ 節距（格寬＋格距）、gapW ＝ 要挖的寬（格距＋1 實體像素）、pixel ＝ 1 實體像素（兩側各放半個）
--- → { { den, x, w }, … }：x ＝ 遮罩左緣相對條左緣（填充反向時相對右緣、往外為正）、w ＝ 遮罩寬＝節距。
--- 第一張的透明段貼在節距尾端、第二張（需要時）左移 s。挖不了（比例 ≥ 1、節距 0）⇒ nil。
+-- → { { den, x, w }, … }：x ＝ 遮罩的起始緣從條的起始緣往內縮多少（正向：左緣相對條左緣往右；反向：右緣相對條右緣
+-- 往左，AB.MaskAnchor）、w ＝ 遮罩寬＝節距。
+-- 第一張的透明段貼在節距尾端、第二張（需要時）往起始緣退 s。挖不了（比例 ≥ 1、節距 0）⇒ nil。
 -- 比例比 1/最大 den 還小（節距很長、格距 1px）：單張、挖得比要的寬一點（< 節距/128）
 function AB.MaskPlan(period, gapW, pixel)
     period, gapW = tonumber(period) or 0, tonumber(gapW) or 0
@@ -157,6 +168,22 @@ function AB.MaskPlan(period, gapW, pixel)
     local s = (r - 1 / den) * period
     if s > 1e-6 then plan[2] = { den = den, x = half - s, w = period } end
     return plan
+end
+
+-- 照 st.mask 在按鈕上建遮罩、掛到 bar 的填色貼圖上。⚠ 只從 initializeFrame（InitButton）呼叫，外面包 pcall。
+-- 遮罩座標一律不翻（SetTexCoord 翻轉對 MaskTexture 無效）：方向靠檔案（AB.MaskFile）與錨點（AB.MaskAnchor）
+function AB.AttachMasks(btn, bar, st)
+    local ft = bar:GetStatusBarTexture()
+    if not (ft and ft.AddMaskTexture) then return end
+    for _, m in ipairs(st.mask) do
+        local mask = btn:CreateMaskTexture()
+        mask:SetTexture(AB.MaskFile(m.den, st.reversed), "REPEAT", "CLAMPTOWHITE")
+        local top, bottom, x = AB.MaskAnchor(m, st.reversed)
+        mask:SetPoint(top, bar, top, x, 0)
+        mask:SetPoint(bottom, bar, bottom, x, 0)
+        mask:SetWidth(m.w)
+        ft:AddMaskTexture(mask)
+    end
 end
 
 -- 在 parent 上建一組裝飾貼圖（暗底 BACKGROUND、黑邊與分隔在 overlay 子框上）。
@@ -700,25 +727,7 @@ local function InitButton(btn, c, st, h, sig)
         btn:SetApplicationBar(bar, opts)
         -- 透明格距：填色貼圖掛 REPEAT 遮罩（擺法 st.mask ＝ AB.MaskPlan 算好的表）。失敗只記錯、條照常
         if st.mask and bar.GetStatusBarTexture and btn.CreateMaskTexture then
-            local ok, err = pcall(function()
-                local ft = bar:GetStatusBarTexture()
-                if not (ft and ft.AddMaskTexture) then return end
-                for _, m in ipairs(st.mask) do
-                    local mask = btn:CreateMaskTexture()
-                    mask:SetTexture(AB.MaskFile(m.den), "REPEAT", "CLAMPTOWHITE")
-                    if st.reversed then
-                        -- 從右往左填：圖左右翻、從條右緣往外 x 起算
-                        mask:SetTexCoord(1, 0, 0, 1)
-                        mask:SetPoint("TOPRIGHT", bar, "TOPRIGHT", m.x, 0)
-                        mask:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", m.x, 0)
-                    else
-                        mask:SetPoint("TOPLEFT", bar, "TOPLEFT", m.x, 0)
-                        mask:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", m.x, 0)
-                    end
-                    mask:SetWidth(m.w)
-                    ft:AddMaskTexture(mask)
-                end
-            end)
+            local ok, err = pcall(AB.AttachMasks, btn, bar, st)
             if not ok then AB.lastError = tostring(err) end
         end
         -- 剩餘時間細條（無視苦痛）：同一顆按鈕再交一條 SetDurationBar，引擎用光環自己的持續時間（含延長）

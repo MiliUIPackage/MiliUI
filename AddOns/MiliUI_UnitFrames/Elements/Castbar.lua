@@ -303,23 +303,43 @@ local function SetTimeText(f, text)
     f.timeText:SetText(text)
 end
 
+-- 秘密模式的近似時間軸：castLocalStart＋castTotal 只供時間文字與 SecretTick 的保險收條用
+-- （條本身由 SetTimerDuration 交給引擎跑，不靠這兩個值）。
+--
+-- ⚠ 開唱**和**延遲／引導更新事件都要重對一次。被打會推遲施法（UNIT_SPELLCAST_DELAYED），
+-- 施法的起訖往後挪；只在開唱時記一次的話，保險收條會在「原本的結束時間＋0.3 秒」把條收掉，
+-- 人其實還在唱（2026-12-01 回報：被怪打兩三下條就不見，MCDM 的條還在、也沒被打斷）。
+-- 起點優先用 UnitCastingInfo／UnitChannelInfo 的 startTime（明文時），讀不到就留給呼叫端
+-- 的近似值；總長用驅動條的那顆 duration 物件，文字跟條才會對得上。
+local function SyncSecretClock(f, s4, dur)
+    if s4 ~= nil and not IsSecret(s4) then f.castLocalStart = s4 / 1000 end
+    if dur and dur.GetTotalDuration then
+        local total = dur:GetTotalDuration()
+        if total ~= nil and not IsSecret(total) then f.castTotal = total end
+    end
+end
+
+local function NotCasting(unit)
+    return UnitCastingInfo(unit) == nil and UnitChannelInfo(unit) == nil   -- nil 比較秘密安全
+end
+
 local function SecretTick(f)
     if not (f.active and f.castSecret) then
         if f.ticker then f.ticker:Cancel(); f.ticker = nil end
         return
     end
     local elapsed = GetTime() - f.castLocalStart
+    -- 保險：STOP 事件漏掉也會收條。⚠ 收之前一定要問「真的沒在唱了嗎」——
+    -- 時間軸只是近似（startTime 是秘密時延遲事件對不回來），拿它單獨判斷會把還在唱的條收掉
+    local cu = f.castUnit or f.unit
     if f.castTotal > 0 then
-        if elapsed > f.castTotal + 0.3 then   -- 保險：STOP 事件漏掉也會收條
+        if elapsed > f.castTotal + 0.3 and NotCasting(cu) then
             HideBar(f)
             return
         end
-    else
-        local cu = f.castUnit or f.unit
-        if UnitCastingInfo(cu) == nil and UnitChannelInfo(cu) == nil then
-            HideBar(f)
-            return
-        end
+    elseif NotCasting(cu) then
+        HideBar(f)
+        return
     end
     SetTimeText(f, FormatTime(f.timeFormat, elapsed, f.castTotal))
     ApplySecretColor(f)
@@ -452,12 +472,7 @@ local function StartDisplay(f)
         end
         if dur and f.bar.SetTimerDuration then
             f.castTotal = 0
-            if dur.GetTotalDuration then
-                local total = dur:GetTotalDuration()
-                if total ~= nil and not IsSecret(total) then
-                    f.castTotal = total
-                end
-            end
+            SyncSecretClock(f, s4, dur)      -- 明文 startTime 蓋掉上面的 GetTime() 近似
             f.bar:SetMinMaxValues(0, 1)
             f.bar:SetTimerDuration(dur, nil, TimerDir(isChannel, isEmpowered))
         else
@@ -495,14 +510,16 @@ local function ResyncTiming(f)
     if not f.active then return end
     local unit = f.castUnit or f.unit
     if f.castSecret then
-        local castName = UnitCastingInfo(unit)
-        local dur, isChannel, isEmpowered
+        local castName, _, _, cs4 = UnitCastingInfo(unit)
+        local dur, isChannel, isEmpowered, s4
         if castName ~= nil then
             isChannel, isEmpowered = false, false
+            s4 = cs4
             if UnitCastingDuration then dur = UnitCastingDuration(unit) end
         else
-            local c1, _, _, _, _, _, _, _, c9 = UnitChannelInfo(unit)
+            local c1, _, _, c4, _, _, _, _, c9 = UnitChannelInfo(unit)
             if c1 == nil then return end
+            s4 = c4
             isChannel = true
             isEmpowered = c9 and true or false
             if isEmpowered and UnitEmpoweredChannelDuration then
@@ -514,6 +531,7 @@ local function ResyncTiming(f)
         f.castEmpowered = isEmpowered
         if dur and f.bar.SetTimerDuration then
             f.bar:SetTimerDuration(dur, nil, TimerDir(isChannel, isEmpowered))
+            SyncSecretClock(f, s4, dur)      -- 推遲後時間文字與保險收條跟著挪（見 SyncSecretClock）
         end
     else
         -- 一次呼叫、多重回傳落地（原本這裡叫了三次 UnitCastingInfo，

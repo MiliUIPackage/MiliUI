@@ -231,6 +231,18 @@ local function StopDisplayTicker()
     if displayTicker then displayTicker:Cancel(); displayTicker = nil end
 end
 
+-- 秘密模式的近似時間軸（castLocalStart／castTotal：只供時間文字與保險收條，條由引擎跑）。
+-- ⚠ 開唱**和**延遲／引導更新都要重對：施法被推遲、引導被延長時起訖會挪，只記開唱那一次的話，
+-- 保險收條會在「原本的結束時間＋0.3 秒」把還在唱的條收掉（2026-12-01 MUF 同一份引擎踩到）。
+-- 起點優先用 startTime（明文時），總長用驅動條的那顆 duration 物件。
+local function SyncSecretClock(s4, dur)
+    if s4 ~= nil and not issecret(s4) then castLocalStart = s4 / 1000 end
+    if dur and dur.GetTotalDuration then
+        local total = dur:GetTotalDuration()
+        if total ~= nil and not issecret(total) then castTotal = total end
+    end
+end
+
 local function SecretTick()
     if not (active and castSecret) then StopDisplayTicker(); return end
     if isInEditMode then return end
@@ -238,7 +250,10 @@ local function SecretTick()
     WatchShake(now)
     local elapsed = now - castLocalStart
     if castTotal > 0 then
-        if elapsed > castTotal + 0.3 then   -- 保險：STOP 事件若漏掉也會收條
+        -- 保險：STOP 事件若漏掉也會收條。⚠ 收之前先確認真的沒在唱了（nil 比較秘密安全）——
+        -- 時間軸只是近似，startTime 是秘密時延遲事件對不回來
+        if elapsed > castTotal + 0.3
+           and UnitCastingInfo("focus") == nil and UnitChannelInfo("focus") == nil then
             HideBar()
             return
         end
@@ -1015,12 +1030,7 @@ local function StartDisplay(castTbl, chanTbl, resumed)
         if dur and barStatusBar.SetTimerDuration then
             -- GetTotalDuration 可能回秘密數字（不能比較/運算），擋掉改走無數字路徑
             castTotal = 0
-            if dur.GetTotalDuration then
-                local total = dur:GetTotalDuration()
-                if total ~= nil and not issecret(total) then
-                    castTotal = total
-                end
-            end
+            SyncSecretClock(s4, dur)      -- 明文 startTime 蓋掉上面的 GetTime() 近似
             Each(BarTimerOn, dur, TimerDir(isChannel, isEmpowered))
         else
             castTotal = 0                 -- 拿不到 duration：滿條、不顯示數字，靠事件收條
@@ -1052,14 +1062,16 @@ end
 local function ResyncTiming()
     if not active then return end
     if castSecret then
-        local castName = UnitCastingInfo("focus")   -- 秘密字串可 ~=nil
-        local dur, isChannel, isEmpowered
+        local castName, _, _, cs4 = UnitCastingInfo("focus")   -- 秘密字串可 ~=nil
+        local dur, isChannel, isEmpowered, s4
         if castName ~= nil then
             isChannel, isEmpowered = false, false
+            s4 = cs4
             if UnitCastingDuration then dur = UnitCastingDuration("focus") end
         else
             local chanTbl = { UnitChannelInfo("focus") }
             if chanTbl[1] == nil then return end     -- 沒在施法，交給 STOP 事件收條
+            s4 = chanTbl[4]
             isChannel   = true
             isEmpowered = chanTbl[9] and true or false
             if isEmpowered and UnitEmpoweredChannelDuration then
@@ -1068,9 +1080,11 @@ local function ResyncTiming()
                 dur = UnitChannelDuration("focus")
             end
         end
-        -- 只重設引擎計時（條保持準確）；castLocalStart 不動，避免近似文字跳回 0
+        -- 重設引擎計時（條保持準確），近似時間軸跟著對：起點用明文 startTime（不是 GetTime()，
+        -- 文字不會跳回 0），讀不到明文就維持原樣、保險收條另有「還在唱嗎」把關
         if dur and barStatusBar.SetTimerDuration then
             Each(BarTimerOn, dur, TimerDir(isChannel, isEmpowered))
+            SyncSecretClock(s4, dur)
         end
     else
         local castName = UnitCastingInfo("focus")
