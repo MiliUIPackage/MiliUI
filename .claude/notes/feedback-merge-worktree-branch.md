@@ -19,7 +19,8 @@ worktree 工作分支（`claude/...`）的 commit 要帶進 master 時，直接�
 **commit 和 merge 綁在同一個指令裡，回報前查證。** 2026-09-24 MiliUI_Skin 地圖側邊分頁：我 commit 之後接著做下一件事，那一次忘了 merge，使用者 reload 看到舊樣式，回「改動沒有成功」，然後說「明明已經寫進守則了，不準再出現」。規則寫了照樣漏，是因為 commit 和 merge 分成兩步、中間被別的工作插隊。做法：
 - 每次 commit 一律用同一串指令接 merge：`git commit … && B=$(git branch --show-current) && git -C <Interface> merge --no-edit "$B"`，**沒有「只 commit」這個選項**。一次做好幾項時也一樣：每一項 commit 完當場 merge，不留到最後一起合。
 - 回報「已 merge」之前查一次**自己的分支**：`git merge-base --is-ancestor <自己的分支> master`。沒查就不准寫「已 merge」。
-  ⚠ **不要用 `branch --no-merged master` 必須為空當標準、也不要合別的 session 的分支**：同時有好幾個 session 在跑時，別人的未合分支是正常的（可能還在驗收）；「全部清空」會誘使你合掉別人的。2026-12-01 施法條 session 還在驗收的分支在 23:48 被 fast-forward 合進 master 並推上去（來源沒查到：不是鬥陣特攻 session、也不是施法條的子代理；可能是使用者從 app 合的），提醒的是這種情況會發生、合之前看一眼 `git log MiliUIPackage/master..master` 有沒有不是自己的 commit。
+  ⚠ **不要用 `branch --no-merged master` 必須為空當標準、也不要合別的 session 的分支**：同時有好幾個 session 在跑時，別人的未合分支是正常的（可能還在驗收）；「全部清空」會誘使你合掉別人的。合之前看一眼 `git log MiliUIPackage/master..master` 有沒有不是自己的 commit。
+  另外**使用者會自己從 app 把 session 的分支合進 master**（2026-12-01 23:48 施法條第一輪還在驗收就被合上去，使用者說「是我從 app 合的」）：master 上出現自己分支的半成品不一定是別的 session 搞錯，先別指控，照常把後續修正合上去就好。
 
 - 2026-10-15：遠端**名叫 `MiliUIPackage`，沒有 `origin`** —— `git push origin master` 會回「無法讀取遠端版本庫」，那是打錯名字不是權限。`git push MiliUIPackage master` 在本體 checkout 推得通（當天 bd1e2dca5→b3ea0d12c 實證）。子工作階段（沙箱、SSH agent 不在）同一條指令可能也回同樣訊息：先試 `git push ssh://git@ssh.github.com:443/MiliUIPackage/MiliUI.git master`（notes/wow-git-tag-push-rejected.md），還是不通才回報請使用者 push，不要反覆重試。推完用 HTTPS `ls-remote` 比對 SHA。
 - 2026-10-18（MiliUI_Tooltip 重繪面板）：**被別的 session 開出來的子 session，照 brief「不 commit」是對的**——commit／merge／push 由開它的那個 session
