@@ -106,7 +106,7 @@ def rgb_of(c, default=(255, 255, 255)):
 SHAPES_DEFAULT = {"k": 0.36, "pad": 0.5, "dy": -2, "alpha": 0.5, "stripe": 4, "segden": 8, "hard": 3,
                   "pixfill": {"r": 0.14, "g": 0.12, "b": 0.20},
                   "forkk": 0.4, "neonfill": {"r": 0.03, "g": 0.04, "b": 0.09}, "neonscan": 0.06,
-                  "neonglow": 4, "neonglowa": 0.55, "sealinner": 0.7982, "sealover": 0.05}
+                  "neonglow": 4, "neonglowa": 0.55, "sealinner": 0.7574, "sealover": 0.09}
 SS = 4                                  # 形狀邊緣的超取樣倍率
 
 

@@ -174,7 +174,7 @@ M.INK_ENSO = { file = MEDIA_PATH .. "ink-enso.png", inner = 0.7000, outer = 0.97
 --                  （沒給 ＝ 墨跡的 4）、flip ＝ 整張水平翻過來貼（錨點量的是翻過來之後的圖）。數字的理由在 build.py
 ------------------------------------------------------------
 -- 由 .claude/skills/miliui-uf-craft-textures/scripts/build.py 產生；重產貼圖後整段照貼
-M.CRAFT_SEAL = { file = MEDIA_PATH .. "craft-seal.png", inner = 0.7982 }   -- inner：開口寬 ÷ 整張寬
+M.CRAFT_SEAL = { file = MEDIA_PATH .. "craft-seal.png", inner = 0.7574 }   -- inner：開口寬 ÷ 整張寬
 M.CRAFT_PAPER = { file = MEDIA_PATH .. "craft-paper.png", aspect = 0.1992 }
 -- 毛筆條的整張遮罩：[鏡像] ＝ 檔（true ＝ 預先翻好的那張）。濃墨主幹佔寬 88%
 M.CRAFT_BRUSH = { [false] = MEDIA_PATH .. "craft-brush.png", [true] = MEDIA_PATH .. "craft-brush-r.png" }

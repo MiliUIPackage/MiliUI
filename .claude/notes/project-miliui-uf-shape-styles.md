@@ -42,7 +42,7 @@ metadata:
 - MiniBuild `DeepCopy(hhp.outlineColor)`：大部分樣式外框色是 nil，共用層 DeepCopy(nil) 報錯 ⇒ 「全部套用」建迷你框時中斷、整批沒套（霓虹實機回報）。離線工具的假 DeepCopy 吃得下 nil 所以沒抓到；muf_dump 現在載真的 MiliUIDB，並印「存檔來回」警告。
 
 **第三批（2026-12-01）**：
-- 朱印 seal：方形頭像＋印章框（ring "seal"，邊長 ＝ 頭像 ÷ (inner 0.7982 ＋ SEAL_OVERLAP 0.05)，色 frame.inkAccent，可 3D）、宣紙名條（boxStyle "paper"，保留紙色、新鍵 boxPadR 讓出同一行的百分比）、毛筆條（shape "brush"，整張遮罩 craft-brush.png，從 ink-stroke.png 衍生、濃墨主幹 88%、不補 1px 襯底 `Shapes.AutoBacking`）。目標側名字用不上難度色的 `[level][classification] [name]`（米色紙上黃字看不見）。
+- 朱印 seal：方形頭像＋印章框（ring "seal"，邊長 ＝ 頭像 ÷ (inner ＋ SEAL_OVERLAP)，兩者的和維持 ≈ 0.848 讓 39 的頭像配 46 的印章貼滿框高；2026-12-01 換斑駁版 0.7574 ＋ 0.09，舊圖 0.7982 ＋ 0.05；色 frame.inkAccent，可 3D）、宣紙名條（boxStyle "paper"，保留紙色、新鍵 boxPadR 讓出同一行的百分比）、毛筆條（shape "brush"，整張遮罩 craft-brush.png，從 ink-stroke.png 衍生、濃墨主幹 88%、不補 1px 襯底 `Shapes.AutoBacking`）。目標側名字用不上難度色的 `[level][classification] [name]`（米色紙上黃字看不見）。
 - **毛筆的起筆一律在填充的起點**（`Shapes.BarFlip`：shape brush 時看 fillDirection、不看 shapeFlip）。計畫與草稿原本是起筆在頭像側，但目標框預設從左往右填 ⇒ 填充從飛白長起、殘血只剩幾絲有色。
 - 水彩 watercolor：走 Core/Ink.lua（frame.ink "watercolor"、`M.INK.watercolor` 寫在 Media.lua 的 CRAFT 段，不能寫進 ink build.py 整段照貼的 M.INK）；color "unit"（RegisterUnitTint key "ink"）、alphaScale 0.78、沒圓形頭像換 small（翻過來貼、bleed 8）。頭像側用 INK_RIGHT（寵物在右、pet anchor x −20），「某某的目標」走 InkAnchor，但**不進 INK_STYLE**（那張表還管 InkBossFix）。
 - Styles.lua 新常數與函式全收進 `Craft` 表（main chunk local 211 → 212）。

@@ -105,10 +105,13 @@ Shapes.WHOLE_FILE = {
     brush  = Media.CRAFT_BRUSH,
 }
 -- 印章頭像框（頭像的 ring "seal"，Elements/Portrait.lua）：印章的邊長 ＝ 頭像邊長 ÷ (Media.CRAFT_SEAL.inner ＋ SEAL_OVERLAP)
--- ⇒ 頭像比印章的開口每邊大 SEAL_OVERLAP ÷ 2 ＝ 2.5%（以印章邊長計），壓在印泥底下才不露縫：
---   印章開口的四個內角是圓的，方形頭像的角要整個藏進印泥裡。例：頭像 39 ⇒ 印章 39 ÷ (0.7982 ＋ 0.05) ≈ 46，
---   開口 46 × 0.7982 ≈ 36.7，頭像每邊多出 (39 − 36.7) ÷ 2 ≈ 1.1 壓在印泥下
-Shapes.SEAL_OVERLAP = 0.05
+-- ⇒ 頭像比印章的開口每邊大 SEAL_OVERLAP ÷ 2（以印章邊長計），壓在印泥底下才不露縫：
+--   印章開口的四個內角是圓的，方形頭像的角要整個藏進印泥裡。例：頭像 39 ⇒ 印章 39 ÷ (0.7574 ＋ 0.09) ≈ 46，
+--   開口 46 × 0.7574 ≈ 34.9，頭像每邊多出 (39 − 34.9) ÷ 2 ≈ 2.1 壓在印泥下
+-- ⚠ 跟 inner **一起調**，兩者的和要維持 ≈ 0.848：朱印的版面是「頭像 39、印章 46 貼滿框高」（Core/Styles.lua 的
+--   SealPortrait）。2026-12-01 換了更斑駁、框更粗的印章（inner 0.7982 → 0.7574），框變粗的部分往內吃頭像、
+--   不往外長（往外長的話印章凸出框體上下左緣各 1px）；舊圖那時是 0.05。
+Shapes.SEAL_OVERLAP = 0.09
 Shapes.DIAMOND_FILE = MEDIA_PATH .. "shape-diamond.png"   -- 框的裝飾（frame.decor 的 tex "diamond"）：白色剪影上色
 -- 切角遮罩（霓虹面板）：c × c，檔名那個角的三角透明（範圍外 CLAMPTOWHITE 保留）。四個角各一張預翻的圖
 Shapes.CHAMFER_FILE = {
