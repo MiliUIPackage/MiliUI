@@ -1812,38 +1812,71 @@ local function Build(uf, edb)
             MakeEdge(f.bar, "TOPRIGHT", "BOTTOMRIGHT", 1, nil),
         }
         uf.elements.manabar = f
-        -- 顯示中的魔力小條算進視覺框體，出現／消失要重貼（同資源條，延一幀的理由也一樣）
-        f:HookScript("OnShow", function() ns.Defer(ns.RefreshBodyBounds, uf) end)
-        f:HookScript("OnHide", function() ns.Defer(ns.RefreshBodyBounds, uf) end)
+        -- 顯示中的魔力小條算進視覺框體，出現／消失要重貼（同資源條，延一幀的理由也一樣）。
+        -- 底下那疊要不要替它讓位（ns.ManaReserved）也可能跟著變 ⇒ 變了才重排（德魯伊一律讓、不會變）
+        local function OnVisibility()
+            ns.Defer(ns.RefreshBodyBounds, uf)
+            local r = ns.ManaReserved(uf)
+            if r ~= f.reserved then
+                f.reserved = r
+                ns.Defer(ns.RestackBelow, uf)
+            end
+        end
+        f:HookScript("OnShow", OnVisibility)
+        f:HookScript("OnHide", OnVisibility)
     end
     -- 整條在框體下方，露出的那截也要接 ping，見 ArmPingReceiver
     ns.ArmPingReceiver(uf, f, uf.unitKey == "player" and "player-resource" or "unit")
-    -- 設定完全獨立（自己的 x/y/w/h/顏色）。跟資源條一致的只有兩件事：
-    --   * 錨點語意：TOPLEFT 對單位框的 BOTTOMLEFT，也就是「掛在框下方、Y 往下為負」
-    --   * 外觀：底色 + 四邊 1px 黑邊
-    -- 預設值排在資源條「上面一點」，兩條不重疊（見 Core/DB.lua）
-    -- 左緣與寬度：跟隨目標（預設能量條）或自己的 x／w，見 Core/UnitFrame.lua 的 ns.FollowSpan
-    -- y 從對齊的那條的底邊起算（fb；不對齊時是 nil ⇒ 從框底）
-    local fx, fw, fb = ns.FollowSpan(uf.db, edb.follow)
-    f:SetSize(ns.P.Scale(fw or edb.w or 200), ns.P.Scale(edb.h or 6))
+    -- 錨點語意跟資源條一致：TOPLEFT 對單位框的 BOTTOMLEFT，也就是「掛在框下方、Y 往下為負」。
+    -- 位置、大小與長相照 Core/UnitFrame.lua 的 ns.ManaBarLayout：
+    --   左緣與寬度跟隨目標（預設能量條）或自己的 x／w（ns.FollowSpan），y 從對齊的那條的底邊起算；
+    --   對齊的那條有形狀／外框／陰影或很細時，小條變成它的雙胞胎（同形狀、不比它粗、隔樣式的縫），
+    --   夠厚的 1px 邊矩形條（經典、精簡條、頭像卡）照舊：底色 + 四邊 1px 黑邊、壓著那條底 2
+    local L = ns.ManaBarLayout(uf.db)
+    f:SetSize(ns.P.Scale(L.w), ns.P.Scale(L.h))
     f:ClearAllPoints()
-    f:SetPoint("TOPLEFT", uf, "BOTTOMLEFT", ns.P.Scale(fx or edb.x or 0), ns.P.Scale((edb.y or 0) + (fb or 0)))
+    f:SetPoint("TOPLEFT", uf, "BOTTOMLEFT", ns.P.Scale(L.x), ns.P.Scale(L.top))
     f:SetFrameLevel(edb.level or 6)
     f:SetAlpha(edb.alpha or 1)
 
-    f.bar:SetStatusBarTexture(Media.BarTexture(ns.db.global.barTexture))
+    local texture = Media.BarTexture(ns.db.global.barTexture)
+    f.bar:SetStatusBarTexture(texture)
     Media.NoSnap(f.bar)
     f.bar:SetFrameLevel(edb.level or 6)
     f.bar:SetReverseFill(ns.FillReversed(edb))
+    -- 雙胞胎的底色也鋪條的材質（同能量條的底色）；照舊的那款維持純色
+    f.bg:SetTexture(L.twin and texture or Media.WHITE8X8)
     -- 預設吃全域的「法力藍」，跟能量條的法力同一個顏色
     local c = edb.color or (ns.db.global.colors.power and ns.db.global.colors.power[0])
               or { r = 0.2, g = 0.5, b = 1, a = 1 }
     Media.PaintBar(f.bar:GetStatusBarTexture(), c.r, c.g, c.b, (c.a or 1) * (edb.barAlpha or 1))
     -- 底色比照資源列：主色的 25%
     f.bg:SetVertexColor(c.r * 0.25, c.g * 0.25, c.b * 0.25, edb.bgAlpha or 0.8)
+    -- 邊：照舊與 1px 邊的矩形雙胞胎畫四條黑邊；形狀、外框交給 Core/Shapes.lua（襯底，同能量條），黑邊收起來。
+    -- 形狀要在 PaintBar 之後掛：漸染材質的疊層是第一次 PaintBar 才建的
+    local look = L.look
+    local edges = edb.border ~= false and not (look and (look.border == false or ns.Shapes.OwnsBorder(look)))
     SizeEdges(f.edges)
-    for _, e in ipairs(f.edges) do e:SetShown(edb.border ~= false) end
+    for _, e in ipairs(f.edges) do e:SetShown(edges) end
+    if look or f.shapeArt then
+        local sedb = { shape = "rect" }
+        if look then
+            sedb = {
+                shape = look.shape, shapeFlip = look.shapeFlip, segments = look.segments,
+                shadow = look.shadow, shadowOffset = look.shadowOffset,
+                outline = look.outline, outlineColor = look.outlineColor,
+                border = look.border, borderColor = look.borderColor,
+                w = L.w, h = L.h, level = edb.level or 6, fillDirection = edb.fillDirection,
+            }
+        end
+        local targets = { f.bg }
+        ns.Shapes.Regions(f.bar, targets)
+        ns.Shapes.ApplyBar(f, sedb, targets, f, uf)
+    end
     f:Show()
+    -- 資源條（order 35）比這裡先建、建的時候還不知道魔力小條在不在；顯示與否又要等這一輪的 Update 才定
+    -- （新建的框本來就是顯示的，不會有 OnShow 可接）⇒ 延一幀照實際狀態重排一次底下那疊
+    ns.Defer(ns.RestackBelow, uf)
 end
 
 local function Update(uf, edb, bucket)

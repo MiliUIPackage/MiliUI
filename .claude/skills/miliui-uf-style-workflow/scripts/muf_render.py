@@ -551,9 +551,17 @@ def frame(canvas, ox, oy, r, case="none", castbar=False):
         fn()
     below = r.get("below") or {}
     if case in ("mana", "both") and below.get("manabar"):
-        bar(below["manabar"], (60, 120, 255), 0.55)
-    if case in ("cp", "both") and below.get("classpower"):
-        bar(below["classpower"], (240, 160, 40), 0.6, segs=5)
+        # 魔力小條：雙胞胎照抄能量條的形狀、外框、陰影（Core/UnitFrame.lua 的 ManaBarLayout），同條的畫法
+        mb = below["manabar"]
+        if "x" in mb:
+            if under(mb):
+                bar_under(mb)
+            bar(rect(mb), (60, 120, 255), 0.55)
+        else:
+            bar(mb, (60, 120, 255), 0.55)
+    cpb = below.get("classpower_both") if case == "both" else below.get("classpower")
+    if case in ("cp", "both") and (cpb or below.get("classpower")):
+        bar(cpb or below["classpower"], (240, 160, 40), 0.6, segs=5)
     # 5. 文字（框層文字是框座標；條的文字相對條的 TOPLEFT）
     def slant_box(t, x, y):
         """斜切底板（Elements/Texts.lua 的 boxStyle slant）：斜切黑底、斜條那一側（鏡像時右）一條強調色斜條，不畫邊框。

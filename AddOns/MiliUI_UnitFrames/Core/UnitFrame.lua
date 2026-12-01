@@ -536,6 +536,8 @@ end
 -- 第三個值是 Y 的起算點：經典樣式的能量條凸出框底 8（回 -8），精簡條／頭像卡的能量條就在
 -- 框底（回 0）。元件的 y 從這裡起算，所以「離對齊的那條多遠」在每個樣式都一樣
 -- （以前一律從框底起算 ⇒ 同一個 y 在精簡條／頭像卡離能量條多出 8，實際回報）。
+-- 第四、五個值給魔力小條用（ns.ManaBarLayout）：實際對齊的是哪條（"mpbar"｜"hpbar"；對齊整個框是 nil），
+-- 以及起算點有沒有被底板墊到面板底下（floored ＝ true 時起算點不是那條的底邊）。
 function ns.FollowSpan(udb, follow)
     if not follow or follow == "none" or type(udb) ~= "table" then return nil end
     local els, fdb = udb.elements or {}, udb.frame or {}
@@ -545,30 +547,157 @@ function ns.FollowSpan(udb, follow)
     -- 面板底邊再往下 PANEL_GAP：魔力小條（y = 2）的上緣離面板 2，跟其他樣式壓著能量條底 2 是同一個節奏
     local PANEL_GAP = 4
     local function Floor(b)
-        if fdb.panel and b > -PANEL_GAP then return -PANEL_GAP end
-        return b
+        if fdb.panel and b > -PANEL_GAP then return -PANEL_GAP, true end
+        return b, false
     end
     local function Bar(name)
         local e = els[name]
         if type(e) == "table" and e.enabled ~= false and (tonumber(e.w) or 0) > 0 then
             -- 條底在框內座標是 y − h（框頂為 0、往下為負），框底是 −fh ⇒ 相對框底 = y − h + fh
-            return tonumber(e.x) or 0, tonumber(e.w), Floor((tonumber(e.y) or 0) - (tonumber(e.h) or 0) + fh)
+            local b, floored = Floor((tonumber(e.y) or 0) - (tonumber(e.h) or 0) + fh)
+            return tonumber(e.x) or 0, tonumber(e.w), b, name, floored
         end
     end
     if follow == "mpbar" then
-        local x, w, b = Bar("mpbar")
-        if x then return x, w, b end
+        local x, w, b, name, floored = Bar("mpbar")
+        if x then return x, w, b, name, floored end
         follow = "hpbar"
     end
     if follow == "hpbar" then
-        local x, w, b = Bar("hpbar")
-        if x then return x, w, b end
+        local x, w, b, name, floored = Bar("hpbar")
+        if x then return x, w, b, name, floored end
     end
-    return 0, tonumber(fdb.w) or 200, Floor(0)
+    local b, floored = Floor(0)
+    return 0, tonumber(fdb.w) or 200, b, nil, floored
 end
 
 local function Following(edb)
     return type(edb) == "table" and edb.follow ~= nil and edb.follow ~= "none"
+end
+
+------------------------------------------------------------
+-- 魔力小條跟著對齊的那條的「長相」走（2026-12-01 實機回報：元素薩的魔力小條疊在膠囊／水彩的元能條上）
+--
+-- 以前魔力小條只跟對齊的那條拿左緣、寬度與 y 的起算點，長相永遠是「底色＋四邊 1px 黑邊」、y ＝ 2 壓著那條底 2。
+-- 這只在**夠厚、有 1px 邊的矩形條**上對（壓的那 2 是兩條共用一道黑邊）；碰到下面幾種就疊成一坨：
+--   * 形狀條（膠囊、斜切、分格、毛筆）、粗外框、陰影：方塊壓在圓頭／斜邊／外框上
+--   * 細條（刊頭、大數字 3，名牌、名字分頁 4…）：壓 2 等於把那條的填充吃掉大半
+--   * 小條比那條還粗（膠囊的能量條 4、魔力小條 6）
+-- 所以對齊某條（follow 是 mpbar／hpbar）時分兩種：
+--   沿用：那條是「矩形、1px 邊、沒外框、沒陰影」而且高 ≥ LEGACY_MIN_H ⇒ 一切照舊（自己的 y／h、四邊黑邊）。
+--     經典、精簡條、頭像卡就是這種（使用者 2026-12-01：這三款已經調好，不要動）。
+--   雙胞胎：其餘 ⇒ 魔力小條是那條的雙胞胎——
+--     長相：形狀、斜切方向、分格數、外框粗細與顏色、陰影照抄那條（自己的「顯示邊框」仍然有效；那條沒邊框就也沒有）
+--     高度：不超過那條（min(自己的 h, 那條的 h)）
+--     位置：1px 邊的矩形細條只共用一道邊（最多壓 1，同那條壓血條的 1）；其餘不壓，隔「這個樣式血條與能量條之間的縫」
+--       （ManaRhythm，夾在 RHYTHM_MIN..RHYTHM_MAX）。自己的 y 比這個低就照自己的
+--     斜切：左緣順著斜邊往外挪 K ×（那條底邊到小條底邊的距離），三條的斜邊落在同一條線上
+--   開了底板（起算點被墊到面板底下，FollowSpan 的 floored）：本來就不壓，位置照自己的 y，只換長相與高度。
+-- 雙胞胎占的位置跟原本那格（自己的 y／h）不一樣：形狀條往下多長一截、細條反而變薄 ⇒ 底下的資源條與召喚物整組跟著挪，
+-- 跟魔力小條實際的底緣維持原本的距離（ManaBarLayout 的 extra、ns.BelowShift；細條變薄時往上收，不然三條都有時
+-- 資源條離魔力小條 4、光暈框不到它）。只在這個角色會出現魔力小條時挪（ns.ManaReserved），
+-- 沒有魔力小條的職業什麼都不動（2026-11-29 的定案，見下面的 ns.StackShift）。
+--
+-- 照設定值算、不讀 frame 的幾何（同 BodyBounds）；離線出圖（技能 miliui-uf-style-workflow）也呼叫這一支。
+------------------------------------------------------------
+local LEGACY_MIN_H = 6
+local RHYTHM_MIN, RHYTHM_MAX = 2, 4
+local BELOW_JOIN_GAP = 2        -- 掛在框下方的條離框體多近算「相連」（BodyBounds）
+
+-- 這個樣式血條與能量條之間的縫（版面單位）：能量條在血條下方、左右有重疊才算，否則 RHYTHM_MIN
+local function ManaRhythm(els)
+    local hp, mp = els.hpbar, els.mpbar
+    if type(hp) == "table" and type(mp) == "table" and hp.enabled ~= false and mp.enabled ~= false then
+        local hx, hw = tonumber(hp.x) or 0, tonumber(hp.w) or 0
+        local mx, mw = tonumber(mp.x) or 0, tonumber(mp.w) or 0
+        local g = ((tonumber(hp.y) or 0) - (tonumber(hp.h) or 0)) - (tonumber(mp.y) or 0)
+        if g >= 0 and mx < hx + hw and hx < mx + mw then
+            return math.min(RHYTHM_MAX, math.max(RHYTHM_MIN, g))
+        end
+    end
+    return RHYTHM_MIN
+end
+
+-- 回傳 L（版面單位）：
+--   x, w     左緣與寬（框內座標）
+--   top, h   上緣相對**框底**（TOPLEFT 錨在框的 BOTTOMLEFT 用的那個 y，往下為負）與高
+--   look     nil ＝ 原本的長相（底色＋四邊黑邊）；否則是丟給 Shapes.ApplyBar 的那幾個鍵（雙胞胎、那條有形狀／外框／陰影時）
+--   twin     true ＝ 雙胞胎（長相可能還是原本的：1px 邊的矩形細條）
+--   outline  外框粗細（框體要往外撐，同 BodyBounds 的血條／能量條）
+--   pad      硬陰影往下拖多少（不是框體，但底下的資源條要讓開）
+--   join     離框體多近算相連（BodyBounds）：雙胞胎不壓的時候 ＝ 那個縫
+--   extra    比原本那格多往下長多少（負的＝變薄、往上收）：底下的資源條、召喚物要挪的量（往下為正）
+function ns.ManaBarLayout(udb)
+    local els = type(udb) == "table" and udb.elements
+    local e = type(els) == "table" and els.manabar
+    if type(e) ~= "table" then return nil end
+    local ownY, ownH = tonumber(e.y) or 0, tonumber(e.h) or 6
+    local fx, fw, fb, name, floored = ns.FollowSpan(udb, e.follow)
+    local L = { x = fx or tonumber(e.x) or 0, w = fw or tonumber(e.w) or 200, h = ownH,
+                outline = 0, pad = 0, join = BELOW_JOIN_GAP, extra = 0 }
+    local y = ownY          -- 上緣相對起算點（fb）
+    local bar = name and els[name]
+    if type(bar) == "table" then
+        local Shapes = ns.Shapes
+        local shape = Shapes.Normalize(bar.shape)
+        local o = math.max(0, tonumber(bar.outline) or 0)
+        local shadow = bar.shadow == "soft" or bar.shadow == "hard"
+        local plain = shape == "rect" and o == 0 and not shadow and bar.border ~= false
+        local bh = tonumber(bar.h) or 0
+        if not (plain and bh >= LEGACY_MIN_H) then
+            L.twin = true
+            if bh > 0 and bh < L.h then L.h = bh end
+            local top
+            if plain then
+                top = 1
+            else
+                local g = ManaRhythm(els)
+                top = -g
+                L.join = math.max(BELOW_JOIN_GAP, g)
+                L.outline = o
+                if bar.shadow == "hard" then L.pad = tonumber(bar.shadowOffset) or Shapes.HARD_OFFSET end
+                L.look = {
+                    shape = shape, shapeFlip = bar.shapeFlip, segments = bar.segments,
+                    shadow = bar.shadow, shadowOffset = bar.shadowOffset,
+                    outline = bar.outline, outlineColor = bar.outlineColor, borderColor = bar.borderColor,
+                    border = e.border ~= false and bar.border ~= false,
+                }
+            end
+            if not floored and top < y then y = top end
+            if shape == "slant" and not floored then
+                -- 那條的底邊（框內座標，框頂 0）到小條底邊的距離；斜邊 x ＝ K·y，往下走一段 d ⇒ 左緣往外挪 K·d
+                local fh = tonumber(udb.frame and udb.frame.h) or 0
+                local d = ((tonumber(bar.y) or 0) - bh) - (-fh + (fb or 0) + y - L.h)
+                L.x = L.x + (bar.shapeFlip and 1 or -1) * Shapes.SLANT_K * d
+            end
+        end
+    end
+    L.top = (fb or 0) + y
+    if L.twin then L.extra = (ownY - ownH) - (y - L.h - L.outline - L.pad) end
+    return L
+end
+
+-- 這個角色會不會出現魔力小條（底下那疊要不要替它讓位）。
+-- 德魯伊一律算（變形一變魔力小條就出現／消失，戰鬥中挪不動受保護的資源條，不如一直讓著）；
+-- 牧師、薩滿看現在有沒有顯示（只跟專精走，換專精一定在戰鬥外）
+function ns.ManaReserved(uf)
+    local f = uf and uf.elements and uf.elements.manabar
+    local e = uf and uf.db and uf.db.elements and uf.db.elements.manabar
+    if not (f and type(e) == "table" and e.enabled ~= false) then return false end
+    return ns.playerClass == "DRUID" or f:IsShown()
+end
+
+-- 掛在框下方、對齊 follow 的東西（資源條、召喚物）要往下讓多少：魔力小條對齊同一條、而且這個角色會出現它才讓。
+-- reserved ＝ ns.ManaReserved 的結果（純設定運算的版本由呼叫端給，離線出圖用）。第二個回傳是魔力小條的 L
+local function ShiftFor(udb, follow, reserved)
+    local e = udb.elements and udb.elements.manabar
+    if not (reserved and Following(e) and follow == e.follow) then return 0, nil end
+    local L = ns.ManaBarLayout(udb)
+    return L and L.extra or 0, L
+end
+function ns.BelowShift(uf, follow)
+    if not (uf and uf.db) then return 0 end
+    return (ShiftFor(uf.db, follow, ns.ManaReserved(uf)))
 end
 
 -- which = "classpower"｜"totem"：這個元件要往上補多少（框內單位，≥ 0）
@@ -576,6 +705,7 @@ end
 -- 使用者定案（2026-11-29）：**沒有魔力小條時什麼都不動** —— 多數職業平常就沒有魔力小條，
 -- 補位等於把資源條整個往上搬 8，那不是「補空格」而是改了大家看慣的位置。
 -- 所以只剩一種遞補：資源條不在（這個專精沒有、或被關掉）時，召喚物補到資源條的位置。
+-- 回傳值可以是負的：魔力小條變成雙胞胎、往下多長一截時，召喚物跟資源條一起往下讓（ns.BelowShift，變薄時反過來往上收）。
 function ns.StackShift(uf, which)
     if which ~= "totem" or not (uf and uf.db) then return 0 end
     local els = uf.db.elements or {}
@@ -585,15 +715,16 @@ function ns.StackShift(uf, which)
         and (cf.rowCount or 0) > 0
     local tdb = ns.db.units.totem
     local tfdb = tdb and tdb.frame
-    if not (tfdb and tonumber(tfdb.y) and Following(tfdb)) or cpShown then return 0 end
-    if type(cp) ~= "table" or not tonumber(cp.y) then return 0 end
-    -- 兩邊的 y 各自從自己對齊的那條的底邊起算，換成同一個基準（框底）再比
+    if not (tfdb and tonumber(tfdb.y) and Following(tfdb)) then return 0 end
+    local down = ns.BelowShift(uf, tfdb.follow)
+    if cpShown or type(cp) ~= "table" or not tonumber(cp.y) then return -down end
+    -- 兩邊的 y 各自從自己對齊的那條的底邊起算，換成同一個基準（框底）再比（兩邊都先扣掉替魔力小條讓的那段）
     local _, _, cb = ns.FollowSpan(uf.db, cp.follow)
     local _, _, tb = ns.FollowSpan(uf.db, tfdb.follow)
-    local cpY = tonumber(cp.y) + (cb or 0)
-    local tY = tonumber(tfdb.y) + (tb or 0)
-    if cpY > tY then return cpY - tY end
-    return 0
+    local cpY = tonumber(cp.y) + (cb or 0) - ns.BelowShift(uf, cp.follow)
+    local tY = tonumber(tfdb.y) + (tb or 0) - down
+    if cpY > tY then return cpY - tY - down end
+    return -down
 end
 
 -- 把資源條擺到該在的位置（左緣跟隨；它自己不遞補）。Elements/ClassPower.lua 的 Build 與這裡的重排共用
@@ -602,9 +733,10 @@ function ns.PlaceClassPower(uf)
     local edb = uf.db.elements and uf.db.elements.classpower
     if not (f and type(edb) == "table") then return end
     -- y 從對齊的那條的底邊起算（不對齊時從框底，fb 是 nil）
+    -- 魔力小條變成雙胞胎時跟著它實際的底緣挪（ns.BelowShift）
     local fx, _, fb = ns.FollowSpan(uf.db, edb.follow)
     local x = fx or edb.x or 0
-    local y = (edb.y or 0) + (fb or 0)
+    local y = (edb.y or 0) + (fb or 0) - ns.BelowShift(uf, edb.follow)
     f:ClearAllPoints()
     f:SetPoint("TOPLEFT", uf, "BOTTOMLEFT", ns.P.Scale(x), ns.P.Scale(y))
 end
@@ -864,27 +996,34 @@ local BODY_ELEMENTS = { "hpbar", "mpbar" }
 -- 掛在框下方的兩條：TOPLEFT 錨在框的 BOTTOMLEFT，位置算法跟 Elements/ClassPower.lua 的
 -- Build／ns.PlaceClassPower／Relayout 同一套（ns.FollowSpan）。照設定值算、不讀 frame 的幾何：
 -- 框可能錨在別的框上，幾何讀起來不一定是明文。回傳框內座標（頂 0、往下為負），不顯示就 nil
+-- 魔力小條的位置與大小照 ns.ManaBarLayout（雙胞胎的外框算條的一部分，同上面的血條／能量條往外撐）；
+-- 第五個回傳是相連門檻：魔力小條是雙胞胎、隔著樣式的縫時 ＝ 那個縫；資源條替有硬陰影的魔力小條讓開時多算陰影那段。
+-- 純設定運算（離線出圖也叫這支）：rows ＝ 資源條列數（0 ＝ 沒有資源），reserved ＝ ns.ManaReserved 的結果
 local BELOW_ELEMENTS = { "manabar", "classpower" }      -- 順序＝由上往下接
-local BELOW_JOIN_GAP = 2
+function ns.BelowRect(udb, name, rows, reserved)
+    local e = udb.elements and udb.elements[name]
+    if type(e) ~= "table" or e.enabled == false then return nil end
+    local fh = tonumber(udb.frame.h) or 0
+    if name == "manabar" then
+        local L = ns.ManaBarLayout(udb)
+        local o, top = L.outline, -fh + L.top
+        return L.x - o, top + o, L.x + L.w + o, top - L.h - o, L.join
+    end
+    local n = rows or 0
+    if n <= 0 then return nil end
+    local fx, fw, fb = ns.FollowSpan(udb, e.follow)
+    local shift, L = ShiftFor(udb, e.follow, reserved)
+    local x = fx or tonumber(e.x) or 0
+    local top = -fh + (tonumber(e.y) or 0) + (fb or 0) - shift
+    local w = fw or tonumber(e.totalw) or 200
+    local h = n * (tonumber(e.h) or 6) + (n - 1) * (tonumber(e.rowSpacing) or 2)
+    return x, top, x + w, top - h, BELOW_JOIN_GAP + (L and L.pad or 0)
+end
 local function BelowBarRect(uf, name)
     local f = uf.elements and uf.elements[name]
-    local e = uf.db.elements and uf.db.elements[name]
-    if not (f and f:IsShown() and type(e) == "table" and e.enabled ~= false) then return nil end
-    local fh = tonumber(uf.db.frame.h) or 0
-    local fx, fw, fb = ns.FollowSpan(uf.db, e.follow)
-    local x = fx or tonumber(e.x) or 0
-    local top = -fh + (tonumber(e.y) or 0) + (fb or 0)
-    local w, h
-    if name == "classpower" then
-        local n = f.rowCount or 0          -- Relayout 記的列數；0 列＝這個專精／型態沒有資源
-        if n <= 0 then return nil end
-        w = fw or tonumber(e.totalw) or 200
-        h = n * (tonumber(e.h) or 6) + (n - 1) * (tonumber(e.rowSpacing) or 2)
-    else
-        w = fw or tonumber(e.w) or 200
-        h = tonumber(e.h) or 6
-    end
-    return x, top, x + w, top - h
+    if not (f and f:IsShown()) then return nil end
+    -- 資源條的列數是 Relayout 記的；0 列＝這個專精／型態沒有資源
+    return ns.BelowRect(uf.db, name, name == "classpower" and (f.rowCount or 0) or nil, ns.ManaReserved(uf))
 end
 
 local function BodyBounds(uf)
@@ -956,12 +1095,12 @@ local function BodyBounds(uf)
         if -fh < b then b = -fh end
     end
     for _, name in ipairs(BELOW_ELEMENTS) do
-        local x1, y1, x2, y2 = BelowBarRect(uf, name)
+        local x1, y1, x2, y2, join = BelowBarRect(uf, name)
         if x1 then
             -- 跟目前的框體之間的縫（重疊時是 0）：水平、垂直各算一次取大的
             local dx = math.max(l - x2, x1 - r, 0)
             local dy = math.max(y2 - t, b - y1, 0)
-            if math.max(dx, dy) <= BELOW_JOIN_GAP then
+            if math.max(dx, dy) <= (join or BELOW_JOIN_GAP) then
                 if x1 < l then l = x1 end
                 if y1 > t then t = y1 end
                 if x2 > r then r = x2 end
