@@ -47,6 +47,12 @@
 --   霓虹面板（Shapes.NeonPanel，frame.panelStyle "neon"）：兩個角切角的深色內填＋掃描線＋單位色外框＋框外光暈。
 --   框的裝飾多一種 tex "diamond"（菱形）。
 --
+-- 3（朱印、水彩）加的：
+--   毛筆（shape "brush"，條用）：整張遮罩 Media.CRAFT_BRUSH（ink-stroke.png 衍生的一筆，左端圓頭起筆、右端飛白收尾），
+--     **分鏡像**：WHOLE_FILE 改成 [形狀][鏡像]，從右往左填的條用預先翻好的那張（Shapes.BarFlip；盾形左右對稱，兩邊同一張）。
+--     毛筆不補 1px 襯底（Shapes.AutoBacking）：筆畫的邊就是邊，外面再描一圈 1px 會很怪。
+--   印章頭像框的重疊量 SEAL_OVERLAP（Elements/Portrait.lua 的 ring "seal"）。
+--
 -- ⚠ 遮罩一律用預先翻好的圖、texcoord (0, 1, 0, 1)：MaskTexture 的 SetTexCoord 翻轉實機無效（.claude/notes/wow-masktexture-texcoord-flip.md）。
 --
 -- 只看設定值、不讀任何 frame 的幾何（條的 StatusBar 吃過秘密值，整個物件的幾何都是秘密，見 notes 的 wow-121-secret-values）。
@@ -89,10 +95,20 @@ Shapes.CAP_FILE = {
 -- ⚠ 燕尾端蓋寬 ÷ 高：跟 shapes.py 的 batch2() 綁在一起（圖 52 × 128，照「端蓋寬 ＝ 高 × 0.4」畫：缺口頂點在 x ＝ 52、
 --   上下兩個尖在 x ＝ 0）。V 字斜邊的斜率（水平量 ÷ 垂直量）＝ 端蓋寬 ÷ (高 ÷ 2) ＝ 2·FORK_K ＝ 0.8（襯底外擴照它算，見 CapSlope）
 Shapes.FORK_K = 0.4
--- 整張遮罩（一張圖 SetAllPoints 拉到元件矩形）：盾形頭像。圖 128 × 160（寬高比 0.8），樣式給的頭像矩形照這個比例才不變形
+-- 整張遮罩（一張圖 SetAllPoints 拉到元件矩形）：[形狀][鏡像] ＝ 檔，每個方向各一張**預先翻好**的圖（理由同 CAP_FILE）。
+--   盾形頭像：圖 128 × 160（寬高比 0.8），樣式給的頭像矩形照這個比例才不變形；左右對稱，鏡像同一張
+--   毛筆條：Media.CRAFT_BRUSH（技能 miliui-uf-craft-textures 產的，256 × 32，拉到條的矩形）；不翻的那張圓頭起筆在左、
+--     飛白在右，鏡像那張反過來。用哪張看填充方向、不看頭像側：起筆永遠在填充的起點（Shapes.BarFlip）
+local SHIELD_FILE = MEDIA_PATH .. "shape-shield.png"
 Shapes.WHOLE_FILE = {
-    shield = MEDIA_PATH .. "shape-shield.png",
+    shield = { [false] = SHIELD_FILE, [true] = SHIELD_FILE },
+    brush  = Media.CRAFT_BRUSH,
 }
+-- 印章頭像框（頭像的 ring "seal"，Elements/Portrait.lua）：印章的邊長 ＝ 頭像邊長 ÷ (Media.CRAFT_SEAL.inner ＋ SEAL_OVERLAP)
+-- ⇒ 頭像比印章的開口每邊大 SEAL_OVERLAP ÷ 2 ＝ 2.5%（以印章邊長計），壓在印泥底下才不露縫：
+--   印章開口的四個內角是圓的，方形頭像的角要整個藏進印泥裡。例：頭像 39 ⇒ 印章 39 ÷ (0.7982 ＋ 0.05) ≈ 46，
+--   開口 46 × 0.7982 ≈ 36.7，頭像每邊多出 (39 − 36.7) ÷ 2 ≈ 1.1 壓在印泥下
+Shapes.SEAL_OVERLAP = 0.05
 Shapes.DIAMOND_FILE = MEDIA_PATH .. "shape-diamond.png"   -- 框的裝飾（frame.decor 的 tex "diamond"）：白色剪影上色
 -- 切角遮罩（霓虹面板）：c × c，檔名那個角的三角透明（範圍外 CLAMPTOWHITE 保留）。四個角各一張預翻的圖
 Shapes.CHAMFER_FILE = {
@@ -124,13 +140,13 @@ Shapes.PIXEL_DARK  = { r = 0, g = 0, b = 0, a = 0.35 }
 -- 純函式
 ------------------------------------------------------------
 -- 認得的形狀照回，其餘（nil、舊存檔、打錯字）一律 "rect"＝現狀
-local KNOWN_SHAPE = { slant = true, pill = true, segments = true, fork = true, shield = true }
+local KNOWN_SHAPE = { slant = true, pill = true, segments = true, fork = true, shield = true, brush = true }
 function Shapes.Normalize(shape)
     if KNOWN_SHAPE[shape] then return shape end
     return "rect"
 end
 
--- 有遮罩的形狀（斜切、膠囊、分格、燕尾、盾形）：條不畫 backdrop 的 1px 邊、內容鋪滿元件矩形（Elements/Health.lua、Power.lua）
+-- 有遮罩的形狀（斜切、膠囊、分格、燕尾、盾形、毛筆）：條不畫 backdrop 的 1px 邊、內容鋪滿元件矩形（Elements/Health.lua、Power.lua）
 function Shapes.IsShaped(shape)
     return KNOWN_SHAPE[shape] == true
 end
@@ -140,9 +156,28 @@ function Shapes.IsCapped(shape)
     return shape == "slant" or shape == "pill" or shape == "fork"
 end
 
--- 整張遮罩的形狀（一張圖 SetAllPoints 拉到元件矩形）：盾形
+-- 整張遮罩的形狀（一張圖 SetAllPoints 拉到元件矩形）：盾形、毛筆
 function Shapes.IsWhole(shape)
     return Shapes.WHOLE_FILE[shape] ~= nil
+end
+
+-- 條（與條的暗色層、吸收盾細條）要用哪個方向的遮罩：
+--   毛筆 ⇒ **起筆一律在填充的起點**：從右往左填（fillDirection "rtl"）用鏡像那張，不看 shapeFlip。
+--     起筆是濃墨圓頭、收尾是稀疏的飛白；填充從飛白那端長的話，殘血時只剩幾絲毛刷有顏色、幾乎看不見
+--     （2026-12-01 驗收出圖：本來照頭像側鏡像，目標框預設又是從左往右填，正好從飛白長起）。
+--   其餘 ⇒ shapeFlip（斜切的「\」由樣式照頭像側給）。
+-- 填充方向在保留清單裡（玩家自己選的），樣式建表時不知道 ⇒ 只能在畫的時候決定
+function Shapes.BarFlip(edb)
+    if type(edb) ~= "table" then return false end
+    if edb.shape == "brush" then return ns.FillReversed(edb) end
+    return edb.shapeFlip and true or false
+end
+
+-- 沒有粗外框時，條的 1px 邊要不要改畫成同形狀的襯底：端蓋形狀與整張遮罩要（分格不要：格距要透出底下；
+-- 毛筆不要：筆畫的邊就是邊，外面再描一圈 1px 會很怪）。
+-- 不靠樣式寫 border ＝ false 排除毛筆：border 是設定頁「邊框」那一節玩家自己開關的值，玩家一打開毛筆就長出外框
+function Shapes.AutoBacking(shape)
+    return (Shapes.IsCapped(shape) or Shapes.IsWhole(shape)) and shape ~= "brush"
 end
 
 -- 端蓋斜邊的斜率（水平量 ÷ 垂直量，元件往下量 y、斜邊往內走 k·y）：斜切 K、燕尾的 V 字 2·FORK_K；圓頭與矩形 0。
@@ -265,8 +300,8 @@ local function PlaceSeg(m, anchor, pitch)
     m:Show()
 end
 
--- 整張遮罩（盾形）：圖拉到元件矩形，範圍外 CLAMPTOBLACKADDITIVE（不留東西；遮罩本來就鋪滿元件，範圍外只在襯底
--- 錨別的矩形時才碰得到，那時候也該切掉）
+-- 整張遮罩（盾形、毛筆）：圖拉到元件矩形，範圍外 CLAMPTOBLACKADDITIVE（不留東西；遮罩本來就鋪滿元件，範圍外只在襯底
+-- 錨別的矩形時才碰得到，那時候也該切掉）。file 已經照鏡像挑好（WHOLE_FILE[形狀][鏡像]），座標一律不翻
 local function PlaceWhole(m, anchor, file)
     m:SetTexture(file, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
     m:SetTexCoord(0, 1, 0, 1)
@@ -299,7 +334,7 @@ local function Attach(art, tex, placed)
             PlaceSeg(p[1], art.anchor, art.pitch)
             p[2]:Hide()
         elseif whole then
-            PlaceWhole(p[1], art.anchor, Shapes.WHOLE_FILE[art.shape])
+            PlaceWhole(p[1], art.anchor, Shapes.WHOLE_FILE[art.shape][art.flip])
             p[2]:Hide()
         else
             local cw = Shapes.CapWidth(art.shape, art.h)
@@ -542,14 +577,15 @@ function Shapes.ApplyBar(f, edb, targets, bgHost, uf)
     local shape = Shapes.Normalize(edb.shape)
     local h = ns.P.Scale(edb.h or 10)
     local w = ns.P.Scale(edb.w or 10)
-    local shaped = Shapes.Mask(art, f, shape, edb.shapeFlip, targets, h, w, edb.segments)
+    local flip = Shapes.BarFlip(edb)
+    local shaped = Shapes.Mask(art, f, shape, flip, targets, h, w, edb.segments)
     if not shaped then shape = "rect" end
     local tintKey = (f.ename or "bar") .. "Outline"
     -- 邊框：粗外框（outline > 0）照它的粗細畫襯底，矩形也畫（Elements/Health.lua／Power.lua 那邊藏掉 backdrop 的邊）；
-    -- 沒有粗外框時，只有端蓋形狀把 1px 邊改畫成襯底（粗細照全域邊框粗細，border ＝ false 或粗細 0 ＝ 不畫）。
-    -- 分格不畫（格距要透出底下的面板），矩形照舊是 backdrop 的 1px 邊
+    -- 沒有粗外框時，只有端蓋形狀與整張遮罩把 1px 邊改畫成襯底（粗細照全域邊框粗細，border ＝ false 或粗細 0 ＝ 不畫）。
+    -- 分格與毛筆不畫（Shapes.AutoBacking：格距要透出底下的面板；毛筆的邊就是筆畫），矩形照舊是 backdrop 的 1px 邊
     local t = Shapes.OutlineOf(edb)
-    if t <= 0 and (Shapes.IsCapped(shape) or Shapes.IsWhole(shape)) and edb.border ~= false then t = Media.BorderInset() end
+    if t <= 0 and Shapes.AutoBacking(shape) and edb.border ~= false then t = Media.BorderInset() end
     local soft, hard = edb.shadow == "soft", edb.shadow == "hard"
     if t <= 0 and not soft and not hard then
         Shapes.ClearBacking(art)
@@ -569,7 +605,7 @@ function Shapes.ApplyBar(f, edb, targets, bgHost, uf)
     -- 外框色：outlineColor（表 ＝ 那個色、"unit" ＝ 跟著血條）優先，沒設照舊 borderColor → 全域邊框色
     local color, unitColor = Shapes.OutlineColor(edb, edb.borderColor or (g and g.borderColor))
     Shapes.Backing(art, host, {
-        region = f, w = w, h = h, shape = shape, flip = edb.shapeFlip,
+        region = f, w = w, h = h, shape = shape, flip = flip,
         t = t, color = color, shadow = soft,
         hard = hard, offset = Shapes.ShadowOffset(edb), n = edb.segments,
         uf = uf, tintKey = tintKey, unitColor = unitColor,

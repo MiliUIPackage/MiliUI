@@ -31,6 +31,9 @@
 -- 粗外框（outline）與硬陰影照比例畫黑框與往右下偏的黑塊、頭像的圖內縮露出底色 —— 不畫的話像素／新粗獷跟別款分不出來。
 -- 第三批：霓虹面板（frame.panelStyle "neon"）畫成兩個角切角的深色塊＋中灰外框（同一組切角遮罩圖）；盾形頭像掛同一張盾形遮罩；
 -- 外框色（outlineColor）照它的色畫（"unit" 畫成職業色，同示意圖的血條）；菱形裝飾（decor 的 tex "diamond"）照它自己的色。
+-- 第四批：毛筆條掛同一張毛筆遮罩（鏡像那張也是）、沒有襯底；印章頭像框照畫面上的算法畫成朱色（DB.INK_ACCENT）；
+-- 宣紙名條（文字底板 boxStyle "paper"）照它的矩形鋪同一張宣紙（不上色，算進骨架範圍：名條是框的一大塊，不畫的話朱印少一半）；
+-- 水彩暈染（墨跡的 color "unit"）畫成職業色（同示意圖的血條），不透明度照預設 0.92 × alphaScale。
 -- 真正的預覽是畫面上的孿生。
 --
 -- 三態（.claude/skills/miliui-color-states）：卡片沒有身分色，走 Widgets 的中性那套 ——
@@ -91,8 +94,9 @@ local function Skeleton(u)
             items[#items + 1] = { kind = kind, x = e.x or 0, y = e.y or 0, w = e.w, h = e.h,
                                   level = e.level or level, order = #items,
                                   circle = e.shape == "circle", ring = e.ring == "enso", ringFlip = e.ringFlip and true or false,
+                                  seal = e.ring == "seal",
                                   -- 斜切／膠囊／分格（條的 shape、頭像的 shape "slant"）；其餘 nil ＝ 照舊畫矩形
-                                  shape = ns.Shapes.IsShaped(e.shape) and e.shape or nil, flip = e.shapeFlip and true or false,
+                                  shape = ns.Shapes.IsShaped(e.shape) and e.shape or nil, flip = ns.Shapes.BarFlip(e),
                                   segments = tonumber(e.segments),
                                   -- 粗外框、硬陰影、圖內縮（新粗獷）、像素框（像素）
                                   outline = math.max(0, tonumber(e.outline) or 0),
@@ -110,13 +114,23 @@ local function Skeleton(u)
         if a.level ~= b.level then return a.level < b.level end
         return a.order < b.order
     end)
+    -- 宣紙名條（框層文字的 boxStyle "paper"，朱印）：一起算進 l/t/r/b（同下面的面板）
+    local papers = {}
+    for _, tx in ipairs(type(els.texts) == "table" and els.texts or {}) do
+        if type(tx) == "table" and tx.enabled ~= false and tx.box and tx.boxStyle == "paper"
+                and (tonumber(tx.w) or 0) > 0 and (tonumber(tx.h) or 0) > 0 then
+            papers[#papers + 1] = { x = tonumber(tx.x) or 0, y = tonumber(tx.y) or 0, w = tx.w, h = tx.h }
+        end
+    end
     local l, t, r, b
-    for _, it in ipairs(items) do
-        local x2, y2 = it.x + it.w, it.y - it.h
-        l = l and math.min(l, it.x) or it.x
-        t = t and math.max(t, it.y) or it.y
-        r = r and math.max(r, x2) or x2
-        b = b and math.min(b, y2) or y2
+    for _, list in ipairs({ items, papers }) do
+        for _, it in ipairs(list) do
+            local x2, y2 = it.x + it.w, it.y - it.h
+            l = l and math.min(l, it.x) or it.x
+            t = t and math.max(t, it.y) or it.y
+            r = r and math.max(r, x2) or x2
+            b = b and math.min(b, y2) or y2
+        end
     end
     -- 像素面板（frame.panelStyle "pixel"）、霓虹面板（"neon"）：面板就是整個框，算進 l/t/r/b（不然面板的邊被裁掉）。
     -- 一般的 HUD 底板照舊不畫（第一批的卡長怎樣維持怎樣）
@@ -149,7 +163,7 @@ local function Skeleton(u)
         end
     end
     return { items = items, l = l or 0, t = t or 0, r = r or 1, b = b or -1, sandwich = sandwich, ink = ink,
-             decor = decor, panel = panel }
+             decor = decor, panel = panel, papers = papers }
 end
 
 local function Rect(parent, sub, x, y, w, h, r, g, b)
@@ -223,7 +237,7 @@ local function DrawSkeleton(sch, sk, s, schW, schH)
     local oy = -(schH - (sk.t - sk.b) * s) / 2
     local overflow = sk.ink ~= nil
     for _, it in ipairs(sk.items) do
-        if it.kind == "portrait" and (it.ring or it.pixel) then overflow = true end
+        if it.kind == "portrait" and (it.ring or it.pixel or it.seal) then overflow = true end
         if it.hard or it.outline > 0 then overflow = true end
     end
     if sk.decor and #sk.decor > 0 then overflow = true end
@@ -249,16 +263,24 @@ local function DrawSkeleton(sch, sk, s, schW, schH)
         local a = AnchorRect(sch, ox + (0 - sk.l) * s, oy - (sk.t - 0) * s, pn.w * s, pn.h * s)
         ns.Shapes.PixelFrame({}, sch, a, { p = pn.p * s, out = 0, fill = { r = c.r, g = c.g, b = c.b, a = 0.92 } })
     end
-    -- 墨跡畫在骨架**底下**（BACKGROUND；朱墨兩層 sublevel 0／1，朱色在下）
+    -- 墨跡畫在骨架**底下**（BACKGROUND；朱墨兩層 sublevel 0／1，朱色在下）。
+    -- 水彩（color "unit"）：職業色（同示意圖的血條），不透明度照預設 0.92 × alphaScale（不然一整塊職業色把條吃掉）
     local g = sk.ink
     if g then
         local X = ox + (g.left - sk.l) * s
         local Y = oy - (sk.t - g.top) * s
         for i, layer in ipairs(g.layers) do
             local c = layer.color == "accent" and ns.DB.INK_ACCENT or nil
-            CroppedTex(sch, "BACKGROUND", i - 1, layer.file, X, Y, g.w * s, g.h * s, g.flip, schW, schH,
-                       c and c.r or INK_GRAY, c and c.g or INK_GRAY, c and c.b or INK_GRAY)
+            local r, gg, b = c and c.r or INK_GRAY, c and c.g or INK_GRAY, c and c.b or INK_GRAY
+            if layer.color == "unit" then r, gg, b = ar, ag, ab end
+            local tex = CroppedTex(sch, "BACKGROUND", i - 1, layer.file, X, Y, g.w * s, g.h * s, g.flip, schW, schH, r, gg, b)
+            if tex and layer.color == "unit" then tex:SetVertexColor(r, gg, b, 0.92 * (tonumber(g.alphaScale) or 1)) end
         end
+    end
+    -- 宣紙名條：同一張宣紙、不上色，墊在骨架底下（BACKGROUND，墨跡與裝飾之上；朱印沒有墨跡）
+    for _, pp in ipairs(sk.papers or {}) do
+        CroppedTex(sch, "BACKGROUND", 3, ns.Media.CRAFT_PAPER.file, ox + (pp.x - sk.l) * s, oy - (sk.t - pp.y) * s,
+                   pp.w * s, pp.h * s, false, schW, schH, 1, 1, 1)
     end
     -- 框的裝飾（斜切的速度線）：中灰，畫在骨架底下（BACKGROUND，墨跡之上）；形狀照畫面上同一組端蓋。
     -- 像素的愛心：同一張 shape-heart.png、照它自己的色（灰的愛心認不出來）
@@ -303,7 +325,8 @@ local function DrawSkeleton(sch, sk, s, schW, schH)
             -- 斜切／膠囊／分格／粗外框：子層改成 襯底（黑、端蓋形狀每邊大 1px，粗外框每邊大外框粗細）／底／填充，不畫四條邊。
             -- 分格沒有襯底（格距透出底下）。底與填充鋪滿那一塊的矩形、掛同一組遮罩（錨在底那張上）⇒ 填充的右端是垂直切口，
             -- 同畫面上的條
-            local t = (ot > 0) and ot or ((capped or whole) and px or 0)
+            -- 沒有粗外框時，端蓋形狀與整張遮罩補 1px 襯底（毛筆不補，同畫面上的 Shapes.AutoBacking）
+            local t = (ot > 0) and ot or (ns.Shapes.AutoBacking(it.shape) and px or 0)
             if t > 0 then
                 -- 外框色（outlineColor）：表 ＝ 那個色（紋章的金）、"unit" ＝ 職業色（同示意圖的血條）、沒有 ＝ 黑
                 local oc = it.ocolor
@@ -351,6 +374,13 @@ local function DrawSkeleton(sch, sk, s, schW, schH)
             end
         elseif it.kind == "portrait" then
             Rect(sch, sub + 1, X + px, Y - px, iw, ih, 0.30, 0.30, 0.30)
+            -- 印章（朱印）：同畫面上的算法（頭像短邊 ÷ (inner ＋ SEAL_OVERLAP) 見方、中心對齊頭像），朱色、用掉邊框那一個子層
+            if it.seal then
+                local side = math.min(w, h) / (ns.Media.CRAFT_SEAL.inner + ns.Shapes.SEAL_OVERLAP)
+                local c = ns.DB.INK_ACCENT
+                CroppedTex(sch, "ARTWORK", sub + 3, ns.Media.CRAFT_SEAL.file, X + w / 2 - side / 2, Y - h / 2 + side / 2,
+                           side, side, false, schW, schH, c.r, c.g, c.b)
+            end
         else
             -- 經典的三明治：血條沒有自己的底（頭像從缺血那段透出來）
             if not (it.kind == "hp" and sk.sandwich) then
@@ -361,7 +391,7 @@ local function DrawSkeleton(sch, sk, s, schW, schH)
             Rect(sch, sub + 2, X + px, Y - px, iw * frac, ih, ar * k, ag * k, ab * k)
         end
         -- 1px 黑邊畫成四條（不是整塊鋪黑再內縮：三明治的血條那樣會把底下的頭像整塊蓋黑）。圓形頭像、形狀塊、粗外框不畫
-        if not (it.kind == "portrait" and it.circle) and not it.shape and ot <= 0 then
+        if not (it.kind == "portrait" and (it.circle or it.seal)) and not it.shape and ot <= 0 then
             Rect(sch, sub + 3, X, Y, w, px, 0, 0, 0)
             Rect(sch, sub + 3, X, Y - h + px, w, px, 0, 0, 0)
             Rect(sch, sub + 3, X, Y, px, h, 0, 0, 0)

@@ -508,7 +508,7 @@ local function ApplyScrim(uf)
                     -- 沒有 shape 鍵的元件（施法條）是 nil ⇒ "rect"＝拿掉遮罩
                     if ns.Shapes then
                         sc.shapeArt = sc.shapeArt or {}
-                        ns.Shapes.Mask(sc.shapeArt, ef, edb.shape, edb.shapeFlip, { sc.tex }, ns.P.Scale(edb.h or 10),
+                        ns.Shapes.Mask(sc.shapeArt, ef, edb.shape, ns.Shapes.BarFlip(edb), { sc.tex }, ns.P.Scale(edb.h or 10),
                                        ns.P.Scale(edb.w or 10), edb.segments)
                     end
                     sc:Show()

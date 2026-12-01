@@ -9,7 +9,7 @@ metadata:
 ---
 
 2026-12-01 使用者看了八款新樣式草稿（斜切、膠囊、霓虹、朱印、紋章、水彩、像素、新粗獷），回「八款都做」。分三批：
-1a 地基＋斜切／膠囊（已合 master）→ 1b 像素／新粗獷（已合 master）→ 2 霓虹／紋章（已合 master）→ 3 朱印／水彩（素材已後製，技能 `miliui-uf-craft-textures`，貼圖 256 寬，見 [[feedback-texture-size-256]]）。
+1a 地基＋斜切／膠囊（已合 master）→ 1b 像素／新粗獷（已合 master）→ 2 霓虹／紋章（已合 master）→ 3 朱印／水彩（已合 master，素材技能 `miliui-uf-craft-textures`，貼圖 256 寬，見 [[feedback-texture-size-256]]）。八款全部完成。
 
 **1a 的地基（`Core/Shapes.lua`）**：
 - **端蓋遮罩**：條／頭像／文字底板的兩端各掛一張（`shape-slant-end.png`、`shape-pill-end.png`，CLAMPTOWHITE），取交集＝形狀，長度怎麼變都不變形。
@@ -41,4 +41,10 @@ metadata:
 - 像素／霓虹／紋章的血條 `bgLevel = nil` 想拿掉獨立底色框，但預設值（玩家／目標／寵物／隊伍）有 bgLevel 2，**重載時 MergeDefaults 補回來**⇒ 底色框跟填充同層 2，隊伍框整條看不到填充。改寫 `false`（nil-merge 不補 false；讀的地方都是 `if`／tonumber）。
 - MiniBuild `DeepCopy(hhp.outlineColor)`：大部分樣式外框色是 nil，共用層 DeepCopy(nil) 報錯 ⇒ 「全部套用」建迷你框時中斷、整批沒套（霓虹實機回報）。離線工具的假 DeepCopy 吃得下 nil 所以沒抓到；muf_dump 現在載真的 MiliUIDB，並印「存檔來回」警告。
 
-**未實機**：漸染補掛、0 層條的襯底前後、秘密值下的單位色。相關：[[project-miliui-uf-ink-styles]]、[[feedback-uf-offline-preview]]。
+**第三批（2026-12-01）**：
+- 朱印 seal：方形頭像＋印章框（ring "seal"，邊長 ＝ 頭像 ÷ (inner 0.7982 ＋ SEAL_OVERLAP 0.05)，色 frame.inkAccent，可 3D）、宣紙名條（boxStyle "paper"，保留紙色、新鍵 boxPadR 讓出同一行的百分比）、毛筆條（shape "brush"，整張遮罩 craft-brush.png，從 ink-stroke.png 衍生、濃墨主幹 88%、不補 1px 襯底 `Shapes.AutoBacking`）。目標側名字用不上難度色的 `[level][classification] [name]`（米色紙上黃字看不見）。
+- **毛筆的起筆一律在填充的起點**（`Shapes.BarFlip`：shape brush 時看 fillDirection、不看 shapeFlip）。計畫與草稿原本是起筆在頭像側，但目標框預設從左往右填 ⇒ 填充從飛白長起、殘血只剩幾絲有色。
+- 水彩 watercolor：走 Core/Ink.lua（frame.ink "watercolor"、`M.INK.watercolor` 寫在 Media.lua 的 CRAFT 段，不能寫進 ink build.py 整段照貼的 M.INK）；color "unit"（RegisterUnitTint key "ink"）、alphaScale 0.78、沒圓形頭像換 small（翻過來貼、bleed 8）。頭像側用 INK_RIGHT（寵物在右、pet anchor x −20），「某某的目標」走 InkAnchor，但**不進 INK_STYLE**（那張表還管 InkBossFix）。
+- Styles.lua 新常數與函式全收進 `Craft` 表（main chunk local 211 → 212）。
+
+**未實機**：漸染補掛、0 層條的襯底前後、秘密值下的單位色；第三批全部（毛筆遮罩拉伸、印章壓 3D 模型、宣紙小字可讀性、樣式庫示意圖、水彩秘密色）。相關：[[project-miliui-uf-ink-styles]]、[[feedback-uf-offline-preview]]。

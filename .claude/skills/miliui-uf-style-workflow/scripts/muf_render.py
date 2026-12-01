@@ -12,6 +12,10 @@
 第三批（霓虹、紋章）：霓虹面板（panelStyle neon：兩個角切角的深色內填、掃描線、血條色外框、框外光暈在外框斜邊的延長線上切齊）、
 血條尾端亮點（spark）、盾形頭像（shape-shield.png 拉到頭像矩形）、外框色（outlineColor：表＝那個色、unit＝血條色）、
 緞帶底板（boxStyle ribbon：燕尾兩端、血條色上疊黑 0.45、外框左右外擴 t(√(1＋0.8²)＋0.8)）、菱形（decor 的 tex diamond）。
+第四批（朱印、水彩）：毛筆條（shape brush：craft-brush.png／鏡像 craft-brush-r.png 拉到條的矩形，沒有襯底）、
+印章頭像框（ring seal：craft-seal.png 上朱色，邊長 ＝ 頭像 ÷ (inner ＋ SEAL_OVERLAP)）、宣紙名條（boxStyle paper：craft-paper.png
+保留紙色，內距左 ＝ boxPad ＋ boxPadL、右 ＝ boxPadR）、水彩暈染（墨跡的 color unit ＝ 血條色，不透明度 0.92 × alphaScale）。
+條的 bgLevel 寫 false（樣式拿掉獨立底色框）＝ 跟條同層。
 文字照條目自己的 color 上色、flags 是空字串就不描邊。
 紫色外圈＝驅散光暈／滑鼠框會框住的範圍，**是遊戲裡 Core/UnitFrame.lua 的 BodyBounds 算出來的**（dump 的 bodies）。
 玩家框會分四列：只有能量條／＋魔力小條（元素薩）／＋資源條（增強薩）／三條都有。
@@ -102,13 +106,13 @@ def rgb_of(c, default=(255, 255, 255)):
 SHAPES_DEFAULT = {"k": 0.36, "pad": 0.5, "dy": -2, "alpha": 0.5, "stripe": 4, "segden": 8, "hard": 3,
                   "pixfill": {"r": 0.14, "g": 0.12, "b": 0.20},
                   "forkk": 0.4, "neonfill": {"r": 0.03, "g": 0.04, "b": 0.09}, "neonscan": 0.06,
-                  "neonglow": 4, "neonglowa": 0.55}
+                  "neonglow": 4, "neonglowa": 0.55, "sealinner": 0.7982, "sealover": 0.05}
 SS = 4                                  # 形狀邊緣的超取樣倍率
 
 
 def shape_mask(x1, y1, x2, y2, shape, flip, k, cut=None, cut_left=False, n=None, den=8, forkk=0.4):
     """畫布像素座標的矩形（y1 在上）→ (L 遮罩, 左上整數原點)。
-    shape：slant「/」（flip ＝「\」，端蓋寬 ＝ k × 高）｜pill（圓頭半徑 ＝ 高 ÷ 2）｜
+    shape：slant「/」（flip ＝「\」，端蓋寬 ＝ k × 高）｜pill（圓頭半徑 ＝ 高 ÷ 2）｜brush（毛筆的整張遮罩，flip ＝ 鏡像那張）｜
            segments（n 格：節距 p ＝ 寬 ÷ (n − 1/den)、每個節距右端 p ÷ den 挖空）｜其他＝矩形。
     cut：填充的垂直切口（畫布 x）；cut_left＝切口左邊才保留（反向填充用不到，留著）"""
     ox, oy = int(np.floor(x1)), int(np.floor(y1))
@@ -132,6 +136,11 @@ def shape_mask(x1, y1, x2, y2, shape, flip, k, cut=None, cut_left=False, n=None,
         # 盾形：同一張 shape-shield.png 拉到矩形（遊戲裡是整張遮罩 SetAllPoints）
         sw, shh = max(1, int(round(c - a))), max(1, int(round(e - b)))
         im.paste(tex("shape-shield.png").getchannel("A").resize((sw, shh), Image.LANCZOS), (int(round(a)), int(round(b))))
+    elif shape == "brush":
+        # 毛筆（朱印的條）：同一張 craft-brush.png 拉到矩形，鏡像用預先翻好的 craft-brush-r.png（同 Core/Shapes.lua 的 WHOLE_FILE）
+        sw, shh = max(1, int(round(c - a))), max(1, int(round(e - b)))
+        src = "craft-brush-r.png" if flip else "craft-brush.png"
+        im.paste(tex(src).getchannel("A").resize((sw, shh), Image.LANCZOS), (int(round(a)), int(round(b))))
     elif shape == "segments" and n and int(n) >= 1:
         d.rectangle([a, b, c, e], fill=255)
         n = int(n)
@@ -302,7 +311,8 @@ def frame(canvas, ox, oy, r, case="none", castbar=False):
     P = lambda x, y: (ox + x * Z, oy - y * Z)
     f, unit = r["frame"], r["unit"]
     d = ImageDraw.Draw(canvas)
-    # 1. 墨跡（最底層）
+    # 1. 墨跡（最底層）。color：accent ＝ 朱色、unit ＝ 血條色（水彩）、其餘墨色；不透明度 0.92 × alphaScale（水彩 0.78）
+    hcol = HP_COL.get(unit, HOSTILE)
     ink = r.get("ink")
     if ink:
         for lay in ink["layers"]:
@@ -310,10 +320,11 @@ def frame(canvas, ox, oy, r, case="none", castbar=False):
             if ink.get("flip"):
                 im = im.transpose(Image.FLIP_LEFT_RIGHT)
             x, y = P(ink["left"], ink["top"])
-            canvas.alpha_composite(tint(im, ACCENT if lay.get("color") == "accent" else INK, 0.92), (int(x), int(y)))
-    sh = dict(SHAPES_DEFAULT, **(r.get("shapes") or {}))
+            c = lay.get("color")
+            rgb = ACCENT if c == "accent" else (hcol if c == "unit" else INK)
+            comp(canvas, tint(im, rgb, 0.92 * (ink.get("alphaScale") or 1)), int(x), int(y))
+    sh = dict(SHAPES_DEFAULT, **{k: v for k, v in (r.get("shapes") or {}).items() if v is not None})
     # 1b. 底板（frame.panel，Core/UnitFrame.lua 的 ns.ApplyPanel）：HUD 皮＝半透明黑＋1px 職業色邊；像素＝PixelFrame
-    hcol = HP_COL.get(unit, HOSTILE)
     if f.get("panel"):
         a = f.get("panelAlpha", 0.6)
         if f.get("panelStyle") == "neon":
@@ -347,7 +358,7 @@ def frame(canvas, ox, oy, r, case="none", castbar=False):
         if c == "unit":
             return hcol
         return rgb_of(c, default) if isinstance(c, dict) else default
-    shaped = lambda e: e.get("shape") in ("slant", "pill", "segments")
+    shaped = lambda e: e.get("shape") in ("slant", "pill", "segments", "brush")
     capped = lambda e: e.get("shape") in ("slant", "pill")
     # 內容鋪滿矩形、不畫 1px 邊的條：有形狀，或開了粗外框（Core/Shapes.lua 的 OwnsBorder）
     owns = lambda e: shaped(e) or (e.get("outline") or 0) > 0
@@ -471,6 +482,13 @@ def frame(canvas, ox, oy, r, case="none", castbar=False):
         if p.get("ring") == "pixel":
             rw = p.get("ringWidth", 2)
             pixel_frame(canvas, P, x, y, w, h, rw, rw)
+        if p.get("ring") == "seal":
+            # 印章（朱印）：頭像短邊 ÷ (inner ＋ SEAL_OVERLAP) 見方、中心對齊頭像、上朱色（Elements/Portrait.lua）
+            side = min(p["w"], p["h"]) / (sh["sealinner"] + sh["sealover"])
+            cx, cy = p["x"] + p["w"] / 2, p["y"] - p["h"] / 2
+            im = tex("craft-seal.png").resize((max(1, int(round(side * Z))),) * 2, Image.LANCZOS)
+            X, Y = P(cx - side / 2, cy + side / 2)
+            comp(canvas, tint(im, ACCENT), int(round(X)), int(round(Y)))
         if p.get("ring") == "enso":
             R = min(p["w"], p["h"]) / 2
             half = R / 0.70
@@ -501,13 +519,20 @@ def frame(canvas, ox, oy, r, case="none", castbar=False):
             return
         paint_mask(canvas, shape_mask(x1, y1, x2, y2, dc.get("shape"), dc.get("flip"), K), rgb, int(255 * alpha))
 
+    # 條的遮罩方向同 Core/Shapes.lua 的 BarFlip：毛筆的起筆一律在填充的起點（從右往左填才用鏡像），其餘照 shapeFlip
+    bar_flip = lambda e: (e.get("fillDirection") == "rtl") if e.get("shape") == "brush" else e.get("shapeFlip")
     rect = lambda e: {"x1": e["x"], "y1": e["y"], "x2": e["x"] + e["w"], "y2": e["y"] - e["h"],
-                      "shape": e.get("shape"), "shapeFlip": e.get("shapeFlip"),
+                      "shape": e.get("shape"), "shapeFlip": bar_flip(e),
                       "segments": e.get("segments"), "outline": e.get("outline")}
     under = lambda e: owns(e) or e.get("shadow") in ("soft", "hard")
     mp, hp, p = r.get("mpbar"), r["hpbar"], r.get("portrait")
     layers = []                                   # (層級, 先後, 畫法)
-    under_level = lambda e: max(0, min(e.get("level", 0), e.get("bgLevel", e.get("level", 0))) - 1)
+
+    def bg_level(e, default):
+        """底色的層級：bgLevel 沒設或寫 false（樣式拿掉獨立底色框）＝ 跟條同層"""
+        v = e.get("bgLevel")
+        return e.get("level", default) if v is None or v is False else v
+    under_level = lambda e: max(0, min(e.get("level", 0), bg_level(e, 0)) - 1)
     if mp and mp.get("enabled", True) is not False:
         layers.append((mp.get("level", 0), 0, lambda: bar(rect(mp), (40, 110, 230), 0.8)))
         if under(mp):
@@ -516,7 +541,7 @@ def frame(canvas, ox, oy, r, case="none", castbar=False):
         layers.append((p.get("level", 3), 1, lambda: portrait(p)))
     for dc in f.get("decor") or []:
         layers.append((dc.get("level", 2), -2, lambda dc=dc: decor(dc)))
-    layers.append((hp.get("bgLevel", hp.get("level", 4)), 0, lambda: bar_bg(rect(hp))))
+    layers.append((bg_level(hp, 4), 0, lambda: bar_bg(rect(hp))))
     layers.append((hp.get("level", 4), 2, lambda: bar_fill(rect(hp), hcol, 0.72)))
     if hp.get("spark"):
         layers.append((hp.get("level", 4), 3, lambda: spark(dict(rect(hp), frac=0.72))))
@@ -572,6 +597,15 @@ def frame(canvas, ox, oy, r, case="none", castbar=False):
         pad = t.get("boxPad", 3) + FK * h
         return pad, pad
 
+    def paper_box(t, x, y):
+        """宣紙名條（Elements/Texts.lua 的 boxStyle paper）：craft-paper.png 拉到底板矩形、保留紙色，沒有邊框。
+        回傳字的左右內距（版面單位）：左 ＝ boxPad ＋ boxPadL、右 ＝ boxPadR（沒給 ＝ boxPad）"""
+        w, h = t["w"], t["h"]
+        im = tex("craft-paper.png").resize((max(1, int(round(w * Z))), max(1, int(round(h * Z)))), Image.LANCZOS)
+        comp(canvas, im, int(round(x)), int(round(y)))
+        pad = t.get("boxPad", 3)
+        return pad + t.get("boxPadL", 0), t.get("boxPadR", pad)
+
     def texts(lst, bx, by):
         for t in lst or []:
             s = text_of(t.get("pattern", ""), unit)
@@ -586,6 +620,9 @@ def frame(canvas, ox, oy, r, case="none", castbar=False):
                     x, w, box = x + pl * Z, w - pl - pr, False
                 elif box and t.get("boxStyle") == "ribbon":
                     pl, pr = ribbon_box(t, x, y)
+                    x, w, box = x + pl * Z, w - pl - pr, False
+                elif box and t.get("boxStyle") == "paper":
+                    pl, pr = paper_box(t, x, y)
                     x, w, box = x + pl * Z, w - pl - pr, False
                 draw_text(canvas, x, y, w * Z, t["h"] * Z, s, t.get("size") or 12, t.get("justifyH"),
                           t.get("justifyV"), rgb_of(t.get("color")), box, outline=t.get("flags", "OUTLINE") != "")
