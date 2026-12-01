@@ -86,6 +86,9 @@ metadata:
   我們照做：環 texcoord 0..0.25 在後、其餘在前（`HEX_RING_BACK`）；模型框寬 0.7（`HEX_MODEL_W`）、下緣算到下角落在環帶中線（`Shapes.HexModelBox`）；等級牌頂 ＝ 模型下緣 − 2；
   頭像 `bgColor "unit"`＋`bgAlpha 0.25`；`raceCam`：種族×性別鏡頭表（內建 RACE_CAM 先空、帳號層 `MiliUI_UnitFrames_DB.raceCam` 蓋過），**數字用 `/muf cam` 在遊戲裡校正、`/muf cam dump` 給我再寫回內建**；
   秘密值（單位 token、UnitIsPlayer、UnitRace、UnitSex）任何一個是秘密就退回頭像設定。未實機：層級、刀口、鏡頭構圖、/muf cam 流程。
+- **第五版之後的實機修正（12/02）**：(1) 實機三輪「∧」都畫在頭上——模型跟頭像框同層。改成 頭像框 L（底色、「∧」）＜ 模型 L＋1 ＜ 前框 L＋2（見 [[wow-3d-model-ignores-strata]]）。
+  (2) 使用者看 OwD 截圖「下半部真的有形狀」：其實是前面蓋一塊**不透明的 V 形底板**（跟六角下緣平行的帶），模型還是長方形。加 `portrait-hexplate.png`（shapes.py hexplate、
+  `Shapes.HEX_PLATE_TOP` 0.793 ＞ 模型下緣 0.813 的那條算式、跟環同畫布），前框那一層 sublevel 6，只在頭頂凸出時顯示。未實機。
 - 驗收時另外改：master 的 `Styles.OPTIONS = {…}` 寫在後面會蓋掉先填的格子 ⇒ 選項要寫進那張表；底板款隊伍的目標（90 寬）名字讓完百分比不到 40 就不放百分比。
 - 未實機：基線對齊（`Ow.DESC` 0.2，照 em 縮放的話改 0.262）、遮罩拉伸後的格縫、楔形接縫、等級籤可讀性、能量條影子子框與驅散光暈同層（level 2）。施法條仍是矩形（另一邊剛做完施法條形狀，可以跟上）。
 

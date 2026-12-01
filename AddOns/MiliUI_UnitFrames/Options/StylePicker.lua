@@ -1013,6 +1013,13 @@ local function CurrentRow(unitKey)
         name:SetFontObject(W.fontNormal)
         name:SetJustifyH("LEFT")
         name:SetWordWrap(false)
+        -- 套用時選的變體／施法條（灰字）：名字底下自己一行。接在名字後面的話，德文、法文長一點就被截掉
+        -- （例：「Overwatch (sechseckiges Porträt)  Hintergrundtafel · Getrennt」≈ 360 寬，這一欄只有 280 左右）
+        local sub = parent:CreateFontString(nil, "OVERLAY")
+        sub:SetFontObject(W.fontSmall)
+        sub:SetJustifyH("LEFT")
+        sub:SetWordWrap(false)
+        sub:SetTextColor(0.6, 0.6, 0.6)
 
         change:SetScript("OnClick", function()
             if InCombatLockdown() then
@@ -1036,18 +1043,24 @@ local function CurrentRow(unitKey)
             local cur = udb and udb.style
             local label = StyleLabel(cur)
             if not label then cur = nil end
-            -- 套用時選的變體（Styles.OptionList；施法條只列跟原本不一樣的）：灰字接在名字後面，小示意圖也照它畫
+            -- 套用時選的變體（Styles.OptionList；施法條只列跟原本不一樣的）：灰字在名字底下一行，小示意圖也照它畫
             local summary = cur and ChoiceSummary(cur, udb.styleOpts, unitKey)
-            if summary then label = label .. "  |cff999999" .. summary .. "|r" end
             local shown = cur and Mini(cur, udb.styleOpts, summary)
             for _, f in pairs(minis) do
                 if f then f:SetShown(f == shown) end
             end
-            name:ClearAllPoints()
+            -- 有灰字：兩行以列的中線上下各讓 7（名字 13 號、灰字 11 號，30 高的列放得下）；沒有：名字垂直置中
             local left = x + (shown and (MINI_W + 8) or 0)
-            name:SetPoint("LEFT", parent, "TOPLEFT", left, y - ROW_H / 2)
-            name:SetWidth(math.max(20, x + width - left))
+            local w = math.max(20, x + width - left)
+            name:ClearAllPoints()
+            name:SetPoint("LEFT", parent, "TOPLEFT", left, y - ROW_H / 2 + (summary and 7 or 0))
+            name:SetWidth(w)
             name:SetText(label or L["Custom"])
+            sub:ClearAllPoints()
+            sub:SetPoint("LEFT", parent, "TOPLEFT", left, y - ROW_H / 2 - 7)
+            sub:SetWidth(w)
+            sub:SetText(summary or "")
+            sub:SetShown(summary ~= nil)
             undoBtn:SetEnabled(Styles.CanUndo())
         end
         Refresh()

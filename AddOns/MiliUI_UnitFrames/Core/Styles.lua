@@ -4641,6 +4641,12 @@ function Styles.PortraitTop(p)
     return top
 end
 
+-- 文字底板（box）的粗框往外凸多少：新粗獷 1.5、緞帶 0.9（同 Elements/Texts.lua 的 BRUTAL_OUTLINE／RIBBON_OUTLINE），其餘 0
+function Styles.BoxOutline(t)
+    local brutal = t.boxStyle == "brutal" or t.boxStyle == "brutalDark"
+    return tonumber(t.boxOutline) or (brutal and 1.5) or (t.boxStyle == "ribbon" and 0.9) or 0
+end
+
 -- 框本體在 x1..x2 這一段的最高點（框座標、往上為正，至少 0 ＝ 框頂）：兩條（含粗外框）、兩條與框的文字、
 -- 頭像（含畫在外面的框，PortraitTop）、框的裝飾（frame.decor）。小圖示、光環、施法條本身不算（小圖示另外讓、光環跟著條搬）。
 -- 文字估字面、不看整個文字框：TOP 對齊 ＝ 文字框的頂；MIDDLE／BOTTOM 照字級（≈ 字面高）從文字框的中線／底往上算
@@ -4657,8 +4663,7 @@ function Styles.FloatBodyTop(u, x1, x2)
         if type(t) ~= "table" or t.enabled == false or not Hit(ox + (tonumber(t.x) or 0), t.w) then return end
         local y, h, s = oy + (tonumber(t.y) or 0), tonumber(t.h) or 0, tonumber(t.size) or 12
         if t.box then
-            local brutal = t.boxStyle == "brutal" or t.boxStyle == "brutalDark"
-            y = y + (tonumber(t.boxOutline) or (brutal and 1.5) or (t.boxStyle == "ribbon" and 0.9) or 0)
+            y = y + Styles.BoxOutline(t)
         elseif t.justifyV == "BOTTOM" and h > s then
             y = y - (h - s)
         elseif t.justifyV ~= "TOP" and h > s then
@@ -4879,10 +4884,17 @@ end
 -- 長相照這款**寵物**那種蓋上去的施法條（使用者指定）：寵物的施法條（Styles.Build("pet", 樣式)）的形狀、邊框、外框、陰影、
 --   填充透明度、火花照抄；排法照 RectCastbar（圖示 ＝ 高 − 8、最大 20、垂直置中，窄框的字級）。
 --   寵物的施法條是斜切的（之後的鬥陣特攻兩款，Styles.SlantCastbar）就照它排，圖示才不會被斜邊切掉。
+--   凸出框頂的名牌（文字底板 box，例：掛牌的名牌凸出框頂 6）跨在施法條的頂邊上 ⇒ 施法條往上蓋到名牌頂（含粗框），
+--   不然名牌上半截露在施法條外面，看起來像被切掉一半（2026-12-02 使用者定案）。只跟施法條頂邊共用 1、2 的不算
+--   （頁籤的名牌底邊跟血條頂共用 1px 邊框：施法條蓋條那一欄就好，名牌照樣露在上面）。
+--   法術名的寬（同 RectCastbar：寬 − 4 − 圖示 − 4 − 秒數 44）不到 OVERLAP_SPELL_MIN（30，約兩個中文字）⇒ 橫向撐到整個框寬
+--   （連頭像／名字欄一起蓋，2026-12-02 使用者定案）：名冊（條那一欄 75 ⇒ 法術名 20）、徽章（94 ⇒ 26）法術名與秒數疊在一起；
+--   撐開後 120 ⇒ 名冊 66、徽章 58。水墨（37）、鬥陣特攻 2（34）這種還放得下兩三個字的不撐。
 -- 光環不動（專注的光環都在框下方）。團標多半原本就為了讓開浮在框上方的施法條搬到框左邊外側（BigTail），那裡照樣空著；
 -- 還壓在條那一欄上的（經典的團標跨在框頂正中 (52, 12)）⇒ 搬到同一個位置：框左邊外側、垂直置中（x −20、16 見方）。
 ------------------------------------------------------------
 Styles.OVERLAP_CB_MIN = 14
+Styles.OVERLAP_SPELL_MIN = 30
 Styles.OVERLAP_CB_LOOK = { "shape", "shapeFlip", "segments", "border", "borderColor", "outline", "outlineColor",
                            "shadow", "shadowOffset", "shadowAlpha", "barAlpha", "showSpark" }
 function Styles.OverlapCastbar(u, unitKey, styleId)
@@ -4898,6 +4910,17 @@ function Styles.OverlapCastbar(u, unitKey, styleId)
         if mTop <= top and mBot < bottom and mx < x + w and mx + mw > x then bottom = mBot end
     end
     if top - bottom < Styles.OVERLAP_CB_MIN then top = 0 end
+    for _, t in ipairs(els.texts or {}) do
+        if type(t) == "table" and t.box and t.enabled ~= false then
+            local tx, tw, ty = tonumber(t.x) or 0, tonumber(t.w) or 0, tonumber(t.y) or 0
+            local tTop, tBot = ty + Styles.BoxOutline(t), ty - (tonumber(t.h) or 0)
+            if tx < x + w and tx + tw > x and tTop > top and tBot < top - 2 then top = tTop end
+        end
+    end
+    local icon = math.max(8, math.min(top - bottom - 8, 20))
+    if w - (4 + icon + 4) - 44 < Styles.OVERLAP_SPELL_MIN then
+        x, w = 0, tonumber(u.frame.w) or w
+    end
     -- 長相：照抄寵物的施法條（沒有的鍵不寫 nil：MergeDefaults 會補回預設；形狀另外清成矩形）
     local pet = Styles.Build("pet", styleId)
     local pcb = pet and pet.elements.castbar or {}
