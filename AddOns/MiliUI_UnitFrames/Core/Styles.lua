@@ -2387,12 +2387,13 @@ local function Col(c) return { r = c.r, g = c.g, b = c.b, a = c.a or 1 } end
 -- 頭像是方形 ⇒ 照單位預設的 3D／2D（不強制 2D）。像素化頭像做不到（2D 頭像是引擎畫的，執行期不能降解析度），不做。
 -- 頭像側：玩家／寵物／隊伍在左；目標／專注／首領在右（TARGET_SIDE）：矩形 x' ＝ W − x − w，文字對齊左右互換（near／far）。
 -- 下面的區間寫成「y 往下為正」，元件座標是負的。
---   大框 220 × 48（p 2）：頭像 x 4..44 y 4..44（像素框外擴到 2..46，剛好貼著面板黑框的內緣 2）
+--   大框 220 × 48（p 2）：頭像 x 6..42 y 6..42（像素框外擴到 4..44：面板的黑框 0..2、斜面 2..4，頭像框從斜面內緣起、不重疊；
+--     2026-12-01 實機：原本頭像在 4..44、框外擴到 2..46 壓在面板斜面上，缺角露出面板的亮線）
 --     名字行 y 5..18（離面板頂 5 − 2 ＝ 3）x 50 起；百分比在名字行的遠端、右緣 214 ＝ 血條右緣，金黃
 --     愛心 x 50..59 y 23..31（9 × 8 ＝ shape-heart.png 連透明邊 9 × 8 格），中線 27 ＝ 血條中線 (22 ＋ 32) ÷ 2
 --     血條 x 61..214 y 22..32（10 格）、能量條 x 61..214 y 35..40（10 格）；能量條底離面板黑框內緣 46 − 40 ＝ 6
 --     分格節距 153 ÷ (10 − 1/8) ＝ 15.49、格距 1.94（Core/Shapes.lua 的 SegPitch）。目前血量不放（格子裡放不下）
---   窄框 150 × 32（p 1.5）：頭像 x 4..28 y 4..28；名字行 y 3..14 x 33 起；血條 x 33..144 y 17..24（8 格）、
+--   窄框 150 × 32（p 1.5）：頭像 x 4.5..27.5 y 4.5..27.5（3p 起、邊長 H − 6p，同大框的道理）；名字行 y 3..14 x 33 起；血條 x 33..144 y 17..24（8 格）、
 --     能量條 y 26..29（8 格）；沒有愛心。節距 111 ÷ 7.875 ＝ 14.1
 --   隊伍 160 × 32：同窄框、條寬 121（33..154）；職責 12 見方在名字前面
 -- 名字寬讓出遠端的「100%」：大框 11 號約 38 ＋ 留 6 ＝ 44、窄框 9.5 號約 28 ＋ 留 6 ＝ 34（同水墨）。
@@ -2425,7 +2426,10 @@ local function PixelBars(els, bx, bw, hTop, HP, mTop, MP, segs, ny, T, size, far
                          TextDef{ pattern = "[perchp]%", x = 0, y = hTop - ny, w = bw, h = T, size = size,
                                   justifyH = far, justifyV = "MIDDLE", color = Col(PIXEL_PCT) },
                      } })
-    els.hpbar.bgLevel = nil
+    -- 拿掉獨立底色框要寫 false、不能寫 nil：預設值的血條帶 bgLevel 2，存檔載入時 MergeDefaults 只補 nil 的鍵 ⇒
+    -- 寫 nil 的話 /reload 之後 2 又被補回來，底色框跟填充同層 2、前後不保證（2026-12-01 實機：隊伍框血條整條看不到填充）。
+    -- 讀的地方都是 `if edb.bgLevel` 或 tonumber，false 等於沒設
+    els.hpbar.bgLevel = false
     Put(els.mpbar, { x = bx, y = -mTop, w = bw, h = MP, texts = {}, level = 2, shape = "segments", segments = segs })
 end
 
@@ -2437,7 +2441,8 @@ local function PixelBig(u, unitKey)
     local function X(x, w) return right and (W - x - w) or x end
     local far  = right and "LEFT" or "RIGHT"
     local near = right and "RIGHT" or "LEFT"
-    local PX, PS = 4, narrow and 24 or 40                          -- 頭像的 x（＝ y）與邊長
+    -- 頭像的 x（＝ y）與邊長：面板黑框 p ＋ 斜面 p ＋ 頭像自己的像素框 p ⇒ 3p 起；上下各讓 3p ⇒ 邊長 H − 6p（36／23）
+    local PX, PS = 3 * p, H - 6 * p
     local bx, bw = narrow and 33 or 61, narrow and 111 or 153      -- 兩條：右緣 144／214
     local nx = narrow and 33 or 50                                 -- 名字行的左緣（大框對齊愛心那一欄）
     local ny, T = narrow and 3 or 5, narrow and 11 or 13           -- 名字行的 y 與高
@@ -2460,7 +2465,7 @@ local function PixelBig(u, unitKey)
     -- 施法條蓋住名字行＋兩條、不蓋頭像：大框 x 50..214 y 4..42（計畫給的 cx 50、cw 164、cy 4、ch 38）；
     -- 窄框（寵物）x 33..144 y 3..29（名字行頂到能量條底）。專注走 FocusCastbar（浮在框上方）。
     -- 觀察鈕（目標）浮在右邊頭像的右上角（同頭像卡：x ＝ 220 − 25 ＋ 5）
-    local cy, ch = narrow and ny or PX, narrow and (mTop + MP - ny) or 38
+    local cy, ch = narrow and ny or 2 * p, narrow and (mTop + MP - ny) or 38     -- 大框照面板內緣（黑框＋斜面 ＝ 2p ＝ 4）、不跟頭像
     BigTail(u, unitKey, W, H, { cx = X(nx, bx + bw - nx), cw = bx + bw - nx, cy = -cy, ch = ch,
                                 rtx = X(PX + PS - 15, 20),
                                 inspectX = W - INSPECT_SIZE + 5, inspectY = 5 })
@@ -2469,7 +2474,7 @@ end
 local function PixelParty(u)
     local els = u.elements
     local W, H, p = P_W, 32, 1.5
-    local PX, PS = 4, 24
+    local PX, PS = 3 * p, H - 6 * p                                 -- 4.5、23（同 PixelBig）
     local bx, bw = 33, 121                                         -- 右緣 154
     local ny, T, hTop, HP, mTop, MP = 3, 11, 17, 7, 26, 3
     Put(u.frame, { w = W, h = H, panel = true, panelStyle = "pixel", panelPixel = p, panelAlpha = PIXEL_ALPHA })
@@ -2484,7 +2489,7 @@ local function PixelParty(u)
     Icon(els, "role", bx, -(ny + (T - 12) / 2), 12)
     -- 施法條蓋住名字行＋兩條（3..29）；團標收進頭像右下角內側（inPortrait 照頭像右下角 4 ＋ 24 ＝ 28 擺：13..27）
     PartyTail(u, H, { cx = bx, cw = bw, cy = -ny, ch = mTop + MP - ny, inPortrait = PX + PS })
-    -- inPortrait 的隊長是照「頭像貼在 (0, 0)」擺的；像素的頭像在 (4, 4) ⇒ 挪進頭像左上角內側 (5, 5)
+    -- inPortrait 的隊長是照「頭像貼在 (0, 0)」擺的；像素的頭像在 (4.5, 4.5) ⇒ 挪進頭像左上角內側 (5.5, 5.5)
     Icon(els, "leader", PX + 1, -(PX + 1), 10)
 end
 
@@ -2678,7 +2683,7 @@ end
 -- 兩條（層級 2、血條十格＋亮點）＋百分比（名字行的遠端，掛在血條文字上、y 為正）
 function Neon.Bars(els, bx, bw, hTop, HP, mTop, MP, hpTexts)
     Put(els.hpbar, { x = bx, y = -hTop, w = bw, h = HP, barAlpha = 1, level = 2, ticks = 10, spark = true, texts = hpTexts })
-    els.hpbar.bgLevel = nil
+    els.hpbar.bgLevel = false      -- 不寫 nil：理由見 PixelBars
     Put(els.mpbar, { x = bx, y = -mTop, w = bw, h = MP, texts = {}, level = 2 })
 end
 
@@ -2812,7 +2817,7 @@ end
 function Herald.Bars(els, hx, hTop, HP, hw, mx, mTop, MP, mw, hpTexts)
     Put(els.hpbar, { x = hx, y = -hTop, w = hw, h = HP, barAlpha = 1, level = Herald.HP_LEVEL,
                      outline = 0.9, outlineColor = Col(Herald.GOLD), texts = hpTexts })
-    els.hpbar.bgLevel = nil
+    els.hpbar.bgLevel = false      -- 不寫 nil：理由見 PixelBars
     Put(els.mpbar, { x = mx, y = -mTop, w = mw, h = MP, texts = {}, level = 2,
                      outline = 0.6, outlineColor = Col(Herald.DARK) })
 end
@@ -3014,15 +3019,17 @@ local function MiniBuild(u, unitKey, host)
     end
     -- 條的形狀與陰影（斜切／膠囊／分格，Core/Shapes.lua）照抄主框：一排看過去是同一套條。主框的裝飾（frame.decor）不帶。
     -- 分格的格數、粗外框、硬陰影的偏移、外框色（紋章的金框）、尾端亮點（霓虹）一起抄（其餘樣式兩邊都是預設值，抄了一樣）
+    -- ⚠ 外框色多數樣式是 nil：共用層的 DeepCopy 收到 nil 會報錯（pairs(nil)）⇒ 先判有沒有再拷
+    --   （2026-12-01 實機：霓虹「全部套用」套不上去——建目標的目標時在這裡中斷，整批沒套）
     Put(els.hpbar, { x = inset, y = hhp.y or 0, w = BW, h = HP, barAlpha = 1, texts = hpTexts,
                      ticks = (tonumber(hhp.ticks) or 0) >= 2 and 4 or 0,
                      shape = hhp.shape, shapeFlip = hhp.shapeFlip, shadow = hhp.shadow,
                      segments = hhp.segments, outline = hhp.outline, shadowOffset = hhp.shadowOffset,
-                     outlineColor = DeepCopy(hhp.outlineColor), spark = hhp.spark })
+                     outlineColor = hhp.outlineColor and DeepCopy(hhp.outlineColor), spark = hhp.spark })
     Put(els.mpbar, { x = inset, y = hmp.y or 0, w = BW, h = hmp.h, texts = {}, level = hmp.level,
                      shape = hmp.shape, shapeFlip = hmp.shapeFlip, shadow = hmp.shadow,
                      segments = hmp.segments, outline = hmp.outline, shadowOffset = hmp.shadowOffset,
-                     outlineColor = DeepCopy(hmp.outlineColor) })
+                     outlineColor = hmp.outlineColor and DeepCopy(hmp.outlineColor) })
     -- 粗外框的血條（新粗獷）：硬陰影要墊在能量條底下，底色層級一起抄（襯底子框 ＝ 最底層 − 1，理由見 BrutalBig）
     local hostOut = math.max(0, tonumber(hhp.outline) or 0)
     if hostOut > 0 then els.hpbar.bgLevel = hhp.bgLevel end
@@ -3049,8 +3056,8 @@ local function MiniBuild(u, unitKey, host)
             TextDef{ pattern = "[name]", x = 0, y = ty, w = plateW, h = plate and th or (th + 1), size = 10,
                      justifyH = "CENTER", justifyV = "MIDDLE", box = true, boxAccent = boxAccent,
                      boxStyle = boxStyle, boxFlip = boxFlip,
-                     color = plate and DeepCopy(nameDef.color) or nil, flags = plate and nameDef.flags or nil,
-                     outlineColor = plate and DeepCopy(nameDef.outlineColor) or nil,
+                     color = plate and nameDef.color and DeepCopy(nameDef.color) or nil, flags = plate and nameDef.flags or nil,
+                     outlineColor = plate and nameDef.outlineColor and DeepCopy(nameDef.outlineColor) or nil,
                      boxOutline = plate and nameDef.boxOutline or nil },
         }
     else

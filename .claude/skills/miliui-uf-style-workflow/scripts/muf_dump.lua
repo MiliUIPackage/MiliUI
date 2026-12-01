@@ -35,6 +35,12 @@ ns.MULTI_UNIT_KEYS = { party = true, boss = true, partytarget = true, bosstarget
 ns.INDIRECT_UNIT_KEYS = {}
 ns.frames = {}
 
+-- 存檔來回檢查要用真的 MergeDefaults（nil-merge、texts 陣列照存檔條目數）：載入插件自己帶的那份共用層，蓋掉上面的假的
+do
+    local f = loadfile(root .. "/Libs/MiliUIDB.lua")
+    if f then pcall(f, "MiliUI_UnitFrames", ns) end
+end
+
 local FILES = { "Core/Media.lua", "Core/DB.lua", "Core/Styles.lua", "Core/UnitFrame.lua", "Core/Ink.lua", "Core/Shapes.lua",
                 "Elements/Texts.lua" }
 -- 載入期間 ns 上別的檔案才建的表（ns.Events…）也回假物件；載完拿掉，之後查不到就是 nil
@@ -108,10 +114,33 @@ local function enc(v)
     else return "null" end
 end
 
+-- 存檔來回：套用樣式是整張表換掉（當下照 Build 的樣子畫），下次載入時 MergeDefaults 把預設值有、這張表沒有的鍵補回來。
+-- 樣式寫 `x = nil` 想拿掉某個預設有值的鍵，/reload 之後就被補回預設 ⇒ 出圖跟套用當下都正常、重載後才壞
+-- （2026-12-01 實機：像素的血條 bgLevel 寫 nil、重載後補回 2，底色框跟填充同層 ⇒ 隊伍框整條看不到填充）。
+-- 要拿掉就寫 false。這裡把補回來的鍵列成警告（stderr），出圖照常。
+local function RoundTripWarnings(u, defaults, path, out)
+    for k, dv in pairs(defaults) do
+        local uv = u[k]
+        local here = path .. "." .. tostring(k)
+        if uv == nil then
+            -- 陣列（texts）照存檔條目數、不補條目（USER_SIZED_ARRAYS），數字鍵不算
+            if type(k) ~= "number" then out[#out + 1] = here .. " ＝ nil，重載後補回 " .. tostring(type(dv) == "table" and "{…}" or dv) end
+        elseif type(uv) == "table" and type(dv) == "table" and k ~= "texts" then
+            RoundTripWarnings(uv, dv, here, out)
+        end
+    end
+end
+
 local out = {}
 for sid in styles:gmatch("[^,]+") do
     for uk in units:gmatch("[^,]+") do
         local u = ns.Styles.Build(uk, sid)
+        local defaults = u and ns.DB and ns.DB.BuildDefaults and ns.DB.BuildDefaults().units[uk]
+        if type(defaults) == "table" then
+            local warn = {}
+            RoundTripWarnings(u, defaults, uk, warn)
+            for _, w in ipairs(warn) do io.stderr:write("⚠ 存檔來回（" .. sid .. "）：" .. w .. "\n") end
+        end
         if u then
             local e = u.elements
             local rec = { style = sid, unit = uk, frame = u.frame, hpbar = e.hpbar, mpbar = e.mpbar,

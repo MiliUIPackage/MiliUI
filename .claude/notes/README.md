@@ -166,6 +166,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [feedback-preview-shares-real-paint-code.md](feedback-preview-shares-real-paint-code.md) | 設定頁的預覽／樣本要用實際元件的同一批函式、同順序、同疊層，不另寫一份——預覽同時是樣式與上色的檢查 |
 | [feedback-zhtw-blizzard-terms.md](feedback-zhtw-blizzard-terms.md) | zhTW 用暴雪官方詞彙：focus 是「專注目標」不是「焦點」，後者只留給輸入焦點 |
 | [feedback-plan-opus-verify-workflow.md](feedback-plan-opus-verify-workflow.md) | 較大的功能走「寫 plan → Opus 子代理在 worktree 實作 → 驗收 → commit＋merge」；push 另等指示，遠端叫 `MiliUIPackage` |
+| [feedback-ask-before-migration.md](feedback-ask-before-migration.md) | 要不要開 DB 版本遷移先問使用者：推上 master 不等於已發佈；沒問到就不寫遷移，請使用者重新套用 |
 | [feedback-watermark-mock-heights.md](feedback-watermark-mock-heights.md) | 浮水印／裝飾圖案先用 Pillow 草稿畫各種面板高度（含最矮的）看過再定常數；剪影＋程式上色、最小尺寸規則 |
 | [feedback-organic-strokes-ai-not-procedural.md](feedback-organic-strokes-ai-not-procedural.md) | 毛筆／水墨這類有機筆觸：形狀用 AI 生圖＋腳本後製，純程序算的筆畫收尾被嫌突兀 |
 | [feedback-uf-offline-preview.md](feedback-uf-offline-preview.md) | 動 MUF 樣式／版面一律先跑離線出圖（實際 Styles.Build／BodyBounds 的對照圖＋照錨定的整個畫面）給使用者看、regress.py 比原有樣式；流程照技能 miliui-uf-style-workflow |
@@ -263,7 +264,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-tinyinspect-secret-guid.md](project-tinyinspect-secret-guid.md) | TinyInspect 秘密 GUID —— 讀不到就退回比對 unit token |
 
 <!-- notes-index:start -->
-## 全部筆記（自動產生，共 191 篇）
+## 全部筆記（自動產生，共 192 篇）
 
 由 `python3 .claude/scripts/notes-index.py` 從各篇 frontmatter 的 `description` 產生；`sync-notes.sh` 匯出後會自動重寫。上面的分組索引是人手整理的，這裡保證不漏篇。
 
@@ -458,6 +459,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 
 | 檔案 | description |
 |---|---|
+| [feedback-ask-before-migration.md](feedback-ask-before-migration.md) | 要不要開 DB 版本遷移（PROFILE_MIGRATIONS、bump DB_VERSION）先問使用者——推上 master 不等於「已發佈」，由使用者判斷 |
 | [feedback-button-no-ellipsis.md](feedback-button-no-ellipsis.md) | 按鈕文字結尾不加「…」／「...」（全套組）；「（N）」筆數照留；選單項目、輸入框提示、讀取中狀態不在此限 |
 | [feedback-cell-retail-only.md](feedback-cell-retail-only.md) | 我們的 Cell fork 只支援正式服（TOC 只有 1200xx），不要為經典版加保護或保留經典版路徑 |
 | [feedback-emphasis-note-yellow.md](feedback-emphasis-note-yellow.md) | 使用者說「黃字說明」＝共用層 W.fontEmphasis（1, 0.82, 0）；整列寬、放在底部灰字說明正上方 |
