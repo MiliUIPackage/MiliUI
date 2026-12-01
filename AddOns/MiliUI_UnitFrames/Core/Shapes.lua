@@ -377,18 +377,26 @@ local function Pair(art, host)
     return p
 end
 
-local function PlaceCap(m, anchor, left, cw, file)
+-- ext（斜切才給，版面單位）：遮罩上下各多伸出 ext、左右照斜率往外推 K·ext、寬多 2K·ext ⇒ **斜線位置不變**，只是遮罩的上下邊落在元件外面。
+--   為什麼：遮罩範圍外是 CLAMPTOWHITE（保留），雙線性取樣在遮罩的上下邊那一列會跟範圍外的「保留」混在一起 ⇒ 被切掉的三角最上面
+--   （左端「/」）／最下面（右端）那一列沒切乾淨，留下一條約 1 像素的線。矮的條幾乎看不出來；高的施法條（鬥陣特攻「重疊」，條高 51、
+--   底色黑）在兩個切角各露一條（2026-12-01 實機回報）。伸出去之後混色的那一列在元件外面、沒有東西可以遮。
+--   推導（y 從元件頂往下量、斜率 K ＝ 每往下 1 往內 K）：左端「/」的斜線 x ＝ K(h − y)，在 y ＝ −ext 是 K(h ＋ ext)、y ＝ h ＋ ext 是 −K·ext
+--   ⇒ 遮罩矩形左緣 −K·ext、寬 K(h ＋ 2ext)；右端與鏡像「\」同理，左端一律往左推、右端一律往右推，跟鏡像無關
+local function PlaceCap(m, anchor, left, cw, file, ext)
+    ext = ext or 0
+    local push = Shapes.SLANT_K * ext
     m:SetTexture(file, WRAP, WRAP)
     m:SetTexCoord(0, 1, 0, 1)          -- 一律不翻（見 CAP_FILE 上面的說明）
     m:ClearAllPoints()
     if left then
-        m:SetPoint("TOPLEFT", anchor, "TOPLEFT", 0, 0)
-        m:SetPoint("BOTTOMLEFT", anchor, "BOTTOMLEFT", 0, 0)
+        m:SetPoint("TOPLEFT", anchor, "TOPLEFT", -push, ext)
+        m:SetPoint("BOTTOMLEFT", anchor, "BOTTOMLEFT", -push, -ext)
     else
-        m:SetPoint("TOPRIGHT", anchor, "TOPRIGHT", 0, 0)
-        m:SetPoint("BOTTOMRIGHT", anchor, "BOTTOMRIGHT", 0, 0)
+        m:SetPoint("TOPRIGHT", anchor, "TOPRIGHT", push, ext)
+        m:SetPoint("BOTTOMRIGHT", anchor, "BOTTOMRIGHT", push, -ext)
     end
-    m:SetWidth(cw)
+    m:SetWidth(cw + 2 * push)
     m:Show()
 end
 
@@ -444,8 +452,10 @@ local function Attach(art, tex, placed)
         else
             local cw = Shapes.CapWidth(art.shape, art.h)
             local files = Shapes.CAP_FILE[art.shape][art.flip]
-            PlaceCap(p[1], art.anchor, true, cw, files[1])
-            PlaceCap(p[2], art.anchor, false, cw, files[2])
+            -- 斜切的遮罩上下伸出 2 實體像素（理由見 PlaceCap）；膠囊與燕尾不伸（圓頭／V 字會跟著變形）
+            local ext = art.shape == "slant" and ns.P.Pixel(2) or 0
+            PlaceCap(p[1], art.anchor, true, cw, files[1], ext)
+            PlaceCap(p[2], art.anchor, false, cw, files[2], ext)
         end
         placed[host] = true
     end
