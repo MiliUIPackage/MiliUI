@@ -5,7 +5,7 @@ metadata:
   node_type: memory
   type: reference
   originSessionId: 85efe53f-c3d0-4584-ad7d-a4ee2700ea06
-  modified: 2026-12-01T03:10:02.251Z
+  modified: 2026-12-01T03:14:34.975Z
 ---
 
 **MaskTexture 的 SetTexCoord 翻轉無效**：`mask:SetTexCoord(1, 0, 0, 1)`（左右翻）、`(0, 1, 1, 0)`（上下翻）、`(1, 0, 1, 0)`（轉 180°）掛上去之後，
@@ -17,5 +17,7 @@ metadata:
 **怎麼確認的**（2026-12-01）：MUF 斜切／膠囊樣式實機只有不翻的左端蓋生效、右端與鏡像全滅 → 換成預翻的圖之後兩端都正常
 （中間一度以為沒修好，是永恆版那份還沒拉到最新檔——比對實機截圖前先確認使用者跑的是哪一份）。
 
-**已知受影響**：MiliUI_CooldownManager `Modules/AuraBar.lua` 反向填充的格距遮罩（`st.reversed` 時 `SetTexCoord(1, 0, 0, 1)`），開了修正卡片。
+**已修**：MiliUI_CooldownManager `Modules/AuraBar.lua` 反向填充（`st.reversed`）的格距遮罩，2026-12-01 改用預翻的
+`Media/segmask-<den>-r.png`＋錨右緣往左（`AB.MaskFile(den, true)`／`AB.MaskAnchor`），舊寫法除了翻轉無效、錨點位移的正負號也反了
+（不是正向的鏡像）。遊戲內待實機。掃全套組沒有其他 MaskTexture 在翻座標。
 相關：[[project-miliui-uf-shape-styles]]、[[project-miliui-ombre-texture]]。

@@ -998,6 +998,91 @@ do
     eq("簽章：instances 不收遮罩", AB.Signature(base), i1)
 end
 do
+    -- 從右往左填（st.reversed）：整套鏡像。MaskTexture 的 SetTexCoord 翻轉無效（2026-12-01 實機），所以反向用預先翻好的
+    -- segmask-<den>-r.png（透明段在左端）、錨條右緣往左 m.x；舊寫法 SetTexCoord(1, 0, 0, 1)＋往右 m.x 在遊戲裡格距沒挖到。
+    -- 這裡照「檔名決定透明段在哪一端、錨點決定矩形在哪」把挖掉的那截換成條上的座標：反向從右緣量 ＝ 正向從左緣量
+    for _, d in ipairs(AB.MASK_DENS) do
+        check("遮罩檔：正向 segmask-" .. d, AB.MaskFile(d):match("\\segmask%-" .. d .. "%.png$") ~= nil)
+        check("遮罩檔：反向 segmask-" .. d .. "-r", AB.MaskFile(d, true):match("\\segmask%-" .. d .. "%-r%.png$") ~= nil)
+        for _, f in ipairs({ AB.MaskFile(d), AB.MaskFile(d, true) }) do
+            local fh = io.open(here .. "/../Media/" .. f:match("([^\\]+)$"), "rb")
+            check("遮罩檔：Media 裡有 " .. f:match("([^\\]+)$"), fh ~= nil)
+            if fh then fh:close() end
+        end
+    end
+    -- 條寬 W 上一張遮罩挖掉的那截（tile 0，REPEAT 每 m.w 重複）→ 從起始緣量的 [lo, hi]
+    local function cut(m, reversed, W)
+        local file = AB.MaskFile(m.den, reversed)
+        local top, bottom, x = AB.MaskAnchor(m, reversed)
+        local left = (top == "TOPLEFT") and x or (W + x - m.w)     -- 矩形左緣（從條左緣量）
+        local f = m.w / m.den
+        local b0, b1 = m.w - f, m.w                                  -- 原圖：透明段在右端
+        if file:find("%-r%.png$") then b0, b1 = 0, f end             -- 翻好的：左端
+        local lo, hi = left + b0, left + b1
+        if reversed then lo, hi = W - hi, W - lo end
+        return lo, hi, top, bottom
+    end
+    for _, c in ipairs({ { 8, 3, 1 }, { 13.36, 3, 1 }, { 50, 2, 1 }, { 20, 5, 1 }, { 12, 2, 0.5 } }) do
+        local period, gapW, px = c[1], c[2], c[3]
+        local plan = AB.MaskPlan(period, gapW, px)
+        local tag = ("反向遮罩 %s/%s px=%s"):format(period, gapW, px)
+        for i, m in ipairs(plan) do
+            local flo, fhi, ft, fb = cut(m, false, 200)
+            local rlo, rhi, rt, rb = cut(m, true, 200)
+            check(tag .. "：第 " .. i .. " 張正向錨左緣", ft == "TOPLEFT" and fb == "BOTTOMLEFT")
+            check(tag .. "：第 " .. i .. " 張反向錨右緣", rt == "TOPRIGHT" and rb == "BOTTOMRIGHT")
+            check(tag .. "：第 " .. i .. " 張挖的位置是正向的鏡像", math.abs(rlo - flo) < 1e-9 and math.abs(rhi - fhi) < 1e-9,
+                ("%.3f..%.3f vs %.3f..%.3f"):format(rlo, rhi, flo, fhi))
+        end
+        -- 聯集：從右緣量 [period − gapW + ½px, period + ½px] ＝ 第一個格距（往兩側各多半像素）
+        local lo, hi = math.huge, -math.huge
+        for _, m in ipairs(plan) do
+            local a, b = cut(m, true, 200)
+            lo, hi = math.min(lo, a), math.max(hi, b)
+        end
+        check(tag .. "：右端在節距尾＋半像素", math.abs(hi - (period + px / 2)) < 1e-9, hi)
+        if 1 / plan[1].den <= gapW / period then
+            check(tag .. "：挖的寬剛好", math.abs(lo - (period - gapW + px / 2)) < 1e-9, lo)
+        end
+    end
+    -- AB.AttachMasks（initializeFrame 裡建遮罩）：反向用 -r 檔、不呼叫 SetTexCoord、錨右緣往左
+    local function attach(reversed)
+        local made, added = {}, {}
+        local ft = { AddMaskTexture = function(_, mk) added[#added + 1] = mk end }
+        local bar = { GetStatusBarTexture = function() return ft end }
+        local btn = { CreateMaskTexture = function()
+            local mk = { points = {}, texcoord = nil }
+            function mk:SetTexture(file, h, v) self.file, self.wrapH, self.wrapV = file, h, v end
+            function mk:SetTexCoord(...) self.texcoord = { ... } end
+            function mk:SetPoint(p, rel, rp, x, y) self.points[#self.points + 1] = { p, rel, rp, x, y } end
+            function mk:SetWidth(w) self.w = w end
+            made[#made + 1] = mk
+            return mk
+        end }
+        local st = { reversed = reversed, mask = AB.MaskPlan(13.36, 3, 1) }
+        AB.AttachMasks(btn, bar, st)
+        return made, added, st, bar
+    end
+    for _, rev in ipairs({ false, true }) do
+        local made, added, st, bar = attach(rev)
+        local tag = rev and "AttachMasks 反向" or "AttachMasks 正向"
+        eq(tag .. "：兩張都掛上", #added, 2)
+        for i, mk in ipairs(made) do
+            local m = st.mask[i]
+            eq(tag .. "：第 " .. i .. " 張的檔", mk.file, AB.MaskFile(m.den, rev))
+            check(tag .. "：第 " .. i .. " 張 REPEAT／CLAMPTOWHITE", mk.wrapH == "REPEAT" and mk.wrapV == "CLAMPTOWHITE")
+            eq(tag .. "：第 " .. i .. " 張不碰 SetTexCoord（翻轉無效）", mk.texcoord, nil)
+            local p1, p2 = mk.points[1], mk.points[2]
+            local wantX = rev and -m.x or m.x
+            check(tag .. "：第 " .. i .. " 張錨點", p1 and p2
+                and p1[1] == (rev and "TOPRIGHT" or "TOPLEFT") and p1[3] == p1[1] and p1[2] == bar
+                and p2[1] == (rev and "BOTTOMRIGHT" or "BOTTOMLEFT") and p2[3] == p2[1] and p2[2] == bar
+                and p1[4] == wantX and p2[4] == wantX and p1[5] == 0 and p2[5] == 0)
+            eq(tag .. "：第 " .. i .. " 張寬＝節距", mk.w, m.w)
+        end
+    end
+end
+do
     -- 一格一框的分段：格距 0 ⇒ 相鄰兩格重疊 1px 共用一條邊，總寬不變
     local savedP = ns.P
     ns.P = { Scale = function(v) return v end, Pixel = function(v) return v end }      -- 1 單位 ＝ 1 實體像素
