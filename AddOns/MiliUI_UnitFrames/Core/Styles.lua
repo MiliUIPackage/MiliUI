@@ -68,9 +68,9 @@ Styles.LIST = {
     { id = "watercolor", label = L["Watercolor"] },
     -- 鬥陣特攻（競技 HUD：同斜率的「/」頭像、10 格斜格血條、橘色細斜條；浮空／底板兩個變體由套用時的彈窗挑，
     -- 見 Styles.OPTIONS.ow 與下面的 Ow 那一節）；接在水彩後面（2026-12-01）
-    { id = "ow",         label = L["Overwatch"] },
-    -- 鬥陣特攻 2（六角頭像＋職業色框＋柔光、底部等級牌、白底名牌、目前／最大血量；見 OwHex 那一節）：第二版，使用者要獨立一款（2026-12-01）
-    { id = "ow2",        label = L["Overwatch 2"] },
+    { id = "ow",         label = L["Overwatch (rectangle portrait)"] },
+    -- 鬥陣特攻（六角頭像）：六角頭像＋職業色框＋柔光、底部等級牌、白底名牌、目前／最大血量（見 OwHex 那一節）；第二版，使用者要獨立一款（2026-12-01）
+    { id = "ow2",        label = L["Overwatch (hexagon portrait)"] },
     { id = "nameline", label = L["Nameline"] },
     { id = "banner",   label = L["Banner portrait"] },
     { id = "twin",     label = L["Twin bars"] },
