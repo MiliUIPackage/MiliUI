@@ -56,23 +56,26 @@ end
 setmetatable(ns, nil)
 ns.db = { global = {}, units = {} }
 
--- 掛在框下方的兩條，位置照 Core/UnitFrame.lua 的 BelowBarRect（同一套 FollowSpan）
-local function BelowRect(u, name, rows)
-    local e = u.elements and u.elements[name]
-    if type(e) ~= "table" then return nil end
-    local fh = tonumber(u.frame.h) or 0
-    local fx, fw, fb = ns.FollowSpan(u, e.follow)
-    local x = fx or tonumber(e.x) or 0
-    local top = -fh + (tonumber(e.y) or 0) + (fb or 0)
-    local w, h
-    if name == "classpower" then
-        w = fw or tonumber(e.totalw) or 200
-        h = rows * (tonumber(e.h) or 6) + (rows - 1) * (tonumber(e.rowSpacing) or 2)
-    else
-        w = fw or tonumber(e.w) or 200
-        h = tonumber(e.h) or 6
+-- 掛在框下方的兩條，位置照 Core/UnitFrame.lua 的 ns.BelowRect（同一套 FollowSpan／ManaBarLayout）。
+-- 魔力小條另外帶長相（ManaBarLayout 的 look：雙胞胎照抄能量條的形狀、外框、陰影），出圖照同一套畫。
+-- reserved ＝ 這個角色會不會出現魔力小條（ns.ManaReserved）：資源條要不要替它往下讓
+local function BelowRect(u, name, rows, reserved)
+    if not ns.BelowRect then return nil end
+    local db = DeepCopy(u)
+    if db.elements[name] then db.elements[name].enabled = true end
+    local x1, y1, x2, y2 = ns.BelowRect(db, name, rows, reserved)
+    if not x1 then return nil end
+    local rec = { x1 = x1, y1 = y1, x2 = x2, y2 = y2 }
+    if name == "manabar" and ns.ManaBarLayout then
+        local L = ns.ManaBarLayout(db)
+        local fh = tonumber(u.frame.h) or 0
+        -- 畫的是條本身的矩形（外框由出圖的 bar_under 往外畫），ns.BelowRect 回的是含外框的框體
+        rec = { x = L.x, y = -fh + L.top, w = L.w, h = L.h, twin = L.twin,
+                fillDirection = u.elements.manabar.fillDirection }
+        rec.x1, rec.y1, rec.x2, rec.y2 = rec.x, rec.y, rec.x + rec.w, rec.y - rec.h
+        for k, v in pairs(L.look or {}) do rec[k] = v end
     end
-    return { x1 = x, y1 = top, x2 = x + w, y2 = top - h }
+    return rec
 end
 
 -- 玩家框的四種資源組合（只有玩家框掛魔力小條／資源條）：
@@ -89,6 +92,7 @@ local function Bodies(u)
             if db.elements[name] then db.elements[name].enabled = on[name] and true or false end
             els[name] = { IsShown = function() return on[name] == true end, rowCount = 1 }
         end
+        -- 有魔力小條的組合＝會出現魔力小條的角色（ns.ManaReserved：魔力小條開著而且顯示中）
         local l, t, r, b = ns.BodyBounds({ db = db, elements = els })
         out[case] = { l = l, t = t, r = r, b = b }
     end
@@ -162,7 +166,9 @@ for sid in styles:gmatch("[^,]+") do
                                sealover = ns.Shapes.SEAL_OVERLAP }
             end
             if uk == "player" then
-                rec.below = { manabar = BelowRect(u, "manabar", 1), classpower = BelowRect(u, "classpower", 1) }
+                -- 資源條兩份：沒有魔力小條的角色（增強薩）照原位、有的（貓德）替魔力小條讓位
+                rec.below = { manabar = BelowRect(u, "manabar", 1), classpower = BelowRect(u, "classpower", 1, false),
+                              classpower_both = BelowRect(u, "classpower", 1, true) }
                 rec.bodies = Bodies(u)
             else
                 local b = Bodies(u)

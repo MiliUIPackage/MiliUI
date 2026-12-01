@@ -1046,6 +1046,8 @@ local function ManaBarSpecs()
           items = { { text = L["Power bar"], value = "mpbar" }, { text = L["Health bar"], value = "hpbar" },
                     { text = L["Whole frame"], value = "frame" }, { text = L["Not aligned (my own numbers)"], value = "none" } } },
         { type = "text", label = L["The left edge and width come from the bar picked here, and Y is measured down from that bar's bottom edge, so this stays lined up when you change styles or bar sizes. The X and width below are only used when it is set to not aligned; Y is then measured from the bottom of the frame."] },
+        -- 對齊的那條有形狀／外框／陰影或很細時變成它的雙胞胎（Core/UnitFrame.lua 的 ns.ManaBarLayout）
+        { type = "text", label = L["It also matches that bar's look: if the bar has a shape, an outline or a shadow, or is thinner than 6, the mana bar copies its look, is never taller than it and sits below it with the same gap the style leaves between the health and power bars (the resource bars below move along). Thick plain bars keep the original strip that overlaps their bottom edge."] },
         PosSize("manabar"),
         { type = "dropdown", sub = "manabar", key = "fillDirection", label = L["Fill direction"], items = FILL_DIRECTION_ITEMS },
         { type = "text", label = L["Same coordinate meaning as the resource bars: Y starts at the bottom edge of the frame, negative goes down."] ..
