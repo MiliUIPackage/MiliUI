@@ -691,6 +691,9 @@ local function Build(uf, edb)
             f.hexRingBackUnder = Piece(f, true)                 -- 「∧」，在模型後面（頭頂凸出時用）
             f.hexRingBackOver = Piece(f.hexRingFrame, true)     -- 「∧」，在模型前面（2D 時用）
             f.hexRingFront = Piece(f.hexRingFrame, false)       -- 側邊＋「V」，一律在前面
+            -- V 形底板（只在頭頂凸出時）：前框那一層、環的底下一個 sublevel ⇒ 蓋住模型框的長方形下緣，切線變成跟六角下緣平行的 V
+            f.hexPlate = Media.NoSnap(f.hexRingFrame:CreateTexture(nil, "OVERLAY", nil, 6))
+            f.hexPlate:SetTexture(Shapes.HEXPLATE_FILE)
             f.hexGlowFrame = CreateFrame("Frame", nil, f)
             f.hexGlowFrame:EnableMouse(false)
             f.hexGlowFrame:SetAllPoints(f)
@@ -715,6 +718,12 @@ local function Build(uf, edb)
                 t:SetSize(rw, rh * (1 - back))
             end
         end
+        -- V 形底板：同環的矩形（同一張畫布）、中心對齊；頂點色白（灰階畫在圖裡，不跟單位色）
+        f.hexPlate:ClearAllPoints()
+        f.hexPlate:SetPoint("CENTER", f, "CENTER", 0, 0)
+        f.hexPlate:SetSize(rw, rh)
+        f.hexPlate:SetVertexColor(1, 1, 1, 1)
+        f.hexPlate:SetShown(pop > 0)
         f.hexRingBackUnder:SetShown(pop > 0)
         f.hexRingBackOver:SetShown(pop <= 0)
         f.hexRingFront:Show()

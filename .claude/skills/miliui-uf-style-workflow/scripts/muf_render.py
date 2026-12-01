@@ -541,6 +541,14 @@ def frame(canvas, ox, oy, r, case="none", castbar=False, casting=False):
         X, Y = P(cx - rw / 2, cy + rh / 2)
         comp(canvas, Image.fromarray(arr.astype(np.uint8), "RGBA"), int(round(X)), int(round(Y)))
 
+    def hex_plate(p):
+        """V 形底板（Elements/Portrait.lua：頭頂凸出時在前框那一層、環的底下）：portrait-hexplate.png 拉到環的矩形、不上色"""
+        rw, rh = hex_ring_size(p, sh)[:2]
+        cx, cy = p["x"] + p["w"] / 2, p["y"] - p["h"] / 2
+        im = tex("portrait-hexplate.png").resize((max(1, int(round(rw * Z))), max(1, int(round(rh * Z)))), Image.LANCZOS)
+        X, Y = P(cx - rw / 2, cy + rh / 2)
+        comp(canvas, im, int(round(X)), int(round(Y)))
+
     def ring_rgb(p):
         c = p.get("ringColor")
         if c == "unit":
@@ -641,7 +649,9 @@ def frame(canvas, ox, oy, r, case="none", castbar=False, casting=False):
                 d.rectangle([x1, y1, x2, y2], fill=(70, 66, 80, 200),
                             outline=(0, 0, 0, 255) if (p.get("border") and po <= 0) else None)
         if p.get("ring") == "hex":
-            # 頭頂凸出時「∧」已經畫在模型底下（見上面），這裡只畫其餘；2D 畫整圈
+            # 頭頂凸出時「∧」已經畫在模型底下（見上面），這裡先畫 V 形底板（蓋住模型的長方形下緣）再畫其餘；2D 畫整圈
+            if popout(p):
+                hex_plate(p)
             hex_ring(p, "front" if popout(p) else "all")
         if p.get("ring") == "pixel":
             rw = p.get("ringWidth", 2)
