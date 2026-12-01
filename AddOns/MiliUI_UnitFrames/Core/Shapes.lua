@@ -566,9 +566,11 @@ end
 -- bgHost  底色所在的框。條最底下那層已經是 0、沒有更低的層可以放襯底時，改畫在這個框上
 --         （同一個框靠 BACKGROUND sublevel 墊在底色下面）；nil ＝ 沒得退，照樣自己建子框（同層，前後不保證）
 -- uf      單位框（外框色 outlineColor "unit" 要登記進它的單位色；登記的 key ＝ 元件名 ..「Outline」）
+-- baseLevel 給了就用它代替 edb.level 判斷襯底放哪（施法條給 0：它的 edb.level 是覆蓋層的相對值，
+--         照它建子框會掉到覆蓋層底下；0 ⇒ 襯底直接畫在 bgHost 上，靠 BACKGROUND sublevel 墊在底色下面）
 -- 回傳形狀有沒有生效（呼叫端在 Build 開頭就要知道，用 Shapes.IsShaped／OwnsBorder 判斷；這裡的回傳給 debug 用）
 ------------------------------------------------------------
-function Shapes.ApplyBar(f, edb, targets, bgHost, uf)
+function Shapes.ApplyBar(f, edb, targets, bgHost, uf, baseLevel)
     local art = f.shapeArt
     if not art then
         art = {}
@@ -592,8 +594,8 @@ function Shapes.ApplyBar(f, edb, targets, bgHost, uf)
         if uf then Shapes.RegisterUnitTint(uf, tintKey, nil) end
         return shaped
     end
-    local level = tonumber(edb.level) or 0
-    local base = math.min(level, tonumber(edb.bgLevel) or level)
+    local level = tonumber(baseLevel) or tonumber(edb.level) or 0
+    local base = baseLevel and level or math.min(level, tonumber(edb.bgLevel) or level)
     local host
     if base >= 1 or not bgHost then
         host = Shapes.UnderFrame(art, f, base - 1)
