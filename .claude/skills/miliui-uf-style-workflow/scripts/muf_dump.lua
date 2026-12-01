@@ -191,7 +191,9 @@ for spec in styles:gmatch("[^,]+") do
                                pips = ns.Shapes.PIPS,
                                -- 第六批（鬥陣特攻第二版）：六角框的比例（Core/Shapes.lua 的 HEX_*）
                                hexinner = ns.Shapes.HEX_RING_INNER, hexpad = ns.Shapes.HEX_GLOW_PAD,
-                               hexover = ns.Shapes.HEX_OVERLAP, hexglowa = ns.Shapes.HEX_GLOW_ALPHA }
+                               hexover = ns.Shapes.HEX_OVERLAP, hexglowa = ns.Shapes.HEX_GLOW_ALPHA,
+                               -- 第七批（鬥陣特攻 2 第五版）：環的粗細、模型框寬比、環的前後切線（舊版本沒有就是 nil、出圖用預設）
+                               hexring = ns.Shapes.HEX_RING, hexmodelw = ns.Shapes.HEX_MODEL_W, hexback = ns.Shapes.HEX_RING_BACK }
             end
             -- 施法條的長相（形狀、外框、陰影，同血條那幾個鍵）、開關、圖示與兩行字的位置：出圖的 --casting 照這些畫施法中的樣子；
             -- 小圖示與觀察鈕：--casting 畫出來看讓位。regress 也一起比（兩邊都是同一支 muf_dump 印的）

@@ -134,6 +134,12 @@ Shapes.HEX_RING_INNER = 1 - 2 * Shapes.HEX_RING / Shapes.HEX_C30
 Shapes.HEX_GLOW_PAD = 0.1
 Shapes.HEX_GLOW_ALPHA = 0.55
 Shapes.HEX_OVERLAP = 0.5
+-- 頭頂凸出的 3D 模型框寬 ÷ 頭像矩形寬（Elements/Portrait.lua，見 Shapes.HexModelBox）：窄、置中，肩膀碰不到六角的兩條側邊
+-- （第五版 2026-12-01：原本 1 ＝ 跟頭像一樣寬，實機肩膀塞滿六角、被模型框右緣切出一條直線）。側邊的環在模型前面，萬一碰到也被環擋住
+Shapes.HEX_MODEL_W = 0.7
+-- 環的切線（Elements/Portrait.lua）：環圖上面這一段（外六角頂上的「∧」：頂點到兩側的頂角 ＝ 外框高 × 1/4）畫在模型後面，
+-- 其餘（兩條垂直邊＋下面的「V」）畫在模型前面
+Shapes.HEX_RING_BACK = 0.25
 Shapes.HEXRING_FILE = MEDIA_PATH .. "portrait-hexring.png"
 Shapes.HEXGLOW_FILE = MEDIA_PATH .. "portrait-hexglow.png"
 -- 印章頭像框（頭像的 ring "seal"，Elements/Portrait.lua）：印章的邊長 ＝ 頭像邊長 ÷ (Media.CRAFT_SEAL.inner ＋ SEAL_OVERLAP)
@@ -261,6 +267,24 @@ end
 function Shapes.HexPortraitSize(Wo, Ho)
     local ov, inner = Shapes.HEX_OVERLAP, Shapes.HEX_RING_INNER
     return (tonumber(Wo) or 0) * inner + 2 * ov, (tonumber(Ho) or 0) * inner + 2 * ov / Shapes.HEX_C30
+end
+
+-- 頭頂凸出的 3D 模型框（純函式，版面單位；Elements/Portrait.lua 錨點、Core/Styles.lua 的等級牌都用它）。w、h ＝ 頭像矩形。
+-- 回傳 a ＝ 模型框半寬（＝ HEX_MODEL_W × w ÷ 2，以頭像中心為準左右各 a）、bottom ＝ 模型框下緣離頭像矩形頂多遠（往下為正）。
+-- 下緣：模型框的兩個下角要落在環帶的中線上（再低，角就露出環外；角壓在環的正中，抗鋸齒那一圈也蓋得住）：
+--   環的外六角 rw × rh（HexRingSize），離外框頂 d（d ≥ 0.75·rh）那一列，下半斜邊的半寬 ＝ 2·rw·(rh − d) ÷ rh；
+--   斜邊跟水平夾 30° ⇒ 往內（垂直於邊）s ＝ 同一個 x 往上 s ÷ cos30°；環帶粗（垂直於邊）＝ HEX_RING·rh，中線 ＝ 往內一半
+--   a ≤ 2·rw·(rh − d − HEX_RING·rh ÷ (2·cos30°)) ÷ rh ⇒ d ≤ rh·(1 − HEX_RING ÷ (2·cos30°)) − a·rh ÷ (2·rw)
+--   換成從頭像矩形頂量：bottom ＝ d −（rh − h）÷ 2（環與頭像同心）
+-- 例（第五版鬥陣特攻 2）：大框頭像 50.37 × 58.16 ⇒ 環 58.89 × 68、a ＝ 17.63、d ＝ 68 × 0.9596 − 17.63 × 68 ÷ 117.78 ＝ 55.07、
+--   bottom ＝ 55.07 − 4.92 ＝ 50.15（＝ 0.862 × 頭像高；第四版是 0.75 × 58.16 ＝ 43.62）
+function Shapes.HexModelBox(w, h)
+    w, h = tonumber(w) or 0, tonumber(h) or 0
+    local rw, rh = Shapes.HexRingSize(w, h)
+    local a = Shapes.HEX_MODEL_W * w / 2
+    if rw <= 0 or rh <= 0 then return a, 0.75 * h end
+    local d = rh * (1 - Shapes.HEX_RING / (2 * Shapes.HEX_C30)) - a * rh / (2 * rw)
+    return a, d - (rh - h) / 2
 end
 
 -- 分格的節距（版面單位）：n 格、格距 g ＝ p ÷ SEG_DEN，n·p − g ＝ W ⇒ p ＝ W ÷ (n − 1/SEG_DEN)。

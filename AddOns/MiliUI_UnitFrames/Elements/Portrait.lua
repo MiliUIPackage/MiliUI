@@ -13,6 +13,7 @@
 --   六角框（ring = "hex"）：頭像外面一圈六角環＋框外柔光，色 ringColor（"unit" ＝ 跟著血條填充色）
 --   ⚠「非方形頭像一律 2D」的唯一例外：六角 ＋ mode "3d" ＋ popout > 0（鬥陣特攻 2）⇒ 走 3D 模型、頭頂凸出六角框
 --     （OW 原作的英雄頭像那樣）。PlayerModel 不能掛遮罩，靠模型框的錨點切：見 Build 的「頭頂凸出」那一節（UsesModel）
+-- 3D 鏡頭：縮放／旋轉／平移照頭像設定；raceCam ＝ true 再照種族×性別表蓋（RACE_CAM 那一節，校正指令 /muf cam）
 --
 -- 12.1 副本裡的敵人／首領是受限身分，SetUnit 拿不到模型。首領戰有合法後門：
 -- Encounter Journal 的 EJ_GetCreatureInfo(index, encounterID) 回的 displayInfo 是明文
@@ -170,6 +171,77 @@ local function UsesModel(edb)
     local shape = edb.shape or "square"
     if shape == "square" then return true end
     return shape == "hex" and (tonumber(edb.popout) or 0) > 0
+end
+
+------------------------------------------------------------
+-- 種族×性別鏡頭表（頭像設定 raceCam ＝ true 才查；鬥陣特攻 2 給。沒設 ＝ 照舊只用頭像設定的值）
+--
+-- 窄的模型框（六角頭像的頭頂凸出）對構圖很挑：同一組縮放／上下，牛頭人的頭頂出框、地精的頭縮在六角底。
+-- 3D 頭像的鏡頭 —— SetPortraitZoom（zoom）、SetPosition 的左右（x）與上下（y）、SetCamDistanceScale（dist）——
+-- 每一欄各自照這個順序找值，找到就停：
+--   1. 帳號層存檔 MiliUI_UnitFrames_DB.raceCam[種族][性別]（/muf cam 校正寫進去；跟 maxHPLog 同層、不進設定檔、不用遷移）
+--   2. 程式內建 RACE_CAM[種族][性別]
+--   3. 頭像設定的 zoom／modelOffsetX／modelOffsetY；dist 沒地方設 ＝ 1（暴雪預設）
+-- 只對玩家角色（UnitIsPlayer 是 true）：種族 ＝ UnitRace 的第二個回傳（英文 token，例 "Tauren"、"Scourge"）、
+-- 性別 ＝ UnitSex（2 男、3 女）。示範模型、首領的冒險指南模型（SetDisplayInfo）不是單位 ⇒ 不查。
+-- ⚠ 12.1 秘密值：UnitIsPlayer／UnitRace／UnitSex 任何一個是秘密值或 nil ⇒ 不查表、整組退回第 3 層。
+--   拿秘密字串當 key 查表會直接報錯（.claude/notes/wow-secret-key-table-lookup.md），秘密布林也不能拿來判斷
+--   ⇒ 先問 ns.IsSecret、是明文才比較
+------------------------------------------------------------
+-- [種族 token] = { [性別] = { zoom = , x = , y = , dist = } }，只寫要蓋的欄位。
+-- 待實機校正：目前是空的 ⇒ 全部種族走樣式給的通用值（鬥陣特攻 2：zoom 0.9、上下 −0.05）。
+-- 校正流程：/muf cam 系列調到滿意（存檔）→ /muf cam dump 印出整張存檔表 → 貼到這裡
+local RACE_CAM = {
+}
+local CAM_KEYS = { "zoom", "x", "y", "dist" }
+local CAM_SEX = { [2] = "男", [3] = "女" }
+
+-- 玩家角色的種族 token 與性別；不是玩家、或任何一個讀到秘密值／nil ⇒ nil（呼叫端退回頭像設定）
+local function CamIdentity(unit)
+    -- 單位 token 本身也可能是秘密字串（12.1：事件 arg1 之類），丟給 Unit API 會被擋 ⇒ 先問
+    if ns.IsSecret(unit) or type(unit) ~= "string" then return nil end
+    local isPlayer = UnitIsPlayer(unit)
+    if ns.IsSecret(isPlayer) or not isPlayer then return nil end
+    local _, race = UnitRace(unit)
+    if ns.IsSecret(race) or type(race) ~= "string" then return nil end
+    local sex = UnitSex(unit)
+    if ns.IsSecret(sex) or type(sex) ~= "number" then return nil end
+    return race, sex
+end
+
+local function SavedRaceCam(race, sex, create)
+    local db = MiliUI_UnitFrames_DB
+    if type(db) ~= "table" then return nil end
+    if type(db.raceCam) ~= "table" then
+        if not create then return nil end
+        db.raceCam = {}
+    end
+    local r = db.raceCam[race]
+    if type(r) ~= "table" then
+        if not create then return nil end
+        r = {}
+        db.raceCam[race] = r
+    end
+    if type(r[sex]) ~= "table" and create then r[sex] = {} end
+    return type(r[sex]) == "table" and r[sex] or nil
+end
+
+-- 生效的鏡頭值與每一欄的來源（"存檔"／"內建"／"設定"）。race ＝ nil ⇒ 全部「設定」
+local function ResolveCam(edb, race, sex)
+    local saved = race and SavedRaceCam(race, sex)
+    local built = race and type(RACE_CAM[race]) == "table" and RACE_CAM[race][sex] or nil
+    local base = { zoom = edb.zoom or 1, x = edb.modelOffsetX or 0, y = edb.modelOffsetY or 0, dist = 1 }
+    local out, src = {}, {}
+    for _, k in ipairs(CAM_KEYS) do
+        if type(saved) == "table" and tonumber(saved[k]) then
+            out[k], src[k] = tonumber(saved[k]), "存檔"
+        elseif type(built) == "table" and tonumber(built[k]) then
+            out[k], src[k] = tonumber(built[k]), "內建"
+        else
+            out[k], src[k] = base[k], "設定"
+        end
+    end
+    return out, src
 end
 
 ------------------------------------------------------------
@@ -336,9 +408,18 @@ local function Build(uf, edb)
     end
     f.bg:SetTexture(Media.BarTexture(ns.db.global.barTexture))
     local c = edb.bg or { r = 0.165, g = 0.165, b = 0.165, a = 1 }
-    -- 底色 alpha 0 = 去背（3D 模型直接浮在畫面上，首領框的「突出」效果靠這個）
-    f.bg:SetVertexColor(c.r, c.g, c.b, c.a or 1)
-    f.bg:SetShown((c.a or 1) > 0)
+    if edb.bgColor == "unit" then
+        -- 底色跟著血條填充色、不透明度 bgAlpha（鬥陣特攻 2 第五版：單位色 0.25，六角裡淡淡一層、模型浮在上面）：
+        -- 登記進單位色（同六角環），血條上色那一處一起刷；色值只傳不讀
+        local a = tonumber(edb.bgAlpha) or 0.25
+        ns.Shapes.RegisterUnitTint(uf, "portraitBg", { f.bg }, a)
+        f.bg:SetShown(a > 0)
+    else
+        ns.Shapes.RegisterUnitTint(uf, "portraitBg", nil)
+        -- 底色 alpha 0 = 去背（3D 模型直接浮在畫面上，首領框的「突出」效果靠這個）
+        f.bg:SetVertexColor(c.r, c.g, c.b, c.a or 1)
+        f.bg:SetShown((c.a or 1) > 0)
+    end
 
     -- 1px 邊框（只有明寫 border = true 才畫）。預設值沒有這個鍵：經典版面的頭像墊在血條
     -- 底下、邊框由血條畫，頭像自己再畫一圈會從半透明的填充透出來。頭像卡樣式
@@ -399,28 +480,34 @@ local function Build(uf, edb)
     -- 頭頂凸出（popout，版面單位；鬥陣特攻 2：六角 ＋ 3D ＋ popout > 0，見 UsesModel）
     --
     -- 2D 頭像（SetPortraitTexture）是圓形底圖，凸出去只會是一個圓泡泡；3D 模型的背景透明，才做得出「頭冒出框外」。
-    -- PlayerModel 不能掛遮罩 ⇒ 用**模型框的錨點**切出形狀（頭像矩形 ＝ 內六角，六角的兩條垂直邊在 h/4..3h/4）：
-    --   左右 ＝ 頭像矩形的左右（內六角的兩條垂直邊；外面那 HEX_OVERLAP 壓在環底下）
-    --   上緣 ＝ 頭像矩形頂往上 popout（頭從六角頂冒出去；六角上半的兩條斜邊外側也看得到模型，那就是「破框」）
-    --   下緣 ＝ 頭像矩形頂往下 0.75 × 高（下半段垂直邊的終點）：一刀水平切在下面兩條斜邊開始之前 ⇒ 下三角露出底色、等級牌壓著
-    -- 底色（深藍）照舊掛六角整張遮罩、畫在頭像矩形裡。環拆兩半：上半在模型底下（頭擋在框前面）、下半壓在模型上（見六角框那一節）；
-    -- 等級牌是文字覆蓋層，壓在最上面。
-    -- 上緣要高：模型框透明的地方看不見，但頭（帽子、角、髮型）碰到模型框上緣就被切平（2026-12-01 實機截圖：帽子被切平）
-    -- ⇒ 樣式給 popout ≈ 0.45 × 六角外框高（Core/Styles.lua 的 OwHex.SPEC）。
-    -- 鏡頭（zoom、modelOffsetX／Y）照設定：構圖未實機，玩家可以在頭像設定的縮放、位移調；調好的值再寫回樣式
+    -- PlayerModel 不能掛遮罩 ⇒ 用**模型框的錨點**切出形狀（第五版 2026-12-01，實機：模型太大塞滿六角、肩膀蓋掉框、帽子被切平、
+    -- 右肩被模型框右緣切出直線；改照「窄模型框＋框拆前後」的做法）：
+    --   左右 ＝ 頭像中心左右各 a ＝ 頭像寬 × HEX_MODEL_W ÷ 2（0.7：窄、置中，肩膀碰不到六角的兩條側邊；碰到也是被前面的環擋住）
+    --   上緣 ＝ 頭像矩形頂往上 popout（頭從六角頂的「∧」前面冒出去）
+    --   下緣 ＝ 模型框兩個下角剛好落在環帶中線上的那一列（Shapes.HexModelBox：大框 0.862 × 頭像高，比第四版的 0.75 低）：
+    --     一刀水平切在六角下半，刀口的兩端壓在環底下、中間被等級牌蓋住（Core/Styles.lua 的 OwHex.Core）
+    -- 底色照舊掛六角整張遮罩、畫在頭像矩形裡（樣式給單位色 0.25：bgColor "unit"，見上面）。
+    -- 環拆前後：頂上的「∧」在模型後面（頭擋在框前面）、兩條側邊與下面的「V」在模型前面（見六角框那一節）；等級牌是文字覆蓋層，壓在最上面。
+    -- 上緣要高：模型框透明的地方看不見，但頭（帽子、角、髮型）碰到模型框上緣就被切平 ⇒ 樣式給 popout ≈ 0.45 × 六角外框高
+    -- （Core/Styles.lua 的 OwHex.SPEC）。
+    -- 鏡頭：樣式給 zoom 0.9、上下 −0.05（通用值），raceCam 開著再照種族×性別表蓋（見下面的 CameraFor）；構圖未實機，
+    -- 玩家可以在頭像設定的縮放、位移調，或 /muf cam 逐種族校正
     -- 模型的其餘行為（永遠 Show、ClearModel、SetPortraitZoom／Rotation／Position、遮擋時 alpha 歸零）全部照舊，只改錨點。
     -- 玩家改成 2D 或 popout 0 ⇒ UsesModel 是 false、走 2D，模型回到鋪滿（下面的錨點 key 會變）
     ------------------------------------------------------------
     local ins = ns.P.Scale(math.max(0, tonumber(edb.inset) or 0))
     local pop = (hex and UsesModel(edb)) and ns.P.Scale(tonumber(edb.popout) or 0) or 0
-    local ph = ns.P.Scale(edb.h or 10)
-    local anchorKey = ins .. ":" .. pop .. ":" .. (pop > 0 and ph or 0)
+    local ma, mb = 0, 0
+    if pop > 0 then
+        ma, mb = ns.Shapes.HexModelBox(ns.P.Scale(edb.w or 10), ns.P.Scale(edb.h or 10))
+    end
+    local anchorKey = ins .. ":" .. pop .. ":" .. ma .. ":" .. mb
     if f.imgAnchor ~= anchorKey then
         for _, obj in ipairs({ f.model, f.tex2d }) do
             obj:ClearAllPoints()
             if obj == f.model and pop > 0 then
-                obj:SetPoint("TOPLEFT", f, "TOPLEFT", 0, pop)
-                obj:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", 0, -0.75 * ph)
+                obj:SetPoint("TOPLEFT", f, "TOP", -ma, pop)
+                obj:SetPoint("BOTTOMRIGHT", f, "TOP", ma, -mb)
             elseif ins > 0 then
                 obj:SetPoint("TOPLEFT", f, "TOPLEFT", ins, -ins)
                 obj:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -ins, ins)
@@ -570,11 +657,13 @@ local function Build(uf, edb)
     --   柔光 ＝ 環的外六角每邊外擴 HEX_GLOW_PAD × 環高，alpha HEX_GLOW_ALPHA
     -- 圖都是灰階／白 ＋ alpha，頂點色 ＝ ringColor：表 ＝ 那個色；"unit" ＝ 跟著血條填充色（單位色登記 "portraitRing"／
     --   "portraitGlow"，Core/Shapes.lua 的 RegisterUnitTint；秘密色只傳不讀）；沒設 ＝ 白
-    -- 環拆成上下兩半（同一張圖用 texcoord 切半，分界 ＝ 六角的水平中線、頭像的中心）：
-    --   頭頂凸出（3D ＋ popout，見上面的 pop）⇒ **上半畫在頭像框自己的 OVERLAY**：模型是頭像框的子框（層級 ＝ 頭像），
-    --     子框畫在父框的貼圖之上 ⇒ 頭（與肩膀）擋到的地方看不到框的上半、其他地方照樣看得到（OW 原作：頭擋在框前面）；
-    --     **下半畫在層級 ＝ 頭像 ＋ 1 的子框**（同印章框）⇒ 壓在模型上（框的下半在身體前面，下三角的底色＋等級牌）。
-    --   2D（或 popout 0）⇒ 兩半都在 ＋ 1 的子框（整圈壓在 2D 圖上，同以前）。上半有兩張貼圖（父框一張、子框一張），
+    -- 環拆成前後兩段（同一張圖用 texcoord 切，第五版 2026-12-01）：切線 ＝ 外六角頂上兩條斜邊結束、兩條垂直邊開始的那一列
+    --   （外框高 × HEX_RING_BACK ＝ 1/4；環圖上下貼齊外六角，texcoord 0..0.25 就是頂上的「∧」）：
+    --   頭頂凸出（3D ＋ popout，見上面的 pop）⇒ **「∧」畫在頭像框自己的 OVERLAY**：模型是頭像框的子框（層級 ＝ 頭像），
+    --     子框畫在父框的貼圖之上 ⇒ 冒出去的頭擋在「∧」前面、其他地方照樣看得到框；
+    --     **其餘（兩條垂直邊＋下面的「V」）畫在層級 ＝ 頭像 ＋ 1 的子框**（同印章框）⇒ 壓在模型上：肩膀萬一碰到側邊也被框擋住、
+    --     模型框下緣那一刀的兩端藏在「V」底下（第四版切在水平中線，側邊的上半在模型後面 ⇒ 肩膀把框蓋掉）
+    --   2D（或 popout 0）⇒ 兩段都在 ＋ 1 的子框（整圈壓在 2D 圖上，同以前）。「∧」有兩張貼圖（父框一張、子框一張），
     --     照模式只顯示一張 ⇒ 換樣式／改模式時兩邊都擺對、不殘留（冪等）
     --   柔光在一個**層級 1 的子框**：頭像框被墊到細線之上（≈ 20），光畫在頭像框自己的 BACKGROUND 的話會蓋在旁邊的橘條、
     --   底板、條的邊上；子框可以比父框低 ⇒ 光墊到驅散光暈（2）、裝飾與條底下，只在空的地方透出來
@@ -586,15 +675,16 @@ local function Build(uf, edb)
             f.hexRingFrame = CreateFrame("Frame", nil, f)
             f.hexRingFrame:EnableMouse(false)
             f.hexRingFrame:SetAllPoints(f)
-            local function Half(host, top)
+            local back = Shapes.HEX_RING_BACK
+            local function Piece(host, top)
                 local t = Media.NoSnap(host:CreateTexture(nil, "OVERLAY", nil, 7))
                 t:SetTexture(Shapes.HEXRING_FILE)
-                if top then t:SetTexCoord(0, 1, 0, 0.5) else t:SetTexCoord(0, 1, 0.5, 1) end
+                if top then t:SetTexCoord(0, 1, 0, back) else t:SetTexCoord(0, 1, back, 1) end
                 return t
             end
-            f.hexRingTopUnder = Half(f, true)                   -- 上半，在模型底下（頭頂凸出時用）
-            f.hexRingTopOver = Half(f.hexRingFrame, true)       -- 上半，在模型上面（2D 時用）
-            f.hexRingBottom = Half(f.hexRingFrame, false)       -- 下半，一律在上面
+            f.hexRingBackUnder = Piece(f, true)                 -- 「∧」，在模型後面（頭頂凸出時用）
+            f.hexRingBackOver = Piece(f.hexRingFrame, true)     -- 「∧」，在模型前面（2D 時用）
+            f.hexRingFront = Piece(f.hexRingFrame, false)       -- 側邊＋「V」，一律在前面
             f.hexGlowFrame = CreateFrame("Frame", nil, f)
             f.hexGlowFrame:EnableMouse(false)
             f.hexGlowFrame:SetAllPoints(f)
@@ -604,22 +694,29 @@ local function Build(uf, edb)
         f.hexGlowFrame:SetFrameLevel(1)
         f.hexRingFrame:SetFrameLevel(lvl + 1)
         local rw, rh, gw, gh = Shapes.HexRingSize(ns.P.Scale(edb.w or 10), h)
-        local rings = { f.hexRingTopUnder, f.hexRingTopOver, f.hexRingBottom }
+        local back = Shapes.HEX_RING_BACK
+        -- 切線在頭像中心往上 rh × (0.5 − back)：「∧」的下緣、其餘的上緣都貼這一點（共用同一個點，接縫不錯位）
+        local cut = rh * (0.5 - back)
+        local rings = { f.hexRingBackUnder, f.hexRingBackOver, f.hexRingFront }
         for i, t in ipairs(rings) do
             t:ClearAllPoints()
-            -- 上半：下緣貼頭像中心；下半：上緣貼頭像中心（兩張共用同一個點，接縫不錯位）
-            t:SetPoint(i < 3 and "BOTTOM" or "TOP", f, "CENTER", 0, 0)
-            t:SetSize(rw, rh / 2)
+            if i < 3 then
+                t:SetPoint("BOTTOM", f, "CENTER", 0, cut)
+                t:SetSize(rw, rh * back)
+            else
+                t:SetPoint("TOP", f, "CENTER", 0, cut)
+                t:SetSize(rw, rh * (1 - back))
+            end
         end
-        f.hexRingTopUnder:SetShown(pop > 0)
-        f.hexRingTopOver:SetShown(pop <= 0)
-        f.hexRingBottom:Show()
+        f.hexRingBackUnder:SetShown(pop > 0)
+        f.hexRingBackOver:SetShown(pop <= 0)
+        f.hexRingFront:Show()
         f.hexGlow:ClearAllPoints()
         f.hexGlow:SetPoint("CENTER", f, "CENTER", 0, 0)
         f.hexGlow:SetSize(gw, gh)
         local rc = edb.ringColor
         if rc == "unit" then
-            -- 立刻套上一次血條的色（沒有就先中灰），之後血條上色那一處一起刷（三張都登記：藏著的那張也跟著，切換時不用重刷）
+            -- 立刻套上一次血條的色（沒有就先中灰），之後血條上色那一處一起刷（三段都登記：藏著的那張也跟著，切換時不用重刷）
             Shapes.RegisterUnitTint(uf, "portraitRing", rings, 1)
             Shapes.RegisterUnitTint(uf, "portraitGlow", { f.hexGlow }, Shapes.HEX_GLOW_ALPHA)
         else
@@ -632,7 +729,7 @@ local function Build(uf, edb)
         f.hexRingFrame:Show()
         f.hexGlowFrame:Show()
     elseif f.hexRingFrame then
-        f.hexRingTopUnder:Hide()
+        f.hexRingBackUnder:Hide()
         f.hexRingFrame:Hide()
         f.hexGlowFrame:Hide()
         ns.Shapes.RegisterUnitTint(uf, "portraitRing", nil)
@@ -647,6 +744,26 @@ end
 local function Probe(v)
     if ns.IsSecret(v) then return "secret" end
     return tostring(v)
+end
+
+-- 套鏡頭：縮放、旋轉、平移；raceCam 開著再照種族×性別表（見 RACE_CAM 那一節）。camUnit ＝ 模型是 SetUnit 這個單位來的
+-- （示範模型、冒險指南模型給 nil ⇒ 不查表）。距離只在 raceCam 開著時才寫（沒開的頭像照舊一次都不碰）；
+-- 寫過又關掉 ⇒ 寫回 1（換樣式時不殘留）
+local function ApplyCamera(f, edb, camUnit)
+    local zoom, x, y = f.zoom or 1, f.modelX or 0, f.modelY or 0
+    local dist
+    if edb and edb.raceCam then
+        local race, sex = CamIdentity(camUnit)
+        local c = ResolveCam(edb, race, sex)
+        zoom, x, y, dist = c.zoom, c.x, c.y, c.dist
+    end
+    pcall(f.model.SetPortraitZoom, f.model, zoom)
+    pcall(f.model.SetRotation, f.model, f.rotation or 0)
+    pcall(f.model.SetPosition, f.model, 0, x, y)
+    if dist or f.camDistSet then
+        if f.model.SetCamDistanceScale then pcall(f.model.SetCamDistanceScale, f.model, dist or 1) end
+        f.camDistSet = dist ~= nil and dist ~= 1 or nil
+    end
 end
 
 local function Update(uf, edb, bucket)
@@ -679,6 +796,8 @@ local function Update(uf, edb, bucket)
         local demoID = uf.isPreview and not uf.cache.pc and (ns.db.global.previewBossDisplayID or 131474)
         -- 真實遭遇戰：EJ 給的首領 displayID（受限身分下唯一拿得到 3D 的路）
         local ejID = not uf.isPreview and EncounterDisplayFor(uf)
+        -- 鏡頭照種族查表只對 SetUnit 來的模型（示範／冒險指南模型不是單位，見 ApplyCamera）
+        local camUnit = not (demoID and demoID > 0) and not ejID and unit or nil
 
         ------------------------------------------------------------
         -- 同一個來源就不要重載模型。
@@ -709,9 +828,7 @@ local function Update(uf, edb, bucket)
             -- ⚠ 這裡**絕對不要**再呼叫 SetUnit「順便刷新一下」。試過了：即使不做
             -- ClearModel，光是 SetUnit 到同一個單位也會讓模型重新串流、空一兩幀
             -- ⇒ 一樣閃。想避免閃就只有一條路：不要碰模型。
-            pcall(f.model.SetPortraitZoom, f.model, f.zoom or 1)
-            pcall(f.model.SetRotation, f.model, f.rotation or 0)
-            pcall(f.model.SetPosition, f.model, 0, f.modelX or 0, f.modelY or 0)
+            ApplyCamera(f, edb, camUnit)
             return
         end
 
@@ -766,9 +883,7 @@ local function Update(uf, edb, bucket)
             --   2. 有反效果的風險。首領框走 SetDisplayInfo，那條路回不回得出 fileID
             --      沒驗證過；若回 nil，加了閘就永遠 latch 不上 → 每次刷新都重載。
             f.modelKey = key
-            pcall(f.model.SetPortraitZoom, f.model, f.zoom or 1)
-            pcall(f.model.SetRotation, f.model, f.rotation or 0)
-            pcall(f.model.SetPosition, f.model, 0, f.modelX or 0, f.modelY or 0)
+            ApplyCamera(f, edb, camUnit)
         else
             f.modelKey = nil        -- 沒載成功，下次要再試
             f.modelBlanks = (f.modelBlanks or 0) + 1
@@ -807,3 +922,125 @@ ns.RegisterElement{
     build = Build,
     update = Update,
 }
+
+------------------------------------------------------------
+-- /muf cam：逐種族×性別校正鏡頭（寫帳號層存檔 MiliUI_UnitFrames_DB.raceCam，見 RACE_CAM 那一節）
+--   /muf cam                 印對象的種族／性別與每一欄生效的值（來源：存檔／內建／設定）
+--   /muf cam zoom 0.8        寫進存檔（欄：zoom 縮放、x 左右、y 上下、dist 鏡頭距離倍數），立刻重畫
+--   /muf cam reset           清掉這個種族性別的存檔
+--   /muf cam dump            整張存檔表印成可以直接貼進 RACE_CAM 的 Lua
+-- 對象：目標是玩家角色就用目標，否則自己。讀到秘密值（受限內容裡的目標）同「不是玩家」⇒ 改用自己
+-- 重畫走現有的那條：清 modelKey 再叫 update（同 HealBlankModels），不另寫載入路徑
+------------------------------------------------------------
+local CAM_SET = { zoom = true, x = true, y = true, dist = true }
+
+local function CamRefresh()
+    local n = 0
+    for _, uf in pairs(ns.frames) do
+        local f = uf.elements and uf.elements.portrait
+        local edb = uf.db and uf.db.elements and uf.db.elements.portrait
+        if f and f.model and edb and edb.enabled ~= false and edb.raceCam and UsesModel(edb) then
+            f.modelKey = nil
+            ns.Elements.portrait.update(uf, edb, "unitchanged")
+            n = n + 1
+        end
+    end
+    return n
+end
+
+local function CamNum(v)
+    return (("%.3f"):format(v):gsub("0+$", ""):gsub("%.$", ""))
+end
+
+function ns.PortraitCam(args)
+    local p = print
+    local head = ns.PREFIX_COLOR .. "[米利頭像]|r "
+    local cmd, val = (args or ""):match("^(%S*)%s*(.-)$")
+    if cmd == "dump" then
+        local t = type(MiliUI_UnitFrames_DB) == "table" and MiliUI_UnitFrames_DB.raceCam
+        if type(t) ~= "table" or next(t) == nil then
+            p(head .. "鏡頭存檔是空的（還沒用 /muf cam zoom／x／y／dist 校正過）")
+            return
+        end
+        p(head .. "鏡頭存檔（貼進 Elements/Portrait.lua 的 RACE_CAM）：")
+        local races = {}
+        for race in pairs(t) do races[#races + 1] = tostring(race) end
+        table.sort(races)
+        for _, race in ipairs(races) do
+            local parts = {}
+            for _, sex in ipairs({ 2, 3, 1 }) do
+                local e = type(t[race]) == "table" and t[race][sex]
+                if type(e) == "table" then
+                    local kv = {}
+                    for _, k in ipairs(CAM_KEYS) do
+                        if tonumber(e[k]) then kv[#kv + 1] = k .. " = " .. CamNum(tonumber(e[k])) end
+                    end
+                    if #kv > 0 then parts[#parts + 1] = ("[%d] = { %s }"):format(sex, table.concat(kv, ", ")) end
+                end
+            end
+            local key = race:match("^[%a_][%w_]*$") and race or ("[%q]"):format(race)
+            if #parts > 0 then p(("    %s = { %s },"):format(key, table.concat(parts, ", "))) end
+        end
+        return
+    end
+
+    if cmd ~= "" and cmd ~= "reset" and not CAM_SET[cmd] then
+        p(head .. "用法：/muf cam［zoom｜x｜y｜dist <數字>］［reset］［dump］")
+        return
+    end
+
+    -- 對象：目標是玩家角色就用目標，否則自己（CamIdentity 對秘密值／不是玩家回 nil）
+    local unit, race, sex = "target", CamIdentity("target")
+    if not race then unit, race, sex = "player", CamIdentity("player") end
+    if not race then
+        p(head .. "讀不到種族／性別（秘密值或不是玩家角色），鏡頭照頭像設定")
+        return
+    end
+    local who = unit == "target" and "目標" or "自己"
+    local raceName = UnitRace(unit)
+    if ns.IsSecret(raceName) or type(raceName) ~= "string" then raceName = race end
+    local label = ("%s：%s（%s）%s"):format(who, raceName, race, CAM_SEX[sex] or ("性別 " .. sex))
+
+    if cmd == "reset" then
+        local r = type(MiliUI_UnitFrames_DB) == "table" and type(MiliUI_UnitFrames_DB.raceCam) == "table"
+            and MiliUI_UnitFrames_DB.raceCam[race]
+        if type(r) == "table" then
+            r[sex] = nil
+            if next(r) == nil then MiliUI_UnitFrames_DB.raceCam[race] = nil end
+        end
+        local n = CamRefresh()
+        p(head .. ("鏡頭存檔已清掉 —— %s；重畫 %d 個頭像"):format(label, n))
+        return
+    end
+
+    if CAM_SET[cmd] then
+        local v = tonumber(val)
+        if not v or (cmd == "dist" and v <= 0) then
+            p(head .. ("要給數字：/muf cam %s <數字>%s"):format(cmd, cmd == "dist" and "（大於 0）" or ""))
+            return
+        end
+        local e = SavedRaceCam(race, sex, true)
+        if not e then return end
+        e[cmd] = v
+        local n = CamRefresh()
+        p(head .. ("%s ＝ %s 寫進存檔 —— %s；重畫 %d 個頭像"):format(cmd, CamNum(v), label, n))
+        return
+    end
+
+    -- 印目前生效的值：拿第一個開了 raceCam 的頭像的設定當第 3 層（樣式都給同一組；沒有就用 1／0／0）
+    local edb
+    for _, uf in pairs(ns.frames) do
+        local e = uf.db and uf.db.elements and uf.db.elements.portrait
+        if type(e) == "table" and e.raceCam and e.enabled ~= false then edb = e break end
+    end
+    p(head .. "鏡頭 —— " .. label)
+    if not edb then
+        p("  目前沒有頭像開了種族鏡頭（raceCam，鬥陣特攻 2 樣式會開）；下面的「設定」照預設 1／0／0 算")
+        edb = {}
+    end
+    local c, src = ResolveCam(edb, race, sex)
+    for _, k in ipairs(CAM_KEYS) do
+        p(("  %-4s %s（%s）"):format(k, CamNum(c[k]), src[k]))
+    end
+    p("  改：/muf cam zoom 0.8、/muf cam x 0.02、/muf cam y -0.1、/muf cam dist 1.1；清掉：/muf cam reset；匯出：/muf cam dump")
+end
