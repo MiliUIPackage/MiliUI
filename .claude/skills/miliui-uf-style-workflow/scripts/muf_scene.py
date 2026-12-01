@@ -1,10 +1,11 @@
 """照實際的畫面位置與錨定，把一款樣式的玩家＋寵物、目標＋目標的目標（dump 裡有的單位都擺）放在同一張畫面上。
 
-    python3 muf_scene.py dump.json <插件的 Media 資料夾> out.png [mana|cp|both]
+    python3 muf_scene.py dump.json <插件的 Media 資料夾> out.png [mana|cp|both] [--casting]
 
 每款樣式一張（out_<樣式>.png）。位置：沒錨定的照 frame.point／relPoint／x／y（相對畫面中心），
 錨定的照 frame.anchor 貼在宿主上（同 Core/UnitFrame.lua）。看的是「框跟框之間」：圓相、名牌這類凸出框外的
 東西會不會撞到隔壁的框、墨跡拖到哪裡、目標的目標與寵物有沒有讓開。玩家框的資源組合預設 mana（元素薩）。
+--casting：施法條畫成施法中、小圖示畫出來（同 muf_render.py 的 --casting），看浮空的施法條跟隔壁的框、寵物的目標有沒有撞。
 """
 import json
 import os
@@ -24,7 +25,9 @@ FY = {"TOP": 1, "BOTTOM": 0, "CENTER": .5, "LEFT": .5, "RIGHT": .5,
 
 def main():
     dump, mr.MEDIA, out = sys.argv[1], sys.argv[2], sys.argv[3]
-    case = sys.argv[4] if len(sys.argv) > 4 else "mana"
+    rest = [a for a in sys.argv[4:] if not a.startswith("--")]
+    case = rest[0] if rest else "mana"
+    casting = "--casting" in sys.argv
     recs = json.load(open(dump))
     for style in dict.fromkeys(r["style"] for r in recs):
         by = {r["unit"]: r for r in recs if r["style"] == style}
@@ -55,7 +58,8 @@ def main():
         Z = mr.Z
         canvas = mr.background(int((right - left) * Z), int((top - bottom) * Z), False)
         for u, (l, b, w, h) in rect.items():
-            mr.frame(canvas, int((l - left) * Z), int((top - (b + h)) * Z), by[u], case if u == "player" else "none")
+            mr.frame(canvas, int((l - left) * Z), int((top - (b + h)) * Z), by[u], case if u == "player" else "none",
+                     False, casting)
         ImageDraw.Draw(canvas).text((20, 20), style, font=mr.font(14), fill=(255, 255, 255, 255))
         path = out.replace(".png", f"_{style}.png")
         canvas.convert("RGB").save(path)

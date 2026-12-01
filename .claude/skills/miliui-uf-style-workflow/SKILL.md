@@ -120,12 +120,16 @@ prompt 寫死「不 commit／不 push／不動 `## Version`／不改共用層 ve
 ## 4. 離線出圖驗收（不進遊戲先看實際排版）
 
 ```bash
-bash .claude/skills/miliui-uf-style-workflow/scripts/preview.sh <樣式,樣式…> <輸出資料夾> [--castbar]
+bash .claude/skills/miliui-uf-style-workflow/scripts/preview.sh <樣式,樣式…> <輸出資料夾> [--castbar|--casting]
 python3 .claude/skills/miliui-uf-style-workflow/scripts/regress.py --base master --ignore <這次新增的預設鍵,…>
 ```
 
 - 有選項的樣式（`Styles.OPTIONS`，套用時彈窗挑的變體）：樣式寫成 `id:值`（例 `ow,ow:panel`）⇒ 把 `{ variant = 值 }` 當 choices
   傳給 builder，圖上的欄名寫成 id 接值（`owpanel`、`scene_owpanel.png`）。兩個變體都要出圖看。
+- 每款共用的施法條選項（`Styles.CASTBAR_OPTION`：`separate` 不重疊／`overlap` 重疊／`hidden` 不顯示）或多個選項一起：
+  寫成 `id:鍵=值+鍵=值`（例 `slant:castbar=separate`、`ow:variant=panel+castbar=separate`），欄名是 id 與各值用 `-` 接（`slant-separate`）。
+  第三個參數給 `--casting`：施法條畫成施法中（形狀、圖示、法術名、秒數；開關關著的外面描紅虛線），小圖示（團標 R、隊長 L、狀態 S、
+  PvP P、觀察鈕 I…，關著的畫虛線框）與關著的減益列也畫出來，看讓位。整個畫面（scene）有擺寵物的目標（寵物選不重疊時要往上抬）。
 - `preview.sh` 產兩種圖（輸出資料夾給自己的暫存區，不進 repo）：
   - `grid.png`：樣式 × 十二種單位，淺色／暗色背景上下接；**玩家框拆四列＝2.3 的四種資源組合**。
     紫色外圈＝光暈範圍，是**遊戲的 `BodyBounds` 算出來的**；白色虛線＝框架矩形；`--castbar` 加畫施法條範圍（黃色虛線）。

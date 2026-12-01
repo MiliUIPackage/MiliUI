@@ -803,6 +803,13 @@ function ns.AutoStackStep(udb)
             bottom = math.min(bottom, y - (tonumber(e.h) or 0))
         end
     end
+    -- 有開的施法條浮在框頂上方（套用樣式時選「浮在框上方」，Core/Styles.lua 的 FloatCastbar）：條頂（含粗外框）也算。
+    -- 減益列開著的時候它已經搬到條的上面、這段不起作用；關掉減益列時靠這段，條才不會伸進上一格。
+    -- 只看框頂上方：蓋在框上的施法條（y ≤ 0，原本的排法）照舊不算
+    local cb = els.castbar
+    if type(cb) == "table" and cb.enabled ~= false and (tonumber(cb.y) or 0) > 0 then
+        top = math.max(top, (tonumber(cb.y) or 0) + math.max(0, tonumber(cb.outline) or 0))
+    end
     for _, name in ipairs({ "buffs", "debuffs" }) do
         local t, b = AuraSpan(els[name])
         if t then

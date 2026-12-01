@@ -3,8 +3,11 @@
 -- 用法（在插件資料夾裡跑，或第一個參數給插件路徑）：
 --   lua muf_dump.lua <AddOns/MiliUI_UnitFrames> <樣式,樣式…> <單位,單位…>
 --
--- 有選項的樣式（Styles.OPTIONS，套用時彈窗挑的變體）：樣式寫成 `id:值`（例 `ow:panel`）⇒ 把 { variant = 值 } 當 choices
--- 當 Styles.Build 的第三個參數（輸出的 style 欄位寫成 id 接值，例 owpanel）。只寫 id ＝ choices 是 nil（全部預設值）。
+-- 有選項的樣式（Styles.OptionList：樣式自己的 Styles.OPTIONS ＋ 共用的施法條，套用時彈窗挑的）：
+--   `id:值`（例 `ow:panel`）⇒ choices ＝ { variant ＝ 值 }，輸出的 style 欄位寫成 id 接值（owpanel）——舊寫法照舊；
+--   `id:鍵=值+鍵=值`（例 `slant:castbar=separate`、`ow:variant=panel+castbar=separate`）⇒ choices 照寫的鍵值，
+--     style 欄位寫成 id 與各個值用「-」接起來（slant-separate、ow-panel-separate；檔名 scene_<style>.png 用得上）。
+-- 只寫 id ＝ choices 是 nil（全部預設值）。choices 當 Styles.Build 的第三個參數。
 --
 -- 跑的是**實際的**程式：Core/Media、DB、Styles、UnitFrame（BodyBounds／FollowSpan）、Ink、Shapes（斜率與陰影常數、印章的重疊量）、Elements/Texts。
 -- 魔獸的 API 一律用「什麼都回自己」的假物件頂著（只為了讓檔案載得進來；我們只呼叫純設定表運算的函式）。
@@ -141,11 +144,21 @@ end
 
 local out = {}
 for spec in styles:gmatch("[^,]+") do
-    -- `id:值` ⇒ choices ＝ { variant ＝ 值 }（見檔頭）；輸出的 style 欄位寫成 id 接值（ow:panel ⇒ owpanel，檔名用得上）
+    -- `id:值` ⇒ choices ＝ { variant ＝ 值 }（ow:panel ⇒ owpanel）；`id:鍵=值+鍵=值` ⇒ 照寫的鍵值（slant:castbar=separate ⇒ slant-separate），見檔頭
     local sid, val = spec:match("^([^:]+):(.+)$")
     sid = sid or spec
-    local choices = val and { variant = val } or nil
-    local label = val and (sid .. val) or sid
+    local choices, label = nil, sid
+    if val and val:find("=", 1, true) then
+        choices = {}
+        for pair in val:gmatch("[^+]+") do
+            local k, v = pair:match("^([^=]+)=(.+)$")
+            assert(k, "看不懂的選項「" .. pair .. "」（要寫成 鍵=值）")
+            choices[k] = v
+            label = label .. "-" .. v
+        end
+    elseif val then
+        choices, label = { variant = val }, sid .. val
+    end
     for uk in units:gmatch("[^,]+") do
         local u = ns.Styles.Build(uk, sid, choices)
         local defaults = u and ns.DB and ns.DB.BuildDefaults and ns.DB.BuildDefaults().units[uk]
@@ -179,6 +192,23 @@ for spec in styles:gmatch("[^,]+") do
                                hexinner = ns.Shapes.HEX_RING_INNER, hexpad = ns.Shapes.HEX_GLOW_PAD,
                                hexover = ns.Shapes.HEX_OVERLAP, hexglowa = ns.Shapes.HEX_GLOW_ALPHA }
             end
+            -- 施法條的長相（形狀、外框、陰影，同血條那幾個鍵）、開關、圖示與兩行字的位置：出圖的 --casting 照這些畫施法中的樣子；
+            -- 小圖示與觀察鈕：--casting 畫出來看讓位。regress 也一起比（兩邊都是同一支 muf_dump 印的）
+            if rec.castbar then
+                local cb = e.castbar
+                for _, k in ipairs({ "enabled", "barAlpha", "showSpark", "fillDirection", "icon", "spell", "time",
+                                     "shape", "shapeFlip", "segments", "border", "borderColor", "outline", "outlineColor",
+                                     "shadow", "shadowOffset", "shadowAlpha" }) do
+                    if rec.castbar[k] == nil then rec.castbar[k] = cb[k] end
+                end
+            end
+            if type(e.icons) == "table" then
+                rec.icons = {}
+                for _, k in ipairs({ "raidtarget", "leader", "status", "pvp", "role", "happiness" }) do
+                    if type(e.icons[k]) == "table" then rec.icons[k] = e.icons[k] end
+                end
+            end
+            rec.inspect = e.inspect
             if uk == "player" then
                 -- 資源條兩份：沒有魔力小條的角色（增強薩）照原位、有的（貓德）替魔力小條讓位
                 rec.below = { manabar = BelowRect(u, "manabar", 1), classpower = BelowRect(u, "classpower", 1, false),
