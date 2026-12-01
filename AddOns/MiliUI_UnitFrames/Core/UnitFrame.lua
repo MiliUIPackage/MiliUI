@@ -773,6 +773,8 @@ end)
 -- 「占到哪裡」只算框本身、血條／能量條（能量條可能往下露一截）、以及**有開的**增益／減益列：
 -- 關掉增益就扣掉增益那一排的高度，關掉減益也一樣（使用者指定），不必自己回來調格距。
 -- 小圖示（隊長、團標）不算：它們跨在框頂上是刻意的，本來就蓋在光環列上。
+-- 頭像的頭頂凸出框頂（六角頭像 ＋ 3D ＋ popout，鬥陣特攻 2，Elements/Portrait.lua）算：3D 模型框的上緣 ＝ 頭像頂往上 popout，
+--   減益列關掉的時候它就是這一格往上占到的最高處（不算的話下一格的頭會疊到上一格的框底）。其餘頭像不算（都在框裡）。
 -- 全部是未縮放的框內單位，呼叫端再乘縮放。
 --
 -- 光環塊的範圍照 Elements/Auras.lua 的錨點語意：往上長（growth 帶 BT）時 y 是塊的**底**，
@@ -809,6 +811,11 @@ function ns.AutoStackStep(udb)
             top = math.max(top, t)
             bottom = math.min(bottom, b)
         end
+    end
+    local p = els.portrait
+    if type(p) == "table" and p.enabled ~= false and p.shape == "hex" and p.mode == "3d" then
+        local pop = tonumber(p.popout) or 0
+        if pop > 0 then top = math.max(top, (tonumber(p.y) or 0) + pop) end
     end
     return (top - bottom) + (tonumber(fdb.stackGap) or 4)
 end

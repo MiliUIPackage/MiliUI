@@ -9,8 +9,10 @@
 --   模型與 2D 圖往內縮、底色不縮 ⇒ 露出來的那圈就是底色。像素框（ring = "pixel"，像素樣式）：Core/Shapes.lua 的
 --   PixelFrame 繞著頭像畫（外擴 ringWidth、內填透明），方形頭像照樣可以 3D
 -- 印章框（ring = "seal"，朱印樣式）：方形頭像外面一張朱色印章（Media.CRAFT_SEAL），畫法同圓相；方形頭像照樣可以 3D
--- 六角頭像（shape = "hex"，鬥陣特攻樣式）：同盾形的路線（一律 2D、底色與 2D 圖掛一張六角遮罩）；
+-- 六角頭像（shape = "hex"，鬥陣特攻樣式）：同盾形的路線（2D、底色與 2D 圖掛一張六角遮罩）；
 --   六角框（ring = "hex"）：頭像外面一圈六角環＋框外柔光，色 ringColor（"unit" ＝ 跟著血條填充色）
+--   ⚠「非方形頭像一律 2D」的唯一例外：六角 ＋ mode "3d" ＋ popout > 0（鬥陣特攻 2）⇒ 走 3D 模型、頭頂凸出六角框
+--     （OW 原作的英雄頭像那樣）。PlayerModel 不能掛遮罩，靠模型框的錨點切：見 Build 的「頭頂凸出」那一節（UsesModel）
 --
 -- 12.1 副本裡的敵人／首領是受限身分，SetUnit 拿不到模型。首領戰有合法後門：
 -- Encounter Journal 的 EJ_GetCreatureInfo(index, encounterID) 回的 displayInfo 是明文
@@ -159,6 +161,18 @@ ns.Events.Register("PLAYER_ENTERING_WORLD", "portrait_ej_pew", function()
 end)
 
 ------------------------------------------------------------
+-- 這個頭像走不走 3D 模型：mode "3d" 而且是方形；或六角 ＋ popout > 0（頭頂凸出框外，見 Build 的「頭頂凸出」那一節）。
+-- 其餘不是方形的頭像（圓形、斜切、盾形、沒有 popout 的六角）一律走 2D：PlayerModel 不能套遮罩，3D 模型畫在圓裡／斜切裡
+-- 會露出方形的邊
+------------------------------------------------------------
+local function UsesModel(edb)
+    if type(edb) ~= "table" or edb.mode ~= "3d" then return false end
+    local shape = edb.shape or "square"
+    if shape == "square" then return true end
+    return shape == "hex" and (tonumber(edb.popout) or 0) > 0
+end
+
+------------------------------------------------------------
 -- 空白模型自我修復（兩個實地追出來的坑）
 --   * 世界轉場（載入畫面）會把 PlayerModel 的狀態清掉，同一個 guid 也不會重畫
 --   * Show 後的重畫可能早於模型串流完成 → SetUnit 落空、之後沒有任何事件跟進
@@ -168,9 +182,8 @@ local function HealBlankModels()
     for _, uf in pairs(ns.frames) do
         local f = uf.elements and uf.elements.portrait
         local edb = uf.db and uf.db.elements and uf.db.elements.portrait
-        -- 不是方形的頭像一律走 2D（見 Update），模型永遠是空的，不算「空白」
-        if f and f.model and edb and edb.enabled ~= false and edb.mode == "3d" and (edb.shape or "square") == "square"
-           and uf:IsVisible() then
+        -- 走 2D 的頭像（不是方形、也不是凸出的六角，見 UsesModel）模型永遠是空的，不算「空白」
+        if f and f.model and edb and edb.enabled ~= false and UsesModel(edb) and uf:IsVisible() then
             local fid = f.model.GetModelFileID and f.model:GetModelFileID()
             if fid == nil then    -- 還是空的才重畫，已載入的不動（避免串流時反覆重載）
                 f.modelKey = nil  -- ⚠ 一定要清：不清的話 update 會被「來源沒變」擋板短路
@@ -382,18 +395,36 @@ local function Build(uf, edb)
     -- 圖內縮（inset，版面單位，新粗獷）：模型與 2D 圖各邊往內縮，底色（f.bg）照舊鋪滿 ⇒ 露出一圈底色。
     -- 值變了才重錨（0 ＝ 鋪滿，切回來不殘留；沒用過的框不動模型的錨點）；模型只改錨點、不 Hide
     -- （PlayerModel 隱藏會丟模型，見 Update）
+    ------------------------------------------------------------
+    -- 頭頂凸出（popout，版面單位；鬥陣特攻 2：六角 ＋ 3D ＋ popout > 0，見 UsesModel）
+    --
+    -- 2D 頭像（SetPortraitTexture）是圓形底圖，凸出去只會是一個圓泡泡；3D 模型的背景透明，才做得出「頭冒出框外」。
+    -- PlayerModel 不能掛遮罩 ⇒ 用**模型框的錨點**切出形狀（頭像矩形 ＝ 內六角，六角的兩條垂直邊在 h/4..3h/4）：
+    --   左右 ＝ 頭像矩形的左右（內六角的兩條垂直邊；外面那 HEX_OVERLAP 壓在環底下）
+    --   上緣 ＝ 頭像矩形頂往上 popout（頭從六角頂冒出去；六角上半的兩條斜邊外側也看得到模型，那就是「破框」）
+    --   下緣 ＝ 頭像矩形頂往下 0.75 × 高（下半段垂直邊的終點）：一刀水平切在下面兩條斜邊開始之前 ⇒ 下三角露出底色、等級牌壓著
+    -- 底色（深藍）照舊掛六角整張遮罩、畫在頭像矩形裡；環與等級牌壓在模型上面（環在 層級 ＋ 1 的子框，見六角框那一節）。
+    -- 模型的其餘行為（永遠 Show、ClearModel、SetPortraitZoom／Rotation／Position、遮擋時 alpha 歸零）全部照舊，只改錨點。
+    -- 玩家改成 2D 或 popout 0 ⇒ UsesModel 是 false、走 2D，模型回到鋪滿（下面的錨點 key 會變）
+    ------------------------------------------------------------
     local ins = ns.P.Scale(math.max(0, tonumber(edb.inset) or 0))
-    if f.imgInset ~= ins then
+    local pop = (hex and UsesModel(edb)) and ns.P.Scale(tonumber(edb.popout) or 0) or 0
+    local ph = ns.P.Scale(edb.h or 10)
+    local anchorKey = ins .. ":" .. pop .. ":" .. (pop > 0 and ph or 0)
+    if f.imgAnchor ~= anchorKey then
         for _, obj in ipairs({ f.model, f.tex2d }) do
             obj:ClearAllPoints()
-            if ins > 0 then
+            if obj == f.model and pop > 0 then
+                obj:SetPoint("TOPLEFT", f, "TOPLEFT", 0, pop)
+                obj:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", 0, -0.75 * ph)
+            elseif ins > 0 then
                 obj:SetPoint("TOPLEFT", f, "TOPLEFT", ins, -ins)
                 obj:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -ins, ins)
             else
                 obj:SetAllPoints(f)
             end
         end
-        f.imgInset = ins
+        f.imgAnchor = anchorKey
     end
 
     -- 圓形頭像（水墨樣式）：底色與 2D 圖套圓形遮罩。模型不套 —— PlayerModel 不能加遮罩，
@@ -535,7 +566,8 @@ local function Build(uf, edb)
     --   柔光 ＝ 環的外六角每邊外擴 HEX_GLOW_PAD × 環高，alpha HEX_GLOW_ALPHA
     -- 圖都是灰階／白 ＋ alpha，頂點色 ＝ ringColor：表 ＝ 那個色；"unit" ＝ 跟著血條填充色（單位色登記 "portraitRing"／
     --   "portraitGlow"，Core/Shapes.lua 的 RegisterUnitTint；秘密色只傳不讀）；沒設 ＝ 白
-    -- 疊層：環在頭像框自己的 OVERLAY（2D 圖在 ARTWORK 之上；六角頭像一律 2D、沒有模型擋在上面）。
+    -- 疊層：環在一個**層級 ＝ 頭像 ＋ 1 的子框**（同印章框）：頭頂凸出的 3D 模型是頭像框的子框（層級 ＝ 頭像），
+    --   子框畫在父框的貼圖之上 ⇒ 環放在頭像框自己的 OVERLAY 會被模型蓋掉。2D 時一樣放那裡（壓在 2D 圖上）。
     --   柔光在一個**層級 1 的子框**：頭像框被墊到細線之上（≈ 20），光畫在頭像框自己的 BACKGROUND 的話會蓋在旁邊的橘條、
     --   底板、條的邊上；子框可以比父框低 ⇒ 光墊到驅散光暈（2）、裝飾與條底下，只在空的地方透出來
     -- 不吃滑鼠、不進視覺框體（BodyBounds 只收方形頭像）
@@ -543,7 +575,10 @@ local function Build(uf, edb)
     if edb.ring == "hex" then
         local Shapes = ns.Shapes
         if not f.hexRing then
-            f.hexRing = Media.NoSnap(f:CreateTexture(nil, "OVERLAY", nil, 7))
+            f.hexRingFrame = CreateFrame("Frame", nil, f)
+            f.hexRingFrame:EnableMouse(false)
+            f.hexRingFrame:SetAllPoints(f)
+            f.hexRing = Media.NoSnap(f.hexRingFrame:CreateTexture(nil, "OVERLAY", nil, 7))
             f.hexRing:SetTexture(Shapes.HEXRING_FILE)
             f.hexGlowFrame = CreateFrame("Frame", nil, f)
             f.hexGlowFrame:EnableMouse(false)
@@ -552,6 +587,7 @@ local function Build(uf, edb)
             f.hexGlow:SetTexture(Shapes.HEXGLOW_FILE)
         end
         f.hexGlowFrame:SetFrameLevel(1)
+        f.hexRingFrame:SetFrameLevel(lvl + 1)
         local rw, rh, gw, gh = Shapes.HexRingSize(ns.P.Scale(edb.w or 10), h)
         f.hexRing:ClearAllPoints()
         f.hexRing:SetPoint("CENTER", f, "CENTER", 0, 0)
@@ -572,9 +608,11 @@ local function Build(uf, edb)
             f.hexGlow:SetVertexColor(c.r or 1, c.g or 1, c.b or 1, Shapes.HEX_GLOW_ALPHA)
         end
         f.hexRing:Show()
+        f.hexRingFrame:Show()
         f.hexGlowFrame:Show()
     elseif f.hexRing then
         f.hexRing:Hide()
+        f.hexRingFrame:Hide()
         f.hexGlowFrame:Hide()
         ns.Shapes.RegisterUnitTint(uf, "portraitRing", nil)
         ns.Shapes.RegisterUnitTint(uf, "portraitGlow", nil)
@@ -605,9 +643,9 @@ local function Update(uf, edb, bucket)
     -- UNIT_PORTRAIT_UPDATE（portrait 桶）在 3D 模式下沒事要做，一律不清 key。
     if bucket == "model" and not InCombatLockdown() then f.modelKey = nil end
 
-    -- 不是方形的頭像（圓形、斜切、盾形）一律走下面的 2D：PlayerModel 不能套遮罩，3D 模型畫在圓裡／斜切裡會露出方形的邊
-    -- （模型照規矩 ClearModel 不 Hide，見 2D 那一段）
-    if edb.mode == "3d" and (edb.shape or "square") == "square" then
+    -- 不是方形的頭像（圓形、斜切、盾形、沒有 popout 的六角）一律走下面的 2D：PlayerModel 不能套遮罩，3D 模型畫在圓裡／斜切裡
+    -- 會露出方形的邊（模型照規矩 ClearModel 不 Hide，見 2D 那一段）。六角 ＋ popout 走 3D（見 UsesModel、Build 的「頭頂凸出」）
+    if UsesModel(edb) then
         -- ⚠ PlayerModel 在**隱藏時會丟掉模型**（實地追出來的：載入畫面隱藏框架後，
         -- 對隱藏的 model 呼叫 SetUnit 會落空、之後 Show 出來就是永久空白——這正是
         -- 「一個目標沒模型之後，所有目標都沒模型」的成因）。
