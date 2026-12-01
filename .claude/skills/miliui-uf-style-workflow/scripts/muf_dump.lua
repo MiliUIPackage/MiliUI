@@ -171,7 +171,8 @@ for spec in styles:gmatch("[^,]+") do
             local e = u.elements
             local rec = { style = label, unit = uk, frame = u.frame, hpbar = e.hpbar, mpbar = e.mpbar,
                           portrait = e.portrait, texts = e.texts, debuffs = e.debuffs, buffs = e.buffs,
-                          castbar = e.castbar and { x = e.castbar.x, y = e.castbar.y, w = e.castbar.w, h = e.castbar.h },
+                          castbar = e.castbar and { x = e.castbar.x, y = e.castbar.y, w = e.castbar.w, h = e.castbar.h,
+                                                            shape = e.castbar.shape },
                           anchor = u.frame.anchor }
             if ns.Ink and ns.Ink.Geometry then rec.ink = ns.Ink.Geometry(u) end
             -- 形狀樣式的常數（Core/Shapes.lua）：出圖照同一組數字畫端蓋、襯底、陰影（舊版本沒有這支就不帶）

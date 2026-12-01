@@ -289,10 +289,13 @@ local SHAPE_ANCHOR = {
     brutal = { push = 8, lift = 3, cache = {} },
     neon   = { push = 8, lift = 3, cache = {}, side = { target = true, focus = true, boss = true, party = true } },
     herald = { push = 4, lift = 0, cache = {} },
-    -- 鬥陣特攻：目標側的六角頭像在框右緣，框外柔光凸出 0.1 × 六角外框高（大框 5、窄框 3.6）⇒ 貼在它右側的「某某的目標」
-    -- 往外推 6：目標的目標 10 ⇒ 16、專注的目標 5 ⇒ 11、首領的目標 2 ⇒ 8（不推的話首領的目標整個泡在光裡）。
-    -- 寵物（六角在寵物左端）貼玩家左側 10：寵物右緣是名牌／條、玩家的六角在玩家左端 ⇒ 隔 10 − 5 ＝ 5，不用動；寵物的目標不抬
-    ow2    = { push = 6, lift = 0, cache = {} },
+    -- 鬥陣特攻：目標側的六角頭像在框右緣，框外柔光凸出 0.1 × 六角外框高（第四版放大：大框 6.8、窄框 4.8）⇒ 貼在它右側的「某某的目標」
+    -- 往外推 8：目標的目標 10 ⇒ 18、專注的目標 5 ⇒ 13、首領的目標 2 ⇒ 10（推 6 的話首領的目標只離光 1.2；不推會整個泡在光裡）。
+    -- 目標框的團標在六角右下角外側凸出框右緣 8（OwHex.Big）⇒ 目標的目標離它 10。
+    -- 寵物（六角在寵物左端）貼玩家左側 10：寵物右緣是名牌／條、玩家的六角在玩家左端 ⇒ 隔 10 − 5 ＝ 5，不用動。
+    -- 寵物的目標（預設貼在寵物上方 22）往上抬 20：寵物的頭頂凸出框頂（第四版 18.7，見 OwHex 那一節），寵物框上方的減益列
+    -- 讓到 y 1 ＋ 20 ＝ 21（浮空款；底板款凸出得少、讓 17，多留 3）⇒ 寵物的目標跟著抬同一個量，跟減益列的距離不變
+    ow2    = { push = 8, lift = 20, cache = {} },
 }
 local function ShapeAnchor(unitKey, def)
     local cache = def.cache
@@ -948,6 +951,38 @@ function Styles.RoundCastbar(cb, x, y, w, h, right, small)
                     justifyH = right and "LEFT" or "RIGHT", justifyV = "MIDDLE" })
     Put(cb.castTarget, { x = 0, y = 12, w = w, h = 12, size = 9,
                          justifyH = right and "LEFT" or "RIGHT", justifyV = "BOTTOM" })
+end
+
+------------------------------------------------------------
+-- 斜切施法條（鬥陣特攻兩款，2026-12-01 使用者指定「施法條也改成斜的」）：「/」平行四邊形（shape "slant"、shapeFlip false，
+-- Core/Shapes.lua 的端蓋遮罩；Elements/Castbar.lua 吃 edb.shape、走 Shapes.ApplyBar），斜率同條與名牌 K ＝ SLANT_K。
+-- 樣式給的矩形 ＝ 內容那一塊的「/」平行四邊形（x ＝ L(底)、w ＝ R(頂) − x）⇒ 兩條斜邊疊在內容的 L／R 斜線上。
+-- 不畫火花（同 RoundCastbar：火花 2.2 倍條高，會從斜邊上下戳出去）。
+--   圖示方形 s ＝ clamp(h − 8, 8, 20)、垂直置中；左緣讓開左斜邊：「/」的左斜邊 x(y) ＝ K·(h − y)（y 從條頂往下量），
+--     圖示頂那一列 y ＝ (h − s) ÷ 2 ⇒ 斜邊在 K·(h ＋ s) ÷ 2，再留 2 ⇒ 圖示 x ＝ K·(h ＋ s) ÷ 2 ＋ 2
+--     （例：大框 h 40 ⇒ s 20、x ＝ 0.36 × 30 ＋ 2 ＝ 12.8；h 14 ⇒ s 8、x ＝ 0.36 × 11 ＋ 2 ＝ 5.96）
+--   法術名 x ＝ 圖示 x ＋ s ＋ 4；秒數靠右、右緣讓開右斜邊在條中線那一列的位置 K·h ÷ 2 再留 4；
+--     法術名寬讓出秒數（大 40、small 36）與右斜邊
+--   施法目標：預設照 RoundCastbar（條上方一行、靠右）；inside ＝ 條上方放不下一行字（隊伍、首領）⇒ 條內右上角、讓開右斜邊
+-- ⚠ 掛在 Styles 上、不開檔案層 local：這支檔的 main chunk 貼著 Lua 200 個 local 的上限
+------------------------------------------------------------
+function Styles.SlantCastbar(cb, x, y, w, h, small, inside)
+    local K = ns.Shapes.SLANT_K
+    local s = math.max(8, math.min(h - 8, 20))
+    local ix = K * (h + s) / 2 + 2
+    local tr = K * h / 2 + 4
+    local timeW = small and 36 or 40
+    local sx = ix + s + 4
+    Put(cb, { x = x, y = y, w = w, h = h, shape = "slant", shapeFlip = false, barAlpha = 1, showSpark = false })
+    Put(cb.icon, { x = ix, y = -(h - s) / 2, w = s, h = s })
+    Put(cb.spell, { x = sx, y = 0, w = math.max(20, w - sx - tr - timeW), h = h,
+                    size = small and 10 or 11, justifyH = "LEFT", justifyV = "MIDDLE" })
+    Put(cb.time,  { x = -tr, y = 0, w = w, h = h, size = small and 9 or 10, justifyH = "RIGHT", justifyV = "MIDDLE" })
+    if inside then
+        Put(cb.castTarget, { x = -tr, y = -1, w = w, h = 10, size = 9, justifyH = "RIGHT", justifyV = "TOP" })
+    else
+        Put(cb.castTarget, { x = 0, y = 12, w = w, h = 12, size = 9, justifyH = "RIGHT", justifyV = "BOTTOM" })
+    end
 end
 
 local function BigTail(u, unitKey, W, H, o)
@@ -3679,11 +3714,24 @@ function Ow.Big(u, unitKey, panel)
     end
     texts[#texts + 1] = StatusText(unitKey, hx, -g.pt, hw, s.pb - s.pt, narrow and 10 or 11)
     els.texts = texts
-    -- 施法條（維持矩形）：x／w 照血條，蓋住名字列到能量條底（浮空列 1..mb、底板往下 v）；專注走 FocusCastbar。
+    -- 施法條：BigTail 先照矩形排（x／w 照血條，蓋住名字列到能量條底：浮空列 1..mb、底板往下 v；專注走 FocusCastbar），
+    -- 下面再改成斜切（Styles.SlantCastbar）。
     -- 團標跨在頭像可見頂邊（K·H..PW）的正中：(K·46 ＋ 52) ÷ 2 − 10 ＝ 24.28（目標側 168 ＋ 24.28 ＝ 192.28）。
     -- 觀察按鈕（只有目標）放左邊外側（OuterIcons 預設；右上角給團標了，預設關，見 STYLE_FORCE.target）
     BigTail(u, unitKey, g.W, g.H, { cx = hx, cw = hw, cy = -(1 + g.v), ch = s.mb - 1,
                                     rtx = g.px + (K * s.H + s.PW) / 2 - 10 })
+    -- 施法條改斜切（2026-12-01 使用者指定，Styles.SlantCastbar）：
+    --   大框／寵物：同一塊列（1 ＋ v .. mb），矩形改成內容的「/」平行四邊形：x ＝ L(mb)、w ＝ R(1 ＋ v) − x
+    --     ⇒ 兩條斜邊疊在 L／R 上（例：浮空大框玩家 L(41) ＝ 45.24、R(1) ＝ 221.44 ⇒ w 176.2；目標 L(41) ＝ 0、R(1) ＝ 176.2）
+    --   專注：照 FocusCastbar 的位置（框上方 2、高 14、整個框寬）改斜切
+    if els.castbar then
+        if unitKey == "focus" then
+            Styles.SlantCastbar(els.castbar, 0, 2 + 14, g.W, 14, true)
+        else
+            local cx = g.L(g.mb)
+            Styles.SlantCastbar(els.castbar, cx, -(1 + g.v), g.R(1 + g.v) - cx, s.mb - 1, narrow)
+        end
+    end
 end
 
 function Ow.Party(u, panel)
@@ -3701,6 +3749,11 @@ function Ow.Party(u, panel)
     }
     -- 施法條蓋住名字列＋兩條（x／w 照血條、浮空列 0..29、底板 2..31）
     PartyTail(u, g.H, { cx = hx, cw = hw, cy = -g.v, ch = s.mb })
+    -- 施法條改斜切（Styles.SlantCastbar）：同一塊列（v .. mb），x ＝ L(mb)、w ＝ R(v) − x；施法目標在條內（格距小，條上方放不下）
+    if els.castbar then
+        local cx = g.L(g.mb)
+        Styles.SlantCastbar(els.castbar, cx, -g.v, g.R(g.v) - cx, s.mb, true, true)
+    end
     -- 隊長與團標收進斜頭像的可見區（浮空；底板款整個往下 v）：左斜邊 x_l(y) ＝ K(30 − y)、右斜邊 x_r(y) ＝ 34 − K·y
     --   隊長 10 見方列 1..11：12 ≥ x_l(1) ＝ 10.44、22 ≤ x_r(11) ＝ 30.04
     --   團標 14 見方列 15..29：7 ≥ x_l(15) ＝ 5.4、21 ≤ x_r(29) ＝ 23.56
@@ -3781,7 +3834,8 @@ end
 -- **不鏡像**（像斜體字）：目標側只把頭像搬到右邊，shapeFlip 一律 false。一個樣式兩個變體（套用時彈窗挑，選項在 Styles.OPTIONS.ow；鬥陣特攻 2 共用同一份）：
 --   浮空（float，預設）＝ 沒有底板；底板（panel）＝ 條的後面墊一塊深色「/」斜底板。builder 從第三個參數 choices.variant 拿
 -- 長相（兩款共用）：
---   頭像：尖頂六角形（shape "hex"、強制 2D，Elements/Portrait.lua）、深藍底；外面一圈六角環＋框外柔光（ring "hex"），
+--   頭像：尖頂六角形（shape "hex"，Elements/Portrait.lua）、深藍底；第三版起走 3D、頭頂凸出六角頂（mode "3d" ＋ popout，
+--     模型框靠錨點切：左右 ＝ 內六角的垂直邊、上緣往上 popout、下緣 ＝ 下半垂直邊的終點）；外面一圈六角環＋框外柔光（ring "hex"），
 --     環與光都是職業色（ringColor "unit" ＝ 跟著血條填充色，單位色登記；秘密色只傳不讀）。
 --     環的垂直粗細 ＝ 0.07 × 外框高、柔光每邊凸出 0.1 × 外框高（Core/Shapes.lua 的 HEX_RING／HEX_GLOW_PAD）
 --   等級：嵌在六角底部尖角上的小牌（boxStyle "badge"：深色底、淺色 1px 邊、白字），名牌裡不放等級
@@ -3803,19 +3857,26 @@ end
 --     橘條：兩條那一段（列 ht..mb）、跟條的頭像側斜端隔 accA、寬 2
 --   底板：框高 ＋ 2v（內容整個往下 v）。底板頭像側邊 N：玩家側通過 (Wo ＋ 2, 框底)、目標側通過 (hx − 2, 框頂)（六角外框側邊往外 2）；
 --     遠端邊 P 通過框角（玩家側 (W, 0)、目標側 (0, 框高)）；內容 L／R ＝ N 往內（2 ＋ inB）、P 往內 far；橘條 ＝ N 往內 2
--- 算出來的數字（OwHex.Lay 照上面的式子算；大框 220 寬，玩家側／目標側）：
---   浮空 220 × 54：六角外框 (0, −2, 43.3, 50)／(176.7, …)；L ＝ 49.3 ＋ K(53 − y)／K(53 − y)、R ＝ 220 − K(y − 1)／170.7 − K(y − 1)
---     名牌 (62.26, −2, 157.38, 15)／(12.96, …)；斜格 (51.1, −37, 155.94, 11)／(1.8, …)；能量 (49.3, −50, 153.06, 3)／(0, …)
---     橘條 (44.3, −37, 7.76, 16)／(154.98, …)；等級牌 (12.65, −44, 18, 10)／(189.35, …)；數字接縫 117.78／68.48、基線 35
---   底板 220 × 60：底板 (45.3, 0, 174.7, 60)／(0, …)；橘條 (45.3, 0, 23.6, 60)／(151.1, …)；名牌 (65.7, −5, 146.5, 15)／(20.4, …)
---     斜格 (54.54, −40, 145.06, 11)／(9.24, …)；能量 (52.74, −53, 142.18, 3)／(7.44, …)；接縫 121.22／75.92、基線 38
---   窄框 150 × 40（底板 46）、隊伍 160 × 36（底板 40）同一套式子，參數見 OwHex.SPEC
--- 凸出框外：六角的柔光每邊凸出 0.1 × 外框高（大框 5、窄框 3.6、隊伍 3.2），框頂框底大致落在光環列的間距內
---   （大框目標的增益列 −(H ＋ 4)：光到 57、列從 58 起）；目標側貼在右側的「某某的目標」往外推 6（SHAPE_ANCHOR.ow）。
--- 層級：底板 0、白線 1、柔光 1（頭像的子框，Elements/Portrait.lua）＜ 驅散光暈 2、能量條 2（不重疊：光暈在框體外）＜ 能量條亮點 3、橘條 3 ＜ 血條 4 ＜
---   頭像（非方形頭像墊到細線之上 ≈ 20，環在頭像框的 OVERLAY）＜ 文字覆蓋層（等級牌 level 22 ⇒ 壓在名牌那一層之上）。
+-- 算出來的數字（OwHex.Lay 照上面的式子算；大框 220 寬，玩家側／目標側）。第四版（2026-12-01）六角外框高 68（＝ 框高），
+-- 寬 68 × cos30° ＝ 58.89，內容（名牌頂..能量條底 51 高）垂直置中 ⇒ 整塊往下 dy 6.5；內容離六角照舊 gap 6：
+--   浮空 220 × 68：六角外框 (0, 0, 58.89, 68)／(161.11, …)；L ＝ 64.89 ＋ K(59.5 − y)／K(59.5 − y)、R ＝ 220 − K(y − 7.5)／155.11 − K(y − 7.5)
+--     頭像 (4.26, −4.92, 50.37, 58.16)／(165.37, …)；3D 模型框 列 −26.08..48.54（頭像頂 4.92 往上 31、往下 0.75 × 58.16）
+--     名牌 (77.85, −8.5, 141.79, 15)／(12.96, …)；斜格 (66.69, −43.5, 140.35, 11)／(1.8, …)；能量 (64.89, −56.5, 137.47, 3)／(0, …)
+--     橘條 (59.89, −43.5, 7.76, 16)／(139.39, …)；等級牌 (18.44, −58.4, 22, 12)／(179.56, …)；數字接縫 133.37／68.48、基線 41.5
+--   底板 220 × 74（六角往下 3）：底板 (60.89, 0, 159.11, 74)／(0, …)；橘條 (60.89, 0, 28.64, 74)／(130.47, …)；
+--     名牌 (83.99, −11.5, 125.87, 15)／(23.1, …)；斜格 (72.83, −46.5, 124.43, 11)／(11.94, …)；能量 (71.03, −59.5, 121.55, 3)／(10.14, …)
+--   窄框 150 × 48（底板 54）、隊伍 160 × 42（底板 46）同一套式子，參數見 OwHex.SPEC
+-- 凸出框外：
+--   * 六角的柔光每邊凸出 0.1 × 外框高（大框 6.8、窄框 4.8、隊伍 4.2）；目標側貼在右側的「某某的目標」往外推 8（SHAPE_ANCHOR.ow2）
+--   * 頭頂（第三版起）：凸出框頂 prot ＝ popout −（頭像矩形頂離框頂）：第四版浮空大框 26.08、窄框 18.7、隊伍 16.18（底板款再少 v）。
+--     讓位：首領的減益列右緣改到六角左邊（BossFix）、專注的施法條只到內容區、寵物與隊伍的減益列往上讓（寵物的目標跟著抬）、
+--     玩家的減益列（預設關）往上讓、目標的減益圖示縮到整排不伸到六角上方、團標搬到六角外側的下角、
+--     玩家的休息／戰鬥與隊長圖示搬到六角左外側（見 Big）
+-- 層級：底板 0、白線 1、柔光 1（頭像的子框，Elements/Portrait.lua）＜ 驅散光暈 2、能量條 2（不重疊：光暈在框體外）＜ 能量條亮點 3、
+--   橘條 3 ＜ 血條 4 ＜ 頭像框（非方形頭像墊到細線之上 ≈ 20；環的上半在它自己的 OVERLAY）＜ 3D 模型框（頭像框的子框、同層，
+--   畫在父框的貼圖之上 ⇒ 頭擋在框的上半前面）＜ 環的下半（頭像 ＋ 1 的子框，壓在模型上）＜ 文字覆蓋層（等級牌 level 22）、小圖示（團標）。
 -- 計畫沒寫、這裡定的：
---   * 頭像矩形比內六角每邊多 HEX_OVERLAP 0.5（環的內緣壓進頭像，不露縫）⇒ 大框頭像 (3.0, −5.46, 37.3, 43.07)，環的外框剛好是上表的六角外框
+--   * 頭像矩形比內六角每邊多 HEX_OVERLAP 0.5（環的內緣壓進頭像，不露縫）⇒ 環的外框剛好是上表的六角外框
 --   * 頭像不帶硬陰影（六角外面已經有柔光）
 --   * 名牌上的百分比：基線 ＝ 名牌底 − (名牌高 − 數字字高) ÷ 2（數字字高 ＝ CAP × 字級）⇒ 數字在名牌裡垂直置中
 --   * 數字與「%」、「目前 / 最大」的文字框都往外放寬（靠右／靠左對齊，位置不變，換字型時不被截成「…」）
@@ -3844,14 +3905,22 @@ local OwHex = {
     -- 參數（y 往下為正；W ＝ 框寬、H ＝ 浮空框高、Ho ＝ 六角外框高（寬 ＝ Ho × cos30°）、hy ＝ 六角外框頂；
     --   gap ＝ 浮空時六角外框側邊 → 條的頭像側斜線（量在能量條底那一列）；accA ＝ 浮空時橘條跟條的縫（橘條寬 2）；
     --   pt、ph ＝ 名牌頂與高；base ＝ 數字基線（只有大框）；ht..hb 斜格、mt..mb 能量條；
-    --   v ＝ 底板款內容往下挪；inB ＝ 底板款橘條 → 條；far ＝ 底板遠端邊 → 條；bw × bh ＝ 等級牌；name ＝ 名字字級；lv ＝ 等級字級）
+    --   v ＝ 底板款內容往下挪；inB ＝ 底板款橘條 → 條；far ＝ 底板遠端邊 → 條；bw × bh ＝ 等級牌；name ＝ 名字字級；lv ＝ 等級字級；
+    --   pop ＝ 頭頂凸出量（頭像的 popout：3D 模型框的上緣 ＝ 頭像矩形頂往上 pop，Elements/Portrait.lua））
+    -- 第三版（2026-12-01）：六角外框高 ＝ 框高（浮空款 hy 0，撐滿框高；底板款照舊往下 v）、頭像走 3D、頭頂凸出 pop。
+    -- 第四版（2026-12-01 使用者看了實機截圖：六角太小、頭被切平）：
+    --   六角外框高放大到「名牌＋數字＋血格」那一塊的約 1.3 倍：大框 68、窄框 48、隊伍 42（框高跟著，框寬不變）；
+    --   內容那一塊（列 pt..mb，相對位置照舊）在六角旁邊垂直置中（OwHex.Lay 的 dy）；
+    --   pop ＝ 0.45 × 外框高取整（大框 30.6 ⇒ 31、窄框 21.6 ⇒ 22、隊伍 18.9 ⇒ 19）：模型框上緣高一點，帽子、角不會被切平；
+    --   等級牌跟六角等比例放大（× 68 ÷ 54 ≈ 1.26：18 × 10 ⇒ 22 × 12、字 9 ⇒ 11；窄框 × 1.2：14 × 8 ⇒ 17 × 10、字 7.5 ⇒ 9；
+    --     隊伍 × 1.17：16 × 9、字 8.5）
     SPEC = {
-        big    = { W = 220, H = 54, Ho = 50, hy = 2, gap = 6, accA = 3, pt = 2, ph = 15, base = 35,
-                   ht = 37, hb = 48, mt = 50, mb = 53, v = 3, inB = 4, far = 6, bw = 18, bh = 10, name = 12, lv = 9 },
-        narrow = { W = 150, H = 40, Ho = 36, hy = 2, gap = 5, accA = 2.5, pt = 2, ph = 13,
-                   ht = 18, hb = 28, mt = 31, mb = 34, v = 3, inB = 3.5, far = 5, bw = 14, bh = 8, name = 10.5, lv = 7.5 },
-        party  = { W = 160, H = 36, Ho = 32, hy = 2, gap = 5, accA = 2.5, pt = 2, ph = 12,
-                   ht = 17, hb = 26, mt = 29, mb = 32, v = 2, inB = 3.5, far = 5, bw = 14, bh = 8, name = 10.5, lv = 7.5 },
+        big    = { W = 220, H = 68, Ho = 68, hy = 0, pop = 31, gap = 6, accA = 3, pt = 2, ph = 15, base = 35,
+                   ht = 37, hb = 48, mt = 50, mb = 53, v = 3, inB = 4, far = 6, bw = 22, bh = 12, name = 12, lv = 11 },
+        narrow = { W = 150, H = 48, Ho = 48, hy = 0, pop = 22, gap = 5, accA = 2.5, pt = 2, ph = 13,
+                   ht = 18, hb = 28, mt = 31, mb = 34, v = 3, inB = 3.5, far = 5, bw = 17, bh = 10, name = 10.5, lv = 9 },
+        party  = { W = 160, H = 42, Ho = 42, hy = 0, pop = 19, gap = 5, accA = 2.5, pt = 2, ph = 12,
+                   ht = 17, hb = 26, mt = 29, mb = 32, v = 2, inB = 3.5, far = 5, bw = 16, bh = 9, name = 10.5, lv = 8.5 },
     },
     ACC_B = 2,          -- 底板款：底板的頭像側邊離六角外框側邊 2（橘條就是那條邊往內 2）
 }
@@ -3865,7 +3934,9 @@ end
 
 -- 版面的線與列：s ＝ OwHex.SPEC 的一份、right ＝ 頭像在右（目標側）、panel ＝ 底板款。回傳 g：
 --   W、H（框高，底板款 ＋ 2v）、Wo／Ho、hx／hy（六角外框左上，hy 往下為正）、L／R／A（內容左界、右界、橘條左緣，y 的函式）、
---   P／N（底板的遠端邊與頭像側邊，只有底板款）、pt／pb／ht／hb／mt／mb／base（已經往下挪 v 的列）
+--   P／N（底板的遠端邊與頭像側邊，只有底板款）、pt／pb／ht／hb／mt／mb／base（已經往下挪 dy ＋ v 的列）
+-- 第四版：內容那一塊（列 pt..mb）在框裡垂直置中 ⇒ 整塊往下挪 dy ＝ (框高 − (mb − pt)) ÷ 2 − pt
+--   （大框 (68 − 51) ÷ 2 − 2 ＝ 6.5、窄框 (48 − 32) ÷ 2 − 2 ＝ 6、隊伍 (42 − 30) ÷ 2 − 2 ＝ 4）；浮空款的兩條斜線跟著往下 dy
 function OwHex.Lay(s, right, panel)
     local K = ns.Shapes.SLANT_K
     local v = panel and s.v or 0
@@ -3873,21 +3944,23 @@ function OwHex.Lay(s, right, panel)
     local HB = s.H + 2 * v
     local Wo = s.Ho * ns.Shapes.HEX_C30
     local hx = right and (W - Wo) or 0
-    local g = { W = W, H = HB, v = v, Wo = Wo, Ho = s.Ho, hx = hx, hy = s.hy + v,
-                pt = s.pt + v, pb = s.pt + s.ph + v, ht = s.ht + v, hb = s.hb + v, mt = s.mt + v, mb = s.mb + v,
-                base = s.base and (s.base + v) or nil }
+    local dy = (s.H - (s.mb - s.pt)) / 2 - s.pt
+    local o = dy + v
+    local g = { W = W, H = HB, v = v, dy = dy, Wo = Wo, Ho = s.Ho, hx = hx, hy = s.hy + v,
+                pt = s.pt + o, pb = s.pt + s.ph + o, ht = s.ht + o, hb = s.hb + o, mt = s.mt + o, mb = s.mb + o,
+                base = s.base and (s.base + o) or nil }
     if not panel then
         if right then
-            -- 目標側：頭像側 R 通過 (hx − gap, 1)；遠端 L 通過 (0, mb)；橘條在 R 外面 accA
+            -- 目標側：頭像側 R 通過 (hx − gap, 1 ＋ dy)；遠端 L 通過 (0, mb ＋ dy)；橘條在 R 外面 accA
             local near = hx - s.gap
-            g.R = function(y) return near - K * (y - 1) end
-            g.L = function(y) return K * (s.mb - y) end
+            g.R = function(y) return near - K * (y - 1 - dy) end
+            g.L = function(y) return K * (s.mb + dy - y) end
             g.A = function(y) return g.R(y) + s.accA end
         else
-            -- 玩家側：頭像側 L 通過 (Wo ＋ gap, mb)；遠端 R 通過 (W, 1)；橘條在 L 外面 accA（右緣離 L accA、寬 2）
+            -- 玩家側：頭像側 L 通過 (Wo ＋ gap, mb ＋ dy)；遠端 R 通過 (W, 1 ＋ dy)；橘條在 L 外面 accA（右緣離 L accA、寬 2）
             local near = Wo + s.gap
-            g.L = function(y) return near + K * (s.mb - y) end
-            g.R = function(y) return W - K * (y - 1) end
+            g.L = function(y) return near + K * (s.mb + dy - y) end
+            g.R = function(y) return W - K * (y - 1 - dy) end
             g.A = function(y) return g.L(y) - s.accA - 2 end
         end
     else
@@ -3942,20 +4015,28 @@ function OwHex.Core(u, s, g, panel, right)
     local K = ns.Shapes.SLANT_K
     local els = u.elements
     -- 頭像：環的外框 ＝ 六角外框 (hx, hy, Wo, Ho)；頭像矩形 ＝ 內六角每邊多 HEX_OVERLAP（Shapes.HexPortraitSize），中心對齊
-    --   例：大框 Wo 43.3 × Ho 50 ⇒ 頭像 43.3 × 0.8383 ＋ 1 ＝ 37.3、50 × 0.8383 ＋ 1 ÷ cos30° ＝ 43.07 ⇒ (3.0, −5.46)
+    --   例（第四版）：大框 Wo 58.89 × Ho 68 ⇒ 頭像 58.89 × 0.8383 ＋ 1 ＝ 50.37、68 × 0.8383 ＋ 1 ÷ cos30° ＝ 58.16 ⇒ (4.26, −4.92)
+    -- 第三版：頭像走 3D、頭頂凸出（popout ＝ pop，Elements/Portrait.lua 用模型框的錨點切：左右 ＝ 頭像矩形、上緣往上 pop、
+    --   下緣 ＝ 頭像矩形頂往下 0.75 × 高）。鏡頭 zoom 1（特寫臉）、不轉不平移 ⇒ ⚠ 未實機，可能要調（玩家在頭像設定裡自己調得到）
+    -- 凸出框頂的量 prot ＝ pop −（頭像矩形頂離六角外框頂 (Ho − ph) ÷ 2）− 六角外框頂 hy：
+    --   第四版：頭像高 ＝ Ho × 0.8383 ＋ 1 ÷ cos30°（大框 68 ⇒ 58.16、窄框 48 ⇒ 41.39、隊伍 42 ⇒ 36.37）
+    --   浮空大框 31 − (68 − 58.16) ÷ 2 − 0 ＝ 26.08、窄框 22 − 3.3 ＝ 18.7、隊伍 19 − 2.82 ＝ 16.18；底板款再少 v（23.08／15.7／14.18）
+    local pw, ph = ns.Shapes.HexPortraitSize(g.Wo, g.Ho)
+    local py = g.hy + (g.Ho - ph) / 2
     if els.portrait then
-        local pw, ph = ns.Shapes.HexPortraitSize(g.Wo, g.Ho)
-        Put(els.portrait, { enabled = true, x = g.hx + (g.Wo - pw) / 2, y = -(g.hy + (g.Ho - ph) / 2), w = pw, h = ph,
-                            mode = "2d", shape = "hex", shapeFlip = false, ring = "hex", ringColor = "unit",
+        Put(els.portrait, { enabled = true, x = g.hx + (g.Wo - pw) / 2, y = -py, w = pw, h = ph,
+                            mode = "3d", popout = s.pop, zoom = 1, rotation = 0, modelOffsetX = 0, modelOffsetY = 0,
+                            shape = "hex", shapeFlip = false, ring = "hex", ringColor = "unit",
                             border = false, bg = Col(OwHex.NAVY), level = 3 })
     end
+    local prot = math.max(0, s.pop - py)
     -- 等級牌：中心對齊六角、往下凸出六角底部尖角 0.2 × 牌高（牌頂 ＝ 六角底 − 0.8 × 牌高）
-    --   例：大框 x ＝ 21.65 − 9 ＝ 12.65、頂 ＝ 52 − 8 ＝ 44（44..54 ＝ 框底）
+    --   例（第四版）：大框 x ＝ 29.45 − 11 ＝ 18.45、頂 ＝ 68 − 9.6 ＝ 58.4（58.4..70.4，比框底多 2.4）
     local badge = TextDef{ pattern = "[level]", x = g.hx + g.Wo / 2 - s.bw / 2, y = -(g.hy + g.Ho - 0.8 * s.bh),
                            w = s.bw, h = s.bh, size = s.lv, justifyH = "CENTER", justifyV = "MIDDLE",
                            color = Col(OwHex.WHITE), flags = "", box = true, boxStyle = "badge", boxPad = 0, level = 22 }
     -- 橘條：浮空在兩條那一段（列 ht..mb）、底板款整個框高（＝ 底板靠頭像那一側的邊）。矩形 x ＝ 左緣那條在矩形底的 x、
-    -- 寬 ＝ 2 ＋ K × 高（例：浮空大框玩家 A(53) ＝ 49.3 − 3 − 2 ＝ 44.3、寬 2 ＋ K·16 ＝ 7.76）
+    -- 寬 ＝ 2 ＋ K × 高（例：第四版浮空大框玩家 A(59.5) ＝ 64.89 − 3 − 2 ＝ 59.89、寬 2 ＋ K·16 ＝ 7.76）
     local a0, a1 = g.ht, g.mb
     if panel then a0, a1 = 0, g.H end
     local decor = {}
@@ -3983,7 +4064,8 @@ function OwHex.Core(u, s, g, panel, right)
     -- 不會蓋到格子上（2026-12-01 驗收：原本能量條 3、亮點 ＋2 ＝ 5，比血條高）
     Put(els.mpbar, { x = mx, y = -g.mt, w = mw, h = s.mb - s.mt, texts = {}, level = 2, shape = "slant", shapeFlip = false,
                      border = false, shadow = "hard", shadowOffset = OwHex.SHADOW_D, shadowAlpha = OwHex.SHADOW_A, spark = true })
-    return { hx = hx, hw = hw, mx = mx, plate = plate, texts = { badge } }
+    -- clear ＝ 框上方的光環列要往上讓多少：凸出量取整再留 1（大框 26.08 ⇒ 28、窄框 18.7 ⇒ 20、隊伍 16.18 ⇒ 18；底板款 25／17／16）
+    return { hx = hx, hw = hw, mx = mx, plate = plate, texts = { badge }, prot = prot, clear = math.ceil(prot) + 1 }
 end
 
 -- 名牌右端的百分比（窄框／隊伍）：大號 [perchp] ＋ 小號「%」，深色、不描邊、文字層 11（名牌那條是 10：同層前後不保證，
@@ -4028,7 +4110,7 @@ function OwHex.Big(u, unitKey, panel)
         -- 目前 / 最大：接縫 J ＝ L(基線) ＋ 62；[curhp] 18 號白字（照預設描邊）文字框靠右、右緣 ＝ J；
         -- 「 / [maxhp]」10 號淡灰、文字框左緣 ＝ J ＋ 0.5、靠左、寬到 R(基線)；兩條 justifyV BOTTOM、基線對齊（OwHex.Row）。
         -- 掛在血條的文字上（座標相對血條 TOPLEFT：x ＝ 框 x − 血條 x、y ＝ 血條頂列 − 文字框頂列）
-        --   例：浮空玩家 J ＝ 55.78 ＋ 62 ＝ 117.78、目標 6.48 ＋ 62 ＝ 68.48
+        --   例（第四版）：浮空玩家 J ＝ L(41.5) ＋ 62 ＝ 71.37 ＋ 62 ＝ 133.37、目標 6.48 ＋ 62 ＝ 68.48
         local J = g.L(g.base) + OwHex.JOIN
         local cTop, cH = OwHex.Row(g.base, OwHex.CUR)
         local mTop, mH = OwHex.Row(g.base, OwHex.MAX)
@@ -4042,11 +4124,49 @@ function OwHex.Big(u, unitKey, panel)
     end
     texts[#texts + 1] = StatusText(unitKey, c.hx, -g.ht, c.hw, s.hb - s.ht, narrow and 10 or 11)
     els.texts = texts
-    -- 施法條（維持矩形）：內容那一塊的外接矩形 ＝ x 從能量條左緣到名牌右緣、列從名牌頂到能量條底；專注走 FocusCastbar。
-    -- 團標跨在六角頂上：六角中心 − 10（玩家 21.65 − 10 ＝ 11.65、目標 198.35 − 10 ＝ 188.35）。
+    -- 施法條：內容那一塊 ＝ x 從能量條左緣到名牌右緣、列從名牌頂到能量條底（BigTail 先照矩形排，下面改斜切）；專注見下面。
+    -- 團標：BigTail 先照 rtx 跨在六角頂上（六角中心 − 10），玩家／目標下面再搬到六角外側的下角（頂上是頭）。
     -- 觀察按鈕（只有目標）放左邊外側（OuterIcons 預設；右上角是六角與團標，預設關，見 STYLE_FORCE.target）
     BigTail(u, unitKey, g.W, g.H, { cx = c.mx, cw = p.x + p.w - c.mx, cy = -g.pt, ch = s.mb - s.pt,
                                     rtx = g.hx + g.Wo / 2 - 10 })
+    -- 施法條改斜切（2026-12-01 使用者指定，Styles.SlantCastbar）：大框／寵物同一塊（名牌頂 .. 能量條底），
+    -- 原本的外接矩形 x ＝ 能量條左緣 L(mb)、w ＝ 名牌右緣 R(名牌頂) − x 剛好就是內容的「/」平行四邊形 ⇒ 斜邊疊在 L／R 上
+    if els.castbar and unitKey ~= "focus" then
+        Styles.SlantCastbar(els.castbar, c.mx, -g.pt, p.x + p.w - c.mx, s.mb - s.pt, narrow)
+    end
+    -- 頭頂凸出框頂 c.prot（見 Core）之後要讓的（第三版）：
+    if unitKey == "focus" then
+        -- 專注的施法條浮在框上方（FocusCastbar 的位置：框上方 2、高 14），原本整個框寬、會壓到凸出的頭 ⇒ 改斜切、
+        -- 寬只到內容區（名牌右緣 R(名牌頂)），六角那一側讓開：第四版浮空 103.07（模型從 111.29 起）、底板款 96.97
+        if els.castbar then Styles.SlantCastbar(els.castbar, 0, 2 + 14, p.x + p.w, 14, true) end
+    elseif unitKey == "pet" then
+        -- 框上方的減益列（y 1、從左長）在寵物的六角正上方 ⇒ 往上讓 clear（第四版浮空 1 ＋ 20 ＝ 21、底板款 1 ＋ 17 ＝ 18）；
+        -- 寵物的目標（貼在寵物上方 22）照同一個量往上抬（SHAPE_ANCHOR.ow2 的 lift 20）
+        Aura(els, "debuffs", { y = 1 + c.clear })
+    elseif unitKey == "player" or unitKey == "target" then
+        -- 團標：原本跨在六角頂上（BigTail 的 rtx），現在那裡是頭 ⇒ 改到六角外側的下角、16 見方，中心在六角外框的
+        -- 下半垂直邊終點（玩家 (hx, hy ＋ 0.75·Ho) ＝ 第四版 (0, 51)、目標側 (hx ＋ Wo, …) ＝ (220, 51)；底板款往下 v），
+        -- 一半壓在環與柔光上、一半在框外（玩家 −8..8：寵物貼在左邊 10 外，隔 2；目標 212..228：目標的目標在 238 起）
+        local vx = right and (g.hx + g.Wo) or g.hx
+        Icon(els, "raidtarget", vx - 8, -(g.hy + 0.75 * g.Ho - 8), 16)
+        if unitKey == "target" then
+            -- 目標的減益列（y 4、從左長、每排 8 個）會伸到六角上方、疊在冒出來的頭上 ⇒ 圖示縮到整排不超過名牌右緣：
+            --   邊長 ＝ ⌊(名牌右緣 ＋ 1) ÷ 8⌋ − 1（間距 1）。第四版浮空 ⌊155.75 ÷ 8⌋ − 1 ＝ 18 ⇒ 整排 8 × 19 − 1 ＝ 151
+            --   （模型從 161.11 ＋ 4.26 ＝ 165.37 起，離 14）；底板款 ⌊149.97 ÷ 8⌋ − 1 ＝ 17 ⇒ 143
+            local per = tonumber(els.debuffs and els.debuffs.perRow) or 8
+            local sz = math.floor((p.x + p.w + 1) / per) - 1
+            Aura(els, "debuffs", { w = sz, h = sz })
+        else
+            -- 玩家框上方預設沒有東西（減益列預設關）；打開的話它從左長、在六角正上方 ⇒ 一樣往上讓 clear（第四版 4 ＋ 28 ＝ 32）
+            Aura(els, "debuffs", { y = 4 + c.clear })
+            -- 休息／戰鬥（status 14）與隊長（12）預設在框左上（−8, 10）／（7, 10），正好在冒出來的頭旁邊（實機截圖的 zzZ）⇒
+            -- 搬到六角左外側、一半壓在環與柔光上：status 中心在六角左上頂點 (hx, hy ＋ 0.25·Ho)、隊長中心在左側邊的正中 (hx, hy ＋ 0.5·Ho)、
+            -- 團標在左下頂點（上面）⇒ 三顆從上到下排在六角左外側：浮空大框列 10..24、28..40、43..59，x −7..7／−6..6／−8..8
+            -- （寵物貼在左邊 10 外，隔 2～4）
+            Icon(els, "status", g.hx - 7, -(g.hy + 0.25 * g.Ho - 7), 14)
+            Icon(els, "leader", g.hx - 6, -(g.hy + 0.5 * g.Ho - 6), 12)
+        end
+    end
 end
 
 function OwHex.Party(u, panel)
@@ -4068,6 +4188,14 @@ function OwHex.Party(u, panel)
     els.texts = texts
     -- 施法條蓋住內容那一塊（同大框）；隊長與團標照 PartyTail 預設放框左邊外側（六角頭像沒地方收）
     PartyTail(u, g.H, { cx = c.mx, cw = p.x + p.w - c.mx, cy = -g.pt, ch = s.mb - s.pt })
+    -- 施法條改斜切（Styles.SlantCastbar）：同一塊（內容的「/」平行四邊形），施法目標在條內（格距小，條上方放不下）
+    if els.castbar then
+        Styles.SlantCastbar(els.castbar, c.mx, -g.pt, p.x + p.w - c.mx, s.mb - s.pt, true, true)
+    end
+    -- 頭頂凸出框頂（第三版起）：每格上方的減益列（y 4、從左長）在六角正上方 ⇒ 往上讓 clear（第四版浮空 4 ＋ 18 ＝ 22、底板款 4 ＋ 16 ＝ 20），
+    -- 直排格距跟著加 clear。自動步距（frame.autoSpacing，ns.AutoStackStep）照有開的光環列與頭頂凸出算，不用另外處理
+    Aura(els, "debuffs", { y = 4 + c.clear })
+    u.frame.spacing = u.frame.spacing + c.clear
 end
 
 -- 「某某的目標」（MiniBuild 的最後面叫，只有主框是鬥陣特攻才進來）：MiniBuild 照抄了主框條的 y／h、斜格、硬陰影、
@@ -4364,13 +4492,25 @@ local function BossFix(u)
         Put(cb.time,  { x = tx, y = 0, w = cw, h = BOSS_CB_H, size = 9, justifyH = "RIGHT", justifyV = "MIDDLE" })
         -- 施法目標（預設關）：條內右上角（條上方就是框本身）
         Put(cb.castTarget, { x = -3, y = 0, w = cw, h = 10, size = 9, justifyH = "RIGHT", justifyV = "TOP" })
+        -- 斜切施法條（鬥陣特攻兩款，Styles.SlantCastbar）：上面照矩形排的圖示在 x 0、會被左斜邊切掉 ⇒ 同一個矩形照斜切重排
+        -- （施法目標一樣在條內）。其餘樣式照舊
+        if cb.shape == "slant" then Styles.SlantCastbar(cb, cx, -(H + 2), cw, BOSS_CB_H, true, true) end
     end
     -- 名牌凸出框頂的樣式（掛牌）：減益列再往上讓開它
     local over = 0
     for _, t in ipairs(els.texts or {}) do
         if t.box and (t.y or 0) > over then over = t.y end
     end
-    Aura(els, "debuffs", { x = W, y = over > 0 and (over + 3) or 4 })
+    -- 頭像的頭頂凸出框頂（鬥陣特攻 2 的六角頭像 popout，頭像在右端）：減益列原本右緣對齊框右緣、往左長 ⇒ 正好疊在冒出來的頭上。
+    -- 右緣改到六角外框的左緣再留 6（＝ 內容區的右緣附近），往左長；不動格距：下一格的頭頂凸出 ≈ 12、碰不到上一格的施法條
+    -- （施法條底 H ＋ 16、下一格的頭頂 H ＋ 43 − 12.2 ＝ H ＋ 30.8）。其餘樣式照舊（右緣 ＝ 框右緣）
+    local dx = W
+    local pt = els.portrait
+    if type(pt) == "table" and pt.enabled ~= false and pt.shape == "hex" and (tonumber(pt.popout) or 0) > 0 then
+        local rw = ns.Shapes.HexRingSize(pt.w, pt.h)
+        dx = (pt.x or 0) + ((pt.w or 0) - rw) / 2 - 6
+    end
+    Aura(els, "debuffs", { x = dx, y = over > 0 and (over + 3) or 4 })
     local bs = math.min(23, H)
     Aura(els, "buffs", { x = -28, y = 0, w = bs, h = bs })
     Icon(els, "raidtarget", -24, -math.max(0, (H - 20) / 2), 20)

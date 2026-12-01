@@ -20,6 +20,9 @@
 跟著斜格切，畫在填充底下）、硬陰影的透明度（shadowAlpha，條與頭像）、等級小籤（boxStyle chip：近白的「/」底）、
 框的裝飾的 alpha 與 hairline（1 畫布像素高的細線）、斜切頭像的描邊色照 outlineColor。
 justifyV BOTTOM 的字照基線擺：基線 ＝ 文字框下緣 − 0.2 × 字級（同 Core/Styles.lua 的 Ow.DESC 那個模型），字號不同的兩串才看得出有沒有對齊。
+第七批（鬥陣特攻 2 第三版）：六角＋3D＋popout 的頭像畫模型框（灰塊＋黃框線、頭冒出六角頂）；第四版環拆兩半：
+上半畫在模型灰塊底下、下半畫在上面（同 Elements/Portrait.lua）；
+--castbar 的斜切施法條（castbar.shape slant）畫成「/」平行四邊形的外框。
 第六批（鬥陣特攻第二版）：六角頭像（shape hex：shape-hex.png 拉到頭像矩形）、六角框（ring hex：portrait-hexring.png 上血條色、
 尺寸同 Core/Shapes.lua 的 HexRingSize）＋框外柔光（portrait-hexglow.png 血條色 alpha 0.55，畫在層級 1）、等級小牌（boxStyle badge：
 深色底＋淺色 1px 邊）、名牌（chip 照 boxPadL／boxPadR 讓字）、能量條前緣亮點（mpbar.spark：填充前緣一團能量色柔光＋白芯）。
@@ -505,6 +508,26 @@ def frame(canvas, ox, oy, r, case="none", castbar=False, casting=False):
         pad = sh["hexpad"] * rh
         return rw, rh, rw + 2 * pad, rh + 2 * pad
 
+    def popout(p):
+        return p.get("shape") == "hex" and p.get("mode") == "3d" and (p.get("popout") or 0) > 0
+
+    def hex_ring(p, part):
+        """六角框：環的外六角 ＝ (頭像 − 2·重疊量) ÷ 內外比，中心對齊（同 Core/Shapes.lua 的 HexRingSize）；上血條色（ringColor unit）。
+        part：all 整圈、top 上半（texcoord 0..0.5）、bottom 下半（同 Elements/Portrait.lua 的上下兩張）"""
+        rw, rh = hex_ring_size(p, sh)[:2]
+        cx, cy = p["x"] + p["w"] / 2, p["y"] - p["h"] / 2
+        im = tex("portrait-hexring.png").resize((max(1, int(round(rw * Z))), max(1, int(round(rh * Z)))), Image.LANCZOS)
+        arr = np.asarray(im).astype(np.float32)
+        col = np.array(ring_rgb(p), np.float32) / 255
+        arr[..., :3] = arr[..., :3] * col
+        half = arr.shape[0] // 2
+        if part == "top":
+            arr[half:, :, 3] = 0
+        elif part == "bottom":
+            arr[:half, :, 3] = 0
+        X, Y = P(cx - rw / 2, cy + rh / 2)
+        comp(canvas, Image.fromarray(arr.astype(np.uint8), "RGBA"), int(round(X)), int(round(Y)))
+
     def ring_rgb(p):
         c = p.get("ringColor")
         if c == "unit":
@@ -554,10 +577,26 @@ def frame(canvas, ox, oy, r, case="none", castbar=False, casting=False):
             # 盾形（紋章）、六角（鬥陣特攻）：底色＋臉都裁在同一張整張遮罩裡
             m, org = shape_mask(x1, y1, x2, y2, p.get("shape"), None, K)
             paint_mask(canvas, (m, org), rgb_of(p.get("bg"), (70, 66, 80)) if p.get("shape") == "hex" else (70, 66, 80))
-            face = Image.new("L", m.size, 0)
-            ImageDraw.Draw(face).ellipse([x1 - org[0] + (x2 - x1) * .25, y1 - org[1] + (y2 - y1) * .15,
-                                          x2 - org[0] - (x2 - x1) * .25, y1 - org[1] + (y2 - y1) * .55], fill=255)
-            paint_mask(canvas, (ImageChops.multiply(face, m), org), (150, 140, 160))
+            pop = p.get("popout") or 0
+            if popout(p):
+                # 頭頂凸出（Elements/Portrait.lua）：3D 模型框 ＝ 左右同頭像矩形、上緣往上 popout、下緣 ＝ 頭像頂往下 0.75 × 高。
+                # 模型畫成灰塊（半透明，看得到它佔到哪），上面一顆亮一點的頭（在框的上半，冒出六角頂），不裁遮罩（遊戲裡也沒有）。
+                # 環的上半在模型底下（頭像框自己的 OVERLAY）⇒ 先畫，灰塊蓋在上面；下半在模型之上（下面 ring 那一段才畫）
+                if p.get("ring") == "hex":
+                    hex_ring(p, "top")
+                MX1, MY1 = P(x, y + pop); MX2, MY2 = P(x + w, y - 0.75 * h)
+                lay = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+                dl = ImageDraw.Draw(lay)
+                dl.rectangle([MX1, MY1, MX2, MY2], fill=(120, 112, 132, 150), outline=(255, 220, 60, 200))
+                hw_ = (MX2 - MX1) * .3
+                cxm = (MX1 + MX2) / 2
+                dl.ellipse([cxm - hw_, MY1 + 1 * Z, cxm + hw_, MY1 + (MY2 - MY1) * .55], fill=(170, 160, 180, 255))
+                canvas.alpha_composite(lay)
+            else:
+                face = Image.new("L", m.size, 0)
+                ImageDraw.Draw(face).ellipse([x1 - org[0] + (x2 - x1) * .25, y1 - org[1] + (y2 - y1) * .15,
+                                              x2 - org[0] - (x2 - x1) * .25, y1 - org[1] + (y2 - y1) * .55], fill=255)
+                paint_mask(canvas, (ImageChops.multiply(face, m), org), (150, 140, 160))
         elif p.get("shape") == "slant":
             flip = p.get("shapeFlip")
             if p.get("border"):
@@ -583,15 +622,8 @@ def frame(canvas, ox, oy, r, case="none", castbar=False, casting=False):
                 d.rectangle([x1, y1, x2, y2], fill=(70, 66, 80, 200),
                             outline=(0, 0, 0, 255) if (p.get("border") and po <= 0) else None)
         if p.get("ring") == "hex":
-            # 六角框：環的外六角 ＝ (頭像 − 2·重疊量) ÷ 內外比，中心對齊（同 Core/Shapes.lua 的 HexRingSize）；上血條色（ringColor unit）
-            rw, rh = hex_ring_size(p, sh)[:2]
-            cx, cy = p["x"] + p["w"] / 2, p["y"] - p["h"] / 2
-            im = tex("portrait-hexring.png").resize((max(1, int(round(rw * Z))), max(1, int(round(rh * Z)))), Image.LANCZOS)
-            arr = np.asarray(im).astype(np.float32)
-            col = np.array(ring_rgb(p), np.float32) / 255
-            arr[..., :3] = arr[..., :3] * col
-            X, Y = P(cx - rw / 2, cy + rh / 2)
-            comp(canvas, Image.fromarray(arr.astype(np.uint8), "RGBA"), int(round(X)), int(round(Y)))
+            # 頭頂凸出時上半已經畫在模型底下（見上面），這裡只畫下半；2D 畫整圈
+            hex_ring(p, "bottom" if popout(p) else "all")
         if p.get("ring") == "pixel":
             rw = p.get("ringWidth", 2)
             pixel_frame(canvas, P, x, y, w, h, rw, rw)
@@ -857,7 +889,13 @@ def frame(canvas, ox, oy, r, case="none", castbar=False, casting=False):
     cb = r.get("castbar")
     if castbar and cb and cb.get("w"):
         x1, y1 = P(cb["x"], cb["y"]); x2, y2 = P(cb["x"] + cb["w"], cb["y"] - cb["h"])
-        dashed_rect(d, x1, y1, x2, y2, (255, 220, 60, 220))
+        if cb.get("shape") == "slant":
+            # 斜切施法條（Styles.SlantCastbar）：畫成「/」平行四邊形的外框（斜率同條）
+            cwid = K * (y2 - y1)
+            pts = [(x1 + cwid, y1), (x2, y1), (x2 - cwid, y2), (x1, y2), (x1 + cwid, y1)]
+            d.line(pts, fill=(255, 220, 60, 220), width=1)
+        else:
+            dashed_rect(d, x1, y1, x2, y2, (255, 220, 60, 220))
     x1, y1 = P(0, 0); x2, y2 = P(f["w"], -f["h"])
     dashed_rect(d, x1, y1, x2, y2, (255, 255, 255, 80))
 
