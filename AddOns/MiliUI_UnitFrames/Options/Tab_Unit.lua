@@ -501,7 +501,8 @@ local function FrameSpecs(unitKey)
     tinsert(list, { type = "slider", root = "frame", key = "panelAlpha", label = L["Backdrop opacity"], min = 0, max = 1, step = 0.05 })
 
     -- 框後面的墨跡（Core/Ink.lua）。值就是水墨樣式的 id；四款水墨樣式會打開，其他樣式也能自己加。
-    -- 朱色只有朱墨用：表單的 requires 只支援勾選、只看真假，比不了「ink 是不是 zhu」⇒ 不閘，用一行灰字講
+    -- 水彩（水彩樣式）也是這一格：整張上血條的填充色、不用墨色。
+    -- 朱色給朱墨與印章頭像框（朱印樣式）用：表單的 requires 只支援勾選、只看真假，比不了「ink 是不是 zhu」⇒ 不閘，用一行灰字講
     tinsert(list, { type = "header", label = L["Ink"] })
     tinsert(list, { type = "dropdown", root = "frame", key = "ink", label = L["Ink"], items = {
         { text = L["None"],          value = "none" },
@@ -509,13 +510,14 @@ local function FrameSpecs(unitKey)
         { text = L["Ink wash"],      value = "wash" },
         { text = L["Vermilion ink"], value = "zhu" },
         { text = L["Single stroke"], value = "stroke" },
+        { text = L["Watercolor"],    value = "watercolor" },
     } })
     tinsert(list, { type = "text", label = L["Brush-stroke art behind the frame. The four ink styles turn it on; it can be added to any other style too."] })
     tinsert(list, { type = "slider", root = "frame", key = "inkAlpha", label = L["Ink opacity"], min = 0, max = 1, step = 0.05 })
     -- 透明度走上面的滑桿，色票不給 alpha（兩個地方調同一件事會互相打架）
     tinsert(list, { type = "color", root = "frame", key = "inkColor", label = L["Ink color"], hasAlpha = false })
     tinsert(list, { type = "color", root = "frame", key = "inkAccent", label = L["Accent color"], hasAlpha = false })
-    tinsert(list, { type = "text", label = L["Only Vermilion ink uses the accent color."] })
+    tinsert(list, { type = "text", label = L["The accent color is used by Vermilion ink and the Seal portrait frame. Watercolor follows the health bar color instead of the ink color."] })
 
     tinsert(list, { type = "header", label = L["Mouseover"] })
     tinsert(list, { type = "toggle", root = "frame", key = "highlight",
@@ -590,12 +592,14 @@ end
 -- 文字底板的樣式（Elements/Texts.lua）：一般（半透明黑底＋1px 邊）／斜切（斜切樣式的名牌）／
 -- 粗框、粗框（深）（新粗獷的白底名牌與黑底數字牌：粗黑框＋硬陰影，字色與描邊照這條文字自己的設定）
 -- 緞帶（紋章的名字底板：燕尾兩端、深色的單位色、外框；外框色由樣式給、不開放）
+-- 宣紙（朱印的名條：撕邊的米色宣紙、保留紙色；字色照這條文字自己的設定。右側內距 boxPadR 由樣式給、不開放）
 local BOX_STYLE_ITEMS = {
     { text = L["Plain"],       value = "plain" },
     { text = L["Slanted"],     value = "slant" },
     { text = L["Bold"],        value = "brutal" },
     { text = L["Bold (dark)"], value = "brutalDark" },
     { text = L["Ribbon"],      value = "ribbon" },
+    { text = L["Rice paper"],  value = "paper" },
 }
 
 local function TextListSpecs(list, unitKey, listName)
@@ -863,6 +867,8 @@ local BAR_SHAPE_ITEMS = {
     { text = L["Slanted"],   value = "slant" },
     { text = L["Capsule"],   value = "pill" },
     { text = L["Segmented"], value = "segments" },
+    -- 毛筆（朱印）：一筆毛筆的整張遮罩、沒有外框；起筆在哪一端跟著上面的填充方向（Core/Shapes.lua 的 BarFlip），不另外開放
+    { text = L["Brush stroke"], value = "brush" },
 }
 local SHADOW_ITEMS = {
     { text = L["None"], value = "none" },
@@ -996,10 +1002,12 @@ local function PortraitSpecs()
         { type = "dropdown", sub = "portrait", key = "shape", label = L["Shape"],
           items = { { text = L["Square"], value = "square" }, { text = L["Circle"], value = "circle" },
                     { text = L["Slanted"], value = "slant" }, { text = L["Shield"], value = "shield" } } },
-        -- 白圈（膠囊樣式）只對圓形頭像有作用；像素框（像素樣式）給方形頭像，外擴的粗細照 ringWidth
+        -- 白圈（膠囊樣式）只對圓形頭像有作用；像素框（像素樣式）給方形頭像，外擴的粗細照 ringWidth；
+        -- 印章（朱印樣式）給方形頭像，朱色照「墨跡」那一節的朱色
         { type = "dropdown", sub = "portrait", key = "ring", label = L["Ring"],
           items = { { text = L["None"], value = "none" }, { text = L["Ensō ring"], value = "enso" },
-                    { text = L["White ring"], value = "white" }, { text = L["Pixel frame"], value = "pixel" } } },
+                    { text = L["White ring"], value = "white" }, { text = L["Pixel frame"], value = "pixel" },
+                    { text = L["Seal"], value = "seal" } } },
         { type = "dropdown", sub = "portrait", key = "shadow", label = L["Shadow"], items = SHADOW_ITEMS },
         -- 粗外框與圖內縮（新粗獷）：外框 > 0 取代下面的 1px 邊框；內縮＝模型與 2D 圖往內縮、底色不縮（露出一圈底色）
         { type = "slider", sub = "portrait", key = "outline", label = L["Outline thickness"], min = 0, max = 4, step = 0.5 },

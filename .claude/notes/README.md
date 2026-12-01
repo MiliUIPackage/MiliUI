@@ -319,7 +319,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [wow-damagemeter-c-api-design.md](wow-damagemeter-c-api-design.md) | 走 C_DamageMeter 的「輕量傷害統計」設計哲學——不解析戰鬥記錄、成本只跟可見列數走；API 面（source 有什麼、沒什麼）、事件名、分段判定、秘密值紀律；從 EUIStandaloneDamageMeters 拆解而來 |
 | [wow-delve-detection.md](wow-delve-detection.md) | 探究（Delve）的三種偵測——在不在裡面、探究等級、詞綴（豐碩／宿敵） |
 | [wow-editmode-blizzard-grid.md](wow-editmode-blizzard-grid.md) | 暴雪的編輯模式本來就有格線與吸附；插件不要自己畫，讀它的設定就好；判斷暴雪格線「看得到」要問 Grid:IsVisible() 不是 IsShown()（旗標在編輯模式外也是 true） |
-| [wow-editmode-custom-setting-row.md](wow-editmode-custom-setting-row.md) | 在暴雪編輯模式的設定視窗裡多掛一條自己的設定列；⚠ 2026-12-01 發現下面這套「掛進 Settings」做法本身會染髒編輯模式→快捷列，待改成外掛面板 |
+| [wow-editmode-custom-setting-row.md](wow-editmode-custom-setting-row.md) | 暴雪編輯模式的設定視窗要多幾個自己的設定：做成接在視窗外緣的獨立面板（parent UIParent），不能掛進 Settings／視窗底下——那樣會染髒選取流程→快捷列戰鬥中 ClearAttribute 被擋 |
 | [wow-editmode-setpoint-hook-saves-our-name.md](wow-editmode-setpoint-hook-saves-our-name.md) | 後掛勾編輯模式系統框的 SetPoint 同步把它錨回自己的框 ⇒ 暴雪把我們的框名存進編輯模式版面，登入報 Couldn't find region named |
 | [wow-find-creature-displayid.md](wow-find-creature-displayid.md) | 查 WoW 生物 NPC ID / displayID 的可用管道（wowhead 搜尋是 JS 抓不到，wago.tools CSV 端點可以） |
 | [wow-find-season-currency-id.md](wow-find-season-currency-id.md) | 查新賽季貨幣代碼的標準手段：遊戲內掃 ID 區間，再用貨幣面板確認哪個是當季的 |

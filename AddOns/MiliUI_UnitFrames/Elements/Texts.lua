@@ -191,10 +191,15 @@ local function BuildOne(uf, frames, anchor, entry, index)
     --   字在兩端各多讓一個端蓋寬（V 字缺口伸進來那麼深），置中才不會壓到缺口。
     -- entry.outlineColor（{r,g,b,a}｜"unit"）：襯底畫的外框（粗框底板、緞帶）的顏色；沒設＝粗框黑、緞帶照全域邊框色
     -- 單位色登記的 key ＝ 這個文字框（一個框一組：緞帶的底＋unit 色的外框）
+    -- entry.boxStyle "paper"（朱印的宣紙名條）：底板鋪 Media.CRAFT_PAPER（撕邊的米色宣紙），**保留紙色**（頂點色白、alpha 1），
+    --   不畫邊框、不掛遮罩、沒有襯底（紙的撕邊就是邊）。字色與描邊由條目自己的 color／flags 給（樣式給墨色＋flags ""）
+    -- entry.boxPadR（預設 nil ＝ 照 boxPad）：右側內距另外給。宣紙名條整行鋪滿、同一行的遠端還壓著百分比，
+    --   名字要讓出百分比的寬：頭像在左的框讓右邊（boxPadR），頭像在右的框讓左邊（既有的 boxPadL）
     local padL, padR = 0, 0
     local slantBox = entry.box and entry.boxStyle == "slant"
     local brutalBox = entry.box and (entry.boxStyle == "brutal" or entry.boxStyle == "brutalDark")
     local ribbonBox = entry.box and entry.boxStyle == "ribbon"
+    local paperBox = entry.box and entry.boxStyle == "paper"
     local tint = {}            -- 這個框要跟著血條上色的貼圖（最後一次登記）
     if entry.box then
         if not f.boxBg then
@@ -213,6 +218,11 @@ local function BuildOne(uf, frames, anchor, entry, index)
             end
             f.boxShade:SetColorTexture(0, 0, 0, RIBBON_SHADE)
             f.boxShade:Show()
+        elseif paperBox then
+            -- 宣紙：貼圖本身就是紙色，頂點色白、不透明（上一次是緞帶的話頂點色還是單位色，這裡一起換回白）
+            f.boxBg:SetTexture(Media.CRAFT_PAPER.file)
+            f.boxBg:SetTexCoord(0, 1, 0, 1)
+            f.boxBg:SetVertexColor(1, 1, 1, 1)
         else
             -- 上一次是緞帶的話底板的頂點色還是單位色：換回白（SetColorTexture 的色會跟頂點色相乘）
             f.boxBg:SetVertexColor(1, 1, 1, 1)
@@ -224,15 +234,17 @@ local function BuildOne(uf, frames, anchor, entry, index)
             end
         end
         f.boxBg:Show()
-        if slantBox or brutalBox or ribbonBox then
+        if slantBox or brutalBox or ribbonBox or paperBox then
             f.boxBorder:Hide()
         else
             Media.ApplyBorder(f.boxBorder, entry.boxAccent and ns.AccentColor() or nil)
             f.boxBorder:Show()
         end
-        -- 內距預設 3；entry.boxPad 可以改（置中的數字小籤給 0：框只比字寬一點，再內縮就被截成「1…」）
-        padR = ns.P.Scale(tonumber(entry.boxPad) or 3)
-        padL = padR + ns.P.Scale(tonumber(entry.boxPadL) or 0)
+        -- 內距預設 3；entry.boxPad 可以改（置中的數字小籤給 0：框只比字寬一點，再內縮就被截成「1…」）。
+        -- 左 ＝ boxPad ＋ boxPadL；右 ＝ boxPadR（沒給就是 boxPad）
+        local pad = ns.P.Scale(tonumber(entry.boxPad) or 3)
+        padL = pad + ns.P.Scale(tonumber(entry.boxPadL) or 0)
+        padR = tonumber(entry.boxPadR) and ns.P.Scale(tonumber(entry.boxPadR)) or pad
     elseif f.boxBg then
         f.boxBg:Hide()
         f.boxBorder:Hide()

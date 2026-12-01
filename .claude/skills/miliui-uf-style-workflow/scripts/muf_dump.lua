@@ -3,7 +3,7 @@
 -- 用法（在插件資料夾裡跑，或第一個參數給插件路徑）：
 --   lua muf_dump.lua <AddOns/MiliUI_UnitFrames> <樣式,樣式…> <單位,單位…>
 --
--- 跑的是**實際的**程式：Core/Media、DB、Styles、UnitFrame（BodyBounds／FollowSpan）、Ink、Shapes（斜率與陰影常數）、Elements/Texts。
+-- 跑的是**實際的**程式：Core/Media、DB、Styles、UnitFrame（BodyBounds／FollowSpan）、Ink、Shapes（斜率與陰影常數、印章的重疊量）、Elements/Texts。
 -- 魔獸的 API 一律用「什麼都回自己」的假物件頂著（只為了讓檔案載得進來；我們只呼叫純設定表運算的函式）。
 -- 新的 Core 檔如果有純運算要給出圖用，加進下面的 FILES。
 local root, styles, units = arg[1], arg[2], arg[3]
@@ -156,7 +156,10 @@ for sid in styles:gmatch("[^,]+") do
                                segden = ns.Shapes.SEG_DEN, hard = ns.Shapes.HARD_OFFSET, pixfill = ns.Shapes.PIXEL_FILL,
                                -- 第三批：燕尾端蓋寬 ÷ 高、霓虹面板的內填色／掃描線／光暈（舊版本沒有就是 nil、出圖用預設）
                                forkk = ns.Shapes.FORK_K, neonfill = ns.Shapes.NEON_FILL, neonscan = ns.Shapes.NEON_SCAN_ALPHA,
-                               neonglow = ns.Shapes.NEON_GLOW_W, neonglowa = ns.Shapes.NEON_GLOW_ALPHA }
+                               neonglow = ns.Shapes.NEON_GLOW_W, neonglowa = ns.Shapes.NEON_GLOW_ALPHA,
+                               -- 第四批：印章框的開口比例與重疊量（Core/Media.lua 的 CRAFT_SEAL、Core/Shapes.lua 的 SEAL_OVERLAP）
+                               sealinner = ns.Media and ns.Media.CRAFT_SEAL and ns.Media.CRAFT_SEAL.inner,
+                               sealover = ns.Shapes.SEAL_OVERLAP }
             end
             if uk == "player" then
                 rec.below = { manabar = BelowRect(u, "manabar", 1), classpower = BelowRect(u, "classpower", 1) }

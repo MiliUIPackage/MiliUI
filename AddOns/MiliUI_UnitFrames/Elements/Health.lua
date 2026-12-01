@@ -663,7 +663,7 @@ local function Build(uf, edb)
     -- 吸收盾獨立細條在條的上／下緣外側，不在條的矩形裡：照它自己的矩形套同一個形狀（跟條等寬 ⇒ 分格的節距也一樣）
     if f.absorbStrip then
         f.absorbStripArt = f.absorbStripArt or {}
-        ns.Shapes.Mask(f.absorbStripArt, f.absorbStrip, shaped and edb.shape or "rect", edb.shapeFlip,
+        ns.Shapes.Mask(f.absorbStripArt, f.absorbStrip, shaped and edb.shape or "rect", ns.Shapes.BarFlip(edb),
                        { f.absorbStrip:GetStatusBarTexture() }, ns.P.Scale(edb.absorbBarHeight or 4),
                        ns.P.Scale(edb.w or 10), edb.segments)
     end

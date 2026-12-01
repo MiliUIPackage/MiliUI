@@ -8,6 +8,7 @@
 -- 粗外框（outline > 0，新粗獷）：照頭像的形狀畫外擴 outline 的襯底（方形＝矩形、圓形＝圓）；圖內縮（inset）：
 --   模型與 2D 圖往內縮、底色不縮 ⇒ 露出來的那圈就是底色。像素框（ring = "pixel"，像素樣式）：Core/Shapes.lua 的
 --   PixelFrame 繞著頭像畫（外擴 ringWidth、內填透明），方形頭像照樣可以 3D
+-- 印章框（ring = "seal"，朱印樣式）：方形頭像外面一張朱色印章（Media.CRAFT_SEAL），畫法同圓相；方形頭像照樣可以 3D
 --
 -- 12.1 副本裡的敵人／首領是受限身分，SetUnit 拿不到模型。首領戰有合法後門：
 -- Encounter Journal 的 EJ_GetCreatureInfo(index, encounterID) 回的 displayInfo 是明文
@@ -468,8 +469,14 @@ local function Build(uf, edb)
     -- 所以圓相畫成 2R ÷ inner 見方、中心對齊頭像中心 ⇒ 凸出頭像 R × (outer ÷ inner − 1) ≈ 0.386R。
     -- 它是畫、不是框體：不進視覺框體（Core/UnitFrame.lua 的 BodyBounds）、不吃滑鼠。
     -- 層級＝頭像＋1：疊在頭像（與框外的驅散光暈）前面。顏色＝這個框的墨色（frame.inkColor），不透明
-    if edb.ring == "enso" then
-        local enso = Media.INK_ENSO
+    -- 印章（craft-seal.png，朱印樣式，ring = "seal"）：同一套畫法（同一個子框、同一張貼圖），差別只有
+    --   邊長 ＝ 頭像短邊 ÷ (M.CRAFT_SEAL.inner ＋ Shapes.SEAL_OVERLAP)：頭像比印章開口每邊大 2.5%，方形頭像的角藏進印泥
+    --     （開口的內角是圓的）。例：頭像 39 ⇒ 39 ÷ 0.8482 ≈ 46 ＝ 大框框高，印章 0.05..45.95 剛好貼滿
+    --   顏色 ＝ 這個框的朱色（frame.inkAccent，同朱墨），不透明；印章左右對稱，不翻
+    --   頭像是方形 ⇒ 模型照單位預設可以 3D：印章框在頭像＋1 的子框，疊在模型上面
+    local ring = edb.ring
+    if ring == "enso" or ring == "seal" then
+        local seal = ring == "seal"
         if not f.ringFrame then
             f.ringFrame = CreateFrame("Frame", nil, f)
             f.ringFrame:EnableMouse(false)
@@ -477,16 +484,22 @@ local function Build(uf, edb)
             f.ringTex:SetAllPoints(f.ringFrame)
         end
         f.ringFrame:SetFrameLevel(lvl + 1)
-        local R = math.min(tonumber(edb.w) or 10, tonumber(edb.h) or 10) / 2
-        local side = ns.P.Scale(2 * R / enso.inner)
+        local short = math.min(tonumber(edb.w) or 10, tonumber(edb.h) or 10)
+        local side
+        if seal then
+            side = ns.P.Scale(short / (Media.CRAFT_SEAL.inner + ns.Shapes.SEAL_OVERLAP))
+        else
+            side = ns.P.Scale(short / Media.INK_ENSO.inner)        -- 2R ÷ inner，R ＝ 短邊 ÷ 2
+        end
         f.ringFrame:ClearAllPoints()
         f.ringFrame:SetPoint("CENTER", f, "CENTER", 0, 0)
         f.ringFrame:SetSize(side, side)
-        f.ringTex:SetTexture(enso.file)
-        -- 頭像在右的框（目標側）水平翻過來，筆觸的起收跟墨跡同一個方向
-        if edb.ringFlip then f.ringTex:SetTexCoord(1, 0, 0, 1) else f.ringTex:SetTexCoord(0, 1, 0, 1) end
-        local c = uf.db.frame and uf.db.frame.inkColor
-        if type(c) ~= "table" then c = ns.DB.INK_COLOR end
+        f.ringTex:SetTexture(seal and Media.CRAFT_SEAL.file or Media.INK_ENSO.file)
+        -- 圓相：頭像在右的框（目標側）水平翻過來，筆觸的起收跟墨跡同一個方向（一般貼圖，texcoord 翻得動）
+        if edb.ringFlip and not seal then f.ringTex:SetTexCoord(1, 0, 0, 1) else f.ringTex:SetTexCoord(0, 1, 0, 1) end
+        local fdb = uf.db.frame
+        local c = fdb and (seal and fdb.inkAccent or fdb.inkColor)
+        if type(c) ~= "table" then c = seal and ns.DB.INK_ACCENT or ns.DB.INK_COLOR end
         f.ringTex:SetVertexColor(c.r or 0, c.g or 0, c.b or 0, 1)
         f.ringFrame:Show()
     elseif f.ringFrame then
