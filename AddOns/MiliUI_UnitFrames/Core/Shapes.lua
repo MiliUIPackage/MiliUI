@@ -116,10 +116,13 @@ Shapes.WHOLE_FILE = {
     brush  = Media.CRAFT_BRUSH,
 }
 -- 印章頭像框（頭像的 ring "seal"，Elements/Portrait.lua）：印章的邊長 ＝ 頭像邊長 ÷ (Media.CRAFT_SEAL.inner ＋ SEAL_OVERLAP)
--- ⇒ 頭像比印章的開口每邊大 SEAL_OVERLAP ÷ 2 ＝ 2.5%（以印章邊長計），壓在印泥底下才不露縫：
---   印章開口的四個內角是圓的，方形頭像的角要整個藏進印泥裡。例：頭像 39 ⇒ 印章 39 ÷ (0.7982 ＋ 0.05) ≈ 46，
---   開口 46 × 0.7982 ≈ 36.7，頭像每邊多出 (39 − 36.7) ÷ 2 ≈ 1.1 壓在印泥下
-Shapes.SEAL_OVERLAP = 0.05
+-- ⇒ 頭像比印章的開口每邊大 SEAL_OVERLAP ÷ 2（以印章邊長計），壓在印泥底下才不露縫：
+--   印章開口的四個內角是圓的，方形頭像的角要整個藏進印泥裡。例：頭像 39 ⇒ 印章 39 ÷ (0.7574 ＋ 0.09) ≈ 46，
+--   開口 46 × 0.7574 ≈ 34.9，頭像每邊多出 (39 − 34.9) ÷ 2 ≈ 2.1 壓在印泥下
+-- ⚠ 跟 inner **一起調**，兩者的和要維持 ≈ 0.848：朱印的版面是「頭像 39、印章 46 貼滿框高」（Core/Styles.lua 的
+--   SealPortrait）。2026-12-01 換了更斑駁、框更粗的印章（inner 0.7982 → 0.7574），框變粗的部分往內吃頭像、
+--   不往外長（往外長的話印章凸出框體上下左緣各 1px）；舊圖那時是 0.05。
+Shapes.SEAL_OVERLAP = 0.09
 Shapes.DIAMOND_FILE = MEDIA_PATH .. "shape-diamond.png"   -- 框的裝飾（frame.decor 的 tex "diamond"）：白色剪影上色
 -- 切角遮罩（霓虹面板）：c × c，檔名那個角的三角透明（範圍外 CLAMPTOWHITE 保留）。四個角各一張預翻的圖
 Shapes.CHAMFER_FILE = {
@@ -607,9 +610,11 @@ end
 -- bgHost  底色所在的框。條最底下那層已經是 0、沒有更低的層可以放襯底時，改畫在這個框上
 --         （同一個框靠 BACKGROUND sublevel 墊在底色下面）；nil ＝ 沒得退，照樣自己建子框（同層，前後不保證）
 -- uf      單位框（外框色 outlineColor "unit" 要登記進它的單位色；登記的 key ＝ 元件名 ..「Outline」）
+-- baseLevel 給了就用它代替 edb.level 判斷襯底放哪（施法條給 0：它的 edb.level 是覆蓋層的相對值，
+--         照它建子框會掉到覆蓋層底下；0 ⇒ 襯底直接畫在 bgHost 上，靠 BACKGROUND sublevel 墊在底色下面）
 -- 回傳形狀有沒有生效（呼叫端在 Build 開頭就要知道，用 Shapes.IsShaped／OwnsBorder 判斷；這裡的回傳給 debug 用）
 ------------------------------------------------------------
-function Shapes.ApplyBar(f, edb, targets, bgHost, uf)
+function Shapes.ApplyBar(f, edb, targets, bgHost, uf, baseLevel)
     local art = f.shapeArt
     if not art then
         art = {}
@@ -633,8 +638,8 @@ function Shapes.ApplyBar(f, edb, targets, bgHost, uf)
         if uf then Shapes.RegisterUnitTint(uf, tintKey, nil) end
         return shaped
     end
-    local level = tonumber(edb.level) or 0
-    local base = math.min(level, tonumber(edb.bgLevel) or level)
+    local level = tonumber(baseLevel) or tonumber(edb.level) or 0
+    local base = baseLevel and level or math.min(level, tonumber(edb.bgLevel) or level)
     local host
     if base >= 1 or not bgHost then
         host = Shapes.UnderFrame(art, f, base - 1)

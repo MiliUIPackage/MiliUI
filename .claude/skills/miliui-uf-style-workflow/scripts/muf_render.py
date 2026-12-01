@@ -119,7 +119,7 @@ def rgb_of(c, default=(255, 255, 255)):
 SHAPES_DEFAULT = {"k": 0.36, "pad": 0.5, "dy": -2, "alpha": 0.5, "stripe": 4, "segden": 8, "hard": 3,
                   "pixfill": {"r": 0.14, "g": 0.12, "b": 0.20},
                   "forkk": 0.4, "neonfill": {"r": 0.03, "g": 0.04, "b": 0.09}, "neonscan": 0.06,
-                  "neonglow": 4, "neonglowa": 0.55, "sealinner": 0.7982, "sealover": 0.05,
+                  "neonglow": 4, "neonglowa": 0.55, "sealinner": 0.7574, "sealover": 0.09,
                   "pips": [5.00, 5.50, 6.05, 6.66, 7.32, 8.05, 8.86, 9.74, 10.72, 11.79, 12.97, 14.27]}
 PIPS = SHAPES_DEFAULT["pips"]          # frame() 開頭照 dump 的 shapes.pips 換掉（同 Core/Shapes.lua 的 Shapes.PIPS）
 DESC = 0.2                              # justifyV BOTTOM：基線 ＝ 文字框下緣 − DESC × 字級
@@ -610,9 +610,17 @@ def frame(canvas, ox, oy, r, case="none", castbar=False):
         fn()
     below = r.get("below") or {}
     if case in ("mana", "both") and below.get("manabar"):
-        bar(below["manabar"], (60, 120, 255), 0.55)
-    if case in ("cp", "both") and below.get("classpower"):
-        bar(below["classpower"], (240, 160, 40), 0.6, segs=5)
+        # 魔力小條：雙胞胎照抄能量條的形狀、外框、陰影（Core/UnitFrame.lua 的 ManaBarLayout），同條的畫法
+        mb = below["manabar"]
+        if "x" in mb:
+            if under(mb):
+                bar_under(mb)
+            bar(rect(mb), (60, 120, 255), 0.55)
+        else:
+            bar(mb, (60, 120, 255), 0.55)
+    cpb = below.get("classpower_both") if case == "both" else below.get("classpower")
+    if case in ("cp", "both") and (cpb or below.get("classpower")):
+        bar(cpb or below["classpower"], (240, 160, 40), 0.6, segs=5)
     # 5. 文字（框層文字是框座標；條的文字相對條的 TOPLEFT）
     def slant_box(t, x, y):
         """斜切底板（Elements/Texts.lua 的 boxStyle slant）：斜切黑底、斜條那一側（鏡像時右）一條強調色斜條，不畫邊框。

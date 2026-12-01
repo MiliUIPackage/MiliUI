@@ -923,6 +923,32 @@ local function RectCastbar(cb, x, y, w, h, small)
     Put(cb.castTarget, { x = 0, y = 12, w = w, h = 12, size = 9, justifyH = "RIGHT", justifyV = "BOTTOM" })
 end
 
+------------------------------------------------------------
+-- 圓頭施法條（膠囊、水彩，2026-12-01 使用者指定）：兩端圓頭（shape "pill"，Core/Shapes.lua 的端蓋遮罩）、
+-- 圖示就是頭像那一側的圓頭（圓形、白圈 1，直徑 ＝ 條高 h，呼應圓頭像）、法術名接在圖示後面、秒數在遠端讓開圓頭（h ÷ 2）。
+-- 條不再蓋住血條：浮在名字那一行上方，或（寵物、隊伍：上方是別的框或減益列）只蓋名字那一行 ⇒ 填充不透明、
+-- 不畫火花（填充不透明就不靠火花讀進度；火花 2.2 倍條高，會從圓頭上下戳出去）。
+--   right ＝ 頭像在右（目標側）：圖示在右端、法術名靠右、秒數靠左（跟名字／百分比那一行一起鏡像）
+--   small ＝ 窄框／隊伍（字縮一號）
+-- 秒數的字寬：「0.3/1.5」11 號約 36、10 號約 32 ⇒ 法術名讓出 40／36（長引導的「12.3/15.0」多 8 左右，只在法術名也很長時才會碰到）
+-- 施法目標（預設關）：條的正上方一行、靠遠端
+-- ⚠ 掛在 Styles 上、不開檔案層 local：這支檔的 main chunk 貼著 Lua 200 個 local 的上限
+------------------------------------------------------------
+function Styles.RoundCastbar(cb, x, y, w, h, right, small)
+    local r = h / 2
+    local pad = h + 3
+    local timeW = small and 36 or 40
+    Put(cb, { x = x, y = y, w = w, h = h, shape = "pill", barAlpha = 1, showSpark = false })
+    Put(cb.icon, { x = right and (w - h) or 0, y = 0, w = h, h = h, shape = "circle", ringWidth = 1 })
+    Put(cb.spell, { x = right and (r + timeW) or pad, y = 0, w = math.max(20, w - pad - r - timeW), h = h,
+                    size = small and 10 or 11, justifyH = right and "RIGHT" or "LEFT", justifyV = "MIDDLE" })
+    -- 秒數的框從圓頭內側（r）拉到另一端，靠遠端對齊
+    Put(cb.time,  { x = right and r or -r, y = 0, w = w, h = h, size = small and 9 or 10,
+                    justifyH = right and "LEFT" or "RIGHT", justifyV = "MIDDLE" })
+    Put(cb.castTarget, { x = 0, y = 12, w = w, h = 12, size = 9,
+                         justifyH = right and "LEFT" or "RIGHT", justifyV = "BOTTOM" })
+end
+
 local function BigTail(u, unitKey, W, H, o)
     o = o or {}
     local els = u.elements
@@ -1393,7 +1419,7 @@ end
 -- （玩家的條從右往左填，見 STYLE_FORCE）。只有玩家與目標是這個長相；專注／寵物／隊伍用精簡條。
 --   276 × 34：頭像 34、間隔 2、條欄 240；名字 13（0..-13）、血條 16（-13..-29）、能量條 6（-28..-34）
 -- 名字在條的**上方**：玩家框底下掛著魔力小條與資源條（從能量條底邊起算），名字放下面會被壓到。
--- 位置：樣式照例不動框的位置；設定頁套用時會問要不要搬到畫面上方中央（Styles.PLACE）。
+-- 位置：樣式照例不動框的位置；設定頁套用時的彈窗問要不要搬到畫面上方中央（Styles.OPTIONS 的 place）。
 ------------------------------------------------------------
 local VS_W, VS_H = 276, 34
 local function VersusBig(u, unitKey)
@@ -1442,14 +1468,58 @@ local function PlaceVersus(u, unitKey)
     f.y = -48
     if type(f.anchor) == "table" then f.anchor.on = false end
 end
--- [樣式] = 搬位置的函式(u, unitKey)。有這一格的樣式，設定頁套用前會先問（Options/StylePicker.lua）
-Styles.PLACE = { versus = PlaceVersus }
-function Styles.HasPlacement(styleId, unitKeys)
-    if not Styles.PLACE[styleId] then return false end
-    for _, key in ipairs(unitKeys or {}) do
-        if key == "player" or key == "target" then return true end
+------------------------------------------------------------
+-- 套用時的選項（2026-12-01 使用者要求：套用前跳一個彈窗讓玩家挑，Options/StylePicker.lua）
+--
+-- 一款樣式可以有幾種挑法（對戰搬不搬位置、一個入口底下的兩種變體、以後的施法條樣式…），樣式庫只有一張卡，
+-- 按「套用樣式」時彈窗把這款的選項列出來，玩家挑完才套。
+-- Styles.OPTIONS[樣式 id] = { 選項, … }，每個選項：
+--   key      builder 收到的 choices[key]（BUILDERS[id] ＝ function(u, unitKey, choices)）；
+--            沒有 apply 的選項會存進 udb.styleOpts[key]（重新套用時預選、表單那一列的小示意圖照它畫）
+--   label    L["…"]：彈窗裡那一節的標題
+--   desc     選填 L["…"]：那一節底下的灰字
+--   default  預設值（choices 裡某一個的 value）；樣式卡的示意圖畫的就是預設那一個
+--   choices  { { value = …, label = L["…"], desc = L["…"]（選填：選中時接在 desc 後面） }, … }
+--   units    選填：套用範圍有這些單位才問（搬位置只跟玩家／目標有關）
+--   apply    選填：function(u, unitKey, value)，「套用當下才做的動作」：不進 Build、不存、試穿看不到（搬位置）
+-- choices 一律先過 Styles.ResolveChoices：每個 key 都有合法的值，builder 不用判 nil。
+------------------------------------------------------------
+Styles.OPTIONS = {
+    versus = {
+        { key = "place", label = L["Position"], default = "keep", units = { player = true, target = true },
+          desc = L["This style is designed for the top centre of the screen. Move the player and target frames there?"],
+          choices = { { value = "move", label = L["Move them"] }, { value = "keep", label = L["Keep position"] } },
+          apply = function(u, unitKey, v) if v == "move" then PlaceVersus(u, unitKey) end end },
+    },
+}
+
+-- 這次套用要問哪些（unitKeys 照 units 過濾；沒給 ⇒ 全部）
+function Styles.OptionsFor(styleId, unitKeys)
+    local out = {}
+    for _, opt in ipairs(Styles.OPTIONS[styleId] or {}) do
+        local ask = not (opt.units and unitKeys)
+        if not ask then
+            for _, key in ipairs(unitKeys) do
+                if opt.units[key] then ask = true break end
+            end
+        end
+        if ask then out[#out + 1] = opt end
     end
-    return false
+    return out
+end
+
+-- 每個選項填上合法的值（沒給、認不得 ⇒ default）。回傳新表，raw 不動
+function Styles.ResolveChoices(styleId, raw)
+    local out = {}
+    for _, opt in ipairs(Styles.OPTIONS[styleId] or {}) do
+        local v = type(raw) == "table" and raw[opt.key] or nil
+        local ok = false
+        for _, c in ipairs(opt.choices or {}) do
+            if c.value == v then ok = true break end
+        end
+        out[opt.key] = ok and v or opt.default
+    end
+    return out
 end
 
 ------------------------------------------------------------
@@ -2326,9 +2396,18 @@ end
 --   窄框 150 × 32：頭像 32；名字 x 38 y 0..12；血條 x 36（32 ＋ 1.5 ＋ 2 ＝ 35.5 取 36）y 14..25、寬 114；能量條 x 36 y 27..30、寬 100
 --   隊伍 160 × 32：同窄框、寬 160（血條 124、能量條 110）；職責 12 見方放名字前面
 -- 百分比在血條裡的遠端、目前血量（大框）在近端，兩個都讓開圓頭（x ＝ 條高 ÷ 2 ＝ 半徑，目前血量再 ＋ 1）。
--- 白圈外擴 2（窄框 1.5）凸出框頂框底：減益列在框上方 4、增益列在框下方 4 起，都碰不到。
+-- 白圈外擴 2（窄框 1.5）凸出框頂框底：增益列在框下方 4 起，碰不到。
 -- 圓形頭像不進視覺框體（光暈只框兩條）。團標：名字那一行在條上方 ⇒ 不放條欄正中，改跨在頭像右上
--- （x ＝ 46 − 15 ＝ 31 ⇒ 31..51，名字從 52 起；目標側 169..189，名字到 168、觀察鈕從 200 起）。
+-- （x ＝ 46 − 18 ＝ 28 ⇒ 28..48，跟施法條的左緣 50 留 2；目標側 172..192，施法條到 170、觀察鈕從 200 起）。
+-- 施法條（2026-12-01 使用者指定，Styles.RoundCastbar）：兩端圓頭，浮在名字那一行**上方**、跟條那一欄等寬，不蓋血條：
+--   大框：x 50..220（目標側 0..170）、高 13、下緣離框頂 3 ⇒ y ＝ 3 ＋ 13 ＝ 16
+--     （頭像白圈凸出框頂 2，但白圈右緣 46 ＋ 2 ＝ 48 ＜ 50，水平上就讓開了）
+--     ⇒ 框上方的減益列讓到施法條之上：y ＝ 16 ＋ 4 ＝ 20；目標的左緣本來就 ＝ 施法條左緣 0
+--   專注：x 0..114、高 11、下緣離框頂 2 ⇒ y 13（取代 FocusCastbar 的整框寬細條；專注的光環都在框下方）
+--   寵物：上方是寵物的目標 ⇒ 只蓋名字那一行（x 36..150、y 0..12），血條照樣看得到
+--   隊伍：上方是減益列 ⇒ 只蓋名字那一行、讓開最前面的職責圖示（x 52..160、y 0..12）
+--   首領：BossFix 搬到框下方（形狀與圓形圖示照留）
+-- 施法條帶柔和陰影（同血條）；只蓋名字行的那兩種不帶：陰影往下拖 8，會壓暗底下的血條。
 ------------------------------------------------------------
 local function PillPortrait(els, x, size, ringW)
     if els.portrait then
@@ -2371,10 +2450,22 @@ local function PillBig(u, unitKey)
                  size = narrow and 10.5 or 13, justifyH = near, justifyV = "MIDDLE" },
         StatusText(unitKey, X(hx, bw), -hTop, bw, HP, narrow and 10 or 11),
     }
-    -- 施法條蓋住名字行＋兩條、不蓋頭像：x 50..220、y 2..42（窄框寵物 36..150、0..30）；專注走 FocusCastbar
     BigTail(u, unitKey, W, H, { cx = X(mx, W - mx), cw = W - mx, cy = -nTop, ch = mTop + MP - nTop,
-                                rtx = X(H - 15, 20),
+                                rtx = X(H - 18, 20),
                                 inspectX = W - INSPECT_SIZE + 5, inspectY = 5 })
+    -- 施法條：兩端圓頭、名字那一行上方（寵物只蓋名字行），數字見上面檔頭
+    if els.castbar then
+        if unitKey == "pet" then
+            Styles.RoundCastbar(els.castbar, X(hx, bw), -nTop, bw, NH, right, true)
+        else
+            local ch = narrow and 11 or 13
+            Styles.RoundCastbar(els.castbar, X(hx, bw), (narrow and 2 or 3) + ch, bw, ch, right, narrow)
+            els.castbar.shadow = "soft"
+        end
+    end
+    if not narrow then
+        Aura(els, "debuffs", { y = 3 + 13 + 4 })
+    end
 end
 
 local function PillParty(u)
@@ -2398,8 +2489,12 @@ local function PillParty(u)
         StatusText("party", hx, -hTop, bw, HP, 10),
     }
     Icon(els, "role", mx + 2, 0, 12)
-    -- 隊長與團標收進頭像的兩個角；施法條蓋住名字行＋兩條（0..30）、不蓋頭像
+    -- 隊長與團標收進頭像的兩個角
     PartyTail(u, H, { cx = mx, cw = W - mx, cy = 0, ch = mTop + MP, inPortrait = H })
+    -- 施法條：兩端圓頭、只蓋名字那一行（框上方是減益列），讓開職責圖示 ⇒ x 52..160、y 0..12
+    if els.castbar then
+        Styles.RoundCastbar(els.castbar, mx + 16, 0, W - (mx + 16), 12, false, true)
+    end
 end
 
 -- 顏色表每次給新的一份：樣式建出來的表會整張寫進存檔，共用常數的話玩家在設定頁改色會改到常數本身
@@ -2959,7 +3054,7 @@ end
 --   頭像側同斜切：玩家／寵物／隊伍在左；目標／專注／首領在右（TARGET_SIDE），矩形 x' ＝ W − x − w、文字對齊左右互換。
 --   毛筆條**不照頭像側鏡像**：圓頭起筆一律在填充的起點（Core/Shapes.lua 的 BarFlip 看玩家設的填充方向）。
 --   計畫（與草稿）原本是起筆在頭像那側，但目標框預設從左往右填 ⇒ 填充從飛白那端長，殘血時只剩幾絲毛刷有色，看不見。
---   大框 220 × 46：頭像 39 見方 (3.5, 3.5)（46 × 0.85 ＝ 39.1；印章 39 ÷ (0.7982 ＋ 0.05) ＝ 45.98 ⇒ 0.01..45.99，貼滿框高）
+--   大框 220 × 46：頭像 39 見方 (3.5, 3.5)（46 × 0.85 ＝ 39.1；印章 39 ÷ (0.7574 ＋ 0.09) ＝ 46.02 ⇒ −0.01..46.01，貼滿框高）
 --     宣紙名條 x 50..220 y 1..19（12.5 號墨色字，近端內距 6、遠端讓出百分比：12.5 號「100%」約 34 ＋ 留 8 ＝ 42）
 --     百分比 12.5 號朱色，名字行的遠端、離框邊 6（掛在血條文字上，y 為正；層級 11 ⇒ 壓在名條的紙上面）
 --     血條 x 52..220 y 23..35（高 12），目前血量在條裡近端、離近端 9（毛筆起筆是圓頭）、9.5 號
@@ -3143,11 +3238,29 @@ function Craft.WaterBig(u, unitKey)
                  justifyH = near, justifyV = "MIDDLE" },
         StatusText(unitKey, X(hx, hw), -hTop, hw, HP, narrow and 10 or 11),
     }
-    -- 施法條蓋住名字行＋兩條、不蓋頭像：大框 x 52..214 y 3..40、窄框（寵物）x 6..114 y 1..29；專注走 FocusCastbar。
     -- 觀察鈕（目標）浮在右邊頭像的右上角（同頭像卡）。團標跨在頭像右上角 x 28..48（目標側 172..192）
     BigTail(u, unitKey, W, H, { cx = X(hx, hw), cw = hw, cy = -nTop, ch = mTop + MP - nTop,
                                 rtx = X(28, 20),
                                 inspectX = W - INSPECT_SIZE + 5, inspectY = 5 })
+    -- 施法條（2026-12-01 使用者指定，排法同膠囊，見 Styles.RoundCastbar）：兩端圓頭、白色細外框（同血條），
+    -- 浮在名字那一行上方、跟血條等寬，不蓋血條：
+    --   大框 x 52..214（目標側 6..168）、高 13、下緣離框頂 3 ⇒ y 16（團標 28..48、頭像白圈 0..45 都在 52 左邊）
+    --     ⇒ 框上方的減益列讓到 16 ＋ 4 ＝ 20；目標的減益列左緣對齊施法條（6，右緣 6 ＋ 199 ＝ 205 ＜ 220）
+    --   專注 x 6..114、高 11、y 13；寵物（上方是寵物的目標）只蓋名字那一行：x 6..114、高 12、置中在 1..14 ⇒ y −1.5
+    if els.castbar then
+        local cx = X(hx, hw)
+        if unitKey == "pet" then
+            Styles.RoundCastbar(els.castbar, cx, -(nTop + (NH - 12) / 2), hw, 12, right, true)
+        else
+            local ch = narrow and 11 or 13
+            Styles.RoundCastbar(els.castbar, cx, (narrow and 2 or 3) + ch, hw, ch, right, narrow)
+        end
+        Put(els.castbar, { outline = 1, outlineColor = Col(Craft.WATER_LINE) })
+        if not narrow then
+            Aura(els, "debuffs", { y = 3 + 13 + 4 })
+            if right then Aura(els, "debuffs", { x = cx }) end
+        end
+    end
     if unitKey == "pet" then
         -- 快樂度表情（永恆版）：BigTail 放在框左邊外側，那裡是寵物框往左拖出去的暈染尾巴 ⇒ 同水墨改放頭像左下角內側：
         -- x ＝ 頭像左緣 150 − 1.5 − 28 ＋ 1 ＝ 121.5、y ＝ -(32 − 15 − 1) ＝ -16
@@ -3175,8 +3288,13 @@ function Craft.WaterParty(u)
         StatusText("party", hx, -hTop, hw, HP, 10),
     }
     Icon(els, "role", hx, -(nTop + (NH - 12) / 2), 12)
-    -- 隊長與團標收進頭像的兩個角（同膠囊）；施法條蓋住名字行＋兩條（1..29）、不蓋頭像
+    -- 隊長與團標收進頭像的兩個角（同膠囊）
     PartyTail(u, H, { cx = hx, cw = hw, cy = -nTop, ch = mTop + MP - nTop, inPortrait = H })
+    -- 施法條：兩端圓頭、白色細外框，只蓋名字那一行（框上方是減益列）、讓開職責圖示 ⇒ x 50..154、高 12 置中在 1..14
+    if els.castbar then
+        Styles.RoundCastbar(els.castbar, hx + 14, -(nTop + (NH - 12) / 2), hw - 14, 12, false, true)
+        Put(els.castbar, { outline = 1, outlineColor = Col(Craft.WATER_LINE) })
+    end
 end
 
 ------------------------------------------------------------
@@ -3707,7 +3825,9 @@ local function BossFix(u)
         Put(cb.icon,  { x = 0, y = 0, w = BOSS_CB_H, h = BOSS_CB_H })
         Put(cb.spell, { x = BOSS_CB_H + 3, y = 0, w = math.max(20, cw - BOSS_CB_H - 3 - 44), h = BOSS_CB_H,
                         size = 10, justifyH = "LEFT", justifyV = "MIDDLE" })
-        Put(cb.time,  { x = -3, y = 0, w = cw, h = BOSS_CB_H, size = 9, justifyH = "RIGHT", justifyV = "MIDDLE" })
+        -- 圓頭施法條（膠囊、水彩）：秒數讓開右端的圓頭（半徑 BOSS_CB_H ÷ 2），左端的圓頭就是圓形圖示
+        local tx = cb.shape == "pill" and -(BOSS_CB_H / 2) or -3
+        Put(cb.time,  { x = tx, y = 0, w = cw, h = BOSS_CB_H, size = 9, justifyH = "RIGHT", justifyV = "MIDDLE" })
         -- 施法目標（預設關）：條內右上角（條上方就是框本身）
         Put(cb.castTarget, { x = -3, y = 0, w = cw, h = 10, size = 9, justifyH = "RIGHT", justifyV = "TOP" })
     end
@@ -3827,8 +3947,10 @@ for _, id in ipairs(INK_IDS) do FOCUS_NEEDS_PORTRAIT[id] = true end
 
 -- 一張完整的單位設定表（跟 BuildDefaults().units[unitKey] 同形狀、全新的表）。
 -- 不含玩家的保留欄位；要套保留清單用 Styles.Compose。
-function Styles.Build(unitKey, styleId)
+-- choices：套用時的選項（Styles.OPTIONS；nil ＝ 全部預設）。「某某的目標」照主框排，主框用同一份
+function Styles.Build(unitKey, styleId, choices)
     if not (SUPPORTED[unitKey] and KNOWN[styleId]) then return nil end
+    local ch = Styles.ResolveChoices(styleId, choices)
     local defaults = DB.BuildDefaults().units
     local u = defaults[unitKey]
     if not u then return nil end
@@ -3845,14 +3967,14 @@ function Styles.Build(unitKey, styleId)
                 u.frame.w = 56
                 host = TOKEN_PT_HOST
             else
-                host = Styles.Build(MINI_HOST[unitKey], styleId)
+                host = Styles.Build(MINI_HOST[unitKey], styleId, ch)
             end
             if host then MiniBuild(u, unitKey, host) end
         end
     else
         local fn = BUILDERS[styleId]
         if fn then
-            fn(u, unitKey)
+            fn(u, unitKey, ch)
             if unitKey == "boss" then
                 BossFix(u)
                 -- 水墨：BossFix 排完之後再讓開圓相（減益列與格距）
@@ -3869,8 +3991,8 @@ function Styles.Build(unitKey, styleId)
 end
 
 -- 樣式 ＋ 玩家現有設定的保留欄位。試穿與套用都用這一份，兩邊才會一模一樣。
-function Styles.Compose(unitKey, styleId)
-    local u = Styles.Build(unitKey, styleId)
+function Styles.Compose(unitKey, styleId, choices)
+    local u = Styles.Build(unitKey, styleId, choices)
     if not u then return nil end
     return Styles.CopyPreserved(u, ns.GetUnitDB(unitKey), unitKey, styleId)
 end
@@ -3902,17 +4024,27 @@ local function Finish(keys)
 end
 
 -- 回傳 true；戰鬥中或參數不對回 false（呼叫端印訊息）
--- opts.place＝連位置一起搬（只有 Styles.PLACE 有列的樣式有這回事，設定頁問過玩家才帶）
+-- opts.choices＝套用時的選項（Styles.OPTIONS，設定頁的彈窗問過玩家才帶；nil ＝ 全部預設）
 function Styles.ApplyMany(unitKeys, styleId, opts)
     if InCombatLockdown() then return false end
     if not (KNOWN[styleId] and ns.db and type(unitKeys) == "table") then return false end
+    local ch = Styles.ResolveChoices(styleId, opts and opts.choices)
+    -- 存進 udb.styleOpts 的：會改長相的那幾個（沒有 apply 的）。搬位置這種動作做完就算，不存
+    local stored
+    for _, opt in ipairs(Styles.OPTIONS[styleId] or {}) do
+        if not opt.apply then
+            stored = stored or {}
+            stored[opt.key] = ch[opt.key]
+        end
+    end
     local keys, built, snap = {}, {}, {}
     for _, key in ipairs(unitKeys) do
         local live = ns.GetUnitDB(key)
-        local u = live and Styles.Compose(key, styleId)
+        local u = live and Styles.Compose(key, styleId, ch)
         if u then
-            local place = opts and opts.place and Styles.PLACE[styleId]
-            if place then place(u, key) end
+            for _, opt in ipairs(Styles.OPTIONS[styleId] or {}) do
+                if opt.apply and (not opt.units or opt.units[key]) then opt.apply(u, key, ch[opt.key]) end
+            end
             keys[#keys + 1] = key
             built[key] = u
             snap[key] = DeepCopy(live)
@@ -3922,6 +4054,7 @@ function Styles.ApplyMany(unitKeys, styleId, opts)
     for _, key in ipairs(keys) do
         local u = built[key]
         u.style = styleId          -- 不進預設值：舊玩家是 nil ＝ 沒有哪一張卡是「目前」
+        u.styleOpts = stored and DeepCopy(stored) or nil   -- 同上，不進預設值
         Replace(ns.GetUnitDB(key), u)
     end
     undo = { profile = ns.profileName, units = snap, keys = keys }

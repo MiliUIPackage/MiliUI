@@ -2541,6 +2541,68 @@ local PROFILE_MIGRATIONS = {
             end
         end
     end,
+
+    -- v34（2026-12-01）：膠囊、水彩的施法條改成兩端圓頭、浮在名字那一行上方（寵物、隊伍只蓋名字那一行），
+    -- 位置是使用者指定的，已套用這兩款的單位也要跟上（使用者要求遷移）。排法見 Core/Styles.lua 的 Styles.RoundCastbar。
+    -- 只動套用中的樣式是這兩款的單位（udb.style），新的值一律從 Styles.Build 拿（跟重新套用一模一樣）：
+    --   施法條：值閘＝矩形還是 v33 時樣式給的那個（下表 OLD）⇒ 位置、大小、形狀、填充透明度、火花、陰影、外框，
+    --     以及圖示／法術名／秒數／施法目標的位置、大小、對齊。開關、底色、上色（保留清單那幾個）與文字的顏色、字型旗標不碰。
+    --     首領的矩形沒變（施法條本來就在框下方），只補形狀、圓形圖示與秒數讓開圓頭。
+    --   減益列（玩家、目標）：還在預設的 (0, 4) ⇒ 讓到施法條之上（新版給的 x／y）。
+    --   團標（膠囊的玩家、目標）：x 還是 31／169 ⇒ 新版讓開施法條左緣的 28／172。
+    -- Styles 在 DB 之後載入；遷移跑在 DB.Init（ADDON_LOADED）與匯入時，那時已經載好了。拿不到就整步跳過。
+    [34] = function(profile)
+        local units = profile.units
+        local Styles = ns.Styles
+        if type(units) ~= "table" or not (Styles and Styles.Build) then return end
+        -- [樣式][單位] ＝ v33 時樣式給的施法條矩形 { x, y, w, h }（離線從舊版 Styles.Build 量的）
+        local OLD = {
+            pill = { player = { 50, -2, 170, 40 }, target = { 0, -2, 170, 40 }, focus = { 0, 16, 150, 14 },
+                     pet = { 36, 0, 114, 30 }, party = { 36, 0, 124, 30 }, boss = { 0, -48, 170, 14 } },
+            watercolor = { player = { 52, -3, 162, 37 }, target = { 6, -3, 162, 37 }, focus = { 0, 16, 150, 14 },
+                           pet = { 6, -1, 108, 28 }, party = { 36, -1, 118, 28 }, boss = { 6, -48, 162, 14 } },
+        }
+        local OLD_RAID_X = { player = 31, target = 169 }
+        local CB_KEYS = { "x", "y", "w", "h", "shape", "barAlpha", "showSpark", "shadow", "outline", "outlineColor" }
+        local PART_KEYS = { "x", "y", "w", "h", "size", "justifyH", "justifyV", "shape", "ringWidth" }
+        local function Copy(dst, src, keys)
+            for _, k in ipairs(keys) do
+                local v = src[k]
+                if type(v) == "table" then v = MiliUIDB.DeepCopy(v) end
+                dst[k] = v
+            end
+        end
+        for unitKey, udb in pairs(units) do
+            local els = type(udb) == "table" and udb.elements
+            local old = type(els) == "table" and OLD[udb.style] and OLD[udb.style][unitKey]
+            local new = old and Styles.Build(unitKey, udb.style, udb.styleOpts)
+            local nels = type(new) == "table" and new.elements
+            if type(nels) == "table" then
+                local cb, ncb = els.castbar, nels.castbar
+                if type(cb) == "table" and type(ncb) == "table"
+                        and cb.x == old[1] and cb.y == old[2] and cb.w == old[3] and cb.h == old[4] then
+                    Copy(cb, ncb, CB_KEYS)
+                    for _, part in ipairs({ "icon", "spell", "time", "castTarget" }) do
+                        if type(ncb[part]) == "table" then
+                            if type(cb[part]) ~= "table" then cb[part] = {} end
+                            Copy(cb[part], ncb[part], PART_KEYS)
+                        end
+                    end
+                end
+                if unitKey == "player" or unitKey == "target" then
+                    local d, nd = els.debuffs, nels.debuffs
+                    if type(d) == "table" and type(nd) == "table" and d.y == 4 and (d.x == nil or d.x == 0) then
+                        d.x, d.y = nd.x, nd.y
+                    end
+                    local rt = udb.style == "pill" and type(els.icons) == "table" and els.icons.raidtarget
+                    local nrt = type(nels.icons) == "table" and nels.icons.raidtarget
+                    if type(rt) == "table" and type(nrt) == "table" and rt.x == OLD_RAID_X[unitKey] then
+                        rt.x = nrt.x
+                    end
+                end
+            end
+        end
+    end,
 }
 
 -- 把一份設定檔從 fromVersion 補到目前版本。fromVersion 認不出來就當最舊的（1）跑全套。
