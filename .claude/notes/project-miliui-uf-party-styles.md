@@ -49,6 +49,13 @@ metadata:
 - **樣式可以自帶填充方向** `STYLE_FILL[單位][樣式]`（對戰的玩家框血條／能量條 `rtl`，血量往畫面中央扣）：`fillDirection` 在 PRESERVE 裡，所以 `CopyPreserved` 比照 anchor 的做法——新樣式自己帶方向就用它的；存檔還等於上一個樣式帶的方向就還原，玩家自己改的才留。
 - **對戰套用時問要不要搬位置**（使用者指定：選是才搬；2026-12-01 起併進下面的套用選項彈窗，預設「留在原位」）。搬＝玩家／目標 `point = relPoint = "TOP"`、x ＝ ∓(半個框寬×縮放＋8)、y −48、錨定關掉。對戰只有玩家與目標是長條，專注／寵物／隊伍用精簡條；名字在條**上方**（放下面會被玩家框底下那疊資源條壓到）。
 - **套用選項彈窗**（2026-12-01 使用者要求：「OW 的兩套設定，入口是同一個，套用時再讓玩家挑選」，以後還要加施法條樣式這類）：`Styles.OPTIONS[樣式] = { { key, label, desc, default, choices = { { value, label, desc } }, units, apply } }`。builder 簽章 `function(u, unitKey, choices)`，choices 一律先過 `Styles.ResolveChoices`（每個 key 都有合法值）；`Styles.Build／Compose(unitKey, id, choices)`、`ApplyMany(keys, id, { choices })`；MiniBuild 的主框用同一份 choices。沒有 apply 的選項存進 `udb.styleOpts`（不進預設值，跟 udb.style 一樣），apply 是套用當下的動作（對戰搬位置）、不存、不記。`Styles.OptionsFor(id, keys)` 照 units 過濾（搬位置只在範圍有玩家／目標時問）；有東西要問樣式庫的「套用樣式」就跳 `BuildOptionsPopup`（Options/StylePicker.lua：標題＝樣式名、每節白字小標＋一排按鈕選中 primary＋灰字說明、底部套用 primary／取消 normal、Esc＝取消；會改長相的選項一按就換預覽孿生的試穿；挑過的記在 lastChoices 只活在這次登入）。表單那一列：名字後面灰字接變體名、小示意圖照 styleOpts 畫。樣式卡示意圖畫預設那個變體。離線測試 17 項（OptionsFor／ResolveChoices／ApplyMany／MiniBuild 傳遞）；**彈窗未實機**。
+- **每款共用的「施法條」選項**（2026-12-01 使用者定案）：`Styles.CASTBAR_OPTION` 由 `Styles.OptionList(id)` 接在每款自己的選項後面（OptionsFor／ResolveChoices／ChoiceSummary／彈窗都走 OptionList，別再直接讀 `Styles.OPTIONS[id]`）。三個值 `separate` 不重疊／`overlap` 重疊／`hidden` 不顯示（值進存檔，別改名）；問的單位＝有施法條的六種（玩家、目標、專注、寵物、隊伍、首領）。
+  - **沒有預設值**：沒給＝nil＝每個單位照樣式原本的排法（`Styles.CastbarNatural`：施法條矩形跟框有交集＝重疊）⇒ regress 不變、不用遷移；選的跟原本一樣也不動。
+  - **反灰**（`allow`＝`Styles.CastbarModes`）：「重疊」在首領（一直在施法，蓋框擋名字）與膠囊／水彩／頭像牌（使用者特地把施法條搬離血條；頭像牌只有 56 寬）不能用；這次套用範圍裡**全部**單位都不能用才反灰，部分不能用的那些單位照原本排法。
+  - **不重疊**＝`Styles.FloatCastbar`：浮在框頂上方、條那一欄寬、長相照抄血條（pips→slant、pill→RoundCastbar）；角落小圖示（隊長、狀態、觀察鈕）讓位靠 `Styles.ClearCorners`（膠囊／水彩的目標原本的施法條也走它）、團標搬框外遠端、減益列往上（縫至少 2、不低於原 y）、隊伍格距＋`AutoStackStep`、寵物的目標往上抬（`Styles.CastbarAnchor`，StyleAnchor 也問它）。專注的**重疊**＝`Styles.OverlapCastbar`（條那一欄，不到 14 高就蓋到框頂）。專注／首領的不重疊＝原樣。
+  - **開關只在玩家親手點過施法條那一題才動**：點過 ⇒ 不顯示＝關、重疊／不重疊＝開（`Compose(…, castbarTouched)` 在表上掛 `u.castbarForce`，CopyPreserved 最後套、Preview.Rebuild 也吃得到，ApplyMany 寫存檔前拿掉）；接受預選或卡片試穿都不動開關。理由：預選只看開彈窗那個單位，「全部套用」會把預設關的隊伍施法條順手打開。「不顯示」不存進 styleOpts（事實是開關本身）；預選：開彈窗的單位施法條關著⇒不顯示，否則存過的、再不然原本的樣子。灰字摘要的「不顯示」只在預設是開的單位才列。
+  - 施法條從關變開：`ns.ApplySettings` 對玩家／寵物補叫一次 `ns.HideBlizzardFrames()`（以前要 /reload 暴雪那條才藏）。
+  - 出圖：`preview.sh 'slant:castbar=separate,ow:variant=panel+castbar=separate' <out> --casting`。離線測試 203 項、碰撞檢查 2031 項（腳本在當天 session 暫存區，沒進 repo）；**全部未實機**。
 - 還沒做、使用者也選了的第二批（各要先加一個新功能）：頁籤（文字底板）、名冊（名字欄底板）、面板（框的底板與邊框）、刻度條（血條刻度線）、頭像方塊（隊伍橫排）。中軸直條（直式長條）使用者沒選。
 - 名條／徽章／大數字的血量數字掛在 `hpbar.texts`、y 給正值浮在條的上方（跟經典專注目標框同一招）。
 

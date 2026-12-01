@@ -1771,6 +1771,12 @@ applyWatcher:SetScript("OnEvent", function()
     end
 end)
 
+-- 暴雪原生施法條要藏的單位（Core/HideBlizzard.lua 的施法條閘只管這兩格）。castbarHandled[unit] ＝ 這次登入已經在
+-- 「施法條建出來了」的狀態下叫過 ns.HideBlizzardFrames（它是單向的：藏了就不會再放出來 ⇒ 叫一次就夠，
+-- 不用每個滑桿刻度的 ApplySettings 都重跑一整輪）
+local BLIZZ_CASTBAR_UNITS = { player = true, pet = true }
+local castbarHandled = {}
+
 function ns.ApplySettings(unitKey)
     if InCombatLockdown() then
         pendingApply[unitKey] = true
@@ -1795,6 +1801,14 @@ function ns.ApplySettings(unitKey)
                 elseif uf then
                     ns.ApplyFramePosition(uf)
                     ns.BuildElements(uf)
+                    -- 施法條剛建出來（設定頁「施法條 ⇒ 顯示」打開、或套用樣式時在彈窗選了重疊／不重疊）⇒ 補藏暴雪原生的那條。
+                    -- 以前 HideBlizzardFrames 只在登入（與單位框中途生出來）時跑：登入時施法條是關的，那時暴雪的施法條沒被藏，
+                    -- 之後再打開我們的，兩條疊在一起直到 /reload。它是冪等的、戰鬥中會自己排到脫戰（不過 ApplySettings 本身
+                    -- 戰鬥中就延後了）。反過來（關掉我們的）暴雪的不會回來，照舊要 /reload（單向，見 Core/HideBlizzard.lua）
+                    if BLIZZ_CASTBAR_UNITS[unit] and uf.elements.castbar and not castbarHandled[unit] then
+                        castbarHandled[unit] = true
+                        ns.HideBlizzardFrames()
+                    end
                     ns.ApplyHighlight(uf)
                     ns.ApplyTargetHighlight(uf)
                     ns.ApplyHitArea(uf)

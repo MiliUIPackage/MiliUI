@@ -54,7 +54,8 @@ ns.Options.StylePicker = Picker
 local scope = "unit"
 
 -- 套用時的選項（Core/Styles.lua 的 Styles.OPTIONS）：[樣式 id] = 這次登入在彈窗裡挑過的（只活在記憶體）。
--- 試穿與彈窗的預選依序看：這次挑過的 → 這個單位存檔裡套用中的（udb.styleOpts，樣式要對得上）→ 預設
+-- 試穿與彈窗的預選依序看：這次挑過的 → 這個單位存檔裡套用中的（udb.styleOpts，樣式要對得上）→ 預設。
+-- 施法條的「不顯示」不記（Styles.StoredChoices 的 noStore）：事實是開關本身，預選另外看開關（Styles.CastbarPreselect）
 local lastChoices = {}
 local function InitialChoices(unitKey, id)
     if lastChoices[id] then return lastChoices[id] end
@@ -73,16 +74,26 @@ local function StyleLabel(id)
 end
 
 -- 會改長相的選項（沒有 apply 的）選了哪一個，接成一串顯示名（表單那一列的灰字）；沒有要列的 ⇒ nil
--- 施法條（Styles.CASTBAR_OPTION）只在跟這個單位原本的樣子不一樣時才列（不顯示一律列）：不然每款後面都掛著「重疊」；
+-- 施法條（Styles.CASTBAR_OPTION）：這個單位的施法條關著 ⇒ 列「不顯示」（看開關，不看存檔：不顯示不存進 styleOpts）；
+-- 開著 ⇒ 存的不重疊／重疊跟這個單位原本的樣子不一樣才列（不然每款後面都掛著「重疊」）；
 -- 這個單位不能用那個選擇（照原本的排法）或沒有施法條 ⇒ 不列
 local function ChoiceSummary(id, raw, unitKey)
     local ch, parts = Styles.ResolveChoices(id, raw), {}
     for _, opt in ipairs(Styles.OptionList(id)) do
         local v = ch[opt.key]
         local show = not opt.apply and v ~= nil
-        if show and opt == Styles.CASTBAR_OPTION then
-            local mode = Styles.CastbarChoice(id, unitKey, v)
-            show = mode == "hidden" or (mode ~= nil and mode ~= Styles.CastbarNaturalFor(id, unitKey))
+        if opt == Styles.CASTBAR_OPTION then
+            local udb = Styles.CASTBAR_OPTION.units[unitKey] and ns.GetUnitDB(unitKey)
+            local cb = udb and udb.elements and udb.elements.castbar
+            if type(cb) == "table" and cb.enabled == false then
+                -- 預設就關著的（隊伍）不列：不然每款後面都掛著「不顯示」，看起來像樣式造成的
+                local def = ns.DB.BuildDefaults().units[unitKey]
+                local dcb = def and def.elements and def.elements.castbar
+                v, show = "hidden", not (type(dcb) == "table" and dcb.enabled == false)
+            else
+                local mode = Styles.CastbarChoice(id, unitKey, v)
+                show = (mode == "separate" or mode == "overlap") and mode ~= Styles.CastbarNaturalFor(id, unitKey)
+            end
         end
         if show then
             for _, c in ipairs(opt.choices or {}) do
@@ -652,6 +663,7 @@ end
 --   搬位置這種動作不記，每次都從預設（不搬）開始。
 --   有 allow 的選項（每款共用的施法條，Styles.CASTBAR_OPTION）：這次套用範圍裡沒有一個單位能用的選擇反灰、點不了
 --   （例：膠囊的「重疊」、只套首領時的「重疊」）；預選走選項自己的 preselect，不預選反灰的。
+--   施法條那一題被親手點過（p.castbarTouched）⇒ 試穿與套用才動施法條的開關；接受預選、點卡片試穿 ⇒ 開關照存檔。
 -- 每款樣式的那幾節各建一次（frame 刪不掉，建了就留著），開的時候只亮這次要問的（Styles.OptionsFor 照套用範圍過濾）。
 -- 掛在樣式庫底下、FULLSCREEN_DIALOG（樣式庫是 FULLSCREEN），同共用層的確認彈窗。
 ------------------------------------------------------------
@@ -760,31 +772,28 @@ local function BuildOptionsPopup(g)
 
     function p.Pick(opt, value)
         p.choices[opt.key] = value
-        -- 只記會改長相的選擇；搬位置這種動作每次都從預設（不搬）開始，免得下次一按就又搬一次
-        local keep = {}
-        for _, o in ipairs(Styles.OptionList(p.id)) do
-            if not o.apply then keep[o.key] = p.choices[o.key] end
-        end
-        lastChoices[p.id] = keep
+        -- 施法條那一題被親手點過 ⇒ 試穿與套用才動施法條的開關（不顯示＝關、重疊／不重疊＝開；Styles.Compose 的第四個參數）。
+        -- 沒點過（接受預選）就只照選擇改排法、開關照存檔
+        if opt == Styles.CASTBAR_OPTION then p.castbarTouched = true end
+        -- 只記會改長相的選擇；搬位置這種動作每次都從預設（不搬）開始，免得下次一按就又搬一次；施法條的「不顯示」也不記
+        lastChoices[p.id] = Styles.StoredChoices(p.id, p.choices) or {}
         p.Paint()
         p.Layout()
-        -- 會改長相的選項：預覽孿生換成這個選擇
+        -- 會改長相的選項：預覽孿生換成這個選擇（施法條點過的話開關也照選擇，孿生重建讀得到 Compose 掛的旗標）
         if not opt.apply and g.unit then
-            local tbl = Styles.Compose(g.unit, p.id, p.choices)
+            local tbl = Styles.Compose(g.unit, p.id, p.choices, p.castbarTouched)
             if tbl then ns.Preview.SetOverride(g.unit, tbl, p.id) end
         end
     end
 
     function p.Open(id, keys)
         p.id, p.keys = id, keys
+        p.castbarTouched = false
         p.choices = Styles.ResolveChoices(id, InitialChoices(g.unit, id))
-        -- 有 allow 的選項（施法條）：存過的值（這次登入挑過的／存檔裡套用中的）這次範圍能用才沿用；
-        -- 沒有或不能用 ⇒ 選項自己的預選（Styles.CastbarPreselect：開彈窗的單位施法條關著 ⇒ 不顯示，否則 ⇒ 這款原本的樣子），不預選反灰的
+        -- 有 preselect 的選項（施法條）：交給它定（Styles.CastbarPreselect：開彈窗的單位施法條關著 ⇒ 不顯示；
+        -- 否則存過的不重疊／重疊（這次範圍能用才算）；再不然這款原本的樣子），不預選反灰的
         for _, opt in ipairs(Styles.OptionsFor(id, keys)) do
-            local v = p.choices[opt.key]
-            if opt.allow and (v == nil or not Styles.ChoiceAllowed(id, opt, v, keys)) then
-                p.choices[opt.key] = opt.preselect and opt.preselect(id, g.unit, keys) or nil
-            end
+            if opt.preselect then p.choices[opt.key] = opt.preselect(id, g.unit, keys, p.choices[opt.key]) end
         end
         for _, set in pairs(p.sets) do
             for _, s in pairs(set) do s.label:Hide(); s.row:Hide(); s.desc:Hide() end
@@ -809,9 +818,9 @@ local function BuildOptionsPopup(g)
             Say(L["Can't change settings during combat"])
             return
         end
-        local id, keys, ch = p.id, p.keys, p.choices
+        local id, keys, ch, touched = p.id, p.keys, p.choices, p.castbarTouched
         p:Hide()
-        if id and keys then ApplyKeep(keys, id, { choices = ch }) end
+        if id and keys then ApplyKeep(keys, id, { choices = ch, castbarTouched = touched }) end
     end)
     cancel:SetScript("OnClick", function() p:Hide() end)
     -- HookScript 不是 SetScript：W.CreateFrame 掛的 1px 外框對帳在 OnShow 上，蓋掉會少一條邊
