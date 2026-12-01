@@ -5,7 +5,7 @@ metadata:
   node_type: memory
   type: reference
   originSessionId: a6a14bba-8d86-451d-93bf-d4ec3610379c
-  modified: 2026-12-01T09:53:52.185Z
+  modified: 2026-12-01T13:05:55.282Z
 ---
 
 暴雪的系統設定是 C 端列舉（`Enum.EditMode<系統>Setting`），版面又是它自己存的
@@ -72,5 +72,13 @@ MiliUI_QoL，從 forever 原始碼追到的鏈：
 - ⚠ **選取框要 `Selection:SetIgnoreParentAlpha(true)`**。`EditModeSystemMixin` 的
   `self.Selection` 是子框，會跟著父層一起透明；alpha 調到 0 之後下次進編輯模式
   就看不到那條列，點不到＝再也叫不出設定，等於把設定鎖死。
+
+## 反過來：從插件改暴雪**自己**的設定值（例如替玩家勾「隱藏快捷列美術」）
+
+不寫任何暴雪框欄位（`hideBarArt` 這類是 secure 流程算的，寫了整條快捷列就髒），只走 C API：
+`C_EditMode.GetLayouts()` → 預設版面（`EditModePresetLayoutManager:GetCopyOfPresetLayouts()`）接在前面，
+`activeLayout` 照這個順序算 → 改那一筆 setting 的 value → `SaveLayouts(info)` → `SetActiveLayout(同 index)` 請暴雪自己重讀。
+目前用預設版面（現代／經典）、戰鬥中、編輯模式開著時都跳過。範本與完整理由：`MiliUI/Enhance/MasqueBlizzBars_HideBarArt.lua` 開頭註解
+（每個版面只做一次、玩家取消就不再勾回去）。
 
 相關：[[wow-editmode-blizzard-grid]]、[[project-miliui-perf-tab]]、[[wow-121-addon-code-in-secure-stack]]
