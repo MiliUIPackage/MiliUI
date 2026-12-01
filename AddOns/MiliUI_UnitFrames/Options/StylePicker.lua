@@ -10,6 +10,10 @@
 --     SetOverride），再點同一張＝脫掉
 --     下一列：套用範圍下拉 ＋「套用樣式」（primary）＋「關閉」（normal）
 --     再下一列：灰字說明
+--     視窗跟設定視窗等高（上下緣錨在設定面板的上下緣）：動作列與灰字釘在底部，卡片區在中間捲動
+--     （共用層 W.CreateScrollFrame，跟設定表單同一款捲動條）。2026-12-01 起；之前視窗照卡片撐高，
+--     十八款排到六列以上就比畫面高、被 SetClampedToScreen 往上推
+--     （使用者指定）
 --   樣式庫一關＝脫掉試穿（看不到卡片卻還穿著，看起來像設定被改了）。表單那一列被藏起來
 --   （換單位／換 chip／換分頁／關設定視窗／套用後表單重建）樣式庫就跟著關，不另外訂事件。
 --
@@ -491,10 +495,14 @@ end
 ------------------------------------------------------------
 -- 樣式庫（獨立視窗）
 ------------------------------------------------------------
-local BTN_H   = 22
-local GAL_PAD = 12
-local GAL_GAP = 6          -- 與設定視窗之間
-local GAL_W   = GAL_PAD * 2 + COLS * CARD_W + (COLS - 1) * CARD_GAP
+local BTN_H    = 22
+local GAL_PAD  = 12
+local GAL_GAP  = 6         -- 與設定視窗之間
+local GAL_TOP  = 38        -- 標題列佔掉的高度（卡片區從這裡往下）
+local SCROLL_W = 20        -- 共用層 W.CreateScrollFrame 給捲動條留的右側寬度
+local CARDS_W  = COLS * CARD_W + (COLS - 1) * CARD_GAP
+local GAL_W    = GAL_PAD * 2 + CARDS_W + SCROLL_W
+local ACT_ONE, ACT_TWO = 30, 58     -- 動作列：一列放得下／按鈕換到第二列
 
 local gallery               -- 建一次重用；.unit ＝ 現在開給哪個單位
 -- 「要不要連位置一起搬」的彈窗：建一次重用，這次要套用的東西放 placeArgs
@@ -580,6 +588,21 @@ local function BuildGallery()
     note:SetText(L["Click a style to try it on the preview frames; nothing is saved until you press Apply. A style sets sizes, element positions, texts and icons. It keeps your frame position, scale, visibility rules, colours and aura filters."])
     g.note = note
 
+    -- 由下往上：灰字貼底、動作列（一列 30／兩列 58）在灰字上面隔 4、卡片區在動作列上面隔 8、頂到標題列底下。
+    -- 灰字沒給高度＝照字自己長，動作列與卡片區都錨在它的上緣，不用量字高
+    note:SetPoint("BOTTOMLEFT", g, "BOTTOMLEFT", GAL_PAD, GAL_PAD)
+    local actH = g.oneLine and ACT_ONE or ACT_TWO
+    close:SetPoint("RIGHT", note, "TOPRIGHT", 0, 4 + 15)
+    apply:SetPoint("RIGHT", close, "LEFT", -6, 0)
+    dd:SetPoint("LEFT", note, "TOPLEFT", 0, 4 + actH - 15)
+
+    -- 卡片區：捲動。右邊 SCROLL_W 是捲動條，卡片只排在左邊 CARDS_W 裡。
+    -- 各單位的整組卡建在 scroll.child 底下（ToggleGallery），同一時間只亮一組
+    local area = CreateFrame("Frame", nil, g)
+    area:SetPoint("TOPLEFT", g, "TOPLEFT", GAL_PAD, -GAL_TOP)
+    area:SetPoint("BOTTOMRIGHT", note, "TOPRIGHT", 0, 4 + actH + 8)
+    g.scroll = W.CreateScrollFrame(area)
+
     apply:SetScript("OnClick", function()
         local unitKey = g.unit
         local id = ApplyTarget(unitKey)
@@ -627,20 +650,24 @@ local function BuildGallery()
 end
 
 -- 貼在設定視窗旁邊：哪一邊空位多放哪一邊；兩邊都放不下時夾在螢幕內（會疊到設定視窗上，
--- 樣式庫的 strata 比較高所以看得到）
+-- 樣式庫的 strata 比較高所以看得到）。
+-- 上下兩個角都錨在設定面板上 ⇒ 跟設定視窗等高（面板的縮放跟樣式庫不同也照樣對齊）
 local function PlaceGallery(g)
     local panel = ns.Options.panel
     g:ClearAllPoints()
     if not panel then
         g:SetPoint("CENTER")
+        P.Height(g, ns.Options.PANEL_H)
         return
     end
     local l, r = panel:GetLeft(), panel:GetRight()
     local sw = UIParent:GetWidth()
     if l and r and sw and (sw - r) < l then
         g:SetPoint("TOPRIGHT", panel, "TOPLEFT", -GAL_GAP, 0)
+        g:SetPoint("BOTTOMRIGHT", panel, "BOTTOMLEFT", -GAL_GAP, 0)
     else
         g:SetPoint("TOPLEFT", panel, "TOPRIGHT", GAL_GAP, 0)
+        g:SetPoint("BOTTOMLEFT", panel, "BOTTOMRIGHT", GAL_GAP, 0)
     end
 end
 
@@ -656,33 +683,22 @@ local function ToggleGallery(unitKey)
     for _, set in pairs(g.sets) do set.frame:Hide() end
     local set = g.sets[unitKey]
     if not set then
-        local holder = CreateFrame("Frame", nil, g)
-        holder:SetPoint("TOPLEFT", g, "TOPLEFT", GAL_PAD, -38)
+        local child = g.scroll.child
+        local holder = CreateFrame("Frame", nil, child)
+        holder:SetPoint("TOPLEFT", child, "TOPLEFT", 0, 0)
         local h, refresh = BuildCards(holder, unitKey)
-        holder:SetSize(GAL_W - 2 * GAL_PAD, h)
+        holder:SetSize(CARDS_W, h)
         set = { frame = holder, height = h, refresh = refresh }
         g.sets[unitKey] = set
     end
     set.frame:Show()
     g.unit = unitKey
 
-    -- 由上往下：標題 38、卡片、動作列（一列 30／兩列 58）、灰字
-    local y = -38 - set.height - 8
-    g.dd:ClearAllPoints()
-    g.dd:SetPoint("LEFT", g, "TOPLEFT", GAL_PAD, y - 15)
-    local by = g.oneLine and (y - 15) or (y - 15 - 28)
-    g.close:ClearAllPoints()
-    g.close:SetPoint("RIGHT", g, "TOPRIGHT", -GAL_PAD, by)
-    g.apply:ClearAllPoints()
-    g.apply:SetPoint("RIGHT", g.close, "LEFT", -6, 0)
-    y = y - (g.oneLine and 30 or 58)
-    g.note:ClearAllPoints()
-    g.note:SetPoint("TOPLEFT", g, "TOPLEFT", GAL_PAD, y - 4)
-    local noteH = g.note:GetStringHeight()
-    if not noteH or noteH <= 0 then noteH = 48 end
-    P.Height(g, -y + 4 + math.ceil(noteH) + GAL_PAD)
-
+    -- 先定位再設內容高：SetContentHeight 會讀捲動框的寬，沒錨好之前量到的是 0。
+    -- 每次打開（含換單位）都從最上面一列看起
     PlaceGallery(g)
+    g.scroll:SetContentHeight(set.height)
+    g.scroll:SetVerticalScroll(0)
     g:Show()
     g.Refresh()
 end
