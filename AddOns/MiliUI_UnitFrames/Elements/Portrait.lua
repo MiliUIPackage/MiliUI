@@ -9,6 +9,8 @@
 --   模型與 2D 圖往內縮、底色不縮 ⇒ 露出來的那圈就是底色。像素框（ring = "pixel"，像素樣式）：Core/Shapes.lua 的
 --   PixelFrame 繞著頭像畫（外擴 ringWidth、內填透明），方形頭像照樣可以 3D
 -- 印章框（ring = "seal"，朱印樣式）：方形頭像外面一張朱色印章（Media.CRAFT_SEAL），畫法同圓相；方形頭像照樣可以 3D
+-- 六角頭像（shape = "hex"，鬥陣特攻樣式）：同盾形的路線（一律 2D、底色與 2D 圖掛一張六角遮罩）；
+--   六角框（ring = "hex"）：頭像外面一圈六角環＋框外柔光，色 ringColor（"unit" ＝ 跟著血條填充色）
 --
 -- 12.1 副本裡的敵人／首領是受限身分，SetUnit 拿不到模型。首領戰有合法後門：
 -- Encounter Journal 的 EJ_GetCreatureInfo(index, encounterID) 回的 displayInfo 是明文
@@ -334,6 +336,7 @@ local function Build(uf, edb)
     local circle = shape == "circle"
     local slant = shape == "slant"
     local shield = shape == "shield"
+    local hex = shape == "hex"
     -- 粗外框（outline > 0）取代 1px 邊框（不看 border：新粗獷的頭像 border ＝ false、外框全靠它）
     local outline = ns.Shapes.OutlineOf(edb)
     if edb.border == true and shape == "square" and outline <= 0 then
@@ -413,11 +416,11 @@ local function Build(uf, edb)
     end
 
     -- 斜切頭像（斜切樣式）：底色與 2D 圖掛斜切端蓋（Core/Shapes.lua；頭像在右的框 shapeFlip ＝ 鏡像「\」）。
-    -- 盾形頭像（紋章樣式）：同兩張掛一張盾形遮罩（Shapes.Mask 的整張遮罩，SetAllPoints 頭像；圖已經是盾形，鏡像不用翻）。
+    -- 盾形頭像（紋章樣式）、六角頭像（鬥陣特攻）：同兩張掛一張整張遮罩（Shapes.Mask，SetAllPoints 頭像；左右對稱，鏡像不用翻）。
     -- 都不是就拿掉（Mask 對 "rect" 是全部拿掉）
     local h = ns.P.Scale(edb.h or 10)
     f.shapeArt = f.shapeArt or {}
-    ns.Shapes.Mask(f.shapeArt, f, (slant or shield) and shape or "rect", edb.shapeFlip, { f.bg, f.tex2d }, h)
+    ns.Shapes.Mask(f.shapeArt, f, (slant or shield or hex) and shape or "rect", edb.shapeFlip, { f.bg, f.tex2d }, h)
     -- 襯底與陰影畫在頭像自己的框上（BACKGROUND −7／−8，底色在 0）：
     --   斜切／盾形＋外框（border = true）⇒ 每邊外擴一圈邊框粗細的同形襯底當外框（粗細、顏色同方形頭像的邊框：
     --     全域邊框粗細，edb.borderColor 沒設就是全域邊框色，預設黑）
@@ -426,14 +429,15 @@ local function Build(uf, edb)
     --   shadow = "soft" ⇒ 柔和陰影（圓形：寬＝高 ⇒ 中段寬 0 ＝ 正圓）；"hard" ⇒ 硬陰影（襯底外輪廓往右下偏 shadowOffset）
     -- 圓形頭像的襯底與硬陰影走膠囊的端蓋：寬＝高的膠囊就是正圓
     local t = outline
-    if t <= 0 and (slant or shield) and edb.border == true then t = Media.BorderInset() end
+    if t <= 0 and (slant or shield or hex) and edb.border == true then t = Media.BorderInset() end
     local soft, hard = edb.shadow == "soft", edb.shadow == "hard"
     if t > 0 or soft or hard then
         local g = ns.db.global
         local color, unitColor = ns.Shapes.OutlineColor(edb, edb.borderColor or g.borderColor)
         ns.Shapes.Backing(f.shapeArt, f, {
             region = f, w = ns.P.Scale(edb.w or 10), h = h,
-            shape = (slant and "slant") or (circle and "pill") or (shield and "shield") or "rect", flip = edb.shapeFlip,
+            shape = (slant and "slant") or (circle and "pill") or (shield and "shield") or (hex and "hex") or "rect",
+            flip = edb.shapeFlip,
             t = t, color = color, shadow = soft,
             -- 硬陰影的不透明度 shadowAlpha（鬥陣特攻 0.45；沒設＝1，新粗獷的不透明黑影照舊）
             hard = hard, offset = ns.Shapes.ShadowOffset(edb), alpha = edb.shadowAlpha,
@@ -523,6 +527,57 @@ local function Build(uf, edb)
         f.pixelRing:Show()
     elseif f.pixelRing then
         f.pixelRing:Hide()
+    end
+
+    ------------------------------------------------------------
+    -- 六角頭像框（ring = "hex"，鬥陣特攻樣式）：環 ＋ 框外柔光，尺寸照 Shapes.HexRingSize（中心對齊頭像）：
+    --   環 ＝ 頭像矩形每邊少 HEX_OVERLAP 再 ÷ HEX_RING_INNER ⇒ 環的內緣壓進頭像的六角邊 0.5（不露縫，同印章的 SEAL_OVERLAP）
+    --   柔光 ＝ 環的外六角每邊外擴 HEX_GLOW_PAD × 環高，alpha HEX_GLOW_ALPHA
+    -- 圖都是灰階／白 ＋ alpha，頂點色 ＝ ringColor：表 ＝ 那個色；"unit" ＝ 跟著血條填充色（單位色登記 "portraitRing"／
+    --   "portraitGlow"，Core/Shapes.lua 的 RegisterUnitTint；秘密色只傳不讀）；沒設 ＝ 白
+    -- 疊層：環在頭像框自己的 OVERLAY（2D 圖在 ARTWORK 之上；六角頭像一律 2D、沒有模型擋在上面）。
+    --   柔光在一個**層級 1 的子框**：頭像框被墊到細線之上（≈ 20），光畫在頭像框自己的 BACKGROUND 的話會蓋在旁邊的橘條、
+    --   底板、條的邊上；子框可以比父框低 ⇒ 光墊到驅散光暈（2）、裝飾與條底下，只在空的地方透出來
+    -- 不吃滑鼠、不進視覺框體（BodyBounds 只收方形頭像）
+    ------------------------------------------------------------
+    if edb.ring == "hex" then
+        local Shapes = ns.Shapes
+        if not f.hexRing then
+            f.hexRing = Media.NoSnap(f:CreateTexture(nil, "OVERLAY", nil, 7))
+            f.hexRing:SetTexture(Shapes.HEXRING_FILE)
+            f.hexGlowFrame = CreateFrame("Frame", nil, f)
+            f.hexGlowFrame:EnableMouse(false)
+            f.hexGlowFrame:SetAllPoints(f)
+            f.hexGlow = Media.NoSnap(f.hexGlowFrame:CreateTexture(nil, "BACKGROUND"))
+            f.hexGlow:SetTexture(Shapes.HEXGLOW_FILE)
+        end
+        f.hexGlowFrame:SetFrameLevel(1)
+        local rw, rh, gw, gh = Shapes.HexRingSize(ns.P.Scale(edb.w or 10), h)
+        f.hexRing:ClearAllPoints()
+        f.hexRing:SetPoint("CENTER", f, "CENTER", 0, 0)
+        f.hexRing:SetSize(rw, rh)
+        f.hexGlow:ClearAllPoints()
+        f.hexGlow:SetPoint("CENTER", f, "CENTER", 0, 0)
+        f.hexGlow:SetSize(gw, gh)
+        local rc = edb.ringColor
+        if rc == "unit" then
+            -- 立刻套上一次血條的色（沒有就先中灰），之後血條上色那一處一起刷
+            Shapes.RegisterUnitTint(uf, "portraitRing", { f.hexRing }, 1)
+            Shapes.RegisterUnitTint(uf, "portraitGlow", { f.hexGlow }, Shapes.HEX_GLOW_ALPHA)
+        else
+            Shapes.RegisterUnitTint(uf, "portraitRing", nil)
+            Shapes.RegisterUnitTint(uf, "portraitGlow", nil)
+            local c = type(rc) == "table" and rc or { r = 1, g = 1, b = 1 }
+            f.hexRing:SetVertexColor(c.r or 1, c.g or 1, c.b or 1, c.a or 1)
+            f.hexGlow:SetVertexColor(c.r or 1, c.g or 1, c.b or 1, Shapes.HEX_GLOW_ALPHA)
+        end
+        f.hexRing:Show()
+        f.hexGlowFrame:Show()
+    elseif f.hexRing then
+        f.hexRing:Hide()
+        f.hexGlowFrame:Hide()
+        ns.Shapes.RegisterUnitTint(uf, "portraitRing", nil)
+        ns.Shapes.RegisterUnitTint(uf, "portraitGlow", nil)
     end
 
     f:Show()

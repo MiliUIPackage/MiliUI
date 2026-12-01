@@ -63,6 +63,9 @@
 --     不補 1px 襯底（AutoBacking，同分格：格距要透出底下）；開了粗外框的話外輪廓照「/」平行四邊形畫（見 Backing）。
 --   硬陰影的透明度（o.alpha，條與頭像的設定鍵 shadowAlpha；沒設＝1 照舊）。
 --   框的裝飾多一種 hairline（1 實體像素高的細線，見 ApplyDecor）。
+--   六角頭像（shape "hex"，頭像用）：整張遮罩 shape-hex.png（尖頂、左右兩邊垂直，寬 ＝ 高 × cos30°），同盾形的路線。
+--   六角頭像框（頭像的 ring "hex"，Elements/Portrait.lua）：環 portrait-hexring.png ＋ 框外柔光 portrait-hexglow.png，
+--     比例常數 HEX_RING／HEX_RING_INNER／HEX_GLOW_PAD 跟產圖腳本綁在一起；尺寸照 Shapes.HexRingSize 算。
 --
 -- ⚠ 遮罩一律用預先翻好的圖、texcoord (0, 1, 0, 1)：MaskTexture 的 SetTexCoord 翻轉實機無效（.claude/notes/wow-masktexture-texcoord-flip.md）。
 --
@@ -111,10 +114,28 @@ Shapes.FORK_K = 0.4
 --   毛筆條：Media.CRAFT_BRUSH（技能 miliui-uf-craft-textures 產的，256 × 32，拉到條的矩形）；不翻的那張圓頭起筆在左、
 --     飛白在右，鏡像那張反過來。用哪張看填充方向、不看頭像側：起筆永遠在填充的起點（Shapes.BarFlip）
 local SHIELD_FILE = MEDIA_PATH .. "shape-shield.png"
+-- 六角頭像：圖 128 × 148（頂點與左右邊貼圖邊），拉到頭像矩形；樣式給的矩形照 寬 ÷ 高 ＝ cos30° 才不變形。左右對稱，鏡像同一張
+local HEX_FILE = MEDIA_PATH .. "shape-hex.png"
 Shapes.WHOLE_FILE = {
     shield = { [false] = SHIELD_FILE, [true] = SHIELD_FILE },
     brush  = Media.CRAFT_BRUSH,
+    hex    = { [false] = HEX_FILE, [true] = HEX_FILE },
 }
+-- 六角頭像框（Elements/Portrait.lua 的 ring "hex"）。⚠ 三個比例跟 .claude/skills/miliui-uf-shape-textures/scripts/shapes.py 的
+-- hex_shapes() 綁同一組數字（改一邊另一邊要跟著改）：
+--   HEX_RING        環的垂直粗細 ÷ 外框高（內外六角同心、等比 ⇒ 一圈一樣粗）
+--   HEX_RING_INNER  內六角 ÷ 外六角 ＝ 1 − 2 × HEX_RING ÷ cos30° ≈ 0.8383（邊心距 ＝ 高 × cos30° ÷ 2，往內少 HEX_RING × 高）
+--   HEX_GLOW_PAD    柔光每邊凸出外框多少 ÷ 外框高（柔光圖的畫布 ＝ 外框每邊加這麼多）
+-- HEX_OVERLAP：環的內緣比頭像的六角邊多壓進去多少（版面單位，垂直距離）。拉伸的兩張圖各自取樣，邊剛好疊在一起的話
+--   次像素的縫會透出底下（同印章的 SEAL_OVERLAP）⇒ 頭像比環的內六角每邊大 0.5（樣式照這個數給頭像矩形，見 HexRingSize）
+Shapes.HEX_C30 = math.cos(math.pi / 6)
+Shapes.HEX_RING = 0.07
+Shapes.HEX_RING_INNER = 1 - 2 * Shapes.HEX_RING / Shapes.HEX_C30
+Shapes.HEX_GLOW_PAD = 0.1
+Shapes.HEX_GLOW_ALPHA = 0.55
+Shapes.HEX_OVERLAP = 0.5
+Shapes.HEXRING_FILE = MEDIA_PATH .. "portrait-hexring.png"
+Shapes.HEXGLOW_FILE = MEDIA_PATH .. "portrait-hexglow.png"
 -- 印章頭像框（頭像的 ring "seal"，Elements/Portrait.lua）：印章的邊長 ＝ 頭像邊長 ÷ (Media.CRAFT_SEAL.inner ＋ SEAL_OVERLAP)
 -- ⇒ 頭像比印章的開口每邊大 SEAL_OVERLAP ÷ 2（以印章邊長計），壓在印泥底下才不露縫：
 --   印章開口的四個內角是圓的，方形頭像的角要整個藏進印泥裡。例：頭像 39 ⇒ 印章 39 ÷ (0.7574 ＋ 0.09) ≈ 46，
@@ -160,7 +181,8 @@ Shapes.PIXEL_DARK  = { r = 0, g = 0, b = 0, a = 0.35 }
 -- 純函式
 ------------------------------------------------------------
 -- 認得的形狀照回，其餘（nil、舊存檔、打錯字）一律 "rect"＝現狀
-local KNOWN_SHAPE = { slant = true, pill = true, segments = true, fork = true, shield = true, brush = true, pips = true }
+local KNOWN_SHAPE = { slant = true, pill = true, segments = true, fork = true, shield = true, brush = true, pips = true,
+                      hex = true }
 function Shapes.Normalize(shape)
     if KNOWN_SHAPE[shape] then return shape end
     return "rect"
@@ -220,6 +242,25 @@ function Shapes.PipsFile(w, h)
         if not bd or d < bd then best, bd = x, d end
     end
     return MEDIA_PATH .. ("shape-pips-%04d.png"):format(math.floor(best * 100 + 0.5))
+end
+
+-- 六角頭像框的尺寸（純函式，版面單位）。w、h ＝ 頭像矩形（內六角每邊再多 HEX_OVERLAP，見上面的常數）：
+--   環的外六角 rw ＝ (w − 2·OV) ÷ INNER、rh ＝ (h − 2·OV ÷ cos30°) ÷ INNER（環的內六角 ＝ 頭像的六角每邊往內 OV，中心對齊）
+--   柔光 gw ＝ rw ＋ 2·PAD·rh、gh ＝ rh ＋ 2·PAD·rh（外框每邊凸出 PAD × 外框高）
+-- 例：鬥陣特攻大框頭像 37.3 × 43.07 ⇒ 環 43.3 × 50、柔光 53.3 × 60（凸出 5）
+function Shapes.HexRingSize(w, h)
+    w, h = tonumber(w) or 0, tonumber(h) or 0
+    local ov, inner = Shapes.HEX_OVERLAP, Shapes.HEX_RING_INNER
+    local rw = math.max(0, w - 2 * ov) / inner
+    local rh = math.max(0, h - 2 * ov / Shapes.HEX_C30) / inner
+    local pad = Shapes.HEX_GLOW_PAD * rh
+    return rw, rh, rw + 2 * pad, rh + 2 * pad
+end
+
+-- 反過來：環的外六角 Wo × Ho（樣式排版用的那個框）⇒ 頭像矩形 w × h（同心，見 HexRingSize）
+function Shapes.HexPortraitSize(Wo, Ho)
+    local ov, inner = Shapes.HEX_OVERLAP, Shapes.HEX_RING_INNER
+    return (tonumber(Wo) or 0) * inner + 2 * ov, (tonumber(Ho) or 0) * inner + 2 * ov / Shapes.HEX_C30
 end
 
 -- 分格的節距（版面單位）：n 格、格距 g ＝ p ÷ SEG_DEN，n·p − g ＝ W ⇒ p ＝ W ÷ (n − 1/SEG_DEN)。

@@ -82,6 +82,42 @@ local function Build(uf, edb)
     ns.Shapes.ApplyBar(f, edb, targets, edb.bgLevel and f.bgFrame or f, uf)
     f.shapeOmbrePending = shaped and Media.IsOmbre() or nil
 
+    ------------------------------------------------------------
+    -- 前緣亮點（edb.spark，鬥陣特攻的能量條；沒設 ＝ 照舊）
+    --
+    -- 一個子框（層級 ＝ 能量條 ＋ 1，**不掛形狀遮罩**：亮點要凸出細條上下；樣式把能量條放在血條底下兩層，亮點才不會蓋到血條）上兩張貼圖，都錨在填充貼圖的前緣
+    -- （從左往右 ＝ 右緣、反向 ＝ 左緣；只錨定、不讀位置，填充貼圖吃過秘密值）：
+    --   柔光：Shapes.SHADOW_FILE（四邊留 PAD 的模糊圓）縮成 條高 × 3 ＋ 4 見方、中心在前緣，頂點色 ＝ 能量條的填充色、alpha 0.85
+    --     （Update 上色那一處一起刷，秘密值只傳不讀）
+    --   白芯：同一張圖縮成 3 × 2、白 alpha 0.95
+    -- 值是 0 時填充貼圖寬 0、前緣就在條的起點 ⇒ 亮點停在起點（值讀不到、不能拿來判斷要不要藏），可以接受
+    ------------------------------------------------------------
+    if edb.spark then
+        if not f.sparkFrame then
+            f.sparkFrame = CreateFrame("Frame", nil, f)
+            f.sparkFrame:EnableMouse(false)
+            f.sparkFrame:SetAllPoints(f)
+            f.sparkGlow = Media.NoSnap(f.sparkFrame:CreateTexture(nil, "ARTWORK", nil, 0))
+            f.sparkGlow:SetTexture(ns.Shapes.SHADOW_FILE)
+            f.sparkCore = Media.NoSnap(f.sparkFrame:CreateTexture(nil, "ARTWORK", nil, 1))
+            f.sparkCore:SetTexture(ns.Shapes.SHADOW_FILE)
+        end
+        f.sparkFrame:SetFrameLevel((edb.level or 0) + 1)
+        local tex = f.bar:GetStatusBarTexture()
+        local edge = ns.FillReversed(edb) and "LEFT" or "RIGHT"
+        local gs = ns.P.Scale((edb.h or 3) * 3 + 4)
+        f.sparkGlow:ClearAllPoints()
+        f.sparkGlow:SetPoint("CENTER", tex, edge, 0, 0)
+        f.sparkGlow:SetSize(gs, gs)
+        f.sparkCore:ClearAllPoints()
+        f.sparkCore:SetPoint("CENTER", tex, edge, 0, 0)
+        f.sparkCore:SetSize(ns.P.Scale(3), ns.P.Scale(2))
+        f.sparkCore:SetVertexColor(1, 1, 1, 0.95)
+        f.sparkFrame:Show()
+    elseif f.sparkFrame then
+        f.sparkFrame:Hide()
+    end
+
     f:Show()
 end
 
@@ -109,6 +145,8 @@ local function Update(uf, edb, bucket)
     local frac = uf.cache.fracmp
     local r, g, b, a = Colors.Get(edb.colorMethod, uf, edb, frac, "barColor", "barAlpha")
     ns.Media.PaintBar(f.bar:GetStatusBarTexture(), r, g, b, a)  -- 貼圖 API 吃秘密色（class 法）；漸染材質在這裡畫雙色
+    -- 前緣亮點的柔光跟著同一組色（可能是秘密值：只傳不讀；見 Build 的 spark 那一節）
+    if edb.spark and f.sparkGlow then f.sparkGlow:SetVertexColor(r, g, b, 0.85) end
     -- 有形狀的條＋漸染材質：疊層是剛剛那次 PaintBar 才建的，補掛端蓋（Build 之後只做一次）
     if f.shapeOmbrePending then
         f.shapeOmbrePending = nil

@@ -127,6 +127,8 @@ local function Skeleton(u)
                                   level = e.level or level, order = #items,
                                   circle = e.shape == "circle", ring = e.ring == "enso", ringFlip = e.ringFlip and true or false,
                                   seal = e.ring == "seal",
+                                  -- 六角框（鬥陣特攻）：環照畫面上同一張圖、同一套尺寸（Shapes.HexRingSize），畫成職業色；柔光省略
+                                  hexRing = e.ring == "hex",
                                   -- 斜切／膠囊／分格（條的 shape、頭像的 shape "slant"）；其餘 nil ＝ 照舊畫矩形
                                   shape = ns.Shapes.IsShaped(e.shape) and e.shape or nil, flip = ns.Shapes.BarFlip(e),
                                   segments = tonumber(e.segments),
@@ -272,7 +274,7 @@ local function DrawSkeleton(sch, sk, s, schW, schH)
     local oy = -(schH - (sk.t - sk.b) * s) / 2
     local overflow = sk.ink ~= nil
     for _, it in ipairs(sk.items) do
-        if it.kind == "portrait" and (it.ring or it.pixel or it.seal) then overflow = true end
+        if it.kind == "portrait" and (it.ring or it.pixel or it.seal or it.hexRing) then overflow = true end
         if it.hard or it.outline > 0 then overflow = true end
     end
     if sk.decor and #sk.decor > 0 then overflow = true end
@@ -445,6 +447,14 @@ local function DrawSkeleton(sch, sk, s, schW, schH)
             rf:SetFrameLevel(sch:GetFrameLevel() + 1)
             local p = it.pixel * s
             ns.Shapes.PixelFrame({}, rf, AnchorRect(rf, X, Y, w, h), { p = p, out = p })
+        end
+        -- 頭像的六角框（鬥陣特攻）：同畫面上的算法（環 ＝ 頭像每邊少 HEX_OVERLAP 再 ÷ HEX_RING_INNER，中心對齊），職業色，
+        -- 用掉邊框那一個子層（六角頭像沒有 1px 邊）
+        if it.kind == "portrait" and it.hexRing then
+            local rw, rh = ns.Shapes.HexRingSize(it.w, it.h)        -- 版面單位算（重疊量是版面單位），再照示意圖的比例縮
+            rw, rh = rw * s, rh * s
+            CroppedTex(sch, "ARTWORK", sub + 3, ns.Shapes.HEXRING_FILE, X + w / 2 - rw / 2, Y - h / 2 + rh / 2,
+                       rw, rh, false, schW, schH, ar, ag, ab)
         end
     end
 end

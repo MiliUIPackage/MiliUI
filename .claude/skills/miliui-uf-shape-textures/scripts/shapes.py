@@ -193,11 +193,90 @@ def pips():
         save_alpha(keep.astype(np.float32), f"shape-pips-{int(round(a * 100)):04d}.png", (W, H))
 
 
+# 六角頭像（鬥陣特攻，Core/Shapes.lua 的 shape "hex" 與頭像的 ring "hex"）：尖頂、左右兩邊垂直的正六角形，寬 ＝ 高 × cos30°。
+# ⚠ 下面三個比例跟 Core/Shapes.lua 綁同一組數字，改一邊另一邊要跟著改：
+#   HEX_RING        環的垂直粗細 ÷ 外框高（Shapes.HEX_RING）
+#   HEX_RING_INNER  內六角 ÷ 外六角 ＝ 1 − 2 × HEX_RING ÷ cos30°（Shapes.HEX_RING_INNER，Lua 那邊用同一條式子算）
+#   HEX_GLOW_PAD    柔光每邊凸出外框多少 ÷ 外框高（Shapes.HEX_GLOW_PAD）：柔光圖 ＝ 外框每邊加這麼多的畫布
+HEX_C30 = np.cos(np.radians(30))
+HEX_RING = 0.07
+HEX_RING_INNER = 1 - 2 * HEX_RING / HEX_C30
+HEX_GLOW_PAD = 0.1
+# 環的明暗（以環的粗細 d 計、從外緣往內量）：外圈細線 0..0.25d 亮 1.0 → 暗縫 0.25d..0.43d 亮 0.08 →
+# 粗環 0.43d..d 上緣亮 1.0、往下漸到下緣 0.7。灰階 × 頂點色（單位色）＝ 有明暗的職業色框
+HEX_LINE, HEX_GAP, HEX_DARK, HEX_LOW = 0.25, 0.43, 0.08, 0.7
+
+
+def _hex_dist(x, y):
+    """座標以外框高 ＝ 1 計（外框寬 cos30°，中心 (cos30°/2, 0.5)）。回傳「六角距離」：等值線是同心的正六角，
+    ≤ 邊心距 a（＝ cos30° ÷ 2）就在六角裡；a − 這個值 ＝ 點到最近那條邊的垂直距離（在裡面時）"""
+    dx = x - HEX_C30 / 2
+    dy = y - 0.5
+    s = np.sin(np.radians(60))
+    return np.maximum(np.abs(dx), np.maximum(np.abs(dx * 0.5 + dy * s), np.abs(dx * 0.5 - dy * s)))
+
+
+def _save_gray_alpha(gray, alpha, name, size):
+    """灰階＋alpha（超取樣尺寸）→ 縮到 size。顏色照覆蓋率加權平均（邊緣不會被外面的 0 拉暗）"""
+    a = Image.fromarray((np.clip(alpha, 0, 1) * 255).astype(np.uint8), "L").resize(size, Image.BOX)
+    ga = Image.fromarray((np.clip(gray * alpha, 0, 1) * 255).astype(np.uint8), "L").resize(size, Image.BOX)
+    an = np.asarray(a, np.float32)
+    g = np.where(an > 0, np.asarray(ga, np.float32) / np.maximum(an, 1) * 255, 255)
+    g = np.clip(g, 0, 255).astype(np.uint8)
+    out = Image.merge("RGBA", [Image.fromarray(g, "L")] * 3 + [a])
+    out.save(os.path.join(OUT, name))
+    print(name, size)
+
+
+def hex_shapes():
+    """shape-hex.png：六角頭像的整張遮罩（白色剪影，頂點與左右邊剛好貼圖邊；遊戲裡拉到頭像矩形，比例由樣式給 cos30°）。
+    portrait-hexring.png：頭像外面的六角環（灰階＋alpha，外六角貼圖邊、內六角 ＝ HEX_RING_INNER 倍、同心）。
+    portrait-hexglow.png：六角柔光（白色、alpha 從外框邊緣 1 往外淡到 0，HEX_GLOW_PAD 處歸零；等值線用到六角的歐氏距離 ⇒ 角是圓的）"""
+    # 遮罩 128 × 148（148 ÷ 128 ≈ 1 ÷ cos30°；圖拉到頭像矩形，比例差一點點只影響取樣密度）
+    W, H = 128, 148
+    y, x = (np.mgrid[0:H * SS, 0:W * SS] + 0.5) / SS
+    u, v = x / W * HEX_C30, y / H
+    save_alpha((_hex_dist(u, v) <= HEX_C30 / 2).astype(np.float32), "shape-hex.png", (W, H))
+    # 環 256 × 296（環只有外框寬的 8%，細線與暗縫要夠多像素）
+    W, H = 256, 296
+    y, x = (np.mgrid[0:H * SS, 0:W * SS] + 0.5) / SS
+    u, v = x / W * HEX_C30, y / H
+    t = HEX_C30 / 2 - _hex_dist(u, v)              # 離外緣的垂直距離（裡面為正）
+    d = HEX_RING
+    ring = (t >= 0) & (t <= d)
+    f = t / d
+    gray = np.where(f < HEX_LINE, 1.0, np.where(f < HEX_GAP, HEX_DARK, 1.0 - (1.0 - HEX_LOW) * v))
+    _save_gray_alpha(gray.astype(np.float32), ring.astype(np.float32), "portrait-hexring.png", (W, H))
+    # 柔光 128 × 144：畫布 ＝ 外框每邊加 HEX_GLOW_PAD（寬 cos30° ＋ 0.2、高 1.2）
+    m = HEX_GLOW_PAD
+    GW, GH = 128, int(round(128 * (1 + 2 * m) / (HEX_C30 + 2 * m)))
+    y, x = (np.mgrid[0:GH * SS, 0:GW * SS] + 0.5) / SS
+    u = x / GW * (HEX_C30 + 2 * m) - m
+    v = y / GH * (1 + 2 * m) - m
+    inside = _hex_dist(u, v) <= HEX_C30 / 2
+    # 到六角邊的歐氏距離（六條邊各算點到線段的距離取最小）
+    cx = HEX_C30 / 2
+    pts = [(cx, 0), (HEX_C30, 0.25), (HEX_C30, 0.75), (cx, 1), (0, 0.75), (0, 0.25)]
+    dist = np.full(u.shape, np.inf, np.float32)
+    for i in range(6):
+        (ax, ay), (bx, by) = pts[i], pts[(i + 1) % 6]
+        ex, ey = bx - ax, by - ay
+        tt = np.clip(((u - ax) * ex + (v - ay) * ey) / (ex * ex + ey * ey), 0, 1)
+        dist = np.minimum(dist, np.hypot(u - (ax + tt * ex), v - (ay + tt * ey)))
+    s = np.clip(dist / m, 0, 1)
+    glow = np.where(inside, 1.0, 1 - (3 * s * s - 2 * s ** 3))
+    save_alpha(glow.astype(np.float32), "portrait-hexglow.png", (GW, GH))
+
+
 if __name__ == "__main__":
     import sys
     if sys.argv[1:] == ["pips"]:
         # 只產斜格那一組（既有的圖被 shrink 過，全部重產會整批變動）
         pips()
+        sys.exit(0)
+    if sys.argv[1:] == ["hex"]:
+        # 只產六角那三張（同上）
+        hex_shapes()
         sys.exit(0)
     batch2()
     slant_end()
@@ -207,3 +286,4 @@ if __name__ == "__main__":
     heart()
     soft_shadow()
     pips()
+    hex_shapes()

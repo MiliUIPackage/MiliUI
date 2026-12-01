@@ -174,7 +174,10 @@ for spec in styles:gmatch("[^,]+") do
                                sealinner = ns.Media and ns.Media.CRAFT_SEAL and ns.Media.CRAFT_SEAL.inner,
                                sealover = ns.Shapes.SEAL_OVERLAP,
                                -- 第五批（鬥陣特攻）：斜格遮罩的寬高比清單（Shapes.PIPS，出圖照同一套挑法挑 shape-pips-*.png）
-                               pips = ns.Shapes.PIPS }
+                               pips = ns.Shapes.PIPS,
+                               -- 第六批（鬥陣特攻第二版）：六角框的比例（Core/Shapes.lua 的 HEX_*）
+                               hexinner = ns.Shapes.HEX_RING_INNER, hexpad = ns.Shapes.HEX_GLOW_PAD,
+                               hexover = ns.Shapes.HEX_OVERLAP, hexglowa = ns.Shapes.HEX_GLOW_ALPHA }
             end
             if uk == "player" then
                 -- 資源條兩份：沒有魔力小條的角色（增強薩）照原位、有的（貓德）替魔力小條讓位

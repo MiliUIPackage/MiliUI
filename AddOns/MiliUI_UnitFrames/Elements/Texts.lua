@@ -85,6 +85,9 @@ local BRUTAL_INK = { r = 0, g = 0, b = 0, a = 1 }
 local RIBBON_OUTLINE, RIBBON_SHADE = 0.9, 0.45
 -- 小籤底板（boxStyle "chip"，鬥陣特攻的等級白籤）：近白的底
 local CHIP_BG = { r = 0.96, g = 0.96, b = 0.95 }
+-- 小牌（boxStyle "badge"，鬥陣特攻嵌在六角頭像底部尖角上的等級牌）：深色底＋淺色 1 實體像素邊
+local BADGE_BG = { r = 0.16, g = 0.18, b = 0.24 }
+local BADGE_EDGE = { r = 0.86, g = 0.88, b = 0.92, a = 1 }
 local NAME_TAGS = { "[name", "[firstname", "[fullname", "[surname" }
 
 local function HasNameTag(pattern)
@@ -198,6 +201,9 @@ local function BuildOne(uf, frames, anchor, entry, index)
     -- entry.boxStyle "chip"（鬥陣特攻的等級小籤）：近白的底（CHIP_BG，boxAlpha 沒設 ＝ 不透明）掛斜切端蓋（照文字框的矩形，
     --   entry.boxFlip ＝ 鏡像，樣式一律不給 ⇒「/」）、不畫邊框、沒有強調色斜條。字色與描邊由條目給（樣式給深色字、flags ""）；
     --   內距由條目的 boxPad 給（樣式給 0、字置中：兩端的端蓋讓出一樣寬，置中就是置中，不另外讓）
+    --   名牌用法（鬥陣特攻的白底斜名牌）：justifyH LEFT、boxPadL ＝ 端蓋寬（字讓開左斜邊）、boxPadR 讓開右斜邊與同一行的百分比
+    -- entry.boxStyle "badge"（鬥陣特攻的等級小牌）：不透明深色底（BADGE_BG，boxAlpha 沒設 ＝ 不透明）＋淺色 1px 邊
+    --   （Media.ApplyBorder 給色，粗細走全域邊框粗細 ＝ P.Pixel）、矩形、不掛遮罩。字色與描邊由條目給（樣式給白字、flags ""）
     -- entry.boxPadR（預設 nil ＝ 照 boxPad）：右側內距另外給。宣紙名條整行鋪滿、同一行的遠端還壓著百分比，
     --   名字要讓出百分比的寬：頭像在左的框讓右邊（boxPadR），頭像在右的框讓左邊（既有的 boxPadL）
     local padL, padR = 0, 0
@@ -206,6 +212,7 @@ local function BuildOne(uf, frames, anchor, entry, index)
     local ribbonBox = entry.box and entry.boxStyle == "ribbon"
     local paperBox = entry.box and entry.boxStyle == "paper"
     local chipBox = entry.box and entry.boxStyle == "chip"
+    local badgeBox = entry.box and entry.boxStyle == "badge"
     local tint = {}            -- 這個框要跟著血條上色的貼圖（最後一次登記）
     if entry.box then
         if not f.boxBg then
@@ -237,6 +244,8 @@ local function BuildOne(uf, frames, anchor, entry, index)
                 f.boxBg:SetColorTexture(v, v, v, tonumber(entry.boxAlpha) or 1)
             elseif chipBox then
                 f.boxBg:SetColorTexture(CHIP_BG.r, CHIP_BG.g, CHIP_BG.b, tonumber(entry.boxAlpha) or 1)
+            elseif badgeBox then
+                f.boxBg:SetColorTexture(BADGE_BG.r, BADGE_BG.g, BADGE_BG.b, tonumber(entry.boxAlpha) or 1)
             else
                 f.boxBg:SetColorTexture(0, 0, 0, tonumber(entry.boxAlpha) or 0.68)
             end
@@ -244,6 +253,9 @@ local function BuildOne(uf, frames, anchor, entry, index)
         f.boxBg:Show()
         if slantBox or brutalBox or ribbonBox or paperBox or chipBox then
             f.boxBorder:Hide()
+        elseif badgeBox then
+            Media.ApplyBorder(f.boxBorder, BADGE_EDGE)
+            f.boxBorder:Show()
         else
             Media.ApplyBorder(f.boxBorder, entry.boxAccent and ns.AccentColor() or nil)
             f.boxBorder:Show()

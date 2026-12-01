@@ -20,6 +20,9 @@
 跟著斜格切，畫在填充底下）、硬陰影的透明度（shadowAlpha，條與頭像）、等級小籤（boxStyle chip：近白的「/」底）、
 框的裝飾的 alpha 與 hairline（1 畫布像素高的細線）、斜切頭像的描邊色照 outlineColor。
 justifyV BOTTOM 的字照基線擺：基線 ＝ 文字框下緣 − 0.2 × 字級（同 Core/Styles.lua 的 Ow.DESC 那個模型），字號不同的兩串才看得出有沒有對齊。
+第六批（鬥陣特攻第二版）：六角頭像（shape hex：shape-hex.png 拉到頭像矩形）、六角框（ring hex：portrait-hexring.png 上血條色、
+尺寸同 Core/Shapes.lua 的 HexRingSize）＋框外柔光（portrait-hexglow.png 血條色 alpha 0.55，畫在層級 1）、等級小牌（boxStyle badge：
+深色底＋淺色 1px 邊）、名牌（chip 照 boxPadL／boxPadR 讓字）、能量條前緣亮點（mpbar.spark：填充前緣一團能量色柔光＋白芯）。
 條的 bgLevel 寫 false（樣式拿掉獨立底色框）＝ 跟條同層。
 文字照條目自己的 color 上色、flags 是空字串就不描邊。
 紫色外圈＝驅散光暈／滑鼠框會框住的範圍，**是遊戲裡 Core/UnitFrame.lua 的 BodyBounds 算出來的**（dump 的 bodies）。
@@ -76,7 +79,7 @@ def text_of(pattern, unit):
     s = s.replace("[difficulty:level][difficulty:classification]", "90")
     for k in ("[name]", "[firstname]", "[fullname]", "[surname]"):
         s = s.replace(k, name)
-    s = s.replace("[perchp]", "72").replace("[curhp]", "143萬").replace("[level]", "90")
+    s = s.replace("[perchp]", "72").replace("[curhp]", "143萬").replace("[maxhp]", "198萬").replace("[level]", "90")
     s = s.replace("[curpp]", "8萬").replace("[perpp]", "80")
     while "[" in s and "]" in s:
         a, b = s.index("["), s.index("]")
@@ -120,7 +123,9 @@ SHAPES_DEFAULT = {"k": 0.36, "pad": 0.5, "dy": -2, "alpha": 0.5, "stripe": 4, "s
                   "pixfill": {"r": 0.14, "g": 0.12, "b": 0.20},
                   "forkk": 0.4, "neonfill": {"r": 0.03, "g": 0.04, "b": 0.09}, "neonscan": 0.06,
                   "neonglow": 4, "neonglowa": 0.55, "sealinner": 0.7574, "sealover": 0.09,
-                  "pips": [5.00, 5.50, 6.05, 6.66, 7.32, 8.05, 8.86, 9.74, 10.72, 11.79, 12.97, 14.27]}
+                  "pips": [5.00, 5.50, 6.05, 6.66, 7.32, 8.05, 8.86, 9.74, 10.72, 11.79, 12.97, 14.27],
+                  # 六角框（Core/Shapes.lua 的 HEX_*）：內六角 ÷ 外六角、柔光每邊 ÷ 外框高、環的內緣壓進頭像多少、柔光 alpha
+                  "hexinner": 1 - 2 * 0.07 / (3 ** 0.5 / 2), "hexpad": 0.1, "hexover": 0.5, "hexglowa": 0.55}
 PIPS = SHAPES_DEFAULT["pips"]          # frame() 開頭照 dump 的 shapes.pips 換掉（同 Core/Shapes.lua 的 Shapes.PIPS）
 DESC = 0.2                              # justifyV BOTTOM：基線 ＝ 文字框下緣 − DESC × 字級
 
@@ -157,10 +162,11 @@ def shape_mask(x1, y1, x2, y2, shape, flip, k, cut=None, cut_left=False, n=None,
         # 燕尾：兩端從端點往內切 V 字缺口（缺口頂點在端蓋內側邊的中點，端蓋寬 ＝ forkk × 高）
         cw, ym = forkk * h, (b + e) / 2
         d.polygon([(a, b), (c, b), (c - cw, ym), (c, e), (a, e), (a + cw, ym)], fill=255)
-    elif shape == "shield":
-        # 盾形：同一張 shape-shield.png 拉到矩形（遊戲裡是整張遮罩 SetAllPoints）
+    elif shape in ("shield", "hex"):
+        # 盾形／六角：同一張 shape-shield.png／shape-hex.png 拉到矩形（遊戲裡是整張遮罩 SetAllPoints）
         sw, shh = max(1, int(round(c - a))), max(1, int(round(e - b)))
-        im.paste(tex("shape-shield.png").getchannel("A").resize((sw, shh), Image.LANCZOS), (int(round(a)), int(round(b))))
+        src = "shape-hex.png" if shape == "hex" else "shape-shield.png"
+        im.paste(tex(src).getchannel("A").resize((sw, shh), Image.LANCZOS), (int(round(a)), int(round(b))))
     elif shape == "brush":
         # 毛筆（朱印的條）：同一張 craft-brush.png 拉到矩形，鏡像用預先翻好的 craft-brush-r.png（同 Core/Shapes.lua 的 WHOLE_FILE）
         sw, shh = max(1, int(round(c - a))), max(1, int(round(e - b)))
@@ -481,6 +487,40 @@ def frame(canvas, ox, oy, r, case="none", castbar=False):
             t = 1
         backing(e, x, y, w, h, e.get("shape"), t)
 
+    def hex_ring_size(p, sh):
+        """Core/Shapes.lua 的 HexRingSize：頭像矩形 → 環的外六角、柔光"""
+        c30 = 3 ** 0.5 / 2
+        rw = max(0, p["w"] - 2 * sh["hexover"]) / sh["hexinner"]
+        rh = max(0, p["h"] - 2 * sh["hexover"] / c30) / sh["hexinner"]
+        pad = sh["hexpad"] * rh
+        return rw, rh, rw + 2 * pad, rh + 2 * pad
+
+    def ring_rgb(p):
+        c = p.get("ringColor")
+        if c == "unit":
+            return hcol
+        return rgb_of(c, (255, 255, 255)) if isinstance(c, dict) else (255, 255, 255)
+
+    def hex_glow(p):
+        """六角框外的柔光（Elements/Portrait.lua：頭像的子框、層級 1）：血條色、alpha 0.55"""
+        _, _, gw, gh = hex_ring_size(p, sh)
+        cx, cy = p["x"] + p["w"] / 2, p["y"] - p["h"] / 2
+        im = tex("portrait-hexglow.png").resize((max(1, int(round(gw * Z))), max(1, int(round(gh * Z)))), Image.LANCZOS)
+        X, Y = P(cx - gw / 2, cy + gh / 2)
+        comp(canvas, tint(im, ring_rgb(p), sh["hexglowa"]), int(round(X)), int(round(Y)))
+
+    def power_spark(e, col, frac):
+        """能量條前緣亮點（Elements/Power.lua 的 spark）：shape-shadow-soft.png 縮成 條高 × 3 ＋ 4 見方、能量色 0.85；
+        白芯同一張圖 3 × 2、白 0.95，中心都在填充的前緣（出圖照從左往右填）"""
+        fx = e["x"] + e["w"] * frac
+        cy = e["y"] - e["h"] / 2
+        gs = e["h"] * 3 + 4
+        for size, rgb, a in (((gs, gs), col, 0.85), ((3, 2), (255, 255, 255), 0.95)):
+            im = tex("shape-shadow-soft.png").resize((max(1, int(round(size[0] * Z))), max(1, int(round(size[1] * Z)))),
+                                                     Image.LANCZOS)
+            X, Y = P(fx - size[0] / 2, cy + size[1] / 2)
+            comp(canvas, tint(im, rgb, a), int(round(X)), int(round(Y)))
+
     def portrait(p):
         x, y, w, h = p["x"], p["y"], p["w"], p["h"]
         x1, y1 = P(x, y); x2, y2 = P(x + w, y - h)
@@ -500,10 +540,10 @@ def frame(canvas, ox, oy, r, case="none", castbar=False):
                 d.ellipse([X1, Y1, X2, Y2], fill=(255, 255, 255, 255))
             d.ellipse([x1, y1, x2, y2], fill=(70, 66, 80, 255))
             d.ellipse([x1 + (x2 - x1) * .3, y1 + (y2 - y1) * .18, x2 - (x2 - x1) * .3, y1 + (y2 - y1) * .6], fill=(150, 140, 160, 255))
-        elif p.get("shape") == "shield":
-            # 盾形（紋章）：底色＋臉都裁在同一張盾形遮罩裡
-            m, org = shape_mask(x1, y1, x2, y2, "shield", None, K)
-            paint_mask(canvas, (m, org), (70, 66, 80))
+        elif p.get("shape") in ("shield", "hex"):
+            # 盾形（紋章）、六角（鬥陣特攻）：底色＋臉都裁在同一張整張遮罩裡
+            m, org = shape_mask(x1, y1, x2, y2, p.get("shape"), None, K)
+            paint_mask(canvas, (m, org), rgb_of(p.get("bg"), (70, 66, 80)) if p.get("shape") == "hex" else (70, 66, 80))
             face = Image.new("L", m.size, 0)
             ImageDraw.Draw(face).ellipse([x1 - org[0] + (x2 - x1) * .25, y1 - org[1] + (y2 - y1) * .15,
                                           x2 - org[0] - (x2 - x1) * .25, y1 - org[1] + (y2 - y1) * .55], fill=255)
@@ -532,6 +572,16 @@ def frame(canvas, ox, oy, r, case="none", castbar=False):
             else:
                 d.rectangle([x1, y1, x2, y2], fill=(70, 66, 80, 200),
                             outline=(0, 0, 0, 255) if (p.get("border") and po <= 0) else None)
+        if p.get("ring") == "hex":
+            # 六角框：環的外六角 ＝ (頭像 − 2·重疊量) ÷ 內外比，中心對齊（同 Core/Shapes.lua 的 HexRingSize）；上血條色（ringColor unit）
+            rw, rh = hex_ring_size(p, sh)[:2]
+            cx, cy = p["x"] + p["w"] / 2, p["y"] - p["h"] / 2
+            im = tex("portrait-hexring.png").resize((max(1, int(round(rw * Z))), max(1, int(round(rh * Z)))), Image.LANCZOS)
+            arr = np.asarray(im).astype(np.float32)
+            col = np.array(ring_rgb(p), np.float32) / 255
+            arr[..., :3] = arr[..., :3] * col
+            X, Y = P(cx - rw / 2, cy + rh / 2)
+            comp(canvas, Image.fromarray(arr.astype(np.uint8), "RGBA"), int(round(X)), int(round(Y)))
         if p.get("ring") == "pixel":
             rw = p.get("ringWidth", 2)
             pixel_frame(canvas, P, x, y, w, h, rw, rw)
@@ -594,10 +644,14 @@ def frame(canvas, ox, oy, r, case="none", castbar=False):
     under_level = lambda e: max(0, min(e.get("level", 0), bg_level(e, 0)) - 1)
     if mp and mp.get("enabled", True) is not False:
         layers.append((mp.get("level", 0), 0, lambda: bar(rect(mp), (40, 110, 230), 0.8)))
+        if mp.get("spark"):
+            layers.append((mp.get("level", 0) + 2, 0, lambda: power_spark(mp, (40, 110, 230), 0.8)))
         if under(mp):
             layers.append((under_level(mp), -1, lambda: bar_under(mp)))
     if p and p.get("enabled", True) is not False:
         layers.append((p.get("level", 3), 1, lambda: portrait(p)))
+        if p.get("ring") == "hex":
+            layers.append((1, -3, lambda: hex_glow(p)))
     for dc in f.get("decor") or []:
         layers.append((dc.get("level", 2), -2, lambda dc=dc: decor(dc)))
     layers.append((bg_level(hp, 4), 0, lambda: bar_bg(rect(hp))))
@@ -670,6 +724,14 @@ def frame(canvas, ox, oy, r, case="none", castbar=False):
         paint_mask(canvas, shape_mask(x, y, x + w * Z, y + h * Z, "slant", t.get("boxFlip"), K), (245, 245, 242),
                    int(255 * (t.get("boxAlpha") or 1)))
         pad = t.get("boxPad", 3)
+        return pad + t.get("boxPadL", 0), t.get("boxPadR", pad)
+
+    def badge_box(t, x, y):
+        """小牌（Elements/Texts.lua 的 boxStyle badge）：深色底 (0.16, 0.18, 0.24)＋淺色 1px 邊 (0.86, 0.88, 0.92)、矩形"""
+        w, h = t["w"], t["h"]
+        d.rectangle([x, y, x + w * Z - 1, y + h * Z - 1], fill=(41, 46, 61, int(255 * (t.get("boxAlpha") or 1))),
+                    outline=(219, 224, 235, 255), width=1)
+        pad = t.get("boxPad", 3)
         return pad, pad
 
     def paper_box(t, x, y):
@@ -695,6 +757,9 @@ def frame(canvas, ox, oy, r, case="none", castbar=False):
                     x, w, box = x + pl * Z, w - pl - pr, False
                 elif box and t.get("boxStyle") == "ribbon":
                     pl, pr = ribbon_box(t, x, y)
+                    x, w, box = x + pl * Z, w - pl - pr, False
+                elif box and t.get("boxStyle") == "badge":
+                    pl, pr = badge_box(t, x, y)
                     x, w, box = x + pl * Z, w - pl - pr, False
                 elif box and t.get("boxStyle") == "chip":
                     pl, pr = chip_box(t, x, y)
