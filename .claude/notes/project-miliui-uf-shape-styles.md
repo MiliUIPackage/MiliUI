@@ -47,4 +47,6 @@ metadata:
 - 水彩 watercolor：走 Core/Ink.lua（frame.ink "watercolor"、`M.INK.watercolor` 寫在 Media.lua 的 CRAFT 段，不能寫進 ink build.py 整段照貼的 M.INK）；color "unit"（RegisterUnitTint key "ink"）、alphaScale 0.78、沒圓形頭像換 small（翻過來貼、bleed 8）。頭像側用 INK_RIGHT（寵物在右、pet anchor x −20），「某某的目標」走 InkAnchor，但**不進 INK_STYLE**（那張表還管 InkBossFix）。
 - Styles.lua 新常數與函式全收進 `Craft` 表（main chunk local 211 → 212）。
 
-**未實機**：漸染補掛、0 層條的襯底前後、秘密值下的單位色；第三批全部（毛筆遮罩拉伸、印章壓 3D 模型、宣紙小字可讀性、樣式庫示意圖、水彩秘密色）。相關：[[project-miliui-uf-ink-styles]]、[[feedback-uf-offline-preview]]。
+**第三批實機（2026-12-01）**：使用者全部確認「很 ok」（毛筆遮罩拉伸、印章壓 3D 模型、宣紙小字、樣式庫示意圖），毛筆條粗細維持現狀（主幹約條高七成五）。
+
+**未實機**：漸染補掛、0 層條的襯底前後、秘密值下的單位色（含水彩暈染）。相關：[[project-miliui-uf-ink-styles]]、[[feedback-uf-offline-preview]]。
