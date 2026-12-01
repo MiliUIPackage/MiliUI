@@ -905,6 +905,32 @@ local function RectCastbar(cb, x, y, w, h, small)
     Put(cb.castTarget, { x = 0, y = 12, w = w, h = 12, size = 9, justifyH = "RIGHT", justifyV = "BOTTOM" })
 end
 
+------------------------------------------------------------
+-- 圓頭施法條（膠囊、水彩，2026-12-01 使用者指定）：兩端圓頭（shape "pill"，Core/Shapes.lua 的端蓋遮罩）、
+-- 圖示就是頭像那一側的圓頭（圓形、白圈 1，直徑 ＝ 條高 h，呼應圓頭像）、法術名接在圖示後面、秒數在遠端讓開圓頭（h ÷ 2）。
+-- 條不再蓋住血條：浮在名字那一行上方，或（寵物、隊伍：上方是別的框或減益列）只蓋名字那一行 ⇒ 填充不透明、
+-- 不畫火花（填充不透明就不靠火花讀進度；火花 2.2 倍條高，會從圓頭上下戳出去）。
+--   right ＝ 頭像在右（目標側）：圖示在右端、法術名靠右、秒數靠左（跟名字／百分比那一行一起鏡像）
+--   small ＝ 窄框／隊伍（字縮一號）
+-- 秒數的字寬：「0.3/1.5」11 號約 36、10 號約 32 ⇒ 法術名讓出 40／36（長引導的「12.3/15.0」多 8 左右，只在法術名也很長時才會碰到）
+-- 施法目標（預設關）：條的正上方一行、靠遠端
+-- ⚠ 掛在 Styles 上、不開檔案層 local：這支檔的 main chunk 貼著 Lua 200 個 local 的上限
+------------------------------------------------------------
+function Styles.RoundCastbar(cb, x, y, w, h, right, small)
+    local r = h / 2
+    local pad = h + 3
+    local timeW = small and 36 or 40
+    Put(cb, { x = x, y = y, w = w, h = h, shape = "pill", barAlpha = 1, showSpark = false })
+    Put(cb.icon, { x = right and (w - h) or 0, y = 0, w = h, h = h, shape = "circle", ringWidth = 1 })
+    Put(cb.spell, { x = right and (r + timeW) or pad, y = 0, w = math.max(20, w - pad - r - timeW), h = h,
+                    size = small and 10 or 11, justifyH = right and "RIGHT" or "LEFT", justifyV = "MIDDLE" })
+    -- 秒數的框從圓頭內側（r）拉到另一端，靠遠端對齊
+    Put(cb.time,  { x = right and r or -r, y = 0, w = w, h = h, size = small and 9 or 10,
+                    justifyH = right and "LEFT" or "RIGHT", justifyV = "MIDDLE" })
+    Put(cb.castTarget, { x = 0, y = 12, w = w, h = 12, size = 9,
+                         justifyH = right and "LEFT" or "RIGHT", justifyV = "BOTTOM" })
+end
+
 local function BigTail(u, unitKey, W, H, o)
     o = o or {}
     local els = u.elements
@@ -2308,9 +2334,18 @@ end
 --   窄框 150 × 32：頭像 32；名字 x 38 y 0..12；血條 x 36（32 ＋ 1.5 ＋ 2 ＝ 35.5 取 36）y 14..25、寬 114；能量條 x 36 y 27..30、寬 100
 --   隊伍 160 × 32：同窄框、寬 160（血條 124、能量條 110）；職責 12 見方放名字前面
 -- 百分比在血條裡的遠端、目前血量（大框）在近端，兩個都讓開圓頭（x ＝ 條高 ÷ 2 ＝ 半徑，目前血量再 ＋ 1）。
--- 白圈外擴 2（窄框 1.5）凸出框頂框底：減益列在框上方 4、增益列在框下方 4 起，都碰不到。
+-- 白圈外擴 2（窄框 1.5）凸出框頂框底：增益列在框下方 4 起，碰不到。
 -- 圓形頭像不進視覺框體（光暈只框兩條）。團標：名字那一行在條上方 ⇒ 不放條欄正中，改跨在頭像右上
--- （x ＝ 46 − 15 ＝ 31 ⇒ 31..51，名字從 52 起；目標側 169..189，名字到 168、觀察鈕從 200 起）。
+-- （x ＝ 46 − 18 ＝ 28 ⇒ 28..48，跟施法條的左緣 50 留 2；目標側 172..192，施法條到 170、觀察鈕從 200 起）。
+-- 施法條（2026-12-01 使用者指定，Styles.RoundCastbar）：兩端圓頭，浮在名字那一行**上方**、跟條那一欄等寬，不蓋血條：
+--   大框：x 50..220（目標側 0..170）、高 13、下緣離框頂 3 ⇒ y ＝ 3 ＋ 13 ＝ 16
+--     （頭像白圈凸出框頂 2，但白圈右緣 46 ＋ 2 ＝ 48 ＜ 50，水平上就讓開了）
+--     ⇒ 框上方的減益列讓到施法條之上：y ＝ 16 ＋ 4 ＝ 20；目標的左緣本來就 ＝ 施法條左緣 0
+--   專注：x 0..114、高 11、下緣離框頂 2 ⇒ y 13（取代 FocusCastbar 的整框寬細條；專注的光環都在框下方）
+--   寵物：上方是寵物的目標 ⇒ 只蓋名字那一行（x 36..150、y 0..12），血條照樣看得到
+--   隊伍：上方是減益列 ⇒ 只蓋名字那一行、讓開最前面的職責圖示（x 52..160、y 0..12）
+--   首領：BossFix 搬到框下方（形狀與圓形圖示照留）
+-- 施法條帶柔和陰影（同血條）；只蓋名字行的那兩種不帶：陰影往下拖 8，會壓暗底下的血條。
 ------------------------------------------------------------
 local function PillPortrait(els, x, size, ringW)
     if els.portrait then
@@ -2353,10 +2388,22 @@ local function PillBig(u, unitKey)
                  size = narrow and 10.5 or 13, justifyH = near, justifyV = "MIDDLE" },
         StatusText(unitKey, X(hx, bw), -hTop, bw, HP, narrow and 10 or 11),
     }
-    -- 施法條蓋住名字行＋兩條、不蓋頭像：x 50..220、y 2..42（窄框寵物 36..150、0..30）；專注走 FocusCastbar
     BigTail(u, unitKey, W, H, { cx = X(mx, W - mx), cw = W - mx, cy = -nTop, ch = mTop + MP - nTop,
-                                rtx = X(H - 15, 20),
+                                rtx = X(H - 18, 20),
                                 inspectX = W - INSPECT_SIZE + 5, inspectY = 5 })
+    -- 施法條：兩端圓頭、名字那一行上方（寵物只蓋名字行），數字見上面檔頭
+    if els.castbar then
+        if unitKey == "pet" then
+            Styles.RoundCastbar(els.castbar, X(hx, bw), -nTop, bw, NH, right, true)
+        else
+            local ch = narrow and 11 or 13
+            Styles.RoundCastbar(els.castbar, X(hx, bw), (narrow and 2 or 3) + ch, bw, ch, right, narrow)
+            els.castbar.shadow = "soft"
+        end
+    end
+    if not narrow then
+        Aura(els, "debuffs", { y = 3 + 13 + 4 })
+    end
 end
 
 local function PillParty(u)
@@ -2380,8 +2427,12 @@ local function PillParty(u)
         StatusText("party", hx, -hTop, bw, HP, 10),
     }
     Icon(els, "role", mx + 2, 0, 12)
-    -- 隊長與團標收進頭像的兩個角；施法條蓋住名字行＋兩條（0..30）、不蓋頭像
+    -- 隊長與團標收進頭像的兩個角
     PartyTail(u, H, { cx = mx, cw = W - mx, cy = 0, ch = mTop + MP, inPortrait = H })
+    -- 施法條：兩端圓頭、只蓋名字那一行（框上方是減益列），讓開職責圖示 ⇒ x 52..160、y 0..12
+    if els.castbar then
+        Styles.RoundCastbar(els.castbar, mx + 16, 0, W - (mx + 16), 12, false, true)
+    end
 end
 
 -- 顏色表每次給新的一份：樣式建出來的表會整張寫進存檔，共用常數的話玩家在設定頁改色會改到常數本身
@@ -3125,11 +3176,29 @@ function Craft.WaterBig(u, unitKey)
                  justifyH = near, justifyV = "MIDDLE" },
         StatusText(unitKey, X(hx, hw), -hTop, hw, HP, narrow and 10 or 11),
     }
-    -- 施法條蓋住名字行＋兩條、不蓋頭像：大框 x 52..214 y 3..40、窄框（寵物）x 6..114 y 1..29；專注走 FocusCastbar。
     -- 觀察鈕（目標）浮在右邊頭像的右上角（同頭像卡）。團標跨在頭像右上角 x 28..48（目標側 172..192）
     BigTail(u, unitKey, W, H, { cx = X(hx, hw), cw = hw, cy = -nTop, ch = mTop + MP - nTop,
                                 rtx = X(28, 20),
                                 inspectX = W - INSPECT_SIZE + 5, inspectY = 5 })
+    -- 施法條（2026-12-01 使用者指定，排法同膠囊，見 Styles.RoundCastbar）：兩端圓頭、白色細外框（同血條），
+    -- 浮在名字那一行上方、跟血條等寬，不蓋血條：
+    --   大框 x 52..214（目標側 6..168）、高 13、下緣離框頂 3 ⇒ y 16（團標 28..48、頭像白圈 0..45 都在 52 左邊）
+    --     ⇒ 框上方的減益列讓到 16 ＋ 4 ＝ 20；目標的減益列左緣對齊施法條（6，右緣 6 ＋ 199 ＝ 205 ＜ 220）
+    --   專注 x 6..114、高 11、y 13；寵物（上方是寵物的目標）只蓋名字那一行：x 6..114、高 12、置中在 1..14 ⇒ y −1.5
+    if els.castbar then
+        local cx = X(hx, hw)
+        if unitKey == "pet" then
+            Styles.RoundCastbar(els.castbar, cx, -(nTop + (NH - 12) / 2), hw, 12, right, true)
+        else
+            local ch = narrow and 11 or 13
+            Styles.RoundCastbar(els.castbar, cx, (narrow and 2 or 3) + ch, hw, ch, right, narrow)
+        end
+        Put(els.castbar, { outline = 1, outlineColor = Col(Craft.WATER_LINE) })
+        if not narrow then
+            Aura(els, "debuffs", { y = 3 + 13 + 4 })
+            if right then Aura(els, "debuffs", { x = cx }) end
+        end
+    end
     if unitKey == "pet" then
         -- 快樂度表情（永恆版）：BigTail 放在框左邊外側，那裡是寵物框往左拖出去的暈染尾巴 ⇒ 同水墨改放頭像左下角內側：
         -- x ＝ 頭像左緣 150 − 1.5 − 28 ＋ 1 ＝ 121.5、y ＝ -(32 − 15 − 1) ＝ -16
@@ -3157,8 +3226,13 @@ function Craft.WaterParty(u)
         StatusText("party", hx, -hTop, hw, HP, 10),
     }
     Icon(els, "role", hx, -(nTop + (NH - 12) / 2), 12)
-    -- 隊長與團標收進頭像的兩個角（同膠囊）；施法條蓋住名字行＋兩條（1..29）、不蓋頭像
+    -- 隊長與團標收進頭像的兩個角（同膠囊）
     PartyTail(u, H, { cx = hx, cw = hw, cy = -nTop, ch = mTop + MP - nTop, inPortrait = H })
+    -- 施法條：兩端圓頭、白色細外框，只蓋名字那一行（框上方是減益列）、讓開職責圖示 ⇒ x 50..154、高 12 置中在 1..14
+    if els.castbar then
+        Styles.RoundCastbar(els.castbar, hx + 14, -(nTop + (NH - 12) / 2), hw - 14, 12, false, true)
+        Put(els.castbar, { outline = 1, outlineColor = Col(Craft.WATER_LINE) })
+    end
 end
 
 ------------------------------------------------------------
@@ -3369,7 +3443,9 @@ local function BossFix(u)
         Put(cb.icon,  { x = 0, y = 0, w = BOSS_CB_H, h = BOSS_CB_H })
         Put(cb.spell, { x = BOSS_CB_H + 3, y = 0, w = math.max(20, cw - BOSS_CB_H - 3 - 44), h = BOSS_CB_H,
                         size = 10, justifyH = "LEFT", justifyV = "MIDDLE" })
-        Put(cb.time,  { x = -3, y = 0, w = cw, h = BOSS_CB_H, size = 9, justifyH = "RIGHT", justifyV = "MIDDLE" })
+        -- 圓頭施法條（膠囊、水彩）：秒數讓開右端的圓頭（半徑 BOSS_CB_H ÷ 2），左端的圓頭就是圓形圖示
+        local tx = cb.shape == "pill" and -(BOSS_CB_H / 2) or -3
+        Put(cb.time,  { x = tx, y = 0, w = cw, h = BOSS_CB_H, size = 9, justifyH = "RIGHT", justifyV = "MIDDLE" })
         -- 施法目標（預設關）：條內右上角（條上方就是框本身）
         Put(cb.castTarget, { x = -3, y = 0, w = cw, h = 10, size = 9, justifyH = "RIGHT", justifyV = "TOP" })
     end

@@ -5,7 +5,7 @@ metadata:
   node_type: memory
   type: project
   originSessionId: 85efe53f-c3d0-4584-ad7d-a4ee2700ea06
-  modified: 2026-11-30T21:40:22.296Z
+  modified: 2026-12-01T13:23:25.190Z
 ---
 
 2026-12-01 使用者看了八款新樣式草稿（斜切、膠囊、霓虹、朱印、紋章、水彩、像素、新粗獷），回「八款都做」。分三批：
@@ -48,5 +48,15 @@ metadata:
 - Styles.lua 新常數與函式全收進 `Craft` 表（main chunk local 211 → 212）。
 
 **第三批實機（2026-12-01）**：使用者全部確認「很 ok」（毛筆遮罩拉伸、印章壓 3D 模型、宣紙小字、樣式庫示意圖），毛筆條粗細維持現狀（主幹約條高七成五）。
+
+**膠囊／水彩的圓頭施法條（2026-12-01 使用者指定位置：名字那一行正上方、跟條那一欄等寬、左右圓頭、光環要讓）**：
+施法條支援形狀了（Elements/Castbar.lua：`edb.shape` 走 `Shapes.ApplyBar(f, edb, targets, f, nil, 0)`，第六個參數 baseLevel 0 ⇒ 襯底畫在施法條自己的 BACKGROUND −7，
+照 edb.level 會建到覆蓋層底下；火花不掛遮罩）、圖示可以是圓形（`icon.shape "circle"`＋`ringWidth`，白圈＝套圓形遮罩的白色貼圖、圖示內縮套圓形遮罩）。
+排法 `Styles.RoundCastbar`（掛在 Styles 上：main chunk local 上限）：圖示就是頭像那一側的圓頭（直徑＝條高）、填充不透明（barAlpha 1）、showSpark 寫 false（不寫 nil）。
+大框高 13、下緣離框頂 3（y 16）⇒ 減益列 y 20（水彩目標的減益列左緣對齊施法條 6）；膠囊團標 31 → 28 讓開施法條左緣 50；專注高 11、y 13；
+寵物（上方是寵物的目標）與隊伍（上方是減益列）只蓋名字那一行、隊伍讓開職責圖示；首領照 BossFix 在框下方、秒數讓開圓頭。
+膠囊帶柔和陰影（只蓋名字行的不帶）、水彩帶白色外框 1。**DB v34 遷移**（使用者要求：套用中的是這兩款就要遷移）：只動 udb.style 是這兩款的單位，
+值閘＝施法條矩形還是 v33 樣式給的（表 OLD）、減益列還在 (0, 4)、膠囊團標 x 還是 31／169；新值一律從 `Styles.Build` 拿（＝重新套用），保留清單的鍵與文字顏色不碰。
+離線驗過（舊版 Build → 遷移 → 等於新版 Build、拖過的不動，45 項）。未實機。
 
 **未實機**：漸染補掛、0 層條的襯底前後、秘密值下的單位色（含水彩暈染）。相關：[[project-miliui-uf-ink-styles]]、[[feedback-uf-offline-preview]]。

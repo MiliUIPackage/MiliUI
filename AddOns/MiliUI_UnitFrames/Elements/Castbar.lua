@@ -866,9 +866,11 @@ local function Build(uf, edb)
     f.bar:SetFrameLevel(lvl + 1)
 
     -- 邊框畫在 f 自己身上（層級 L）；條體/背景要「內縮 borderSize」，
-    -- 否則 L+1 的填充會把邊框整個蓋掉、純黑背景又讓黑框隱形（同血條的 clip 教訓）
+    -- 否則 L+1 的填充會把邊框整個蓋掉、純黑背景又讓黑框隱形（同血條的 clip 教訓）。
+    -- 有形狀（edb.shape，膠囊／水彩樣式的 "pill"）或粗外框：不畫 backdrop 的邊、內容鋪滿，邊框改畫成同形狀的襯底（下面 ApplyBar）
+    local shaped = ns.Shapes.OwnsBorder(edb)
     local inset = 0
-    if edb.border then
+    if edb.border and not shaped then
         inset = Media.BorderInset()
         Media.ApplyBorder(f, edb.borderColor)
     elseif f.SetBackdrop then
@@ -881,22 +883,66 @@ local function Build(uf, edb)
     f.bar:SetPoint("TOPLEFT", f, "TOPLEFT", inset, -inset)
     f.bar:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -inset, inset)
 
+    -- 形狀（Core/Shapes.lua）：底色＋填充掛端蓋（膠囊＝兩端圓頭）；襯底與陰影畫在 f 自己的 BACKGROUND 底下
+    -- （baseLevel 0 ⇒ 襯底的宿主就是 f：施法條在覆蓋層，照 edb.level 另建子框會掉到覆蓋層底下）。
+    -- 火花不掛：它比條高（2.2 倍），端蓋只裁得到條高那一段，上下戳出去的部分會留著、看起來像被切壞。
+    -- 冪等：形狀是矩形、沒有粗外框與陰影時 ApplyBar 會把遮罩與襯底全部拿掉
+    local shapeTargets = { f.bgTex }
+    for _, r in ipairs(ns.Shapes.Regions(f.bar)) do
+        if r ~= f.spark then shapeTargets[#shapeTargets + 1] = r end
+    end
+    ns.Shapes.ApplyBar(f, edb, shapeTargets, f, nil, 0)
+
     local icon = edb.icon or {}
     f.iconFrame:SetSize(icon.w or 20, icon.h or 20)
     f.iconFrame:ClearAllPoints()
     f.iconFrame:SetPoint("TOPLEFT", f, "TOPLEFT", icon.x or 0, icon.y or 0)
     f.iconFrame:SetFrameLevel(lvl + 2)
-    -- 黑底＋1px 黑框（跟 FocuserCastBar 一樣，圖示有透明區也不會透出條的填充）
-    local ib = ns.P.Pixel(1)
-    f.iconFrame:SetBackdrop({ bgFile = Media.WHITE8X8, edgeFile = Media.WHITE8X8,
-                              edgeSize = ib })
-    Media.NoSnapBackdrop(f.iconFrame)
-    -- 圖示內縮＝ edgeSize，每次版面都跟著重下（建立時算一次的話，縮放變了就對不上）
-    f.icon:ClearAllPoints()
-    f.icon:SetPoint("TOPLEFT", f.iconFrame, "TOPLEFT", ib, -ib)
-    f.icon:SetPoint("BOTTOMRIGHT", f.iconFrame, "BOTTOMRIGHT", -ib, ib)
-    f.iconFrame:SetBackdropColor(0, 0, 0, 1)
-    f.iconFrame:SetBackdropBorderColor(0, 0, 0, 1)
+    if icon.shape == "circle" then
+        -- 圓形圖示（膠囊／水彩樣式：圖示就是頭像那一側的圓頭）：白圈 ＝ 一張白色純色貼圖套圓形遮罩、鋪滿 iconFrame，
+        -- 圖示內縮 ringWidth、套圓形遮罩疊在上面（同 Elements/Portrait.lua 的白圈）。不畫方形的黑底黑框
+        if f.iconFrame.SetBackdrop then f.iconFrame:SetBackdrop(nil) end
+        if not f.iconRing then
+            f.iconRing = Media.NoSnap(f.iconFrame:CreateTexture(nil, "BACKGROUND"))
+            f.iconRing:SetTexture(Media.WHITE8X8)
+            f.iconRing:SetAllPoints(f.iconFrame)
+            local rm = f.iconFrame:CreateMaskTexture()
+            rm:SetTexture(Media.CIRCLE_MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+            rm:SetAllPoints(f.iconRing)
+            f.iconRing:AddMaskTexture(rm)
+            f.iconMask = f.iconFrame:CreateMaskTexture()
+            f.iconMask:SetTexture(Media.CIRCLE_MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+            f.iconMask:SetAllPoints(f.icon)
+        end
+        local rw = ns.P.Scale(tonumber(icon.ringWidth) or 1)
+        f.icon:ClearAllPoints()
+        f.icon:SetPoint("TOPLEFT", f.iconFrame, "TOPLEFT", rw, -rw)
+        f.icon:SetPoint("BOTTOMRIGHT", f.iconFrame, "BOTTOMRIGHT", -rw, rw)
+        if not f.iconMaskOn then
+            f.icon:AddMaskTexture(f.iconMask)
+            f.iconMaskOn = true
+        end
+        local rc = icon.ringColor or { r = 1, g = 1, b = 1, a = 1 }
+        f.iconRing:SetVertexColor(rc.r or 1, rc.g or 1, rc.b or 1, rc.a or 1)
+        f.iconRing:Show()
+    else
+        if f.iconMaskOn then
+            f.icon:RemoveMaskTexture(f.iconMask)
+            f.iconMaskOn = false
+        end
+        if f.iconRing then f.iconRing:Hide() end
+        -- 黑底＋1px 黑框（跟 FocuserCastBar 一樣，圖示有透明區也不會透出條的填充）
+        local ib = ns.P.Pixel(1)
+        f.iconFrame:SetBackdrop({ bgFile = Media.WHITE8X8, edgeFile = Media.WHITE8X8,
+                                  edgeSize = ib })
+        Media.NoSnapBackdrop(f.iconFrame)
+        -- 圖示內縮＝ edgeSize，每次版面都跟著重下（建立時算一次的話，縮放變了就對不上）
+        f.icon:ClearAllPoints()
+        f.icon:SetPoint("TOPLEFT", f.iconFrame, "TOPLEFT", ib, -ib)
+        f.icon:SetPoint("BOTTOMRIGHT", f.iconFrame, "BOTTOMRIGHT", -ib, ib)
+        f.iconFrame:SetBackdropColor(0, 0, 0, 1)
+        f.iconFrame:SetBackdropBorderColor(0, 0, 0, 1)
+    end
 
     -- 盾牌：置中蓋在施法圖示上、比圖示大（預設 1.4 倍，盾牌貼圖四周有留白，這個倍率
     -- 剛好把圖示完全罩住），最上層
