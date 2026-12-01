@@ -771,15 +771,6 @@ local function Build(uf, edb)
     end
 
     ------------------------------------------------------------
-    -- 形狀（Core/Shapes.lua）：條矩形裡畫的**每一張**貼圖都掛端蓋，漏一張缺血那段就露方角。
-    -- 各張在不同的框上（clip、獨立底色框、各個 StatusBar、溢盾光暈框、最大生命值損失段、刻度線框），
-    -- Shapes.Mask 照每張貼圖的 GetParent 各建一組遮罩。f.bar 用 Shapes.Regions 整個掃：填充貼圖＋漸染材質的疊層
-    -- （Libs/MiliUIMedia.lua 的 MM.OmbrePaint，掛在條自己身上；第一次上色才建，見 ApplyColors 的補掛）。
-    -- 刻度線照樣掛（線的兩端落在斜邊／圓頭外面就被裁掉）。襯底與陰影畫在元件框底下的子框，不在 clip 裡（會被裁掉）。
-    -- 分格（shape "segments"）同一份清單：每張貼圖掛同一張 REPEAT 遮罩，格距整條挖空（含底色 ⇒ 透出底下的面板）。
-    -- 矩形條也跑一次：剛從斜切換回矩形時把遮罩拿掉、襯底藏起來（粗外框與硬陰影矩形條也有）
-    ------------------------------------------------------------
-    ------------------------------------------------------------
     -- 斜的前緣（edgeCut，見 EdgeWedge 那一節）：填充、兩條吸收盾、治療吸收各接一塊楔形；治療預估的近端掛反方向的端蓋。
     -- 要排在下面收形狀 targets 之前：楔形也要跟著斜格切（填充的楔形在 f.bar 上，Shapes.Regions 會收到；
     -- 疊加層的楔形在各自的 StatusBar 上，下面明列）。長的方向：填充與 shieldbar 照 reversed，shieldbarR 與治療吸收反過來
@@ -810,6 +801,15 @@ local function Build(uf, edb)
                     (edgeCut and edb.showHealPrediction) and true or false)
     end
 
+    ------------------------------------------------------------
+    -- 形狀（Core/Shapes.lua）：條矩形裡畫的**每一張**貼圖都掛端蓋，漏一張缺血那段就露方角。
+    -- 各張在不同的框上（clip、獨立底色框、各個 StatusBar、溢盾光暈框、最大生命值損失段、刻度線框），
+    -- Shapes.Mask 照每張貼圖的 GetParent 各建一組遮罩。f.bar 用 Shapes.Regions 整個掃：填充貼圖＋漸染材質的疊層
+    -- （Libs/MiliUIMedia.lua 的 MM.OmbrePaint，掛在條自己身上；第一次上色才建，見 ApplyColors 的補掛）。
+    -- 刻度線照樣掛（線的兩端落在斜邊／圓頭外面就被裁掉）。襯底與陰影畫在元件框底下的子框，不在 clip 裡（會被裁掉）。
+    -- 分格（shape "segments"）同一份清單：每張貼圖掛同一張 REPEAT 遮罩，格距整條挖空（含底色 ⇒ 透出底下的面板）。
+    -- 矩形條也跑一次：剛從斜切換回矩形時把遮罩拿掉、襯底藏起來（粗外框與硬陰影矩形條也有）
+    ------------------------------------------------------------
     -- 斜格（shape "pips"）：同一份清單掛一張整張遮罩（Shapes.ApplyBar 給了 w，照寬高比挑檔）；空格亮線（pipRim）一起切
     local targets = { f.bgInClip, f.bgSeparate, f.loss, f.overShieldGlow, f.overShieldGlowR }
     if f.pipRim then targets[#targets + 1] = f.pipRim end

@@ -658,7 +658,8 @@ function ns.ManaBarLayout(udb)
                 if bar.shadow == "hard" then L.pad = tonumber(bar.shadowOffset) or Shapes.HARD_OFFSET end
                 L.look = {
                     shape = shape, shapeFlip = bar.shapeFlip, segments = bar.segments,
-                    shadow = bar.shadow, shadowOffset = bar.shadowOffset,
+                    -- shadowAlpha：硬陰影的不透明度（鬥陣特攻 0.45；沒設＝1）
+                    shadow = bar.shadow, shadowOffset = bar.shadowOffset, shadowAlpha = bar.shadowAlpha,
                     outline = bar.outline, outlineColor = bar.outlineColor, borderColor = bar.borderColor,
                     border = e.border ~= false and bar.border ~= false,
                 }

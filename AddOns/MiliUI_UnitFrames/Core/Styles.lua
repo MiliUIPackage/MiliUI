@@ -84,20 +84,6 @@ Styles.LIST = {
 local KNOWN = {}
 for _, def in ipairs(Styles.LIST) do KNOWN[def.id] = true end
 
--- 樣式的選項（套用時彈窗讓玩家挑；選中的值以 choices[key] 傳給 builder 的第三個參數）。
--- 這張表別的檔也會宣告其他樣式的選項 ⇒ 不整張蓋掉，只填自己那一格。label／desc 一律 L["…"] 單一字面值。
--- 變體的 label 要短：彈窗的表單會在樣式名後面用灰字接選中那一個
-Styles.OPTIONS = Styles.OPTIONS or {}
--- 鬥陣特攻：浮空（float，預設）＝ 沒有底板；底板（panel）＝ 條的後面墊一塊深色「/」斜底板（見下面的 Ow 那一節）
-Styles.OPTIONS.ow = {
-    { key = "variant", label = L["Look"], default = "float", choices = {
-        { value = "float", label = L["Floating"],
-          desc = L["No backplate: bars and text float over the scene, held up by outlines and soft shadows."] },
-        { value = "panel", label = L["Backplate"],
-          desc = L["A translucent dark slanted panel behind the bars; easier to read on bright scenes."] },
-    } },
-}
-
 -- 目標側：頭像卡的頭像放右邊（跟玩家框鏡像，兩個框面對面）。首領框也算（預設在畫面右邊）
 local TARGET_SIDE = { target = true, focus = true, boss = true }
 Styles.TARGET_SIDE = TARGET_SIDE
@@ -1490,6 +1476,16 @@ Styles.OPTIONS = {
           desc = L["This style is designed for the top centre of the screen. Move the player and target frames there?"],
           choices = { { value = "move", label = L["Move them"] }, { value = "keep", label = L["Keep position"] } },
           apply = function(u, unitKey, v) if v == "move" then PlaceVersus(u, unitKey) end end },
+    },
+    -- 鬥陣特攻：浮空（float，預設）＝ 沒有底板；底板（panel）＝ 條的後面墊一塊深色「/」斜底板（見 Ow 那一節）。
+    -- 變體的 label 要短：設定頁表單那一列會在樣式名後面用灰字接選中的那一個
+    ow = {
+        { key = "variant", label = L["Look"], default = "float", choices = {
+            { value = "float", label = L["Floating"],
+              desc = L["No backplate: bars and text float over the scene, held up by outlines and soft shadows."] },
+            { value = "panel", label = L["Backplate"],
+              desc = L["A translucent dark slanted panel behind the bars; easier to read on bright scenes."] },
+        } },
     },
 }
 
@@ -3602,10 +3598,19 @@ function Ow.MiniFix(u, host)
     if not name then return end
     local nb = -(name.y or 0) + (name.h or 0)
     name.x = L(nb)
+    local pctR = panel and R(nb) or (W - 1)
+    -- 百分比的寬照 MiniBuild 的 pctW（13 號以上 46、其餘 38）
+    local pw = pct and ((pct.size or 10) >= 13 and 46 or 38) or 0
+    -- 名字讓出百分比之後不到 40 ⇒ 不放百分比、整行給名字（同 MiniBuild「寬度不到 90 只留名字」的道理）。
+    -- 例：底板款的隊伍的目標 90 寬，名字只剩 80.3 − 38 − 12.56 ≈ 30（2026-12-01 驗收出圖：名字跟百分比疊在一起）
+    if pct and pctR - pw - name.x < 40 then
+        for i = #hp.texts, 1, -1 do
+            if hp.texts[i] == pct then table.remove(hp.texts, i) end
+        end
+        pct = nil
+    end
     if pct then
-        local pctR = panel and R(nb) or (W - 1)
-        -- 百分比的寬照 MiniBuild 的 pctW（13 號以上 46、其餘 38）；文字框寬不動（靠右對齊），只把右緣搬到 pctR
-        local pw = (pct.size or 10) >= 13 and 46 or 38
+        -- 文字框寬不動（靠右對齊），只把右緣搬到 pctR
         pct.x = pctR - (pct.w or 0) - hp.x
         name.w = pctR - pw - name.x
     else
@@ -3927,9 +3932,10 @@ local BUILDERS = {
     watercolor = function(u, unitKey)
         if unitKey == "party" then Craft.WaterParty(u) else Craft.WaterBig(u, unitKey) end
     end,
-    -- 鬥陣特攻：choices ＝ 套用時彈窗挑的選項（Styles.OPTIONS.ow）。Styles.Build 還沒傳的版本是 nil ⇒ 當浮空（float）
+    -- 鬥陣特攻：choices ＝ 套用時彈窗挑的選項（Styles.OPTIONS.ow，Styles.Build 先過 ResolveChoices ⇒ variant 一定有值；
+    -- 保險起見 nil 照樣當浮空）
     ow = function(u, unitKey, choices)
-        local panel = ((choices and choices.variant) or "float") == "panel"
+        local panel = (choices and choices.variant) == "panel"
         if unitKey == "party" then Ow.Party(u, panel) else Ow.Big(u, unitKey, panel) end
     end,
 }

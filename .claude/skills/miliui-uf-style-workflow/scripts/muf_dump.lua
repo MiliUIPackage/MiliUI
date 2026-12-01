@@ -4,9 +4,7 @@
 --   lua muf_dump.lua <AddOns/MiliUI_UnitFrames> <樣式,樣式…> <單位,單位…>
 --
 -- 有選項的樣式（Styles.OPTIONS，套用時彈窗挑的變體）：樣式寫成 `id:值`（例 `ow:panel`）⇒ 把 { variant = 值 } 當 choices
--- 傳給 builder（輸出的 style 欄位寫成 id 接值，例 owpanel）。只寫 id ＝ choices 是 nil（builder 用預設值）。
---   Styles.Build 還沒把 choices 傳給 builder 的版本：載入 Core/Styles.lua 時把 `fn(u, unitKey)` 改成多帶一個
---   MUF_OFFLINE_CHOICES（只改這份離線載入的原始碼，遊戲裡的檔案不動）；已經會傳的版本就直接當 Build 的第三個參數給
+-- 當 Styles.Build 的第三個參數（輸出的 style 欄位寫成 id 接值，例 owpanel）。只寫 id ＝ choices 是 nil（全部預設值）。
 --
 -- 跑的是**實際的**程式：Core/Media、DB、Styles、UnitFrame（BodyBounds／FollowSpan）、Ink、Shapes（斜率與陰影常數、印章的重疊量）、Elements/Texts。
 -- 魔獸的 API 一律用「什麼都回自己」的假物件頂著（只為了讓檔案載得進來；我們只呼叫純設定表運算的函式）。
@@ -50,23 +48,10 @@ local FILES = { "Core/Media.lua", "Core/DB.lua", "Core/Styles.lua", "Core/UnitFr
                 "Elements/Texts.lua" }
 -- 載入期間 ns 上別的檔案才建的表（ns.Events…）也回假物件；載完拿掉，之後查不到就是 nil
 setmetatable(ns, { __index = function() return any end })
--- Core/Styles.lua 的 builder 呼叫：還沒傳 choices 的版本補一個（見檔頭）。rawget：_G 查不到的會回萬用假物件
-local function LoadStyles(path)
-    local fh = io.open(path, "rb")
-    if not fh then return nil end
-    local src = fh:read("a")
-    fh:close()
-    local patched, n = src:gsub("([^%w_])fn%(u, unitKey%)", "%1fn(u, unitKey, rawget(_G, \"MUF_OFFLINE_CHOICES\"))")
-    if n == 0 and styles:find(":", 1, true) then
-        io.stderr:write("（Styles.Build 的 builder 呼叫寫法變了：choices 改當 Styles.Build 的第三個參數傳）\n")
-    end
-    return load(patched, "@" .. path)
-end
-
 for _, file in ipairs(FILES) do
     -- 檔案不存在（舊版本還沒有這支）就跳過；載入出錯只警告，出圖少了它的部分
     local f
-    if file == "Core/Styles.lua" then f = LoadStyles(root .. "/" .. file) else f = loadfile(root .. "/" .. file) end
+    f = loadfile(root .. "/" .. file)
     if f then
         local ok, err = pcall(f, "MiliUI_UnitFrames", ns)
         if not ok then io.stderr:write("載入 " .. file .. " 失敗（出圖少了它的部分）：" .. tostring(err) .. "\n") end
@@ -160,7 +145,6 @@ for spec in styles:gmatch("[^,]+") do
     local sid, val = spec:match("^([^:]+):(.+)$")
     sid = sid or spec
     local choices = val and { variant = val } or nil
-    rawset(_G, "MUF_OFFLINE_CHOICES", choices)
     local label = val and (sid .. val) or sid
     for uk in units:gmatch("[^,]+") do
         local u = ns.Styles.Build(uk, sid, choices)

@@ -1863,7 +1863,7 @@ local function Build(uf, edb)
         if look then
             sedb = {
                 shape = look.shape, shapeFlip = look.shapeFlip, segments = look.segments,
-                shadow = look.shadow, shadowOffset = look.shadowOffset,
+                shadow = look.shadow, shadowOffset = look.shadowOffset, shadowAlpha = look.shadowAlpha,
                 outline = look.outline, outlineColor = look.outlineColor,
                 border = look.border, borderColor = look.borderColor,
                 w = L.w, h = L.h, level = edb.level or 6, fillDirection = edb.fillDirection,
