@@ -1,6 +1,6 @@
 ---
 name: wow-3d-model-ignores-strata
-description: 3D 模型（PlayerModel／ModelScene）不吃 frame strata 與 frame level，LOW 的頭像會疊在 HIGH 的官方視窗模型上；SetModelDrawLayer 無效，只有 alpha 歸零有用
+description: 3D 模型（PlayerModel／ModelScene）不吃 frame strata 與 frame level，LOW 的頭像會疊在 HIGH 的官方視窗模型上；SetModelDrawLayer 無效，只有 alpha 歸零有用；貼圖要在模型前後要三層嚴格分開（L／L＋1／L＋2），同層會畫在模型上面
 metadata:
   node_type: memory
   type: reference
@@ -57,3 +57,10 @@ metadata:
 
 實作在 `MiliUI_UnitFrames/Elements/Portrait.lua`。相關：
 [[project-miliui-unit-frame]]、[[wow-frame-vs-texture-layering]]
+
+### 貼圖要畫在模型前面／後面：三層嚴格分開（2026-12-01）
+
+上面說的是「模型對模型」（兩顆 3D 互相不吃 strata／level）。**貼圖對模型**照 frame level 排得出前後，但**不能同層**：
+MUF 鬥陣特攻（六角頭像）把框的「∧」掛在頭像框自己的 OVERLAY、模型（頭像框的子框）也設成同一個 level ⇒ 實機三輪「∧」都畫在頭上。
+「同層時子框一定畫在父框貼圖之上」不成立（同層前後不保證）。做法照 Quafe UI：**後面的貼圖在 L、模型 L＋1、前面的貼圖在 L＋2 的子框**。
+離線出圖畫不出 3D 的前後，這類疊層**交件前要明講沒驗過**，不要寫成「層級對了」。修正後待實機確認。

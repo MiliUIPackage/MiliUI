@@ -497,6 +497,11 @@ local function Build(uf, edb)
     ------------------------------------------------------------
     local ins = ns.P.Scale(math.max(0, tonumber(edb.inset) or 0))
     local pop = (hex and UsesModel(edb)) and ns.P.Scale(tonumber(edb.popout) or 0) or 0
+    -- 頭頂凸出時三層**嚴格分開**：頭像框自己（L：底色、六角框的「∧」）＜ 模型 L＋1 ＜ 六角框其餘（hexRingFrame L＋2）。
+    -- ⚠ 不要讓模型跟頭像框同層：2026-12-01 實機（三輪都這樣），「∧」掛在頭像框的 OVERLAY、模型也是 L ⇒「∧」整條畫在模型上面，
+    --   頭永遠被框蓋住。「同層時子框一定畫在父框貼圖之上」不成立（同層前後不保證，技能 miliui-uf-style-workflow 的 2.5）。
+    --   參考的 Quafe UI 也是 後框 ＋0 ＜ 模型 ＋1 ＜ 前框 ＋2，沒有任何兩者同層
+    f.model:SetFrameLevel(pop > 0 and (lvl + 1) or lvl)
     local ma, mb = 0, 0
     if pop > 0 then
         ma, mb = ns.Shapes.HexModelBox(ns.P.Scale(edb.w or 10), ns.P.Scale(edb.h or 10))
@@ -659,9 +664,10 @@ local function Build(uf, edb)
     --   "portraitGlow"，Core/Shapes.lua 的 RegisterUnitTint；秘密色只傳不讀）；沒設 ＝ 白
     -- 環拆成前後兩段（同一張圖用 texcoord 切，第五版 2026-12-01）：切線 ＝ 外六角頂上兩條斜邊結束、兩條垂直邊開始的那一列
     --   （外框高 × HEX_RING_BACK ＝ 1/4；環圖上下貼齊外六角，texcoord 0..0.25 就是頂上的「∧」）：
-    --   頭頂凸出（3D ＋ popout，見上面的 pop）⇒ **「∧」畫在頭像框自己的 OVERLAY**：模型是頭像框的子框（層級 ＝ 頭像），
-    --     子框畫在父框的貼圖之上 ⇒ 冒出去的頭擋在「∧」前面、其他地方照樣看得到框；
-    --     **其餘（兩條垂直邊＋下面的「V」）畫在層級 ＝ 頭像 ＋ 1 的子框**（同印章框）⇒ 壓在模型上：肩膀萬一碰到側邊也被框擋住、
+    --   頭頂凸出（3D ＋ popout，見上面的 pop）⇒ 三層嚴格分開：**「∧」畫在頭像框自己（L）的 OVERLAY**、模型在 **L＋1**、
+    --     **其餘（兩條垂直邊＋下面的「V」）在 L＋2 的子框** ⇒ 冒出去的頭擋在「∧」前面、其他地方照樣看得到框；
+    --     ⚠ 模型不能跟頭像框同層（同層前後不保證；2026-12-01 實機三輪「∧」都畫在頭上，就是同層造成的）。
+    --     前框壓在模型上：肩膀萬一碰到側邊也被框擋住、
     --     模型框下緣那一刀的兩端藏在「V」底下（第四版切在水平中線，側邊的上半在模型後面 ⇒ 肩膀把框蓋掉）
     --   2D（或 popout 0）⇒ 兩段都在 ＋ 1 的子框（整圈壓在 2D 圖上，同以前）。「∧」有兩張貼圖（父框一張、子框一張），
     --     照模式只顯示一張 ⇒ 換樣式／改模式時兩邊都擺對、不殘留（冪等）
@@ -692,7 +698,8 @@ local function Build(uf, edb)
             f.hexGlow:SetTexture(Shapes.HEXGLOW_FILE)
         end
         f.hexGlowFrame:SetFrameLevel(1)
-        f.hexRingFrame:SetFrameLevel(lvl + 1)
+        -- 頭頂凸出（3D）時模型在 L＋1 ⇒ 前框要 L＋2，嚴格壓在模型上面（理由見「頭頂凸出」那一節的 SetFrameLevel）；2D 時 L＋1 就夠
+        f.hexRingFrame:SetFrameLevel(pop > 0 and (lvl + 2) or (lvl + 1))
         local rw, rh, gw, gh = Shapes.HexRingSize(ns.P.Scale(edb.w or 10), h)
         local back = Shapes.HEX_RING_BACK
         -- 切線在頭像中心往上 rh × (0.5 − back)：「∧」的下緣、其餘的上緣都貼這一點（共用同一個點，接縫不錯位）
