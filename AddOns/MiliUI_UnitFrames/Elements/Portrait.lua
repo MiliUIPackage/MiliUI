@@ -976,7 +976,7 @@ local function Update(uf, edb, bucket)
             -- 副本小怪是受限身分，SetUnit 不會報錯也不會退回玩家，就是給不出東西
             -- （實測 ok=true / modelFileID=nil）。但 2D 是 C 端自己解單位的，
             -- 同一隻怪 SetPortraitTexture 拿得到（暴雪原生目標框走的就是這條）。
-            -- 預設不開：使用者要的是「寧可空著也不要 2D」，想要時逐單位打開
+            -- 預設打開（2026-12-02 使用者改的：用到 3D 頭像的樣式都要勾；原本預設關、「寧可空著也不要 2D」），不要的逐單位關
             if edb.fallback2D then
                 pcall(SetPortraitTexture, f.tex2d, unit)
                 f.tex2d:SetShown(f.tex2d:GetTexture() ~= nil)

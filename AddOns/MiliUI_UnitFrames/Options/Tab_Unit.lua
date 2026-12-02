@@ -1001,16 +1001,19 @@ local function PortraitSpecs()
         { type = "header", label = L["Position and size"] },
         PosSize("portrait"),
         { type = "header", label = L["Style"] },
-        -- 形狀與外框（Elements/Portrait.lua）：水墨樣式是圓形＋圓相、紋章是盾形。圓形／斜切／盾形一律畫 2D，所以放在「方式」前面
+        -- 形狀與外框（Elements/Portrait.lua）：水墨樣式是圓形＋圓相、紋章是盾形、鬥陣特攻（六角頭像）是六角形＋六角框。
+        -- 圓形／斜切／盾形一律畫 2D（六角形開了頭頂凸出才畫 3D），所以放在「方式」前面。
+        -- ⚠ 樣式會用到的形狀與外框都要列在這裡：不在清單裡的值選單顯示成第一項，玩家換掉之後就選不回來
         { type = "dropdown", sub = "portrait", key = "shape", label = L["Shape"],
           items = { { text = L["Square"], value = "square" }, { text = L["Circle"], value = "circle" },
-                    { text = L["Slanted"], value = "slant" }, { text = L["Shield"], value = "shield" } } },
+                    { text = L["Slanted"], value = "slant" }, { text = L["Shield"], value = "shield" },
+                    { text = L["Hexagon"], value = "hex" } } },
         -- 白圈（膠囊樣式）只對圓形頭像有作用；像素框（像素樣式）給方形頭像，外擴的粗細照 ringWidth；
         -- 印章（朱印樣式）給方形頭像，朱色照「墨跡」那一節的朱色
         { type = "dropdown", sub = "portrait", key = "ring", label = L["Ring"],
           items = { { text = L["None"], value = "none" }, { text = L["Ensō ring"], value = "enso" },
                     { text = L["White ring"], value = "white" }, { text = L["Pixel frame"], value = "pixel" },
-                    { text = L["Seal"], value = "seal" } } },
+                    { text = L["Seal"], value = "seal" }, { text = L["Hexagon"], value = "hex" } } },
         { type = "dropdown", sub = "portrait", key = "shadow", label = L["Shadow"], items = SHADOW_ITEMS },
         -- 粗外框與圖內縮（新粗獷）：外框 > 0 取代下面的 1px 邊框；內縮＝模型與 2D 圖往內縮、底色不縮（露出一圈底色）
         { type = "slider", sub = "portrait", key = "outline", label = L["Outline thickness"], min = 0, max = 4, step = 0.5 },
@@ -1019,7 +1022,7 @@ local function PortraitSpecs()
         { type = "dropdown", sub = "portrait", key = "mode", label = L["Mode"],
           items = { { text = L["3D model"], value = "3d" }, { text = L["2D image"], value = "2d" } } },
         { type = "toggle", sub = "portrait", key = "fallback2D", label = L["Fall back to 2D"] },
-        { type = "text", label = L["Enemies inside 12.1 instances have restricted identity and their 3D model can't be fetched (in practice it doesn't error, it just returns nothing). By default nothing is drawn in that case; turn this on to draw the 2D portrait instead. The client resolves 2D portraits itself, so even trash works. It's the same one Blizzard's own frames use."] },
+        { type = "text", label = L["Enemies inside 12.1 instances have restricted identity and their 3D model can't be fetched (in practice it doesn't error, it just returns nothing). When this is on (the default), the 2D portrait is drawn instead. The client resolves 2D portraits itself, so even trash works. It's the same one Blizzard's own frames use. Turn it off to leave the portrait empty."] },
         { type = "color", sub = "portrait", key = "bg", label = L["Backdrop color"] },
         { type = "text", label = L["Drop the background opacity to 0 for no backdrop, leaving the 3D model floating on screen. That's the boss frame default."] },
         -- 頭像自己的 1px 邊框（Elements/Portrait.lua，只有 true 才畫）：頭像卡樣式會打開它

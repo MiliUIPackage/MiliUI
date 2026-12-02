@@ -595,7 +595,7 @@ function DB.BuildDefaults()
                                  bg = { r = 0.165, g = 0.165, b = 0.165, a = 0 }, level = 3,
                                  modelAlpha = 1, zoom = 1, rotation = 0,       -- 正面朝鏡頭（度）
                                  modelOffsetX = 0, modelOffsetY = 0,      -- 設定面板顯示 ×100
-                                 fallback2D = false,
+                                 fallback2D = true,
                                  -- 形狀與外框（水墨樣式：圓形＋圓相，Elements/Portrait.lua）；新鍵由 MergeDefaults 補
                                  shape = "square", ring = "none" },
                     hpbar = { enabled = true, x = 0, y = 0, w = 200, h = 50, level = 4, bgLevel = 2, lossAlpha = 0.9,
@@ -725,7 +725,7 @@ function DB.BuildDefaults()
                                  bg = { r = 0.165, g = 0.165, b = 0.165, a = 0 }, level = 3,
                                  modelAlpha = 1, zoom = 1, rotation = 0,       -- 正面朝鏡頭（度）
                                  modelOffsetX = 0, modelOffsetY = 0,      -- 設定面板顯示 ×100
-                                 fallback2D = false,   -- 副本小怪 3D 取不到時是否退 2D
+                                 fallback2D = true,    -- 副本小怪 3D 取不到時退 2D（2026-12-02 使用者改成預設勾選：用到 3D 頭像的樣式都要）
                                  -- 形狀與外框（水墨樣式：圓形＋圓相，Elements/Portrait.lua）；新鍵由 MergeDefaults 補
                                  shape = "square", ring = "none" },
                     hpbar = { enabled = true, x = 0, y = 0, w = 200, h = 50, level = 4, bgLevel = 2, lossAlpha = 0.9,
@@ -1088,7 +1088,7 @@ function DB.BuildDefaults()
                                  bg = { r = 0.165, g = 0.165, b = 0.165, a = 0 }, level = 3,
                                  modelAlpha = 1, zoom = 1, rotation = 0,
                                  modelOffsetX = 0, modelOffsetY = 0,
-                                 fallback2D = false,
+                                 fallback2D = true,
                                  -- 形狀與外框（水墨樣式：圓形＋圓相，Elements/Portrait.lua）；新鍵由 MergeDefaults 補
                                  shape = "square", ring = "none" },
                     hpbar = { enabled = true, x = 0, y = 0, w = 119, h = 40, level = 4, bgLevel = 2, lossAlpha = 0.9,
@@ -1279,7 +1279,7 @@ function DB.BuildDefaults()
                                  bg = { r = 0.165, g = 0.165, b = 0.165, a = 0 }, level = 3,
                                  modelAlpha = 1, zoom = 1, rotation = 0,
                                  modelOffsetX = 0, modelOffsetY = 0,
-                                 fallback2D = false,
+                                 fallback2D = true,
                                  -- 形狀與外框（水墨樣式：圓形＋圓相，Elements/Portrait.lua）；新鍵由 MergeDefaults 補
                                  shape = "square", ring = "none" },
                     hpbar = { enabled = true, x = 0, y = 0, w = 168, h = 36, level = 4, bgLevel = 2, lossAlpha = 0.9,
@@ -1427,7 +1427,7 @@ function DB.BuildDefaults()
                 elements = {
                     portrait = { enabled = true, x = 37, y = 50, w = 66, h = 66, mode = "3d",
                                  bg = { r = 0, g = 0, b = 0, a = 0 },
-                                 modelAlpha = 1, zoom = 1, rotation = 0, level = 0, fallback2D = false,
+                                 modelAlpha = 1, zoom = 1, rotation = 0, level = 0, fallback2D = true,
                                  -- 形狀與外框（水墨樣式：圓形＋圓相，Elements/Portrait.lua）；新鍵由 MergeDefaults 補
                                  shape = "square", ring = "none" },
                     hpbar = { enabled = true, x = 36, y = 0, w = 184, h = 14, level = 4,
