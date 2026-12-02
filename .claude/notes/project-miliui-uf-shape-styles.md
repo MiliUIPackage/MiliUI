@@ -105,6 +105,9 @@ metadata:
   （使用者：「施法的左右都要切齊，在六角形模式下」——不要為了讓鄰居收短某一端）。不重疊：玩家 x 66.69 ⇒ **87.75**（使用者估 86）、右端凸出框 8.8；目標 22.86；
   寵物、隊伍右端凸出 7.6／6.8；專注（本來就浮空，OwHex.Big）15.12..111.71；首領（框下方，`Styles.BossLattice`）−8.82..132.61；重疊款的專注（OverlapCastbar）不再退回整框寬。
   驗法：dump 每個單位 × 三種施法條 × 兩個變體，比 castbar 兩端與 LatticeSpan 的差（36 組全 0）。
+  同日矩形那款（ow）照同一套（使用者：「按照一樣的邏輯改位置」，未發佈不遷移）：FLOAT_CB_LATTICE／STYLE_POS 都加 ow；兩端不能縮 ⇒ 撞到角落圖示改**推圖示**
+  （`Styles.PushCorners`：目標的隊長／狀態整組往左 5.15）、撞到**鄰框**的圖示就**推框**（`Styles.PetCornerPush`：矩形的玩家狀態圖示跨出框頂，寵物選不重疊時貼法 10 ⇒ 17；
+  走 CastbarAnchor，StyleAnchor 也認 pet）。兩款 × 6 單位 × 三種施法條 × 兩變體 72 組全在線上。
   條往中間多伸 21.78 會被冷卻管理器蓋 ⇒ **`Styles.STYLE_POS`**：ow2 玩家框 x −25、目標框 +25（不分施法條選項）；只蓋沒動過的位置
   （`Styles.PosUntouched`：point／relPoint／y 是預設、x 是預設或上一個樣式帶的），CopyPreserved 走 restore 那條。要重新套用 ow2 才生效。未實機。
 - 驗收時另外改：master 的 `Styles.OPTIONS = {…}` 寫在後面會蓋掉先填的格子 ⇒ 選項要寫進那張表；底板款隊伍的目標（90 寬）名字讓完百分比不到 40 就不放百分比。
