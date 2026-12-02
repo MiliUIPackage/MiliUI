@@ -99,6 +99,14 @@ metadata:
   改每種族每體型挑四個同種族 NPC 的 displayID（「換範例」輪流；挑法見 [[wow-playermodel-race-sample-textures]]）。
   鏡頭表多一欄 `width`（模型框寬 ÷ 頭像寬，預設 `Shapes.HEX_MODEL_W` 0.7，滑桿 0.4–1）：`Shapes.HexModelBox(w, h, ratio)` 下緣照預設寬那列不動、
   只在下角會跑出環帶外側 1/4 時往上收（寬 1 ⇒ 下緣比 V 線中心高 1.8，被等級牌蓋住）；`AnchorImages` 是 Build 與 ApplyCamera 共用的錨點函式。未實機。
+  12/02 第三輪（使用者：「模型寬度先統一改成 1」）：`HEX_MODEL_W` 0.7 ⇒ **1**，滑桿 0.4–1.1；`HexModelBox` 改成下角永遠在環帶外側 1/4（比預設窄的仍照預設那列）⇒
+  等級牌跟著上移（大框 3、窄框 2.1）；底板貼圖沒重產（shapes.py 留 0.7 當 HEX_PLATE_TOP 的依據）。
+  同輪：施法條改**斜線格**（`Styles.FLOAT_CB_LATTICE`，只有 ow2；`Styles.LatticeSpan(hp, 底, 頂, K)` 一支算）：整條沿斜邊平移、**左右兩端都接在血條斜邊延長線上**
+  （使用者：「施法的左右都要切齊，在六角形模式下」——不要為了讓鄰居收短某一端）。不重疊：玩家 x 66.69 ⇒ **87.75**（使用者估 86）、右端凸出框 8.8；目標 22.86；
+  寵物、隊伍右端凸出 7.6／6.8；專注（本來就浮空，OwHex.Big）15.12..111.71；首領（框下方，`Styles.BossLattice`）−8.82..132.61；重疊款的專注（OverlapCastbar）不再退回整框寬。
+  驗法：dump 每個單位 × 三種施法條 × 兩個變體，比 castbar 兩端與 LatticeSpan 的差（36 組全 0）。
+  條往中間多伸 21.78 會被冷卻管理器蓋 ⇒ **`Styles.STYLE_POS`**：ow2 玩家框 x −25、目標框 +25（不分施法條選項）；只蓋沒動過的位置
+  （`Styles.PosUntouched`：point／relPoint／y 是預設、x 是預設或上一個樣式帶的），CopyPreserved 走 restore 那條。要重新套用 ow2 才生效。未實機。
 - 驗收時另外改：master 的 `Styles.OPTIONS = {…}` 寫在後面會蓋掉先填的格子 ⇒ 選項要寫進那張表；底板款隊伍的目標（90 寬）名字讓完百分比不到 40 就不放百分比。
 - 未實機：基線對齊（`Ow.DESC` 0.2，照 em 縮放的話改 0.262）、遮罩拉伸後的格縫、楔形接縫、等級籤可讀性、能量條影子子框與驅散光暈同層（level 2）。施法條仍是矩形（另一邊剛做完施法條形狀，可以跟上）。
 

@@ -182,7 +182,7 @@ end
 -- 每一欄各自照這個順序找值，找到就停：
 --   1. 帳號層存檔 MiliUI_UnitFrames_DB.raceCam[種族][性別]（/muf cam 校正寫進去；跟 maxHPLog 同層、不進設定檔、不用遷移）
 --   2. 程式內建 RACE_CAM[種族][性別]
---   3. 頭像設定的 zoom／modelOffsetX／modelOffsetY；dist 沒地方設 ＝ 1（暴雪預設）；width ＝ Shapes.HEX_MODEL_W（0.7）
+--   3. 頭像設定的 zoom／modelOffsetX／modelOffsetY；dist 沒地方設 ＝ 1（暴雪預設）；width ＝ Shapes.HEX_MODEL_W（1）
 -- 只對玩家角色（UnitIsPlayer 是 true）：種族 ＝ UnitRace 的第二個回傳（英文 token，例 "Tauren"、"Scourge"）、
 -- 性別 ＝ UnitSex（2 ＝ 體型 1、3 ＝ 體型 2）。示範模型、首領的冒險指南模型（SetDisplayInfo）不是單位 ⇒ 不查。
 -- 形態另開 key（CAM_FORMS）：龍希爾的人形（DracthyrVisage）、狼人的人形（WorgenHuman）跟本體是兩顆完全不同的模型，
@@ -527,11 +527,11 @@ local function Build(uf, edb)
     -- 2D 頭像（SetPortraitTexture）是圓形底圖，凸出去只會是一個圓泡泡；3D 模型的背景透明，才做得出「頭冒出框外」。
     -- PlayerModel 不能掛遮罩 ⇒ 用**模型框的錨點**切出形狀（第五版 2026-12-01，實機：模型太大塞滿六角、肩膀蓋掉框、帽子被切平、
     -- 右肩被模型框右緣切出直線；改照「窄模型框＋框拆前後」的做法）：
-    --   左右 ＝ 頭像中心左右各 a ＝ 頭像寬 × HEX_MODEL_W ÷ 2（0.7：窄、置中，肩膀碰不到六角的兩條側邊；碰到也是被前面的環擋住）
-    --     種族鏡頭表可以逐種族×體型改寬（width，頭髮、角被側邊切掉的種族放寬；見 RACE_CAM 那一節、AnchorImages）
+    --   左右 ＝ 頭像中心左右各 a ＝ 頭像寬 × HEX_MODEL_W ÷ 2（第五版 0.7；2026-12-02 使用者改成 1：兩條直邊落在前面那段環的側邊底下）
+    --     種族鏡頭表可以逐種族×體型改（width；見 RACE_CAM 那一節、AnchorImages）
     --   上緣 ＝ 頭像矩形頂往上 popout（頭從六角頂的「∧」前面冒出去）
-    --   下緣 ＝ 模型框兩個下角剛好落在環帶中線上的那一列（Shapes.HexModelBox：大框 0.862 × 頭像高，比第四版的 0.75 低）：
-    --     一刀水平切在六角下半，刀口的兩端壓在環底下、中間被等級牌蓋住（Core/Styles.lua 的 OwHex.Core）
+    --   下緣 ＝ 模型框兩個下角藏在環帶外側 1/4 的那一列（Shapes.HexModelBox：寬 1 時大框 0.811 × 頭像高）：
+    --     一刀水平切在六角下半，刀口的兩端壓在環底下、兩側在 V 形底板後面、中間被等級牌蓋住（Core/Styles.lua 的 OwHex.Core）
     -- 底色照舊掛六角整張遮罩、畫在頭像矩形裡（樣式給單位色 0.25：bgColor "unit"，見上面）。
     -- 環拆前後：頂上的「∧」在模型後面（頭擋在框前面）、兩條側邊與下面的「V」在模型前面（見六角框那一節）；等級牌是文字覆蓋層，壓在最上面。
     -- 上緣要高：模型框透明的地方看不見，但頭（帽子、角、髮型）碰到模型框上緣就被切平 ⇒ 樣式給 popout ≈ 0.45 × 六角外框高

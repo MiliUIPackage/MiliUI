@@ -374,6 +374,42 @@ local function StyleForce(unitKey, styleId)
     local byUnit = STYLE_FORCE[unitKey]
     return byUnit and byUnit[styleId or "classic"] or nil
 end
+
+-- 樣式自己帶的框位置（[樣式][單位] ＝ x 在預設值上再加多少；不錨定時的畫面位置，frame.x 在保留清單裡）。
+--   鬥陣特攻（六角頭像）：施法條選「不重疊」時整條沿斜邊往中間多伸 21.78（Styles.FLOAT_CB_LATTICE），
+--     中間的冷卻管理器會蓋到 ⇒ 玩家框往左、目標框往右各挪 25（2026-12-02 使用者要的；條的近中間那端比原本還遠 3.2）。
+--     寵物、目標的目標貼著這兩個框（frame.anchor）會跟著走；專注不動。不分施法條選哪一個（使用者說「鬥陣六角形時」整個框挪）
+-- 只蓋「玩家沒動過」的位置（Styles.PosUntouched）：存檔的 point／relPoint／y 還是預設值、x 還等於上一個樣式帶的那個
+--   ⇒ 換樣式時跟著樣式走；拖過的照存檔（同 STYLE_ANCHOR 的道理）
+-- ⚠ 掛在 Styles 上、不開檔案層 local（main chunk 貼著 200 個 local 的上限）
+Styles.STYLE_POS = { ow2 = { player = -25, target = 25 } }
+Styles.defaultPos = {}
+-- 預設值那份的不錨定位置（只讀）；這個單位沒有 ⇒ nil
+function Styles.DefaultPos(unitKey)
+    local p = Styles.defaultPos[unitKey]
+    if p == nil then
+        local u = DB.BuildDefaults().units[unitKey]
+        local f = u and u.frame
+        p = type(f) == "table" and { x = f.x, y = f.y, point = f.point, relPoint = f.relPoint } or false
+        Styles.defaultPos[unitKey] = p
+    end
+    return p or nil
+end
+-- 這個樣式建出來的 frame.x；沒帶位移 ⇒ nil（照預設值）
+function Styles.StylePosX(unitKey, styleId)
+    local byStyle = Styles.STYLE_POS[styleId or "classic"]
+    local dx = byStyle and byStyle[unitKey]
+    local p = dx and Styles.DefaultPos(unitKey)
+    return p and tonumber(p.x) and p.x + dx or nil
+end
+-- 存檔的位置是不是沒動過：point／relPoint／y 是預設值，x 是預設值或 styleId 那個樣式帶的
+-- （x 是預設值也算：加這張表以前就套過鬥陣特攻的存檔 x 還是預設值，重新套用要挪得動）
+function Styles.PosUntouched(unitKey, f, styleId)
+    local p = Styles.DefaultPos(unitKey)
+    if not p or type(f) ~= "table" then return false end
+    return (f.point or "CENTER") == p.point and (f.relPoint or "CENTER") == p.relPoint and f.y == p.y
+        and (f.x == p.x or f.x == Styles.StylePosX(unitKey, styleId))
+end
 local function PathGet(t, path)
     for i = 1, #path do
         if type(t) ~= "table" then return nil end
@@ -412,6 +448,10 @@ function Styles.CopyPreserved(dst, src, unitKey, dstStyle, dstChoices)
     end
     for _, f in ipairs(StyleForce(unitKey, src.style) or {}) do
         if PathGet(src, f) == f.v then restore[#restore + 1] = { f, PathGet(dst, f) } end
+    end
+    -- 框位置（見 STYLE_POS）：存檔是上一個樣式的原樣 ⇒ 用新樣式建出來的 x
+    if type(dst.frame) == "table" and Styles.PosUntouched(unitKey, src.frame, src.style) then
+        restore[#restore + 1] = { { "frame", "x" }, dst.frame.x }
     end
     for _, path in ipairs(PRESERVE) do
         local s = src
@@ -3885,7 +3925,7 @@ end
 --   浮空（float，預設）＝ 沒有底板；底板（panel）＝ 條的後面墊一塊深色「/」斜底板。builder 從第三個參數 choices.variant 拿
 -- 長相（兩款共用）：
 --   頭像：尖頂六角形（shape "hex"，Elements/Portrait.lua）；第三版起走 3D、頭頂凸出六角頂（mode "3d" ＋ popout，
---     模型框靠錨點切）。第五版：模型框寬 ＝ 頭像寬 × 0.7、置中，上緣往上 popout、下緣壓到環帶中線（Shapes.HexModelBox）；
+--     模型框靠錨點切）。第五版：模型框寬 ＝ 頭像寬 × 0.7、置中（2026-12-02 改 × 1），上緣往上 popout、下角藏在環帶裡（Shapes.HexModelBox）；
 --     底色 ＝ 單位色 0.25（bgColor "unit"）；鏡頭 zoom 0.9、上下 −0.05＋種族×性別表（raceCam）。外面一圈六角環＋框外柔光（ring "hex"），
 --     環與光都是職業色（ringColor "unit" ＝ 跟著血條填充色，單位色登記；秘密色只傳不讀）。
 --     環的垂直粗細 ＝ 0.07 × 外框高、柔光每邊凸出 0.1 × 外框高（Core/Shapes.lua 的 HEX_RING／HEX_GLOW_PAD）
@@ -3911,10 +3951,10 @@ end
 -- 算出來的數字（OwHex.Lay 照上面的式子算；大框 220 寬，玩家側／目標側）。第四版（2026-12-01）六角外框高 68（＝ 框高），
 -- 寬 68 × cos30° ＝ 58.89，內容（名牌頂..能量條底 51 高）垂直置中 ⇒ 整塊往下 dy 6.5；內容離六角照舊 gap 6：
 --   浮空 220 × 68：六角外框 (0, 0, 58.89, 68)／(161.11, …)；L ＝ 64.89 ＋ K(59.5 − y)／K(59.5 − y)、R ＝ 220 − K(y − 7.5)／155.11 − K(y − 7.5)
---     頭像 (4.26, −4.92, 50.37, 58.16)／(165.37, …)；3D 模型框（第五版）x 29.45 ± 17.63 ＝ 11.82..47.08／172.92..208.18、
---       列 −26.08..55.07（頭像頂 4.92 往上 31、往下 HexModelBox 50.15）
+--     頭像 (4.26, −4.92, 50.37, 58.16)／(165.37, …)；3D 模型框（寬 1，2026-12-02）x 29.45 ± 25.18 ＝ 4.27..54.63／165.37..215.73、
+--       列 −26.08..52.09（頭像頂 4.92 往上 31、往下 HexModelBox 47.17）
 --     名牌 (77.85, −8.5, 141.79, 15)／(12.96, …)；斜格 (66.69, −43.5, 140.35, 11)／(1.8, …)；能量 (64.89, −56.5, 137.47, 3)／(0, …)
---     橘條 (59.89, −43.5, 7.76, 16)／(139.39, …)；等級牌（第五版）(18.44, −53.07, 22, 12)／(179.56, …)；數字接縫 133.37／68.48、基線 41.5
+--     橘條 (59.89, −43.5, 7.76, 16)／(139.39, …)；等級牌（模型寬 1）(18.44, −50.09, 22, 12)／(179.56, …)；數字接縫 133.37／68.48、基線 41.5
 --   底板 220 × 74（六角往下 3）：底板 (60.89, 0, 159.11, 74)／(0, …)；橘條 (60.89, 0, 28.64, 74)／(130.47, …)；
 --     名牌 (83.99, −11.5, 125.87, 15)／(23.1, …)；斜格 (72.83, −46.5, 124.43, 11)／(11.94, …)；能量 (71.03, −59.5, 121.55, 3)／(10.14, …)
 --   窄框 150 × 48（底板 54）、隊伍 160 × 42（底板 46）同一套式子，參數見 OwHex.SPEC
@@ -4075,7 +4115,7 @@ function OwHex.Core(u, s, g, panel, right)
     --   例（第四版）：大框 Wo 58.89 × Ho 68 ⇒ 頭像 58.89 × 0.8383 ＋ 1 ＝ 50.37、68 × 0.8383 ＋ 1 ÷ cos30° ＝ 58.16 ⇒ (4.26, −4.92)
     -- 第三版：頭像走 3D、頭頂凸出（popout ＝ pop，Elements/Portrait.lua 用模型框的錨點切）。
     -- 第五版（2026-12-01 實機：模型太大塞滿六角、肩膀蓋掉框、帽子被切平、六角下半一塊黑）：
-    --   模型框改窄（頭像寬 × 0.7、置中）、下緣壓到環帶中線（Shapes.HexModelBox）；環只有頂上的「∧」在模型後面；
+    --   模型框改窄（頭像寬 × 0.7、置中；2026-12-02 使用者改回 × 1）、下角藏在環帶裡（Shapes.HexModelBox）；環只有頂上的「∧」在模型後面；
     --   底色改單位色 0.25（bgColor "unit"、bgAlpha）；鏡頭 zoom 0.9、上下 −0.05，raceCam 開（種族×性別表，見 Portrait.lua）
     -- 凸出框頂的量 prot ＝ pop −（頭像矩形頂離六角外框頂 (Ho − ph) ÷ 2）− 六角外框頂 hy（模型框上緣沒變，第五版同第四版）：
     --   頭像高 ＝ Ho × 0.8383 ＋ 1 ÷ cos30°（大框 68 ⇒ 58.16、窄框 48 ⇒ 41.39、隊伍 42 ⇒ 36.37）
@@ -4091,9 +4131,10 @@ function OwHex.Core(u, s, g, panel, right)
     end
     local prot = math.max(0, s.pop - py)
     -- 等級牌：中心對齊六角；第五版往上壓住 3D 模型框下緣那一刀的中間：牌頂 ＝ 模型框下緣 − 2（Shapes.HexModelBox，從頭像矩形頂量）
-    --   例：大框 4.92 ＋ 50.15 − 2 ＝ 53.07（53.07..65.07，六角底尖 68 ⇒ 牌底沒超出）；窄框 3.3 ＋ 35.51 − 2 ＝ 36.81（..46.81 ＜ 48）；
-    --   隊伍 2.82 ＋ 31.12 − 2 ＝ 31.94（..40.94 ＜ 42）。刀口在環的內緣以內只剩中間 ±12.87／±9.19／±8.08，牌寬 22／17／16 蓋住大半，
-    --   兩端藏在環底下
+    --   例（模型寬 1）：大框 4.92 ＋ 47.17 − 2 ＝ 50.09（..62.09，六角底尖 68）；窄框 3.3 ＋ 33.38 − 2 ＝ 34.68（..44.68 ＜ 48）；
+    --   隊伍 2.82 ＋ 29.24 − 2 ＝ 30.06（..39.06 ＜ 42）。刀口兩側在 V 形底板後面，只有正中間比 V 線中心高的那一小段
+    --   （±3.18／±2.39／±2.16）露在底板上面 ⇒ 牌寬 22／17／16 整段蓋住；兩端藏在環底下
+    --   （第五版模型寬 0.7 時牌頂 53.07／36.81／31.94）
     local _, mbot = ns.Shapes.HexModelBox(pw, ph)
     local badge = TextDef{ pattern = "[level]", x = g.hx + g.Wo / 2 - s.bw / 2, y = -(py + mbot - 2),
                            w = s.bw, h = s.bh, size = s.lv, justifyH = "CENTER", justifyV = "MIDDLE",
@@ -4199,9 +4240,14 @@ function OwHex.Big(u, unitKey, panel)
     end
     -- 頭頂凸出框頂 c.prot（見 Core）之後要讓的（第三版）：
     if unitKey == "focus" then
-        -- 專注的施法條浮在框上方（FocusCastbar 的位置：框上方 2、高 14），原本整個框寬、會壓到凸出的頭 ⇒ 改斜切、
-        -- 寬只到內容區（名牌右緣 R(名牌頂)），六角那一側讓開：第四版浮空 103.07（模型從 111.29 起）、底板款 96.97
-        if els.castbar then Styles.SlantCastbar(els.castbar, 0, 2 + 14, p.x + p.w, 14, true) end
+        -- 專注的施法條浮在框上方（FocusCastbar 的位置：框上方 2、高 14），原本整個框寬、會壓到凸出的頭 ⇒ 改斜切。
+        -- 兩端走斜線格（Styles.LatticeSpan，2026-12-02 使用者：「專注目標施法也要切齊，和目標一樣」「左右都要切齊」）：
+        -- 兩條斜邊接在血條／名牌的斜邊延長線上：浮空款 0..103.07 ⇒ 15.12..111.71（右上角碰到模型框左緣 111.29，
+        -- 只有最上面 1.2 那一角；模型的頭在框中間）；底板款 25.16..106.69
+        if els.castbar then
+            local x1, x2 = Styles.LatticeSpan(els.hpbar, 2, 2 + 14, K)
+            Styles.SlantCastbar(els.castbar, x1, 2 + 14, x2 - x1, 14, true)
+        end
     elseif unitKey == "pet" then
         -- 框上方的減益列（y 1、從左長）在寵物的六角正上方 ⇒ 往上讓 clear（第四版浮空 1 ＋ 20 ＝ 21、底板款 1 ＋ 17 ＝ 18）；
         -- 寵物的目標（貼在寵物上方 22）照同一個量往上抬（SHAPE_ANCHOR.ow2 的 lift 20）
@@ -4579,6 +4625,17 @@ local function BossFix(u)
     Icon(els, "raidtarget", -24, -math.max(0, (H - 20) / 2), 20)
 end
 
+-- 斜線格（Styles.FLOAT_CB_LATTICE，鬥陣特攻六角；2026-12-02 使用者：「首領也是」）：BossFix 排好的框下方施法條（y −(H ＋ 2)、高 14）
+-- 整條沿斜邊平移、兩端接在血條斜邊的延長線上。條在血條下面 ⇒ 往左移：x 1.8 ⇒ −8.82（左下角凸出框左緣 8.8，
+-- 框左邊外側的團標在 −24..−4、高度在框的半高，碰不到）、右端 142.15 ⇒ 132.61
+function Styles.BossLattice(u)
+    local cb, hp = u.elements.castbar, u.elements.hpbar
+    if type(cb) ~= "table" or type(hp) ~= "table" or cb.shape ~= "slant" then return end
+    local y, h = tonumber(cb.y) or 0, tonumber(cb.h) or BOSS_CB_H
+    local x1, x2 = Styles.LatticeSpan(hp, y - h, y, ns.Shapes.CapSlope("slant"))
+    Styles.SlantCastbar(cb, x1, y, x2 - x1, h, true, true)
+end
+
 ------------------------------------------------------------
 -- 浮在框上方的施法條（套用時選「不重疊」、而且這個單位原本是蓋在框上的：玩家／目標／寵物／隊伍；
 -- Styles.CASTBAR_OPTION，Styles.Build 在樣式排完之後叫）
@@ -4615,6 +4672,26 @@ Styles.FLOAT_CB_LOOK = { "shape", "shapeFlip", "segments", "border", "borderColo
 --     只碰到光暈最外面那一格（alpha 剩幾 %，同隊伍、目標的減益列隔 4 的道理，見 Neon 那一節）
 Styles.FLOAT_CB_TOP = { neon = 2 }
 Styles.FLOAT_RT_INSIDE = { versus = true }
+-- [樣式] ＝ 條那一欄改成「斜線格」：血條、魔力條的斜邊（斜率 Shapes.CapSlope）往上延長，施法條兩端的斜切面接在同一條線上
+--   ＝ 整條沿斜邊平移、寬不變（血條的 x 是底邊那一端、x＋w 是頂邊那一端，條底高出血條底 Δ ⇒ 左端 ＋KΔ；頂同理；鏡像「\」反過來）。
+--   鬥陣特攻（六角頭像）2026-12-02 使用者要的（「讓左側斜切面對齊」）：K ＝ 0.36，大框血條底 −54.5、頂 −43.5，條 4..17 ⇒
+--     玩家 x 66.69 ⇒ 87.75（＝ 66.69 ＋ 0.36 × 58.5）、右端 207.04 ⇒ 228.82（＋ 0.36 × 60.5，凸出框右緣 8.8）；
+--     目標 1.8 ⇒ 22.86（原本被隊長圖示 7..19 頂到 22）、右端 ⇒ 163.93（六角頭像從 165.37 起）。
+--     隊伍（小框：條高 11、條 3..14）43.53 ⇒ 55.41、右端 166.84（凸出框右緣 6.8，懸在隊伍的目標左上角的上方：那裡框頂以上是空的）；
+--     寵物 48.73 ⇒ 62.05、右端 157.56（凸出 7.6：寵物右邊隔 10 是玩家框左上角的狀態圖示，條底比它的頂高 3，碰不到）。
+--   左右兩端一律在線上、不另外收（使用者 2026-12-02：「施法的左右都要切齊，在六角形模式下」）。
+--   專注（條本來就浮在框上方，OwHex.Big）與首領（條在框下方，Styles.BossLattice）也走斜線格。
+--   條往中間多伸 21.78 ⇒ 玩家、目標框各往外挪（STYLE_POS），不然中間的冷卻管理器會蓋到
+Styles.FLOAT_CB_LATTICE = { ow2 = true }
+-- 斜線格的兩端：條底 b、條頂 t（框座標、往上為正）時，接在血條 hp 兩條斜邊延長線上的 x1（底邊那一端）、x2（頂邊那一端）。
+-- k ＝ 斜率（Shapes.CapSlope）；flip ＝ 鏡像「\」（兩端反過來：x1 是頂邊那一端）。浮空、專注、首領的施法條共用這一支
+function Styles.LatticeSpan(hp, b, t, k, flip)
+    local hx, hw, hy = tonumber(hp.x) or 0, tonumber(hp.w) or 0, tonumber(hp.y) or 0
+    local hb = hy - (tonumber(hp.h) or 0)
+    local dB, dT = k * (b - hb), k * (t - hy)
+    if flip then return hx - dT, hx + hw - dB end
+    return hx + dB, hx + hw + dT
+end
 Styles.FLOAT_DEBUFF_GAP = 2
 -- 水墨的圓相凸出頭像外 0.386R（同 INK_OUT_BIG 等的算式）
 Styles.ENSO_OUT = 0.386
@@ -4746,6 +4823,15 @@ function Styles.FloatCastbar(u, unitKey, styleId)
 
     -- 垂直：條的底 ＝ 框本體最高點 ＋ 補的凸出量 ＋ 縫 ＋ 條自己往下凸出的（外框、硬陰影）
     local bottom = Styles.FloatBodyTop(u, x1 - ex, x2 + ex + d) + (Styles.FLOAT_CB_TOP[styleId] or 0) + gap + t + d
+    -- 斜線格（FLOAT_CB_LATTICE）：整條沿斜邊平移到兩端接在血條斜邊的延長線上；平移後那一段的框本體更高 ⇒ 照新的底再算一次
+    if Styles.FLOAT_CB_LATTICE[styleId] and k > 0 then
+        for _ = 1, 2 do
+            x1, x2 = Styles.LatticeSpan(hp, bottom, bottom + h, k, look.shapeFlip)
+            local nb = Styles.FloatBodyTop(u, x1 - ex, x2 + ex + d) + (Styles.FLOAT_CB_TOP[styleId] or 0) + gap + t + d
+            if nb <= bottom then break end
+            bottom = nb
+        end
+    end
     local top = bottom + h
     local vB, vT = bottom - t - d, top + t          -- 含外框、陰影的上下緣
     local function Rect(e)                          -- 左、上、右、下
@@ -4918,7 +5004,13 @@ function Styles.OverlapCastbar(u, unitKey, styleId)
         end
     end
     local icon = math.max(8, math.min(top - bottom - 8, 20))
-    if w - (4 + icon + 4) - 44 < Styles.OVERLAP_SPELL_MIN then
+    if Styles.FLOAT_CB_LATTICE[styleId] then
+        -- 斜線格（鬥陣特攻六角）：兩條斜邊接在血條斜邊的延長線上（條比血條高、往下蓋到能量條 ⇒ 左端往左 K × 多出來的高）；
+        -- 不退回整個框寬（那會蓋到六角頭像）。專注：浮空款 2.16..97.31 ⇒ 0..97.31、底板款 0..150 ⇒ 8.96..91.21
+        local x2
+        x, x2 = Styles.LatticeSpan(hp, bottom, top, ns.Shapes.SLANT_K)
+        w = x2 - x
+    elseif w - (4 + icon + 4) - 44 < Styles.OVERLAP_SPELL_MIN then
         x, w = 0, tonumber(u.frame.w) or w
     end
     -- 長相：照抄寵物的施法條（沒有的鍵不寫 nil：MergeDefaults 會補回預設；形狀另外清成矩形）
@@ -5087,6 +5179,8 @@ function Styles.Build(unitKey, styleId, choices)
                 BossFix(u)
                 -- 水墨：BossFix 排完之後再讓開圓相（減益列與格距）
                 if INK_STYLE[styleId] then InkBossFix(u) end
+                -- 鬥陣特攻六角：框下方的施法條走斜線格
+                if Styles.FLOAT_CB_LATTICE[styleId] then Styles.BossLattice(u) end
             end
         end
         -- 施法條（套用時選的，Styles.CASTBAR_OPTION）：樣式排完之後再改；經典（沒有 builder）也走。
@@ -5105,8 +5199,9 @@ function Styles.Build(unitKey, styleId, choices)
     local own = OwnAnchor(unitKey, styleId)
     own = Styles.CastbarAnchor(unitKey, styleId, ch, own or DefaultAnchor(unitKey)) or own
     if own then u.frame.anchor = DeepCopy(own) end
-    -- 樣式自己帶的欄位（見 STYLE_FORCE）
+    -- 樣式自己帶的欄位（見 STYLE_FORCE）與框位置（STYLE_POS）
     for _, f in ipairs(StyleForce(unitKey, styleId) or {}) do PathSet(u, f, f.v) end
+    u.frame.x = Styles.StylePosX(unitKey, styleId) or u.frame.x
     return u
 end
 

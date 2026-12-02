@@ -20,8 +20,8 @@
 跟著斜格切，畫在填充底下）、硬陰影的透明度（shadowAlpha，條與頭像）、等級小籤（boxStyle chip：近白的「/」底）、
 框的裝飾的 alpha 與 hairline（1 畫布像素高的細線）、斜切頭像的描邊色照 outlineColor。
 justifyV BOTTOM 的字照基線擺：基線 ＝ 文字框下緣 − 0.2 × 字級（同 Core/Styles.lua 的 Ow.DESC 那個模型），字號不同的兩串才看得出有沒有對齊。
-第七批（鬥陣特攻 2 第三版）：六角＋3D＋popout 的頭像畫模型框（灰塊＋黃框線、頭冒出六角頂）；第五版模型框窄（頭像寬 × 0.7）、
-下緣壓到環帶中線（同 Core/Shapes.lua 的 HexModelBox）；環只有頂上的「∧」畫在模型灰塊底下、其餘畫在上面（同 Elements/Portrait.lua）；
+第七批（鬥陣特攻 2 第三版）：六角＋3D＋popout 的頭像畫模型框（灰塊＋黃框線、頭冒出六角頂）；模型框寬 ＝ 頭像寬 × HEX_MODEL_W
+（第五版 0.7、2026-12-02 起 1）、下角藏在環帶外側 1/4（同 Core/Shapes.lua 的 HexModelBox）；環只有頂上的「∧」畫在模型灰塊底下、其餘畫在上面（同 Elements/Portrait.lua）；
 底色 bgColor "unit" 畫血條色 × bgAlpha；
 --castbar 的斜切施法條（castbar.shape slant）畫成「/」平行四邊形的外框。
 第六批（鬥陣特攻第二版）：六角頭像（shape hex：shape-hex.png 拉到頭像矩形）、六角框（ring hex：portrait-hexring.png 上血條色、
@@ -135,7 +135,7 @@ SHAPES_DEFAULT = {"k": 0.36, "pad": 0.5, "dy": -2, "alpha": 0.5, "stripe": 4, "s
                   # 六角框（Core/Shapes.lua 的 HEX_*）：內六角 ÷ 外六角、柔光每邊 ÷ 外框高、環的內緣壓進頭像多少、柔光 alpha
                   "hexinner": 1 - 2 * 0.07 / (3 ** 0.5 / 2), "hexpad": 0.1, "hexover": 0.5, "hexglowa": 0.55,
                   # 第五版：環的粗細 ÷ 外框高、3D 模型框寬 ÷ 頭像寬、環的前後切線（外框高的比例）
-                  "hexring": 0.07, "hexmodelw": 0.7, "hexback": 0.25}
+                  "hexring": 0.07, "hexmodelw": 1, "hexback": 0.25}
 PIPS = SHAPES_DEFAULT["pips"]          # frame() 開頭照 dump 的 shapes.pips 換掉（同 Core/Shapes.lua 的 Shapes.PIPS）
 DESC = 0.2                              # justifyV BOTTOM：基線 ＝ 文字框下緣 − DESC × 字級
 
@@ -515,13 +515,13 @@ def frame(canvas, ox, oy, r, case="none", castbar=False, casting=False):
         return p.get("shape") == "hex" and p.get("mode") == "3d" and (p.get("popout") or 0) > 0
 
     def hex_model_box(p):
-        """Core/Shapes.lua 的 HexModelBox：模型框半寬 a、下緣離頭像矩形頂多遠（模型框兩個下角落在環帶中線上）"""
+        """Core/Shapes.lua 的 HexModelBox（預設寬 HEX_MODEL_W）：模型框半寬 a、下緣離頭像矩形頂多遠（下角藏在環帶外側 1/4）"""
         c30 = 3 ** 0.5 / 2
         rw, rh = hex_ring_size(p, sh)[:2]
         a = sh["hexmodelw"] * p["w"] / 2
         if rw <= 0 or rh <= 0:
             return a, 0.75 * p["h"]
-        dd = rh * (1 - sh["hexring"] / (2 * c30)) - a * rh / (2 * rw)
+        dd = rh * (1 - sh["hexring"] / (4 * c30)) - a * rh / (2 * rw)
         return a, dd - (rh - p["h"]) / 2
 
     def hex_ring(p, part):
@@ -604,8 +604,8 @@ def frame(canvas, ox, oy, r, case="none", castbar=False, casting=False):
                 paint_mask(canvas, (m, org), rgb_of(p.get("bg"), (70, 66, 80)) if p.get("shape") == "hex" else (70, 66, 80))
             pop = p.get("popout") or 0
             if popout(p):
-                # 頭頂凸出（Elements/Portrait.lua）：3D 模型框（第五版）＝ 頭像中心左右各 a（頭像寬 × 0.7 ÷ 2）、上緣往上 popout、
-                # 下緣 ＝ HexModelBox（兩個下角落在環帶中線上）。
+                # 頭頂凸出（Elements/Portrait.lua）：3D 模型框 ＝ 頭像中心左右各 a（頭像寬 × HEX_MODEL_W ÷ 2）、上緣往上 popout、
+                # 下緣 ＝ HexModelBox（兩個下角藏在環帶外側 1/4）。
                 # 模型畫成灰塊（半透明，看得到它佔到哪），上面一顆亮一點的頭（在框的上半，冒出六角頂），不裁遮罩（遊戲裡也沒有）。
                 # 環頂上的「∧」在模型底下（頭像框自己的 OVERLAY）⇒ 先畫，灰塊蓋在上面；其餘在模型之上（下面 ring 那一段才畫）
                 if p.get("ring") == "hex":

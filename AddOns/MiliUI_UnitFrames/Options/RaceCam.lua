@@ -90,9 +90,10 @@ local FIELDS = {
     { k = "x",    label = L["Model horizontal"], lo = -1,  hi = 1, step = 0.01 },
     { k = "y",    label = L["Model vertical"],   lo = -1,  hi = 1, step = 0.01 },
     { k = "dist", label = L["Camera distance"],  lo = 0.5, hi = 2, step = 0.05 },
-    -- 模型框寬 ÷ 頭像寬（預設 0.7）：頭髮、角、肩膀被六角裡那個窄框的左右兩條直線切掉時放寬。
-    -- 上限 1 ＝ 跟頭像一樣寬（再寬就從六角兩側凸出去）；下緣什麼時候要往上收見 Core/Shapes.lua 的 HexModelBox
-    { k = "width", label = L["Model width"],     lo = 0.4, hi = 1, step = 0.01 },
+    -- 模型框寬 ÷ 頭像寬（預設 Shapes.HEX_MODEL_W ＝ 1，2026-12-02 使用者改的）：兩條直邊落在環的側邊底下。
+    -- 上限 1.1：兩條直邊還在環的外緣以內（隊伍框 18.11 對外緣 18.19 是最緊的一個 ⇒ 不到 1.15）；下緣往上收到 1.1 也還在
+    -- 等級牌頂以下（Core/Shapes.lua 的 HexModelBox）
+    { k = "width", label = L["Model width"],     lo = 0.4, hi = 1.1, step = 0.01 },
 }
 
 -- 版面（視窗單位）
