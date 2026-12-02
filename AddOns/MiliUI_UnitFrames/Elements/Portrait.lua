@@ -188,7 +188,7 @@ end
 -- 形態另開 key（CAM_FORMS）：龍希爾的人形（DracthyrVisage）、狼人的人形（WorgenHuman）跟本體是兩顆完全不同的模型，
 --   UnitRace 分不出來 ⇒ 模型載完之後看模型檔編號（GetModelFileID）；是秘密值、nil、還沒載好 ⇒ 用種族本身的 key。
 --   載好的那一刻再套一次鏡頭（ApplyCamera 掛的 OnModelLoaded）。德魯伊形態、暗影形態那類變身不另外處理
--- 遊戲內編輯介面：Options/RaceCam.lua（/muf cam 不帶參數開），範例模型、1:1 的六角預覽、滑桿、產生鏡頭表
+-- 遊戲內編輯介面：Options/RaceCam.lua（/muf cam 不帶參數開），玩家自己逐種族調、改了立刻套到畫面上的頭像（存檔 ＞ 內建）；範例模型、1:1 的六角預覽、滑桿、匯出鏡頭表
 -- ⚠ 12.1 秘密值：UnitIsPlayer／UnitRace／UnitSex 任何一個是秘密值或 nil ⇒ 不查表、整組退回第 3 層。
 --   拿秘密字串當 key 查表會直接報錯（.claude/notes/wow-secret-key-table-lookup.md），秘密布林也不能拿來判斷
 --   ⇒ 先問 ns.IsSecret、是明文才比較
@@ -1114,7 +1114,7 @@ ns.RaceCamData = {
         end
         return false
     end,
-    -- 「產生鏡頭表」：整段 RACE_CAM（含頭尾），存檔是空的就是一張空表
+    -- 「匯出鏡頭表」：整段 RACE_CAM（含頭尾），存檔是空的就是一張空表
     DumpText = function()
         local lines = CamDumpLines() or {}
         table.insert(lines, 1, "local RACE_CAM = {")
@@ -1123,6 +1123,31 @@ ns.RaceCamData = {
     end,
     Repaint = CamRepaint,
     Refresh = CamRefresh,
+    -- 這個單位的種族 key（形態看那個框上的模型）與體型；不是玩家角色、秘密值 ⇒ nil。編輯介面開窗時先選它（目標 ＞ 自己）
+    Identity = function(unit)
+        local uf = ns.frames[unit]
+        local f = uf and uf.elements and uf.elements.portrait
+        return CamIdentity(unit, f and f.model)
+    end,
+    -- 畫面上（真實框，不含預覽孿生）正在吃種族鏡頭的頭像：{ [key] = { [sex] = true } }。
+    -- 編輯介面標「畫面上」用：拉這些種族體型的滑桿，畫面上的頭像會跟著動
+    OnScreen = function()
+        local out = {}
+        for _, uf in pairs(ns.frames) do
+            local f = uf.elements and uf.elements.portrait
+            local edb = uf.db and uf.db.elements and uf.db.elements.portrait
+            local st = f and f.camState
+            if st and st.unit and not st.sample and f.modelKey and edb and edb.enabled ~= false and edb.raceCam
+                and UsesModel(edb) then
+                local key, sex = CamIdentity(st.unit, f.model)
+                if key then
+                    out[key] = out[key] or {}
+                    out[key][sex] = true
+                end
+            end
+        end
+        return out
+    end,
 }
 
 ------------------------------------------------------------

@@ -2,13 +2,18 @@
 -- 種族鏡頭表的編輯介面（/muf cam 不帶參數；設定頁「頭像」那一節也有一顆按鈕）
 --
 -- 鬥陣特攻（六角頭像）的 3D 頭像框很窄，同一組鏡頭換個種族構圖就跑掉（見 Elements/Portrait.lua 的 RACE_CAM）。
--- 這扇視窗讓玩家一個種族、一個體型地調，調好按「產生鏡頭表」把整段 Lua 複製出來，寫回內建的 RACE_CAM。
+-- 這扇視窗是**給玩家用的**（2026-12-02 使用者：「改動要及時 apply 到實際頭像上，玩家可以自行調整所有種族的 cam 位置」）：
+--   一個種族、一個體型地調，值當場寫進帳號層存檔（MiliUI_UnitFrames_DB.raceCam，蓋過內建 RACE_CAM），
+--   畫面上同種族同體型的頭像跟著動（ns.RaceCamData.Repaint，拖滑桿每一格都套）。
+--   開窗先選畫面上那個人的種族（目標是玩家角色就目標，否則自己；原本一律開在清單第一個「人類」，不是人類的玩家
+--   拉了滑桿看不到自己的頭像動）；清單與欄標題標出「畫面上」有的種族體型。
+--   「匯出鏡頭表」把整張存檔印成 Lua：分享給別人、或寫回內建的 RACE_CAM 當新的預設。
 --
 -- 版面（數字見下面的常數）：
 --   上：標題（可拖）＋ 關閉鈕；一行灰字說明
 --   左：種族清單（28 列，在地名；有存過值的列尾一個小點）。點一列 ⇒ 右邊換成那個種族
 --   右：「體型 1」「體型 2」兩欄，每欄一顆 1:1 的六角頭像預覽 ＋ 五條滑桿（3D 鏡頭／左右／上下／距離／模型寬度）＋「還原」＋「換範例」
---   下：「產生鏡頭表」（primary）＋「關閉」；產生的 Lua 開在視窗裡的複製框
+--   下：「匯出鏡頭表」＋「關閉」；匯出的 Lua 開在視窗裡的複製框
 --
 -- 預覽＝**真的頭像元件**（feedback：預覽要走實際的繪製函式）：
 --   每欄一個迷你單位框（uf.isPreview），db 只放鬥陣特攻 2 玩家大框那一份的頭像（Styles.Build("player", "ow2")）
@@ -112,6 +117,7 @@ local SLOT_PAD = 6            -- 預覽格上下各留
 
 local win, list, cols, exportBox
 local current = RACES[1]
+local onScreen = {}           -- ns.RaceCamData.OnScreen() 的結果：{ [key] = { [sex] = true } }，RefreshList 時更新
 
 local function RaceName(r)
     local info = C_CreatureInfo and C_CreatureInfo.GetRaceInfo and C_CreatureInfo.GetRaceInfo(r.race)
@@ -180,6 +186,13 @@ local function SyncSliders(col)
     col.revert:SetEnabled(ns.RaceCamData.HasSaved(current.key, col.sex))
 end
 
+-- 欄標題：「體型 1」；畫面上有這個種族這個體型的頭像 ⇒ 後面接灰字「畫面上」（拉這一欄的滑桿，那些頭像會跟著動）
+local function PaintHead(col)
+    local name = col.sex == 2 and L["Body type 1"] or L["Body type 2"]
+    local here = onScreen[current.key] and onScreen[current.key][col.sex]
+    col.head:SetText(here and (name .. "  |cff999999" .. L["On screen"] .. "|r") or name)
+end
+
 local RefreshList, SetSample     -- 前向宣告
 
 -- commit ＝ 放開滑桿／數字框按 Enter（W.CreateSlider 的 afterChange）：值跟現在生效的一樣就不寫
@@ -205,7 +218,7 @@ local function BuildColumn(parent, index)
 
     col.head = parent:CreateFontString(nil, "OVERLAY")
     col.head:SetFontObject(W.fontNormal)
-    col.head:SetText(index == 1 and L["Body type 1"] or L["Body type 2"])
+    PaintHead(col)
 
     -- 預覽格：視窗自己的底色上再墊一塊深一點的（畫在面板 level 0 的貼圖上，預覽元件全部在它上面）
     col.slotBg = parent:CreateTexture(nil, "BACKGROUND", nil, 1)
@@ -352,6 +365,12 @@ local function BuildRow(row)
     row.text:SetPoint("RIGHT", -16, 0)
     row.text:SetJustifyH("LEFT")
     row.text:SetWordWrap(false)
+    -- 畫面上有這個種族（任一體型）：名字後面接灰字「畫面上」（同欄標題）
+    row.tag = row:CreateFontString(nil, "OVERLAY")
+    row.tag:SetFontObject(W.fontSmall)
+    row.tag:SetTextColor(0.6, 0.6, 0.6)
+    row.tag:SetPoint("RIGHT", -16, 0)
+    row.tag:SetText(L["On screen"])
     -- 有存過值：列尾一個職業色小點
     row.dot = row:CreateTexture(nil, "OVERLAY")
     row.dot:SetTexture("Interface\\BUTTONS\\WHITE8X8")
@@ -369,15 +388,35 @@ local function UpdateRow(row, r)
     row.race = r
     row.text:SetText(RaceName(r))
     row.dot:SetShown(ns.RaceCamData.HasSaved(r.key))
+    local here = onScreen[r.key] ~= nil
+    row.tag:SetShown(here)
+    row.text:ClearAllPoints()
+    row.text:SetPoint("LEFT", 8, 0)
+    if here then row.text:SetPoint("RIGHT", row.tag, "LEFT", -4, 0) else row.text:SetPoint("RIGHT", -16, 0) end
     PaintRow(row)
 end
 
 RefreshList = function()
+    onScreen = ns.RaceCamData.OnScreen()
     if list then list:Update(RACES, UpdateRow) end
+    for _, col in ipairs(cols or {}) do PaintHead(col) end
+end
+
+-- 清單捲到選中的那一列（置中；開窗時選的是畫面上那個人的種族，可能在清單下半）
+local function ScrollToCurrent()
+    local sc = list and list.scroll
+    if not sc then return end
+    for i, r in ipairs(RACES) do
+        if r == current then
+            local want = (i - 1) * ROW_H - (sc:GetHeight() - ROW_H) / 2
+            sc:SetVerticalScroll(math.max(0, math.min(want, sc:GetVerticalScrollRange() or 0)))
+            return
+        end
+    end
 end
 
 ------------------------------------------------------------
--- 產生鏡頭表：視窗裡的複製框（level 100 起，蓋在預覽上；開著時預覽 alpha 歸零，理由見檔頭）
+-- 匯出鏡頭表：視窗裡的複製框（level 100 起，蓋在預覽上；開著時預覽 alpha 歸零，理由見檔頭）
 ------------------------------------------------------------
 local function ShowPreviews(on)
     for _, col in ipairs(cols) do
@@ -459,7 +498,7 @@ local function Build()
     hint:SetWidth(WIN_W - 2 * PAD)
     hint:SetJustifyH("LEFT")
     hint:SetSpacing(2)
-    hint:SetText(L["Each race and body type gets its own 3D camera for the hexagon portrait. Pick a race on the left and drag the sliders until the sample model sits right in the hexagon; values are saved straight away and portraits on screen follow. When you are done, press Generate camera table and copy the text."])
+    hint:SetText(L["Each race and body type has its own 3D camera for the hexagon portrait. Pick a race on the left and drag the sliders: changes are saved right away and every portrait of that race and body type follows at once. The window opens on your target (or yourself); races shown on screen are marked."])
 
     list = W.CreateRowList(win, LIST_W, 200, ROW_H, BuildRow)
 
@@ -468,7 +507,7 @@ local function Build()
 
     cols = { BuildColumn(win, 1), BuildColumn(win, 2) }
 
-    local gen = W.CreateButton(win, L["Generate camera table"], "primary", 120, BTN_H)
+    local gen = W.CreateButton(win, L["Export camera table"], "normal", 120, BTN_H)
     W.FitButton(gen, 120, BTN_H)
     gen:SetPoint("BOTTOMLEFT", PAD + LIST_W + GAP, 12)
     local close = W.CreateButton(win, CLOSE, "normal", 80, BTN_H)
@@ -515,5 +554,21 @@ function UI.Open()
     for _, col in ipairs(cols) do EnsurePreview(col, db, hw, hh, prot) end
     exportBox:Hide()
     ShowPreviews(true)
+    -- 開在畫面上那個人的種族：目標是玩家角色就目標，否則自己（讀不到 ⇒ 照上次選的）
+    local key = ns.RaceCamData.Identity("target")
+    if not key then key = ns.RaceCamData.Identity("player") end
+    for _, r in ipairs(RACES) do
+        if r.key == key then
+            current = r
+            break
+        end
+    end
     SelectRace(current)
+    -- 捲動範圍要等清單內容高度生效（下一幀）才量得到
+    C_Timer.After(0, ScrollToCurrent)
 end
+
+-- 換目標：重標「畫面上」（目標框的模型載好、記下鏡頭狀態要一點時間 ⇒ 晚一下再量）。不自動換選中的種族：正在調的不被打斷
+ns.Events.Register("PLAYER_TARGET_CHANGED", "racecam_onscreen", function()
+    if win and win:IsShown() then C_Timer.After(0.3, RefreshList) end
+end)
