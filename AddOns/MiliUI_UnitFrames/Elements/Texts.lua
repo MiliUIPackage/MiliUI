@@ -348,6 +348,11 @@ local function BuildOne(uf, frames, anchor, entry, index)
     f:Show()
     -- 立刻重畫：字型／對齊／顏色改完若沒跟著一次 render，畫面不會更新
     -- （FontString 換 justify 後要重設文字才會重新排版）
+    -- ⚠ 「重設」要真的換過內容：SetText 給跟現在一樣的字是空操作，不會重新排版。實機框的字常常沒變
+    --   （滿血的「100%」、名字）⇒ 對齊改了畫面卻停在舊的對齊；預覽的假血量一直在跳所以看不出來
+    --   （2026-12-02：新增文字預設置中，改成靠右後預覽靠右、實機還在置中）。先清空再畫。
+    --   只在這裡（設定套用）做，Update 那條每次事件的路不必。
+    fs:SetText("")
     f.fitName = HasNameTag(entry.pattern)
     f.fitSize = entry.size or 12        -- 上面的 SetFont 剛把字級設回設定值
     FitName(f, entry, Tags.Render(uf, fs, entry.pattern, entry))
