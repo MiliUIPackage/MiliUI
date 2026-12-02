@@ -99,6 +99,10 @@ metadata:
   改每種族每體型挑四個同種族 NPC 的 displayID（「換範例」輪流；挑法見 [[wow-playermodel-race-sample-textures]]）。
   鏡頭表多一欄 `width`（模型框寬 ÷ 頭像寬，預設 `Shapes.HEX_MODEL_W` 0.7，滑桿 0.4–1）：`Shapes.HexModelBox(w, h, ratio)` 下緣照預設寬那列不動、
   只在下角會跑出環帶外側 1/4 時往上收（寬 1 ⇒ 下緣比 V 線中心高 1.8，被等級牌蓋住）；`AnchorImages` 是 Build 與 ApplyCamera 共用的錨點函式。未實機。
+  12/02 第四輪：使用者定案**種族鏡頭表是給玩家用的功能**（「改動要及時 apply 到實際頭像上，玩家可以自行調整所有種族的 cam 位置」）——帳號層存檔就是玩家的設定、
+  不再是「調完貼給我寫回 RACE_CAM」的開發流程。管線本來就會即時套（Set → CamRepaint 重套畫面上同種族體型的真實框），實際卡住的是**開窗一律選清單第一個（人類）**：
+  改成開在目標（玩家角色）／自己的種族並捲到那一列、清單與欄標題標「畫面上」（`ns.RaceCamData.Identity／OnScreen`）、換目標重標；「產生鏡頭表」改「匯出鏡頭表」（normal）。
+  使用者存檔裡已有 BloodElf width 1、Orc 體型 1 zoom 0。未實機。
   12/02 第三輪（使用者：「模型寬度先統一改成 1」）：`HEX_MODEL_W` 0.7 ⇒ **1**，滑桿 0.4–1.1；`HexModelBox` 改成下角永遠在環帶外側 1/4（比預設窄的仍照預設那列）⇒
   等級牌跟著上移（大框 3、窄框 2.1）；底板貼圖沒重產（shapes.py 留 0.7 當 HEX_PLATE_TOP 的依據）。
   同輪：施法條改**斜線格**（`Styles.FLOAT_CB_LATTICE`，只有 ow2；`Styles.LatticeSpan(hp, 底, 頂, K)` 一支算）：整條沿斜邊平移、**左右兩端都接在血條斜邊延長線上**
