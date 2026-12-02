@@ -1019,7 +1019,7 @@ local function PortraitSpecs()
         { type = "dropdown", sub = "portrait", key = "mode", label = L["Mode"],
           items = { { text = L["3D model"], value = "3d" }, { text = L["2D image"], value = "2d" } } },
         { type = "toggle", sub = "portrait", key = "fallback2D", label = L["Fall back to 2D"] },
-        { type = "text", label = L["Enemies inside 12.1 instances have restricted identity and their 3D model can't be fetched (in practice it doesn't error, it just returns nothing). By default nothing is drawn in that case; turn this on to draw the 2D portrait instead. The client resolves 2D portraits itself, so even trash works. It's the same one Blizzard's own frames use."] },
+        { type = "text", label = L["Enemies inside 12.1 instances have restricted identity and their 3D model can't be fetched (in practice it doesn't error, it just returns nothing). When this is on (the default), the 2D portrait is drawn instead. The client resolves 2D portraits itself, so even trash works. It's the same one Blizzard's own frames use. Turn it off to leave the portrait empty."] },
         { type = "color", sub = "portrait", key = "bg", label = L["Backdrop color"] },
         { type = "text", label = L["Drop the background opacity to 0 for no backdrop, leaving the 3D model floating on screen. That's the boss frame default."] },
         -- 頭像自己的 1px 邊框（Elements/Portrait.lua，只有 true 才畫）：頭像卡樣式會打開它
