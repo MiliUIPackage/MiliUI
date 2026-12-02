@@ -454,3 +454,4 @@ mpbar、classpower、manabar、portrait，玩家框再多一顆掛在含 `[name]
 相關：[[project-121-addon-migration]]、[[wow-121-aura-containers]]、[[project-miliui-focus-addon]]、
 [[project-miliui-uf-refresh-journal]]、[[project-miliui-uf-visibility-gate]]、[[project-miliui-uf-visual-bounds]]、
 [[project-miliui-pixel-snapping]]、[[wow-vehicle-token-timing]]
+- **頭像「拿不到就退 2D」（portrait.fallback2D）2026-12-02 起預設開**（使用者：用到 3D 頭像的樣式都要勾、全部統一也行）；DB **v35** 把存檔裡的 false 一律改成 true（舊預設就是 false，分不出刻意關掉的；使用者同意遷移）。原本的理由「寧可空著也不要 2D」作廢。

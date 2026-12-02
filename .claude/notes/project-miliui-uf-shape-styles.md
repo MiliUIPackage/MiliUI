@@ -5,7 +5,7 @@ metadata:
   node_type: memory
   type: project
   originSessionId: 85efe53f-c3d0-4584-ad7d-a4ee2700ea06
-  modified: 2026-12-01T13:23:25.190Z
+  modified: 2026-12-02T02:44:19.740Z
 ---
 
 2026-12-01 使用者看了八款新樣式草稿（斜切、膠囊、霓虹、朱印、紋章、水彩、像素、新粗獷），回「八款都做」。分三批：
@@ -95,6 +95,10 @@ metadata:
   種族資料（displayID／模型檔編號）從 wago.tools 的 ChrRaces／ChrRaceXChrModel／ChrModel／CreatureDisplayInfo／CreatureModelData 查的；哈拉尼爾的 token 是 `Harronir`。
   形態：Dracthyr／Worgen 讀 `GetModelFileID`（4395382／4220448 ⇒ 人形、1011653／1000764 ⇒ 狼人人形），模型載完 `OnModelLoaded`（HookScript）再套一次。拖滑桿只重套鏡頭不重載模型。
   **等使用者校正完貼 dump 給我，寫回內建 RACE_CAM。**
+  12/02 第二輪（使用者看了視窗：「模型的寬度也給我設定，然後上個色」）：範例的 ChrModel displayID 是**白色剪影**、`SetCustomRace` 已不存在 ⇒
+  改每種族每體型挑四個同種族 NPC 的 displayID（「換範例」輪流；挑法見 [[wow-playermodel-race-sample-textures]]）。
+  鏡頭表多一欄 `width`（模型框寬 ÷ 頭像寬，預設 `Shapes.HEX_MODEL_W` 0.7，滑桿 0.4–1）：`Shapes.HexModelBox(w, h, ratio)` 下緣照預設寬那列不動、
+  只在下角會跑出環帶外側 1/4 時往上收（寬 1 ⇒ 下緣比 V 線中心高 1.8，被等級牌蓋住）；`AnchorImages` 是 Build 與 ApplyCamera 共用的錨點函式。未實機。
 - 驗收時另外改：master 的 `Styles.OPTIONS = {…}` 寫在後面會蓋掉先填的格子 ⇒ 選項要寫進那張表；底板款隊伍的目標（90 寬）名字讓完百分比不到 40 就不放百分比。
 - 未實機：基線對齊（`Ow.DESC` 0.2，照 em 縮放的話改 0.262）、遮罩拉伸後的格縫、楔形接縫、等級籤可讀性、能量條影子子框與驅散光暈同層（level 2）。施法條仍是矩形（另一邊剛做完施法條形狀，可以跟上）。
 
