@@ -333,10 +333,10 @@ local function OwnAnchor(unitKey, styleId)
 end
 -- 這個樣式實際用的貼法（**唯一來源**：Styles.Build 寫進去的、CopyPreserved 判斷「舊樣式帶的貼法」都問這支）。
 -- styleId 是 nil（從沒套過樣式）＝經典
--- choices：套用時的選項（寵物選「不重疊」時寵物的目標往上抬，Styles.CastbarAnchor）；nil ＝ 都沒選
+-- choices：套用時的選項（寵物選「不重疊」時寵物的目標往上抬、斜線格的寵物往左推，Styles.CastbarAnchor）；nil ＝ 都沒選
 local function StyleAnchor(unitKey, styleId, choices)
     local a = OwnAnchor(unitKey, styleId) or DefaultAnchor(unitKey)
-    if unitKey ~= "pettarget" or choices == nil then return a end
+    if (unitKey ~= "pettarget" and unitKey ~= "pet") or choices == nil then return a end
     return Styles.CastbarAnchor(unitKey, styleId, Styles.ResolveChoices(styleId, choices), a) or a
 end
 local function SameAnchor(a, b)
@@ -382,7 +382,7 @@ end
 -- 只蓋「玩家沒動過」的位置（Styles.PosUntouched）：存檔的 point／relPoint／y 還是預設值、x 還等於上一個樣式帶的那個
 --   ⇒ 換樣式時跟著樣式走；拖過的照存檔（同 STYLE_ANCHOR 的道理）
 -- ⚠ 掛在 Styles 上、不開檔案層 local（main chunk 貼著 200 個 local 的上限）
-Styles.STYLE_POS = { ow2 = { player = -25, target = 25 } }
+Styles.STYLE_POS = { ow = { player = -25, target = 25 }, ow2 = { player = -25, target = 25 } }
 Styles.defaultPos = {}
 -- 預設值那份的不錨定位置（只讀）；這個單位沒有 ⇒ nil
 function Styles.DefaultPos(unitKey)
@@ -1058,6 +1058,33 @@ function Styles.ClearCorners(els, x1, x2, vB, vT, ex, d)
         end
     end
     return x1, x2
+end
+
+-- 斜線格（Styles.FLOAT_CB_LATTICE）的浮空施法條：兩端要留在斜邊延長線上、不能像 ClearCorners 那樣往內縮 ⇒ 反過來推圖示。
+-- 撞到條的那一側，跟條同高（含外框、陰影的 vB..vT）的角落圖示**整組**往外推同一個量（彼此的相對位置不變），推到最近那顆離條 3。
+--   例：鬥陣特攻（矩形頭像）的目標 條左端 16.85，隊長 7..19、狀態 −8..6 跨在左上角 ⇒ 整組往左 5.15（隊長 1.85..13.85、狀態 −13.15..0.85）；
+--   六角那款的條左端 22.86 本來就離隊長 3.86，不動
+function Styles.PushCorners(els, x1, x2, vB, vT, ex, d)
+    local icons = els.icons or {}
+    local list = { icons.leader or false, icons.status or false, icons.pvp or false, els.inspect or false }
+    local mid = (x1 + x2) / 2
+    local dl, dr = 0, 0
+    for _, e in ipairs(list) do
+        if Styles.CornerHits(e, x1, x2, vB, vT, ex, d) then
+            local l = tonumber(e.x) or 0
+            local r = l + (tonumber(e.w) or 0)
+            if (l + r) / 2 < mid then dl = math.min(dl, x1 - 3 - ex - r) else dr = math.max(dr, x2 + 3 + ex + d - l) end
+        end
+    end
+    if dl == 0 and dr == 0 then return end
+    for _, e in ipairs(list) do
+        if type(e) == "table" then
+            local l, w, tp = tonumber(e.x) or 0, tonumber(e.w) or 0, tonumber(e.y) or 0
+            if tp > vB - 1 and tp - (tonumber(e.h) or w) < vT + 1 then
+                if l + w / 2 < mid then e.x = l + dl else e.x = l + dr end
+            end
+        end
+    end
 end
 
 local function BigTail(u, unitKey, W, H, o)
@@ -3813,10 +3840,12 @@ function Ow.Big(u, unitKey, panel)
     -- 施法條改斜切（2026-12-01 使用者指定，Styles.SlantCastbar）：
     --   大框／寵物：同一塊列（1 ＋ v .. mb），矩形改成內容的「/」平行四邊形：x ＝ L(mb)、w ＝ R(1 ＋ v) − x
     --     ⇒ 兩條斜邊疊在 L／R 上（例：浮空大框玩家 L(41) ＝ 45.24、R(1) ＝ 221.44 ⇒ w 176.2；目標 L(41) ＝ 0、R(1) ＝ 176.2）
-    --   專注：照 FocusCastbar 的位置（框上方 2、高 14、整個框寬）改斜切
+    --   專注：照 FocusCastbar 的位置（框上方 2、高 14）改斜切；兩端走斜線格（Styles.LatticeSpan，2026-12-02 照六角那款：
+    --     「施法的左右都要切齊」）：原本整個框寬 0..150 ⇒ 浮空 11.88..124.28、底板 20.4..123.36（頭像在框內、不凸出框頂，條在框上方蓋不到）
     if els.castbar then
         if unitKey == "focus" then
-            Styles.SlantCastbar(els.castbar, 0, 2 + 14, g.W, 14, true)
+            local x1, x2 = Styles.LatticeSpan(els.hpbar, 2, 2 + 14, K)
+            Styles.SlantCastbar(els.castbar, x1, 2 + 14, x2 - x1, 14, true)
         else
             local cx = g.L(g.mb)
             Styles.SlantCastbar(els.castbar, cx, -(1 + g.v), g.R(1 + g.v) - cx, s.mb - 1, narrow)
@@ -4682,7 +4711,7 @@ Styles.FLOAT_RT_INSIDE = { versus = true }
 --   左右兩端一律在線上、不另外收（使用者 2026-12-02：「施法的左右都要切齊，在六角形模式下」）。
 --   專注（條本來就浮在框上方，OwHex.Big）與首領（條在框下方，Styles.BossLattice）也走斜線格。
 --   條往中間多伸 21.78 ⇒ 玩家、目標框各往外挪（STYLE_POS），不然中間的冷卻管理器會蓋到
-Styles.FLOAT_CB_LATTICE = { ow2 = true }
+Styles.FLOAT_CB_LATTICE = { ow = true, ow2 = true }
 -- 斜線格的兩端：條底 b、條頂 t（框座標、往上為正）時，接在血條 hp 兩條斜邊延長線上的 x1（底邊那一端）、x2（頂邊那一端）。
 -- k ＝ 斜率（Shapes.CapSlope）；flip ＝ 鏡像「\」（兩端反過來：x1 是頂邊那一端）。浮空、專注、首領的施法條共用這一支
 function Styles.LatticeSpan(hp, b, t, k, flip)
@@ -4840,9 +4869,13 @@ function Styles.FloatCastbar(u, unitKey, styleId)
     end
     local function Hits(e) return Styles.CornerHits(e, x1, x2, vB, vT, ex, d) end
 
-    -- 跨在框頂角落的小圖示：那一端往內縮到離圖示 3（Styles.ClearCorners）
+    -- 跨在框頂角落的小圖示：那一端往內縮到離圖示 3（Styles.ClearCorners）；斜線格的兩端不能縮 ⇒ 改推圖示（Styles.PushCorners）
     local icons = els.icons or {}
-    x1, x2 = Styles.ClearCorners(els, x1, x2, vB, vT, ex, d)
+    if Styles.FLOAT_CB_LATTICE[styleId] and k > 0 then
+        Styles.PushCorners(els, x1, x2, vB, vT, ex, d)
+    else
+        x1, x2 = Styles.ClearCorners(els, x1, x2, vB, vT, ex, d)
+    end
 
     -- 團標（理由見上面檔頭）
     local rt = icons.raidtarget
@@ -4948,8 +4981,45 @@ function Styles.PetFloatLift(styleId, ch)
     return math.max(0, Styles.FloatTopExtent(after) - Styles.FloatTopExtent(before))
 end
 
--- base：這個樣式本來的貼法（OwnAnchor，沒有就是預設值那份）。要抬 ⇒ 回傳抬過的新表；不用 ⇒ nil
+-- 斜線格（Styles.FLOAT_CB_LATTICE）的寵物選「不重疊」：施法條兩端留在斜邊延長線上，右端凸出寵物框（矩形 155.76、六角 157.56），
+-- 寵物貼在玩家框左邊 10 外 ⇒ 會撞到玩家框左上角跨出框頂的狀態／隊長圖示（矩形那款 −8..6、y 10..−4；六角那款的在框內 y −10 起，碰不到）
+-- ⇒ 寵物往左推到條（外接矩形）離圖示 3：矩形 推 ⌈6.76⌉ ＝ 7（10 ⇒ 17）。2026-12-02 使用者：「施法的左右都要切齊」——不收條、推框。
+-- 只算 RIGHT 貼 LEFT（DB.PET_ANCHOR 那種）。回傳要往左推多少（≥ 0）。
+-- 會再建一次寵物（Styles.Build 最後又問 CastbarAnchor）⇒ busyPetPush 擋遞迴
+function Styles.PetCornerPush(styleId, ch, base)
+    if Styles.busyPetPush or not Styles.FLOAT_CB_LATTICE[styleId] or type(ch) ~= "table"
+        or Styles.CastbarChoice(styleId, "pet", ch.castbar) ~= "separate" then return 0 end
+    local pt, rel = DB.AnchorPoints(base)
+    if pt ~= "RIGHT" or rel ~= "LEFT" then return 0 end
+    Styles.busyPetPush = true
+    local ok, pet, pl = pcall(function() return Styles.Build("pet", styleId, ch), Styles.Build("player", styleId, ch) end)
+    Styles.busyPetPush = nil
+    local cb = ok and pet and pet.elements.castbar
+    if type(cb) ~= "table" or not pl then return 0 end
+    local top = ((tonumber(pet.frame.h) or 0) - (tonumber(pl.frame.h) or 0)) / 2 + (tonumber(base.y) or 0)   -- 寵物框頂（玩家框座標）
+    local cT = top + (tonumber(cb.y) or 0)
+    local cB = cT - (tonumber(cb.h) or 0)
+    local cR = (tonumber(base.x) or 0) - (tonumber(pet.frame.w) or 0) + (tonumber(cb.x) or 0) + (tonumber(cb.w) or 0)
+    local push = 0
+    local icons = pl.elements.icons or {}
+    for _, e in ipairs({ icons.status or false, icons.leader or false }) do
+        if type(e) == "table" then
+            local l, t = tonumber(e.x) or 0, tonumber(e.y) or 0
+            if t > cB and t - (tonumber(e.h) or 0) < cT and l < cR + 3 then push = math.max(push, cR + 3 - l) end
+        end
+    end
+    return push
+end
+
+-- base：這個樣式本來的貼法（OwnAnchor，沒有就是預設值那份）。要抬（寵物的目標）／推（寵物，PetCornerPush）⇒ 回傳新表；不用 ⇒ nil
 function Styles.CastbarAnchor(unitKey, styleId, ch, base)
+    if unitKey == "pet" and type(base) == "table" and base.to == "player" then
+        local push = Styles.PetCornerPush(styleId, ch, base)
+        if push <= 0 then return nil end
+        local a = DeepCopy(base)
+        a.x = (tonumber(base.x) or 0) - math.ceil(push)
+        return a
+    end
     if unitKey ~= "pettarget" or type(base) ~= "table" or base.to ~= "pet" then return nil end
     local _, rel = DB.AnchorPoints(base)
     if not (rel and rel:find("TOP", 1, true)) then return nil end
