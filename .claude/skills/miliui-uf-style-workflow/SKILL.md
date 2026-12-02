@@ -130,6 +130,7 @@ python3 .claude/skills/miliui-uf-style-workflow/scripts/regress.py --base master
   寫成 `id:鍵=值+鍵=值`（例 `slant:castbar=separate`、`ow:variant=panel+castbar=separate`），欄名是 id 與各值用 `-` 接（`slant-separate`）。
   第三個參數給 `--casting`：施法條畫成施法中（形狀、圖示、法術名、秒數；開關關著的外面描紅虛線），小圖示（團標 R、隊長 L、狀態 S、
   PvP P、觀察鈕 I…，關著的畫虛線框）與關著的減益列也畫出來，看讓位。整個畫面（scene）有擺寵物的目標（寵物選不重疊時要往上抬）。
+- 第三個參數給 `--off`（或直接跑 `muf_render.py … --off`）：**預設關的文字也畫出來**（青色），看玩家打勾之後會落在哪、撞不撞名字。
 - `preview.sh` 產兩種圖（輸出資料夾給自己的暫存區，不進 repo）：
   - `grid.png`：樣式 × 十二種單位，淺色／暗色背景上下接；**玩家框拆四列＝2.3 的四種資源組合**。
     紫色外圈＝光暈範圍，是**遊戲的 `BodyBounds` 算出來的**；白色虛線＝框架矩形；`--castbar` 加畫施法條範圍（黃色虛線）。

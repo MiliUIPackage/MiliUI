@@ -2617,6 +2617,71 @@ local PROFILE_MIGRATIONS = {
             if type(p) == "table" and p.fallback2D == false then p.fallback2D = true end
         end
     end,
+
+    -- v36（2026-12-02）：鬥陣特攻（六角頭像，ow2）的大框（玩家／目標／首領）加百分比
+    --（使用者要求，並指定要遷移：「ow 的都預設開啟」）。浮空款在數字那一行的右端（血條的文字）、底板款在名牌右端
+    --（框層文字兩條：數字＋「%」，名牌的右內距跟著讓開）。窄框與隊伍的百分比本來就在名牌上、矩形頭像那一款（ow）
+    -- 的大數字本來就是百分比，都不用動。
+    -- 只動套用中的樣式是 ow2 的單位（udb.style）；新條目從 Styles.Build 拿（跟重新套用一模一樣，浮空／底板照 styleOpts）、
+    -- 接在各自清單的最後面（不動既有條目的順序）。
+    -- 值閘：三個文字清單（框層／血條／能量條）裡已經有任何 [perchp] 就整個單位不動——玩家自己加過一條的照他的，不疊第二條。
+    --   名牌的右內距只在還是樣式給的舊值（比新值小）時才改。
+    -- 冪等：加完之後就有 [perchp] 了。Styles 在 DB 之後載入，拿不到就整步跳過（同 v34）。
+    [36] = function(profile)
+        local units = profile.units
+        local Styles = ns.Styles
+        if type(units) ~= "table" or not (Styles and Styles.Build) then return end
+        local function IsPct(t)
+            return type(t) == "table" and type(t.pattern) == "string" and t.pattern:find("[perchp]", 1, true) ~= nil
+        end
+        local function HasPct(list)
+            for _, t in ipairs(type(list) == "table" and list or {}) do
+                if IsPct(t) then return true end
+            end
+            return false
+        end
+        local function IsPlate(t)
+            return type(t) == "table" and t.box and t.boxStyle == "chip" and type(t.pattern) == "string"
+                and t.pattern:find("[name", 1, true) ~= nil
+        end
+        -- 新版清單裡的百分比條目（[perchp]，以及緊跟在它後面的那條「%」）接到存檔的清單後面；回傳有沒有加
+        local function Append(dst, src)
+            local added = false
+            for i, t in ipairs(type(src) == "table" and src or {}) do
+                local prev = src[i - 1]
+                if IsPct(t) or (type(t) == "table" and t.pattern == "%" and IsPct(prev)) then
+                    dst[#dst + 1] = MiliUIDB.DeepCopy(t)
+                    added = true
+                end
+            end
+            return added
+        end
+        for _, unitKey in ipairs({ "player", "target", "boss" }) do
+            local udb = units[unitKey]
+            local els = type(udb) == "table" and udb.style == "ow2" and udb.elements
+            local hp = type(els) == "table" and els.hpbar
+            if type(hp) == "table" and not (HasPct(els.texts) or HasPct(hp.texts)
+                    or HasPct(type(els.mpbar) == "table" and els.mpbar.texts)) then
+                local new = Styles.Build(unitKey, "ow2", udb.styleOpts)
+                local nels = type(new) == "table" and new.elements
+                if type(nels) == "table" then
+                    if type(hp.texts) ~= "table" then hp.texts = {} end
+                    if type(nels.hpbar) == "table" then Append(hp.texts, nels.hpbar.texts) end
+                    if type(els.texts) ~= "table" then els.texts = {} end
+                    if Append(els.texts, nels.texts) then
+                        -- 百分比放到名牌上了 ⇒ 名字讓開它
+                        local npad
+                        for _, t in ipairs(nels.texts) do
+                            if IsPlate(t) then npad = tonumber(t.boxPadR) end
+                        end
+                        for _, t in ipairs(els.texts) do
+                            if IsPlate(t) and npad and (tonumber(t.boxPadR) or 0) < npad then t.boxPadR = npad end
+                        end
+                    end
+                end
+            end
+        end
+    end,
 }
 
 -- 把一份設定檔從 fromVersion 補到目前版本。fromVersion 認不出來就當最舊的（1）跑全套。

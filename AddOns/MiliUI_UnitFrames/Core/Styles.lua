@@ -3888,6 +3888,19 @@ end
 --   底板：底板 decor (0, 0, W, H)「/」＋ 上緣白線；L(y) ＝ K(H − y) ＋ 5、R(y) ＝ W − K·y − 5（底板兩邊往內 5）
 --   條：x ＝ L(條底)、w ＝ R(條頂) − L(條底)；名字 x ＝ L(nb)；百分比右緣 ＝ 浮空 W − 1、底板 R(nb)；名字寬讓出百分比
 --   驗算：目標的目標（120 寬、主框浮空大框）血條 x ＝ K·7 ＝ 2.52、w ＝ 120 − 2.52 ＝ 117.48；能量條 x 0、w ＝ R(37) ＝ 120 − K·17 ＝ 113.88
+-- 鬥陣特攻兩款的「某某的目標」放不下百分比時（Ow.MiniFix／OwHex.MiniFix）：留著、預設關。
+--   MiniBuild 給的是壓在血條裡的那種（窄框，y ≤ 0）⇒ 寬改成重算過的血條寬、右緣讓開右斜端（條半高那一列的斜邊再留 3）；
+--   跟名字同一行的那種 ⇒ 文字框寬不動（靠右對齊），右緣搬到 pctR
+function Styles.MiniPctOff(pct, hp, pctR, K)
+    pct.enabled = false
+    if (pct.y or 0) <= 0 then
+        pct.w = hp.w
+        pct.x = -(3 + K * (hp.h or 0) / 2)
+    else
+        pct.x = pctR - (pct.w or 0) - hp.x
+    end
+end
+
 function Ow.MiniFix(u, host)
     local K = ns.Shapes.SLANT_K
     local els = u.elements
@@ -3927,13 +3940,13 @@ function Ow.MiniFix(u, host)
     local pw = pct and ((pct.size or 10) >= 13 and 46 or 38) or 0
     -- 名字讓出百分比之後不到 40 ⇒ 不放百分比、整行給名字（同 MiniBuild「寬度不到 90 只留名字」的道理）。
     -- 例：底板款的隊伍的目標 90 寬，名字只剩 80.3 − 38 − 12.56 ≈ 30（2026-12-01 驗收出圖：名字跟百分比疊在一起）
-    if pct and pctR - pw - name.x < 40 then
-        for i = #hp.texts, 1, -1 do
-            if hp.texts[i] == pct then table.remove(hp.texts, i) end
-        end
-        pct = nil
+    -- 2026-12-02：以前是整條拿掉；改成留著、預設關（使用者：打勾就能用），名字照樣拿整行
+    local off = false
+    if pct and (pct.enabled == false or pctR - pw - name.x < 40) then
+        off = true
+        Styles.MiniPctOff(pct, hp, pctR, K)
     end
-    if pct then
+    if pct and not off then
         -- 文字框寬不動（靠右對齊），只把右緣搬到 pctR
         pct.x = pctR - (pct.w or 0) - hp.x
         name.w = pctR - pw - name.x
@@ -3962,6 +3975,8 @@ end
 --   名牌：白底「/」斜牌（boxStyle "chip"）、深色字、只放名字（目標側 [name][classification]，不用難度色：白底上看不見）；
 --     窄框／隊伍的名牌右端放深色的百分比（大號數字＋小號「%」）；隊伍的職責圖示在名牌最前面
 --   數字（只有大框）：大號 [curhp] ＋ 小號「 / [maxhp]」，兩個字串、接縫固定（大字靠右對齊到接縫、小字從接縫往右），基線對齊
+--     百分比（2026-12-02）：浮空款在同一行的右端一條 [perchp]%（11 號、右緣 ＝ 內容右界 R(基線)，OwHex.BigPct）；
+--     底板款那一行放不下 ⇒ 在名牌右端（同窄框，OwHex.PlatePct）
 --   血條：10 格斜格（shape "pips"，Core/Shapes.lua）、斜的前緣（edgeCut，Elements/Health.lua）、空格上緣白線（pipRim）、
 --     格子底下硬陰影往右下 1、alpha 0.45；不畫 1px 邊（border ＝ false）
 --   能量條：同斜率的細條（shape slant）、前緣一顆發光的亮點（spark，Elements/Power.lua）、硬陰影同上
@@ -4026,6 +4041,8 @@ local OwHex = {
     CAP = 0.73,                                                 -- 阿拉伯數字的字高 ÷ 字級（名牌上的百分比照這個置中）
     -- 大框的「目前 / 最大」：[curhp] 18 號白字、「 / [maxhp]」10 號；接縫 ＝ L(基線) ＋ 62（「1240萬」18 號約 58 寬）
     CUR = 18, MAX = 10, JOIN = 62,
+    -- 大框數字那一行右端的百分比（2026-12-02 使用者要的，玩家／目標／首領）：[perchp]% 一個字串、11 號白字照預設描邊
+    BIGPCT = 11,
     -- 窄框／隊伍名牌右端的百分比：[perchp] 11 號＋「%」7.7 號；N100 ＝「100」的字寬 ÷ 字級（1.74）、PCTW ＝「%」÷ 字級（0.95）
     PCT = 11, PCTS = 7.7, N100 = 1.74, PCTW = 0.95,
     -- 參數（y 往下為正；W ＝ 框寬、H ＝ 浮空框高、Ho ＝ 六角外框高（寬 ＝ Ho × cos30°）、hy ＝ 六角外框頂；
@@ -4221,6 +4238,14 @@ function OwHex.PlatePct(p)
     }, (p.x + p.w) - (pctR - pw - nw)
 end
 
+-- 大框數字那一行右端的百分比（掛在血條的文字上；hx ＝ 血條的 x）。DB 的 v36 遷移也從 Styles.Build 的結果拿這一條
+function OwHex.BigPct(g, hx)
+    local top, h = OwHex.Row(g.base, OwHex.BIGPCT)
+    local w = 2 * (OwHex.N100 + OwHex.PCTW) * OwHex.BIGPCT
+    return TextDef{ pattern = "[perchp]%", x = g.R(g.base) - w - hx, y = g.ht - top, w = w, h = h, size = OwHex.BIGPCT,
+                    justifyH = "RIGHT", justifyV = "BOTTOM" }
+end
+
 function OwHex.Big(u, unitKey, panel)
     local K = ns.Shapes.SLANT_K
     local els = u.elements
@@ -4239,7 +4264,14 @@ function OwHex.Big(u, unitKey, panel)
         texts[#texts + 1] = OwHex.Plate(name, p, s.name, K * p.h, used + 3)
         for _, t in ipairs(pct) do texts[#texts + 1] = t end
     else
-        texts[#texts + 1] = OwHex.Plate(name, p, s.name, K * p.h, K * p.h)
+        -- 百分比（2026-12-02 使用者要的，玩家／目標／首領）：
+        --   浮空：數字那一行的右端（OwHex.BigPct，下面掛在血條的文字上）；
+        --   底板：內容那一行只有 120.5 寬（浮空 136.4），「165萬 / 165萬」再接「100%」就疊在一起（差 4.5，離線出圖看到的）⇒
+        --     改放名牌右端、同窄框的做法（OwHex.PlatePct：深色字壓在白底上），名字讓開它
+        local platePct, used
+        if panel then platePct, used = OwHex.PlatePct(p) end
+        texts[#texts + 1] = OwHex.Plate(name, p, s.name, K * p.h, platePct and (used + 3) or K * p.h)
+        for _, t in ipairs(platePct or {}) do texts[#texts + 1] = t end
         -- 目前 / 最大：接縫 J ＝ L(基線) ＋ 62；[curhp] 18 號白字（照預設描邊）文字框靠右、右緣 ＝ J；
         -- 「 / [maxhp]」10 號淡灰、文字框左緣 ＝ J ＋ 0.5、靠左、寬到 R(基線)；兩條 justifyV BOTTOM、基線對齊（OwHex.Row）。
         -- 掛在血條的文字上（座標相對血條 TOPLEFT：x ＝ 框 x − 血條 x、y ＝ 血條頂列 − 文字框頂列）
@@ -4253,6 +4285,12 @@ function OwHex.Big(u, unitKey, panel)
                      justifyH = "RIGHT", justifyV = "BOTTOM" },
             TextDef{ pattern = " / [maxhp]", x = J + 0.5 - c.hx, y = g.ht - mTop, w = g.R(g.base) - J - 0.5, h = mH,
                      size = OwHex.MAX, justifyH = "LEFT", justifyV = "BOTTOM", color = Col(OwHex.MAXHP) },
+            -- 百分比（2026-12-02，使用者自己加了一條、指定位置：數字那一行的右端）：跟「目前 / 最大」同一條基線，
+            -- 右緣 ＝ R(基線)（內容右界那條斜線，名牌與斜格的右斜端都在這條線上）、靠右對齊；文字框往左放寬（位置不變）。
+            --   例：浮空玩家 R(41.5) ＝ 220 − K·34 ＝ 207.76、目標 155.11 − K·34 ＝ 142.87；內容那一行寬 136.4，
+            --   「 / 1240萬」右緣 ≈ L ＋ 62 ＋ 45 ＝ L ＋ 107、「100%」11 號 ≈ 29.6 寬 ⇒ 左緣 L ＋ 106.8，最長的數字剛好碰到、平常隔得開
+            -- 底板款放不下，百分比在名牌上（見上面）
+            (not panel) and OwHex.BigPct(g, c.hx) or nil,
         }
     end
     texts[#texts + 1] = StatusText(unitKey, c.hx, -g.ht, c.hw, s.hb - s.ht, narrow and 10 or 11)
@@ -4345,7 +4383,7 @@ end
 --   底板：底板 decor (0, 0, W, H)「/」＋ 上緣白線；L(y) ＝ K(H − y) ＋ 5、R(y) ＝ W − K·y − 5（底板兩邊往內 5）
 --   條：x ＝ L(條底)、w ＝ R(條頂) − L(條底)；名牌 x ＝ L(nb)、右緣到百分比左邊（浮空 W − 1、底板 R(nb) 再讓 pctW），
 --   沒有百分比就到 R(nt)（不超過框右緣）
---   百分比照 MiniBuild 放在名牌外面右邊（白字描邊）；主框沒有 [perchp] 了 ⇒ MiniBuild 的百分比字級是 10
+--   百分比照 MiniBuild 放在名牌外面右邊（白字描邊）；主框的 [perchp] 是 11 號（不到 15）⇒ MiniBuild 的百分比字級是 10
 --   驗算：目標的目標（120 寬、主框浮空大框）斜格 x ＝ L(48) ＝ K·5 ＝ 1.8、w ＝ R(37) − 1.8 ＝ 118.2；能量條 x 0、w ＝ R(50) ＝ 120 − K·13 ＝ 115.32
 function OwHex.MiniFix(u, host)
     local K = ns.Shapes.SLANT_K
@@ -4390,13 +4428,13 @@ function OwHex.MiniFix(u, host)
     -- 百分比的寬照 MiniBuild 的 pctW（13 號以上 46、其餘 38）
     local pw = pct and ((pct.size or 10) >= 13 and 46 or 38) or 0
     -- 名牌讓出百分比之後不到 40 ⇒ 不放百分比、整行給名牌（同 MiniBuild「寬度不到 90 只留名字」的道理）
-    if pct and pctR - pw - name.x < 40 then
-        for i = #hp.texts, 1, -1 do
-            if hp.texts[i] == pct then table.remove(hp.texts, i) end
-        end
-        pct = nil
+    -- 2026-12-02：以前是整條拿掉；改成留著、預設關（使用者：打勾就能用），名字照樣拿整行
+    local off = false
+    if pct and (pct.enabled == false or pctR - pw - name.x < 40) then
+        off = true
+        Styles.MiniPctOff(pct, hp, pctR, K)
     end
-    if pct then
+    if pct and not off then
         -- 文字框寬不動（靠右對齊），只把右緣搬到 pctR
         pct.x = pctR - (pct.w or 0) - hp.x
         name.w = pctR - pw - name.x
@@ -4508,6 +4546,14 @@ local function MiniBuild(u, unitKey, host)
         -- 相對血條 TOPLEFT：y = ty + T（在條上方時是正的）
         hpTexts[1] = TextDef{ pattern = "[perchp]%", x = above and -1 or -3, y = ty + T, w = BW, h = th, size = pctSize,
                               justifyH = "RIGHT", justifyV = "MIDDLE" }
+    else
+        -- 寬度不到 90（專注的目標 70、頭像方塊的隊伍的目標 56）放不下名字＋百分比 ⇒ 百分比照樣給一條、**預設關**
+        -- （2026-12-02 使用者：沒有百分比的也要先放好，打勾就能用）。位置挑不跟名字搶的地方：名字在條上方那一行、
+        -- 血條放得下字（高 ≥ 10）⇒ 壓在血條裡靠右；不然（名字本來就壓在條裡、或條太細）跟名字同一行靠右
+        local inBar = above and HP >= 10
+        hpTexts[1] = TextDef{ pattern = "[perchp]%", x = (inBar or not above) and -3 or -1, y = inBar and 0 or (ty + T),
+                              w = BW, h = inBar and HP or th, size = inBar and math.min(10, HP - 1) or 10,
+                              justifyH = "RIGHT", justifyV = "MIDDLE", enabled = false }
     end
     -- 條的形狀與陰影（斜切／膠囊／分格，Core/Shapes.lua）照抄主框：一排看過去是同一套條。主框的裝飾（frame.decor）不帶。
     -- 分格的格數、粗外框、硬陰影的偏移、外框色（紋章的金框）、尾端亮點（霓虹）一起抄（其餘樣式兩邊都是預設值，抄了一樣）

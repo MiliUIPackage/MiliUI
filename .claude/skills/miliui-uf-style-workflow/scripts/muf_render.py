@@ -40,6 +40,8 @@ justifyV BOTTOM 的字照基線擺：基線 ＝ 文字框下緣 − 0.2 × 字�
 import json
 import sys
 
+SHOW_OFF = "--off" in sys.argv        # 預設關的文字也畫（青色）
+
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
@@ -817,7 +819,13 @@ def frame(canvas, ox, oy, r, case="none", castbar=False, casting=False):
     def texts(lst, bx, by):
         for t in lst or []:
             s = text_of(t.get("pattern", ""), unit)
-            if s and t.get("enabled", True) is not False:
+            off = t.get("enabled", True) is False
+            if s and off and SHOW_OFF:
+                # --off：預設關的文字也畫出來（青色），看「打勾之後」會落在哪、撞不撞名字
+                x, y = P(bx + t["x"], by + t["y"])
+                draw_text(canvas, x, y, t["w"] * Z, t["h"] * Z, s, t.get("size") or 12, t.get("justifyH"),
+                          t.get("justifyV"), (90, 230, 255), False, outline=t.get("flags", "OUTLINE") != "")
+            if s and not off:
                 x, y = P(bx + t["x"], by + t["y"])
                 w, box = t["w"], t.get("box")
                 if box and t.get("boxStyle") == "slant":
