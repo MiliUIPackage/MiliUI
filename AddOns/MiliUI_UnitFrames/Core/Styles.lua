@@ -4240,9 +4240,14 @@ function OwHex.Big(u, unitKey, panel)
     end
     -- 頭頂凸出框頂 c.prot（見 Core）之後要讓的（第三版）：
     if unitKey == "focus" then
-        -- 專注的施法條浮在框上方（FocusCastbar 的位置：框上方 2、高 14），原本整個框寬、會壓到凸出的頭 ⇒ 改斜切、
-        -- 寬只到內容區（名牌右緣 R(名牌頂)），六角那一側讓開：第四版浮空 103.07（模型從 111.29 起）、底板款 96.97
-        if els.castbar then Styles.SlantCastbar(els.castbar, 0, 2 + 14, p.x + p.w, 14, true) end
+        -- 專注的施法條浮在框上方（FocusCastbar 的位置：框上方 2、高 14），原本整個框寬、會壓到凸出的頭 ⇒ 改斜切。
+        -- 兩端走斜線格（Styles.LatticeSpan，2026-12-02 使用者：「專注目標施法也要切齊，和目標一樣」「左右都要切齊」）：
+        -- 兩條斜邊接在血條／名牌的斜邊延長線上：浮空款 0..103.07 ⇒ 15.12..111.71（右上角碰到模型框左緣 111.29，
+        -- 只有最上面 1.2 那一角；模型的頭在框中間）；底板款 25.16..106.69
+        if els.castbar then
+            local x1, x2 = Styles.LatticeSpan(els.hpbar, 2, 2 + 14, K)
+            Styles.SlantCastbar(els.castbar, x1, 2 + 14, x2 - x1, 14, true)
+        end
     elseif unitKey == "pet" then
         -- 框上方的減益列（y 1、從左長）在寵物的六角正上方 ⇒ 往上讓 clear（第四版浮空 1 ＋ 20 ＝ 21、底板款 1 ＋ 17 ＝ 18）；
         -- 寵物的目標（貼在寵物上方 22）照同一個量往上抬（SHAPE_ANCHOR.ow2 的 lift 20）
@@ -4620,6 +4625,17 @@ local function BossFix(u)
     Icon(els, "raidtarget", -24, -math.max(0, (H - 20) / 2), 20)
 end
 
+-- 斜線格（Styles.FLOAT_CB_LATTICE，鬥陣特攻六角；2026-12-02 使用者：「首領也是」）：BossFix 排好的框下方施法條（y −(H ＋ 2)、高 14）
+-- 整條沿斜邊平移、兩端接在血條斜邊的延長線上。條在血條下面 ⇒ 往左移：x 1.8 ⇒ −8.82（左下角凸出框左緣 8.8，
+-- 框左邊外側的團標在 −24..−4、高度在框的半高，碰不到）、右端 142.15 ⇒ 132.61
+function Styles.BossLattice(u)
+    local cb, hp = u.elements.castbar, u.elements.hpbar
+    if type(cb) ~= "table" or type(hp) ~= "table" or cb.shape ~= "slant" then return end
+    local y, h = tonumber(cb.y) or 0, tonumber(cb.h) or BOSS_CB_H
+    local x1, x2 = Styles.LatticeSpan(hp, y - h, y, ns.Shapes.CapSlope("slant"))
+    Styles.SlantCastbar(cb, x1, y, x2 - x1, h, true, true)
+end
+
 ------------------------------------------------------------
 -- 浮在框上方的施法條（套用時選「不重疊」、而且這個單位原本是蓋在框上的：玩家／目標／寵物／隊伍；
 -- Styles.CASTBAR_OPTION，Styles.Build 在樣式排完之後叫）
@@ -4661,10 +4677,21 @@ Styles.FLOAT_RT_INSIDE = { versus = true }
 --   鬥陣特攻（六角頭像）2026-12-02 使用者要的（「讓左側斜切面對齊」）：K ＝ 0.36，大框血條底 −54.5、頂 −43.5，條 4..17 ⇒
 --     玩家 x 66.69 ⇒ 87.75（＝ 66.69 ＋ 0.36 × 58.5）、右端 207.04 ⇒ 228.82（＋ 0.36 × 60.5，凸出框右緣 8.8）；
 --     目標 1.8 ⇒ 22.86（原本被隊長圖示 7..19 頂到 22）、右端 ⇒ 163.93（六角頭像從 165.37 起）。
---   小框（寵物、隊伍）兩端不出框（0..W）：寵物右邊隔 10 就是玩家框左上角的狀態／隊長圖示、隊伍右邊隔 4 是隊伍的目標
---     ⇒ 只對齊頭像那一端（寵物 48.73 ⇒ 62.05、隊伍 43.53 ⇒ 55.41），遠端停在框右緣（寵物 157.56 ⇒ 150、隊伍 166.84 ⇒ 160）。
+--     隊伍（小框：條高 11、條 3..14）43.53 ⇒ 55.41、右端 166.84（凸出框右緣 6.8，懸在隊伍的目標左上角的上方：那裡框頂以上是空的）；
+--     寵物 48.73 ⇒ 62.05、右端 157.56（凸出 7.6：寵物右邊隔 10 是玩家框左上角的狀態圖示，條底比它的頂高 3，碰不到）。
+--   左右兩端一律在線上、不另外收（使用者 2026-12-02：「施法的左右都要切齊，在六角形模式下」）。
+--   專注（條本來就浮在框上方，OwHex.Big）與首領（條在框下方，Styles.BossLattice）也走斜線格。
 --   條往中間多伸 21.78 ⇒ 玩家、目標框各往外挪（STYLE_POS），不然中間的冷卻管理器會蓋到
 Styles.FLOAT_CB_LATTICE = { ow2 = true }
+-- 斜線格的兩端：條底 b、條頂 t（框座標、往上為正）時，接在血條 hp 兩條斜邊延長線上的 x1（底邊那一端）、x2（頂邊那一端）。
+-- k ＝ 斜率（Shapes.CapSlope）；flip ＝ 鏡像「\」（兩端反過來：x1 是頂邊那一端）。浮空、專注、首領的施法條共用這一支
+function Styles.LatticeSpan(hp, b, t, k, flip)
+    local hx, hw, hy = tonumber(hp.x) or 0, tonumber(hp.w) or 0, tonumber(hp.y) or 0
+    local hb = hy - (tonumber(hp.h) or 0)
+    local dB, dT = k * (b - hb), k * (t - hy)
+    if flip then return hx - dT, hx + hw - dB end
+    return hx + dB, hx + hw + dT
+end
 Styles.FLOAT_DEBUFF_GAP = 2
 -- 水墨的圓相凸出頭像外 0.386R（同 INK_OUT_BIG 等的算式）
 Styles.ENSO_OUT = 0.386
@@ -4798,12 +4825,8 @@ function Styles.FloatCastbar(u, unitKey, styleId)
     local bottom = Styles.FloatBodyTop(u, x1 - ex, x2 + ex + d) + (Styles.FLOAT_CB_TOP[styleId] or 0) + gap + t + d
     -- 斜線格（FLOAT_CB_LATTICE）：整條沿斜邊平移到兩端接在血條斜邊的延長線上；平移後那一段的框本體更高 ⇒ 照新的底再算一次
     if Styles.FLOAT_CB_LATTICE[styleId] and k > 0 then
-        local hx, hw = x1, x2 - x1
-        local hy, hb = tonumber(hp.y) or 0, (tonumber(hp.y) or 0) - (tonumber(hp.h) or 0)
         for _ = 1, 2 do
-            local dB, dT = k * (bottom - hb), k * (bottom + h - hy)
-            if look.shapeFlip then x1, x2 = hx - dT, hx + hw - dB else x1, x2 = hx + dB, hx + hw + dT end
-            if small then x1, x2 = math.max(x1, 0), math.min(x2, W) end
+            x1, x2 = Styles.LatticeSpan(hp, bottom, bottom + h, k, look.shapeFlip)
             local nb = Styles.FloatBodyTop(u, x1 - ex, x2 + ex + d) + (Styles.FLOAT_CB_TOP[styleId] or 0) + gap + t + d
             if nb <= bottom then break end
             bottom = nb
@@ -4981,7 +5004,13 @@ function Styles.OverlapCastbar(u, unitKey, styleId)
         end
     end
     local icon = math.max(8, math.min(top - bottom - 8, 20))
-    if w - (4 + icon + 4) - 44 < Styles.OVERLAP_SPELL_MIN then
+    if Styles.FLOAT_CB_LATTICE[styleId] then
+        -- 斜線格（鬥陣特攻六角）：兩條斜邊接在血條斜邊的延長線上（條比血條高、往下蓋到能量條 ⇒ 左端往左 K × 多出來的高）；
+        -- 不退回整個框寬（那會蓋到六角頭像）。專注：浮空款 2.16..97.31 ⇒ 0..97.31、底板款 0..150 ⇒ 8.96..91.21
+        local x2
+        x, x2 = Styles.LatticeSpan(hp, bottom, top, ns.Shapes.SLANT_K)
+        w = x2 - x
+    elseif w - (4 + icon + 4) - 44 < Styles.OVERLAP_SPELL_MIN then
         x, w = 0, tonumber(u.frame.w) or w
     end
     -- 長相：照抄寵物的施法條（沒有的鍵不寫 nil：MergeDefaults 會補回預設；形狀另外清成矩形）
@@ -5150,6 +5179,8 @@ function Styles.Build(unitKey, styleId, choices)
                 BossFix(u)
                 -- 水墨：BossFix 排完之後再讓開圓相（減益列與格距）
                 if INK_STYLE[styleId] then InkBossFix(u) end
+                -- 鬥陣特攻六角：框下方的施法條走斜線格
+                if Styles.FLOAT_CB_LATTICE[styleId] then Styles.BossLattice(u) end
             end
         end
         -- 施法條（套用時選的，Styles.CASTBAR_OPTION）：樣式排完之後再改；經典（沒有 builder）也走。
