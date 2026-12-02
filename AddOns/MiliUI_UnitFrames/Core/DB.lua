@@ -2603,6 +2603,20 @@ local PROFILE_MIGRATIONS = {
             end
         end
     end,
+
+    -- v35（2026-12-02）：頭像「拿不到就退 2D」（portrait.fallback2D）預設改成開——12.1 副本小怪拿不到 3D 模型時改畫 2D，
+    -- 不再空著（使用者：「用到 3D 頭像的樣式都要勾選，全部統一勾選也不是不行」，並同意遷移）。
+    -- 已存的設定檔裡是 false 的一律改成 true：以前的預設就是 false，存檔分不出「沒動過」與「刻意關掉」，使用者選了全部打開。
+    -- nil 不用管（MergeDefaults 會補新的預設 true）。頭像是 2D 模式時這個開關本來就不作用，全開沒有副作用
+    [35] = function(profile)
+        local units = profile.units
+        if type(units) ~= "table" then return end
+        for _, udb in pairs(units) do
+            local els = type(udb) == "table" and udb.elements
+            local p = type(els) == "table" and els.portrait
+            if type(p) == "table" and p.fallback2D == false then p.fallback2D = true end
+        end
+    end,
 }
 
 -- 把一份設定檔從 fromVersion 補到目前版本。fromVersion 認不出來就當最舊的（1）跑全套。
