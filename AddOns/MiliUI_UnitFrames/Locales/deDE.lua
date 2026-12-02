@@ -779,6 +779,7 @@ L["Neon"] = "Neon"
 L["Heraldry"] = "Heraldik"
 L["Fill spark"] = "Funke am Füllende"
 L["Shield"] = "Schild"
+L["Hexagon"] = "Sechseck"
 L["Ribbon"] = "Band"
 
 -- 形狀第四批：朱印、水彩（Core/Styles.lua、Core/Shapes.lua、Core/Ink.lua、Options/Tab_Unit.lua）

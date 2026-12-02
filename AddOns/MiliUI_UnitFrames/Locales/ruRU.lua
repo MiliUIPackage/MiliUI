@@ -779,6 +779,7 @@ L["Neon"] = "Неон"
 L["Heraldry"] = "Геральдика"
 L["Fill spark"] = "Искра на краю заливки"
 L["Shield"] = "Щит"
+L["Hexagon"] = "Шестиугольник"
 L["Ribbon"] = "Лента"
 
 -- 形狀第四批：朱印、水彩（Core/Styles.lua、Core/Shapes.lua、Core/Ink.lua、Options/Tab_Unit.lua）
