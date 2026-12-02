@@ -90,6 +90,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [wow-vehicle-token-timing.md](wow-vehicle-token-timing.md) | `"vehicle"` 在有資料前就解得出來、`UNIT_PET` 才是重讀點；HasVehicleUI=false 的載具不換框是正確畫面；**player 與 vehicle 兩個 token 都派送，閘不能收緊** |
 | [wow-unitclass-npc-returns-name.md](wow-unitclass-npc-returns-name.md) | `UnitClass` 對非玩家回單位名字 —— 寵物／載具要用 `UnitIsPlayer` 閘 |
 | [wow-playermodel-setunit-restreams.md](wow-playermodel-setunit-restreams.md) | 3D 頭像閃爍：`SetUnit` 沒有「就地刷新」；`UNIT_MODEL_CHANGED` 不是模型換了 |
+| [wow-playermodel-race-sample-textures.md](wow-playermodel-race-sample-textures.md) | 秀某種族某體型的範例模型：ChrModel 的 displayID 是白色剪影、`SetCustomRace` 已移除 ⇒ 挑同種族 NPC 的 displayID（wago.tools 三張表的篩法） |
 | [wow-child-frame-steals-mouse-focus.md](wow-child-frame-steals-mouse-focus.md) | 覆蓋在父框上的子按鈕會搶走滑鼠焦點 —— 症狀是「滑鼠移動快會卡住、慢慢移動正常」 |
 | [wow-hyperlink-region-steals-hover.md](wow-hyperlink-region-steals-hover.md) | 超連結區搶走滑鼠焦點：游標停在超連結字框上時 frame 收到 OnLeave 不是 OnEnter；提示改從 sink 的 OnHyperlinkEnter 顯示 |
 | [wow-fontstring-font-before-settext.md](wow-fontstring-font-before-settext.md) | FontString 沒給字型就 `SetText` 是硬錯，而且會中斷整支初始化 —— 症狀是「整個模組沒生效」 |

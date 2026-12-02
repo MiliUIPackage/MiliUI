@@ -282,12 +282,23 @@ end
 --   換成從頭像矩形頂量：bottom ＝ d −（rh − h）÷ 2（環與頭像同心）
 -- 例（第五版鬥陣特攻 2）：大框頭像 50.37 × 58.16 ⇒ 環 58.89 × 68、a ＝ 17.63、d ＝ 68 × 0.9596 − 17.63 × 68 ÷ 117.78 ＝ 55.07、
 --   bottom ＝ 55.07 − 4.92 ＝ 50.15（＝ 0.862 × 頭像高；第四版是 0.75 × 58.16 ＝ 43.62）
-function Shapes.HexModelBox(w, h)
+-- ratio ＝ 模型框寬 ÷ 頭像寬（種族鏡頭表的 width，Elements/Portrait.lua 的 ApplyCamera）；沒給 ＝ HEX_MODEL_W，結果跟上面完全一樣。
+--   給了：下緣**照預設寬那一列不動**（等級牌、V 形底板都對著它擺，Core/Styles.lua 的 OwHex.Core），只有框變寬、
+--   兩個下角會跑出環外時才往上收。V 形底板蓋住 V 線以下到環帶一半（shapes.py 的 hex_plate），所以下角放寬到環帶外側 1/4
+--   （再往外是抗鋸齒那一圈，會透出模型）：d ≤ rh·(1 − HEX_RING ÷ (4·cos30°)) − a·rh ÷ (2·rw)
+--   例（大框）：寬 0.8 ⇒ 下緣 0.809 × 環高（預設 0.810，幾乎不動）；寬 1 ⇒ 0.766，比 V 線中心（HEX_PLATE_TOP 0.793）高 1.8，
+--   那一小段在正中間、被等級牌蓋住
+function Shapes.HexModelBox(w, h, ratio)
     w, h = tonumber(w) or 0, tonumber(h) or 0
     local rw, rh = Shapes.HexRingSize(w, h)
-    local a = Shapes.HEX_MODEL_W * w / 2
+    local a0 = Shapes.HEX_MODEL_W * w / 2
+    local r = tonumber(ratio)
+    local a = (r and r > 0) and r * w / 2 or a0
     if rw <= 0 or rh <= 0 then return a, 0.75 * h end
-    local d = rh * (1 - Shapes.HEX_RING / (2 * Shapes.HEX_C30)) - a * rh / (2 * rw)
+    local d = rh * (1 - Shapes.HEX_RING / (2 * Shapes.HEX_C30)) - a0 * rh / (2 * rw)
+    if a ~= a0 then
+        d = math.min(d, rh * (1 - Shapes.HEX_RING / (4 * Shapes.HEX_C30)) - a * rh / (2 * rw))
+    end
     return a, d - (rh - h) / 2
 end
 

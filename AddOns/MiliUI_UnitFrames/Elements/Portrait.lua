@@ -178,10 +178,11 @@ end
 --
 -- 窄的模型框（六角頭像的頭頂凸出）對構圖很挑：同一組縮放／上下，牛頭人的頭頂出框、地精的頭縮在六角底。
 -- 3D 頭像的鏡頭 —— SetPortraitZoom（zoom）、SetPosition 的左右（x）與上下（y）、SetCamDistanceScale（dist）——
+-- 與模型框寬（width ＝ 模型框寬 ÷ 頭像寬，只有六角頭頂凸出的模型框吃，見 AnchorImages／Shapes.HexModelBox）
 -- 每一欄各自照這個順序找值，找到就停：
 --   1. 帳號層存檔 MiliUI_UnitFrames_DB.raceCam[種族][性別]（/muf cam 校正寫進去；跟 maxHPLog 同層、不進設定檔、不用遷移）
 --   2. 程式內建 RACE_CAM[種族][性別]
---   3. 頭像設定的 zoom／modelOffsetX／modelOffsetY；dist 沒地方設 ＝ 1（暴雪預設）
+--   3. 頭像設定的 zoom／modelOffsetX／modelOffsetY；dist 沒地方設 ＝ 1（暴雪預設）；width ＝ Shapes.HEX_MODEL_W（0.7）
 -- 只對玩家角色（UnitIsPlayer 是 true）：種族 ＝ UnitRace 的第二個回傳（英文 token，例 "Tauren"、"Scourge"）、
 -- 性別 ＝ UnitSex（2 ＝ 體型 1、3 ＝ 體型 2）。示範模型、首領的冒險指南模型（SetDisplayInfo）不是單位 ⇒ 不查。
 -- 形態另開 key（CAM_FORMS）：龍希爾的人形（DracthyrVisage）、狼人的人形（WorgenHuman）跟本體是兩顆完全不同的模型，
@@ -192,12 +193,12 @@ end
 --   拿秘密字串當 key 查表會直接報錯（.claude/notes/wow-secret-key-table-lookup.md），秘密布林也不能拿來判斷
 --   ⇒ 先問 ns.IsSecret、是明文才比較
 ------------------------------------------------------------
--- [種族 token] = { [性別] = { zoom = , x = , y = , dist = } }，只寫要蓋的欄位。
+-- [種族 token] = { [性別] = { zoom = , x = , y = , dist = , width = } }，只寫要蓋的欄位。
 -- 待實機校正：目前是空的 ⇒ 全部種族走樣式給的通用值（鬥陣特攻 2：zoom 0.9、上下 −0.05）。
 -- 校正流程：/muf cam 系列調到滿意（存檔）→ /muf cam dump 印出整張存檔表 → 貼到這裡
 local RACE_CAM = {
 }
-local CAM_KEYS = { "zoom", "x", "y", "dist" }
+local CAM_KEYS = { "zoom", "x", "y", "dist", "width" }
 local CAM_SEX = { [2] = "體型 1", [3] = "體型 2" }
 -- 形態：[種族 token] = { [模型檔編號] = 形態的 key }（wago.tools 的 CreatureDisplayInfo／CreatureModelData，2026-12-01）。
 -- 龍希爾人形的兩個體型 105328／105213 ⇒ 4395382／4220448；狼人人形 ＝ 人類的模型 1011653／1000764
@@ -246,7 +247,8 @@ end
 local function ResolveCam(edb, race, sex)
     local saved = race and SavedRaceCam(race, sex)
     local built = race and type(RACE_CAM[race]) == "table" and RACE_CAM[race][sex] or nil
-    local base = { zoom = edb.zoom or 1, x = edb.modelOffsetX or 0, y = edb.modelOffsetY or 0, dist = 1 }
+    local base = { zoom = edb.zoom or 1, x = edb.modelOffsetX or 0, y = edb.modelOffsetY or 0, dist = 1,
+                   width = ns.Shapes.HEX_MODEL_W }
     local out, src = {}, {}
     for _, k in ipairs(CAM_KEYS) do
         if type(saved) == "table" and tonumber(saved[k]) then
@@ -402,6 +404,33 @@ function ns.WatchOccluder(frame)
     ScheduleOcclusion()
 end
 
+-- 模型與 2D 圖的錨點（Build 擺；ApplyCamera 換了模型框寬再擺一次）。f.imgDims ＝ Build 記的 { ins, pop, w, h }（換算後）。
+-- 值變了才重錨（0 ＝ 鋪滿，切回來不殘留）；模型只改錨點、不 Hide（PlayerModel 隱藏會丟模型，見 Update）
+--   頭頂凸出（pop > 0）：模型框照 Shapes.HexModelBox，寬 ＝ f.camModelW（種族鏡頭表的 width；nil ＝ 樣式預設 HEX_MODEL_W）
+local function AnchorImages(f)
+    local d = f.imgDims
+    if not d then return end
+    local ma, mb = 0, 0
+    if d.pop > 0 then
+        ma, mb = ns.Shapes.HexModelBox(d.w, d.h, f.camModelW)
+    end
+    local anchorKey = d.ins .. ":" .. d.pop .. ":" .. ma .. ":" .. mb
+    if f.imgAnchor == anchorKey then return end
+    for _, obj in ipairs({ f.model, f.tex2d }) do
+        obj:ClearAllPoints()
+        if obj == f.model and d.pop > 0 then
+            obj:SetPoint("TOPLEFT", f, "TOP", -ma, d.pop)
+            obj:SetPoint("BOTTOMRIGHT", f, "TOP", ma, -mb)
+        elseif d.ins > 0 then
+            obj:SetPoint("TOPLEFT", f, "TOPLEFT", d.ins, -d.ins)
+            obj:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -d.ins, d.ins)
+        else
+            obj:SetAllPoints(f)
+        end
+    end
+    f.imgAnchor = anchorKey
+end
+
 local function Build(uf, edb)
     local f = uf.elements.portrait or ns.CreateElementBase(uf, "portrait", "Frame", "BackdropTemplate")
     ns.ApplyElementBase(uf, f, edb)
@@ -499,6 +528,7 @@ local function Build(uf, edb)
     -- PlayerModel 不能掛遮罩 ⇒ 用**模型框的錨點**切出形狀（第五版 2026-12-01，實機：模型太大塞滿六角、肩膀蓋掉框、帽子被切平、
     -- 右肩被模型框右緣切出直線；改照「窄模型框＋框拆前後」的做法）：
     --   左右 ＝ 頭像中心左右各 a ＝ 頭像寬 × HEX_MODEL_W ÷ 2（0.7：窄、置中，肩膀碰不到六角的兩條側邊；碰到也是被前面的環擋住）
+    --     種族鏡頭表可以逐種族×體型改寬（width，頭髮、角被側邊切掉的種族放寬；見 RACE_CAM 那一節、AnchorImages）
     --   上緣 ＝ 頭像矩形頂往上 popout（頭從六角頂的「∧」前面冒出去）
     --   下緣 ＝ 模型框兩個下角剛好落在環帶中線上的那一列（Shapes.HexModelBox：大框 0.862 × 頭像高，比第四版的 0.75 低）：
     --     一刀水平切在六角下半，刀口的兩端壓在環底下、中間被等級牌蓋住（Core/Styles.lua 的 OwHex.Core）
@@ -518,26 +548,12 @@ local function Build(uf, edb)
     --   頭永遠被框蓋住。「同層時子框一定畫在父框貼圖之上」不成立（同層前後不保證，技能 miliui-uf-style-workflow 的 2.5）。
     --   參考的 Quafe UI 也是 後框 ＋0 ＜ 模型 ＋1 ＜ 前框 ＋2，沒有任何兩者同層
     f.model:SetFrameLevel(pop > 0 and (lvl + 1) or lvl)
-    local ma, mb = 0, 0
-    if pop > 0 then
-        ma, mb = ns.Shapes.HexModelBox(ns.P.Scale(edb.w or 10), ns.P.Scale(edb.h or 10))
-    end
-    local anchorKey = ins .. ":" .. pop .. ":" .. ma .. ":" .. mb
-    if f.imgAnchor ~= anchorKey then
-        for _, obj in ipairs({ f.model, f.tex2d }) do
-            obj:ClearAllPoints()
-            if obj == f.model and pop > 0 then
-                obj:SetPoint("TOPLEFT", f, "TOP", -ma, pop)
-                obj:SetPoint("BOTTOMRIGHT", f, "TOP", ma, -mb)
-            elseif ins > 0 then
-                obj:SetPoint("TOPLEFT", f, "TOPLEFT", ins, -ins)
-                obj:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -ins, ins)
-            else
-                obj:SetAllPoints(f)
-            end
-        end
-        f.imgAnchor = anchorKey
-    end
+    -- 模型框寬：種族鏡頭表的 width（ApplyCamera 認出種族後記在 f.camModelW、再擺一次）；這個頭像沒開 raceCam ⇒ 樣式預設
+    if not edb.raceCam then f.camModelW = nil end
+    f.imgDims = f.imgDims or {}
+    f.imgDims.ins, f.imgDims.pop = ins, pop
+    f.imgDims.w, f.imgDims.h = ns.P.Scale(edb.w or 10), ns.P.Scale(edb.h or 10)
+    AnchorImages(f)
 
     -- 圓形頭像（水墨樣式）：底色與 2D 圖套圓形遮罩。模型不套 —— PlayerModel 不能加遮罩，
     -- 所以圓形一律走 2D（見 Update）。遮罩建一次，切回方形時拿掉（f.circleOn 記現在有沒有掛）
@@ -796,6 +812,12 @@ local function ApplyCamera(f, edb, camUnit, sample)
         end
         local c = ResolveCam(edb, race, sex)
         zoom, x, y, dist = c.zoom, c.x, c.y, c.dist
+        -- 模型框寬：跟樣式預設一樣就記 nil（錨點跟沒開 raceCam 時同一組）；變了才重擺（AnchorImages 自己也比對 key）
+        local mw = (c.width ~= ns.Shapes.HEX_MODEL_W) and c.width or nil
+        if f.camModelW ~= mw then
+            f.camModelW = mw
+            AnchorImages(f)
+        end
         local st = f.camState or {}
         st.edb, st.unit, st.sample = edb, camUnit, sample
         f.camState = st
@@ -808,6 +830,10 @@ local function ApplyCamera(f, edb, camUnit, sample)
         end
     else
         f.camState = nil
+        if f.camModelW then
+            f.camModelW = nil
+            AnchorImages(f)
+        end
     end
     pcall(f.model.SetPortraitZoom, f.model, zoom)
     pcall(f.model.SetRotation, f.model, f.rotation or 0)
@@ -845,7 +871,9 @@ local function Update(uf, edb, bucket)
 
         local ok
         -- 預覽：敵對示範單位（目標／專注／首領）用示範模型（預設薩拉塔斯 131474）
-        -- 種族鏡頭表的範例（Options/RaceCam.lua）：那個種族、那個體型的範例模型（同示範模型走 SetDisplayInfo）
+        -- 種族鏡頭表的範例（Options/RaceCam.lua）：那個種族、那個體型的範例模型（同示範模型走 SetDisplayInfo）。
+        --   displayID 要挑同種族的 NPC（烘好的貼圖），不能拿 ChrModel 的那一個：玩家種族的貼圖是自訂外觀當場合成的，
+        --   直接 SetDisplayInfo 只有模型、整隻是白色剪影（2026-12-02 實機）
         local sample = uf.camSample
         local demoID = (sample and sample.display)
             or (uf.isPreview and not uf.cache.pc and (ns.db.global.previewBossDisplayID or 131474))
@@ -990,7 +1018,7 @@ ns.RegisterElement{
 --   CamRefresh  清 modelKey 再叫 update（同 HealBlankModels，不另寫載入路徑）：文字指令、還原用
 -- 兩支都涵蓋真實框與設定頁的預覽孿生（Options/Preview.lua），只動開了 raceCam、走 3D 的頭像
 ------------------------------------------------------------
-local CAM_SET = { zoom = true, x = true, y = true, dist = true }
+local CAM_SET = { zoom = true, x = true, y = true, dist = true, width = true }
 
 local function EachCamPortrait(fn)
     local n = 0
@@ -1101,7 +1129,7 @@ ns.RaceCamData = {
 -- /muf cam：逐種族×體型校正鏡頭（寫帳號層存檔 MiliUI_UnitFrames_DB.raceCam，見 RACE_CAM 那一節）
 --   /muf cam                 開編輯介面（Options/RaceCam.lua）
 --   /muf cam info            印對象的種族／體型與每一欄生效的值（來源：存檔／內建／設定）
---   /muf cam zoom 0.8        寫進存檔（欄：zoom 縮放、x 左右、y 上下、dist 鏡頭距離倍數），立刻重畫
+--   /muf cam zoom 0.8        寫進存檔（欄：zoom 縮放、x 左右、y 上下、dist 鏡頭距離倍數、width 模型框寬 ÷ 頭像寬），立刻重畫
 --   /muf cam reset           清掉這個種族體型的存檔
 --   /muf cam dump            整張存檔表印成可以直接貼進 RACE_CAM 的 Lua
 -- 對象：目標是玩家角色就用目標，否則自己。讀到秘密值（受限內容裡的目標）同「不是玩家」⇒ 改用自己
@@ -1129,7 +1157,7 @@ function ns.PortraitCam(args)
     end
 
     if cmd ~= "info" and cmd ~= "reset" and not CAM_SET[cmd] then
-        p(head .. "用法：/muf cam［info］［zoom｜x｜y｜dist <數字>］［reset］［dump］；不帶參數開編輯介面")
+        p(head .. "用法：/muf cam［info］［zoom｜x｜y｜dist｜width <數字>］［reset］［dump］；不帶參數開編輯介面")
         return
     end
 
@@ -1160,8 +1188,9 @@ function ns.PortraitCam(args)
 
     if CAM_SET[cmd] then
         local v = tonumber(val)
-        if not v or (cmd == "dist" and v <= 0) then
-            p(head .. ("要給數字：/muf cam %s <數字>%s"):format(cmd, cmd == "dist" and "（大於 0）" or ""))
+        local positive = cmd == "dist" or cmd == "width"
+        if not v or (positive and v <= 0) then
+            p(head .. ("要給數字：/muf cam %s <數字>%s"):format(cmd, positive and "（大於 0）" or ""))
             return
         end
         local e = SavedRaceCam(race, sex, true)
@@ -1185,7 +1214,7 @@ function ns.PortraitCam(args)
     end
     local c, src = ResolveCam(edb, race, sex)
     for _, k in ipairs(CAM_KEYS) do
-        p(("  %-4s %s（%s）"):format(k, CamNum(c[k]), src[k]))
+        p(("  %-5s %s（%s）"):format(k, CamNum(c[k]), src[k]))
     end
-    p("  改：/muf cam zoom 0.8、/muf cam x 0.02、/muf cam y -0.1、/muf cam dist 1.1；清掉：/muf cam reset；匯出：/muf cam dump；介面：/muf cam")
+    p("  改：/muf cam zoom 0.8、/muf cam x 0.02、/muf cam y -0.1、/muf cam dist 1.1、/muf cam width 0.8；清掉：/muf cam reset；匯出：/muf cam dump；介面：/muf cam")
 end

@@ -7,7 +7,7 @@
 -- 版面（數字見下面的常數）：
 --   上：標題（可拖）＋ 關閉鈕；一行灰字說明
 --   左：種族清單（28 列，在地名；有存過值的列尾一個小點）。點一列 ⇒ 右邊換成那個種族
---   右：「體型 1」「體型 2」兩欄，每欄一顆 1:1 的六角頭像預覽 ＋ 四條滑桿（3D 鏡頭／左右／上下／距離）＋「還原」
+--   右：「體型 1」「體型 2」兩欄，每欄一顆 1:1 的六角頭像預覽 ＋ 五條滑桿（3D 鏡頭／左右／上下／距離／模型寬度）＋「還原」＋「換範例」
 --   下：「產生鏡頭表」（primary）＋「關閉」；產生的 Lua 開在視窗裡的複製框
 --
 -- 預覽＝**真的頭像元件**（feedback：預覽要走實際的繪製函式）：
@@ -15,7 +15,7 @@
 --   與等級牌那一條文字，照真實框的流程 ns.BuildElements → ns.Refresh：頭像走 Elements/Portrait.lua 的 Build／Update
 --   （六角底色、「∧」在模型後面、模型 L＋1、前框與 V 形底板 L＋2、柔光、等級牌全部是同一批函式畫的），
 --   鏡頭走同一支 ApplyCamera（存檔 ＞ 內建 ＞ 頭像設定）。樣本只餵假狀態：
---     uf.camSample ＝ { display ＝ 範例模型的 displayID（SetDisplayInfo）、key ＝ 種族／形態、sex ＝ 2／3 }
+--     uf.camSample ＝ { display ＝ 範例模型的 displayID（SetDisplayInfo，同種族 NPC，見 RACES）、key ＝ 種族／形態、sex ＝ 2／3 }
 --     假 cache（等級 ＝ 玩家等級）、單位色 ＝ 玩家職業色（Shapes.TintUnitDecor，同血條上色那一處）
 --   1:1：預覽框的有效縮放 ＝ UIParent × 玩家框的縮放（ns.FrameScale，同 Core/UnitFrame.lua 的 ApplyFramePosition），
 --     跟視窗自己的縮放無關（SetScale ＝ 目標有效縮放 ÷ 父框有效縮放）⇒ 視窗裡的六角跟畫面上的玩家框一樣大
@@ -37,44 +37,51 @@ ns.RaceCamUI = {}
 local UI = ns.RaceCamUI
 
 ------------------------------------------------------------
--- 種族（wago.tools 的 ChrRaces／ChrRaceXChrModel／ChrModel／CreatureDisplayInfo，2026-12-01）
+-- 種族（wago.tools 的 ChrRaces／ChrRaceXChrModel／ChrModel，2026-12-01）
 --   key ＝ UnitRace 的第二個回傳（形態另開 key，執行期看模型檔編號，見 Elements/Portrait.lua 的 CAM_FORMS）
 --   race ＝ C_CreatureInfo.GetRaceInfo 的 raceID（拿在地名，不用翻）；form ＝ 形態（名字 ＝ 本體在地名 ＋「（人形）」）
---   d ＝ 體型 1／體型 2 的範例 displayID（SetDisplayInfo）
+--   d ＝ 體型 1／體型 2 各四個範例 displayID（SetDisplayInfo；「換範例」輪流）。
+--     ⚠ 不能用 ChrModel 的 displayID：玩家種族的貼圖是自訂外觀當場合成的，那個 displayID 只有模型、整隻白色剪影（2026-12-02 實機）。
+--     改挑**同種族的 NPC**（貼圖烘好的）：wago.tools 的 CreatureDisplayInfo／CreatureDisplayInfoExtra／NpcModelItemSlotDisplayInfo
+--     （2026-12-02），條件 ＝ 模型檔跟玩家同一顆（CreatureModelData.FileDataID ＝ ChrModel 那顆 ⇒ 鏡頭一樣）、有烘焙貼圖、
+--     縮放 1、不分職業、沒有頭盔（看得到頭）、沒有肩甲與披風、有上衣；照編號排好後平均挑四個（不要四個都是同一批 NPC）。
+--     龍希爾龍形兩個體型是同一顆模型，女性只有一個合格 ⇒ 用男性的補滿；狼人人形 ＝ 人類的模型、人類的 NPC
 -- 順序：照 raceID（＝ 暴雪開放的先後：經典十族、狼人、熊貓人、同盟種族、龍希爾、土靈、哈拉尼爾），
 --   形態緊接在本體後面（狼人 → 狼人（人形）、龍希爾 → 龍希爾（人形））：調形態時要拿本體對照
 ------------------------------------------------------------
 local RACES = {
-    { key = "Human",              race = 1,  d = { 57899, 56658 } },
-    { key = "Orc",                race = 2,  d = { 51894, 53762 } },
-    { key = "Dwarf",              race = 3,  d = { 49242, 53768 } },
-    { key = "NightElf",           race = 4,  d = { 54918, 54439 } },
-    { key = "Scourge",            race = 5,  d = { 54041, 56327 } },
-    { key = "Tauren",             race = 6,  d = { 55077, 56316 } },
-    { key = "Gnome",              race = 7,  d = { 51877, 53291 } },
-    { key = "Troll",              race = 8,  d = { 59071, 59223 } },
-    { key = "Goblin",             race = 9,  d = { 6894, 6895 } },
-    { key = "BloodElf",           race = 10, d = { 62127, 62128 } },
-    { key = "Draenei",            race = 11, d = { 57027, 58232 } },
-    { key = "Worgen",             race = 22, d = { 29422, 29423 } },
-    { key = "WorgenHuman",        race = 22, form = true, d = { 57899, 56658 } },
-    { key = "Pandaren",           race = 24, d = { 38551, 38552 } },
-    { key = "Nightborne",         race = 27, d = { 75078, 75079 } },
-    { key = "HighmountainTauren", race = 28, d = { 75080, 75081 } },
-    { key = "VoidElf",            race = 29, d = { 75082, 75083 } },
-    { key = "LightforgedDraenei", race = 30, d = { 75084, 75085 } },
-    { key = "ZandalariTroll",     race = 31, d = { 79100, 79101 } },
-    { key = "KulTiran",           race = 32, d = { 80387, 80388 } },
-    { key = "DarkIronDwarf",      race = 34, d = { 83910, 83911 } },
-    { key = "Vulpera",            race = 35, d = { 83913, 83914 } },
-    { key = "MagharOrc",          race = 36, d = { 84558, 84560 } },
-    { key = "Mechagnome",         race = 37, d = { 90786, 90787 } },
+    { key = "Human",              race = 1,  d = { { 1288, 9285, 33798, 81867 },     { 176, 18276, 47219, 85897 } } },
+    { key = "Orc",                race = 2,  d = { { 1139, 6006, 29951, 53894 },     { 1319, 17666, 35236, 64994 } } },
+    { key = "Dwarf",              race = 3,  d = { { 115, 3921, 22446, 45152 },      { 1286, 9264, 35125, 70310 } } },
+    { key = "NightElf",           race = 4,  d = { { 1285, 7026, 33564, 72169 },     { 1700, 9249, 29799, 69946 } } },
+    { key = "Scourge",            race = 5,  d = { { 1027, 3676, 16794, 61624 },     { 1029, 4123, 24199, 62986 } } },
+    { key = "Tauren",             race = 6,  d = { { 1624, 4542, 18183, 46328 },     { 1905, 10092, 29330, 64916 } } },
+    { key = "Gnome",              race = 7,  d = { { 1832, 16448, 34985, 77450 },    { 3106, 28432, 77662, 77816 } } },
+    { key = "Troll",              race = 8,  d = { { 1976, 6590, 29648, 67502 },     { 1882, 15570, 37682, 81884 } } },
+    { key = "Goblin",             race = 9,  d = { { 6882, 13356, 35555, 86940 },    { 7175, 31896, 49042, 119916 } } },
+    { key = "BloodElf",           race = 10, d = { { 15515, 18982, 43034, 136696 },  { 15510, 18910, 56617, 136769 } } },
+    { key = "Draenei",            race = 11, d = { { 16199, 18328, 52484, 61231 },   { 16200, 18555, 53364, 62115 } } },
+    { key = "Worgen",             race = 22, d = { { 30234, 33489, 36785, 88791 },   { 32751, 35337, 46676, 90791 } } },
+    { key = "WorgenHuman",        race = 22, form = true,
+                                             d = { { 1288, 9285, 33798, 81867 },     { 176, 18276, 47219, 85897 } } },
+    { key = "Pandaren",           race = 24, d = { { 39601, 40982, 42631, 44681 },   { 39791, 42235, 44024, 45352 } } },
+    { key = "Nightborne",         race = 27, d = { { 81832, 82781, 83223, 93430 },   { 82257, 83040, 85804, 108865 } } },
+    { key = "HighmountainTauren", race = 28, d = { { 81642, 82732, 91655, 93423 },   { 82140, 82820, 91707, 126399 } } },
+    { key = "VoidElf",            race = 29, d = { { 80975, 83232, 136387, 136407 }, { 82409, 91615, 136384, 136409 } } },
+    { key = "LightforgedDraenei", race = 30, d = { { 76952, 82587, 91743, 138687 },  { 76700, 82586, 91740, 129326 } } },
+    { key = "ZandalariTroll",     race = 31, d = { { 76996, 80539, 82606, 86905 },   { 77576, 80540, 82604, 86098 } } },
+    { key = "KulTiran",           race = 32, d = { { 78957, 82852, 85898, 88758 },   { 77936, 84743, 87611, 91495 } } },
+    { key = "DarkIronDwarf",      race = 34, d = { { 81228, 93413, 123376, 123651 }, { 79872, 92343, 123377, 123649 } } },
+    { key = "Vulpera",            race = 35, d = { { 78401, 80609, 84409, 85744 },   { 79314, 80707, 85321, 93385 } } },
+    { key = "MagharOrc",          race = 36, d = { { 86336, 92334, 111814, 139686 }, { 86337, 91659, 93434, 127212 } } },
+    { key = "Mechagnome",         race = 37, d = { { 90806, 91210, 91706, 92921 },   { 90797, 91208, 91937, 94028 } } },
     -- 龍希爾（喚能師）：龍形兩個體型是同一顆模型
-    { key = "Dracthyr",           race = 52, d = { 104597, 104597 } },
-    { key = "DracthyrVisage",     race = 52, form = true, d = { 105328, 105213 } },
-    { key = "EarthenDwarf",       race = 84, d = { 115279, 115281 } },
+    { key = "Dracthyr",           race = 52, d = { { 104619, 106246, 108575, 110676 }, { 109261, 106048, 108452, 110646 } } },
+    { key = "DracthyrVisage",     race = 52, form = true,
+                                             d = { { 111221, 112798, 112800, 136498 }, { 111206, 112797, 114071, 140386 } } },
+    { key = "EarthenDwarf",       race = 84, d = { { 114851, 117778, 120299, 120935 }, { 117678, 120553, 121186, 121791 } } },
     -- ⚠ token 的拼法就是 Harronir（不是 Haranir）
-    { key = "Harronir",           race = 86, d = { 116539, 116687 } },
+    { key = "Harronir",           race = 86, d = { { 117242, 131738, 137832, 139569 }, { 117243, 131636, 137354, 139829 } } },
 }
 local SEXES = { 2, 3 }          -- UnitSex：2 ＝ 體型 1、3 ＝ 體型 2
 
@@ -83,6 +90,9 @@ local FIELDS = {
     { k = "x",    label = L["Model horizontal"], lo = -1,  hi = 1, step = 0.01 },
     { k = "y",    label = L["Model vertical"],   lo = -1,  hi = 1, step = 0.01 },
     { k = "dist", label = L["Camera distance"],  lo = 0.5, hi = 2, step = 0.05 },
+    -- 模型框寬 ÷ 頭像寬（預設 0.7）：頭髮、角、肩膀被六角裡那個窄框的左右兩條直線切掉時放寬。
+    -- 上限 1 ＝ 跟頭像一樣寬（再寬就從六角兩側凸出去）；下緣什麼時候要往上收見 Core/Shapes.lua 的 HexModelBox
+    { k = "width", label = L["Model width"],     lo = 0.4, hi = 1, step = 0.01 },
 }
 
 -- 版面（視窗單位）
@@ -169,7 +179,7 @@ local function SyncSliders(col)
     col.revert:SetEnabled(ns.RaceCamData.HasSaved(current.key, col.sex))
 end
 
-local RefreshList     -- 前向宣告
+local RefreshList, SetSample     -- 前向宣告
 
 -- commit ＝ 放開滑桿／數字框按 Enter（W.CreateSlider 的 afterChange）：值跟現在生效的一樣就不寫
 -- （只是點一下滑桿，不該把內建／設定的值抄進存檔、亮起「有存過」的小點）
@@ -188,7 +198,7 @@ local function OnField(col, field, v, commit)
 end
 
 local function BuildColumn(parent, index)
-    local col = { sex = SEXES[index], sliders = {} }
+    local col = { sex = SEXES[index], sliders = {}, sample = 1 }
     local x = PAD + LIST_W + GAP + (index - 1) * COL_W
     col.x = x
 
@@ -224,6 +234,13 @@ local function BuildColumn(parent, index)
         ns.RaceCamData.Repaint()
         RefreshList()
     end)
+    -- 換範例：同種族同體型的下一個 NPC（RACES 的 d，四個輪流）；範例長得怪（造型、髮型擋臉）時換一個對照
+    col.next = W.CreateButton(parent, L["Next sample"], "normal", 80, BTN_H)
+    W.FitButton(col.next, 80, BTN_H)
+    col.next:SetScript("OnClick", function()
+        col.sample = col.sample + 1
+        SetSample(col)
+    end)
     return col
 end
 
@@ -247,6 +264,8 @@ local function LayoutColumn(parent, col, top, slotH)
     end
     col.revert:ClearAllPoints()
     col.revert:SetPoint("TOPLEFT", parent, "TOPLEFT", col.x, -(y + 4))
+    col.next:ClearAllPoints()
+    col.next:SetPoint("LEFT", col.revert, "RIGHT", 6, 0)
     return y + 4 + BTN_H
 end
 
@@ -280,11 +299,12 @@ local function EnsurePreview(col, db, hw, hh, prot)
     uf:Show()
 end
 
-local function SetSample(col)
+SetSample = function(col)
     local uf = col.uf
     if not uf then return end
-    local i = col.sex == 2 and 1 or 2
-    uf.camSample = { display = current.d[i], key = current.key, sex = col.sex }
+    local list = current.d[col.sex == 2 and 1 or 2]
+    if col.sample > #list then col.sample = 1 end
+    uf.camSample = { display = list[col.sample], key = current.key, sex = col.sex }
     local f = Portrait(col)
     if f then f.modelKey = nil end     -- 視窗關過（模型被藏起來就丟了）或換了種族：一律重載
     ns.Refresh(uf, "unitchanged", true)
@@ -307,6 +327,9 @@ local function PaintRow(row)
 end
 
 local function SelectRace(r)
+    if current ~= r then
+        for _, col in ipairs(cols) do col.sample = 1 end
+    end
     current = r
     win.raceTitle:SetText(RaceName(r))
     for _, col in ipairs(cols) do
