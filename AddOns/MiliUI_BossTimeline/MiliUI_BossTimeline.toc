@@ -1,4 +1,4 @@
-## Interface: 120100, 120105
+## Interface: 120100, 120105, 120107
 ## AllowLoadGameType: standard
 ## Title: MiliUI Boss Timeline
 ## Title-zhTW: |cffFF7F00[副本]|r 米利的首領時間軸

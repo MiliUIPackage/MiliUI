@@ -83,6 +83,15 @@ PATCHES = [
     #   重套腳本：python3 .claude/patches/MRT-RaidCheck-secret-gate.py
     P("MRT", "RaidCheck.lua", "fix from MiliUI", "CheckPotionsOnPull 光環秘密值閘（呼叫之前）"),
 
+    # ── 12.1.7：MRT 戰利品記錄的欄位改名 ──────────────────────────────
+    #   重套腳本：python3 .claude/patches/MRT-LootHistory-lootListKey.py
+    P("MRT", "LootHistory.lua", "dropInfo.lootListKey", "12.1.7 lootListID→lootListKey（rollID 不撞號）"),
+
+    # ── 12.1.7：Plumber TOC 的 [Game] 檔名變數 ────────────────────────
+    #   重套腳本：python3 .claude/patches/Plumber-toc-game-token.py
+    P("Plumber", "Plumber.toc", "GameTooltipExtension_Standard.xml [AllowLoadGameType standard]",
+      "12.1.7 起 [Game] 整行跳過，拆成 Standard／Camelot 兩行"),
+
     # ── ChatThrottleLib：每一份都要改，誰先載入誰贏 ─────────────────────
     P("Cell", "Libs/AceComm-3.0/ChatThrottleLib.lua", "SafeStrLen", "密語秘密字串不炸統計掛勾"),
     P("BugSack", "Libs/AceComm-3.0/ChatThrottleLib.lua", "SafeStrLen", "密語秘密字串不炸統計掛勾"),

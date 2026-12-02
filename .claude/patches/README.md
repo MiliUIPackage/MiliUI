@@ -25,6 +25,8 @@
 |---|---|---|
 | `AztarecHelper-zhTW.py`（＋`.json` 對照表） | AztarecHelper（目前不在套組裡） | 整包繁中化＋`AZT.Log` 接到存檔 |
 | `MRT-RaidCheck-secret-gate.py` | MRT `RaidCheck.lua` | `CheckPotionsOnPull` 的光環秘密值閘（呼叫之前） |
+| `MRT-LootHistory-lootListKey.py` | MRT `LootHistory.lua` | 12.1.7 掉落資料欄位 `lootListID`→`lootListKey`，兩個都認（否則同首領的掉落 rollID 撞號） |
+| `Plumber-toc-game-token.py` | Plumber `Plumber.toc` | 12.1.7 起 TOC 的 `[Game]` 不展開、整行跳過：`GameTooltipExtension_[Game].xml` 拆成 Standard／Camelot 兩行 |
 | `ChatThrottleLib-SafeStrLen.py <檔…>` | 各插件內嵌的 ChatThrottleLib v31 | 流量統計對秘密字串用固定長度估，不 `tostring` |
 | `KeystoneLoot-expose-namespace.py` | KeystoneLoot `modules/api.lua` | 結尾多露一行 `_G.KeystoneLootNS`，給 `MiliUI/Enhance/KeystoneLoot_GearStats.lua`（裝備屬性計算）拿軌道資料與 `BuildItemLink` |
 | `TrueStatValues-zhTW.py` | TrueStatValues | 整包繁中化：補 `Locales.lua`、TOC 載入行與 MiliUI 區塊、字串改走 L、zhTW 黑名單、物品句型 pattern |

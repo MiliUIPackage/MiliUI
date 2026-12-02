@@ -415,8 +415,15 @@ local function SkinInbox()
     -- 設一次就撐得住。
     -- ⚠ 第七輪：箭頭素材整組中和，改畫自己的 ‹ › 線條圖記；到頭時暴雪對按鈕
     --   `Disable()` ⇒ 圖記跟著變暗（`trackEnabled`，見 `Engine.TrackGlyph`）。
+    -- 12.1.7：兩顆翻頁鈕的全域名字沒了，改成 `InboxFrame.PrevPageButton`／`.NextPageButton`
+    -- （MailFrame.xml:394,419）；12.1.5 以前只有全域名字。兩邊都認。
+    local inbox = _G.InboxFrame
     for i, name in ipairs({ "InboxPrevPageButton", "InboxNextPageButton" }) do
         local btn = _G[name]
+        if not btn and type(inbox) == "table" then
+            local key = (i == 1) and "PrevPageButton" or "NextPageButton"
+            pcall(function() btn = inbox[key] end)
+        end
         if btn then
             Skin.IconButton(btn, name, {
                 inset = 4, labelColor = T.text,

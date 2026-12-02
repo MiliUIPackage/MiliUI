@@ -1,4 +1,4 @@
-## Interface: 120100, 120105, 16001, 50504, 38001, 20506, 11509
+## Interface: 120100, 120105, 120107, 16001, 50504, 38001, 20506, 11509
 ## ExcludeLoadGameType: wowhack
 ## Title: Syndicator
 ## Version: 290-1-g63b09fa

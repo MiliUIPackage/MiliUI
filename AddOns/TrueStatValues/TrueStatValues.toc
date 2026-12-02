@@ -1,4 +1,4 @@
-## Interface: 120100, 120105
+## Interface: 120100, 120105, 120107
 ## Title: True Stat Values
 ## Author: .bastas (discord), tirain (discord), hinalover (discord)
 ## Version: 1.5.7

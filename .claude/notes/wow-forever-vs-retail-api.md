@@ -5,7 +5,7 @@ metadata:
   node_type: memory
   type: project
   originSessionId: 2aeeef14-4373-4d84-82b8-ae51f26d7f01
-  modified: 2026-12-01T13:07:50.876Z
+  modified: 2026-12-02T05:47:57.321Z
 ---
 
 2026-11-02 研究結論（Forever 2026-11-04 上市；本機 `/Applications/World of Warcraft/_forever_` 已裝 1.60.1.70707，`Interface/` 還沒建）。
@@ -13,6 +13,8 @@ metadata:
 ## Forever 是什麼（對插件而言）
 
 - **同一套 Mainline 程式碼的另一個「遊戲型別」**：正式服＝`standard`，Forever＝`camelot`（別名 `forever`，暴雪說上市前會改名），兩者都屬 `mainline` 家族。暴雪官方（2026-09-15 UI 討論區）：Forever 共用 12.1.5 絕大多數 API，**Midnight 的插件限制（秘密值、戰鬥封鎖、戰鬥記錄全封）照樣生效**。
+  - **戰鬥記錄這條 2026-12-02 對原始碼查證過**（Gethe `forever` 分支 1.60.1.71139）：`CombatLogDocumentation`／`CombatLogSecureDocumentation`／`CombatLogInternalDocumentation` 三檔跟 `live` 逐字相同——`COMBAT_LOG_EVENT_UNFILTERED` 是 `HasRestrictions`＋`CallbackEvent`、`GetCurrentEventInfo` 只在 `C_CombatLogSecure`（`SecureOnly`）、`Blizzard_CombatLogProcessor` 是 `UseSecureEnvironment: 1`＋`AllowLoadGameType: mainline`（camelot 也載）。`Deprecated_CombatLog.lua` 寫的 `CombatLogGetCurrentEventInfo = C_CombatLog.GetCurrentEventInfo` 右邊不存在，全域是 nil。細節見 [[wow-121-other-api-changes]]。永恆實機沒直接試過註冊。
+  - **標榜「跟隨戰鬥記錄」的永恆版插件（Interface 16001）多半是計時器**：例 SoulPulse（魂脈，術士引導節奏音）——引導開始先走固定節拍，「收到真實跳就升級」那條路永遠等不到，卡片會一直停在「待校準」。玩家問「為什麼它讀得到戰鬥記錄」時先看它有沒有計時兜底。
 - 版本 1.60.1 → **Interface `16001`**（Beta／Test／上市客戶端都還是 1.60.1；進遊戲 `/run print((select(4, GetBuildInfo())))` 驗）。
 - **偵測**：`WOW_PROJECT_CAMELOT = 18`、`WOW_PROJECT_ID == WOW_PROJECT_CAMELOT`。這個常數只在 camelot 載入 `Blizzard_ProjectConstants/Camelot/ProjectConstants.lua` 時才有，**正式服沒有 `WOW_PROJECT_CAMELOT`**，所以寫法是 `WOW_PROJECT_CAMELOT and WOW_PROJECT_ID == WOW_PROJECT_CAMELOT`。另有 `C_GameRules.IsStandard()`、`C_GameRules.GetForeverExperiencePreset()`（`Enum.ForeverExperiencePreset.Classic`／`Modern`，Forever 的「經典模式」開關，影響塑形、名條等）、`C_GameRules.IsHardcoreActive()`。暴雪自己分流用 `C_GameRules.IsGameRuleActive(Enum.GameRule.XxxDisabled)`（`PetBattlesDisabled`、`TalentsPanelDisabled`、`HousingDashboardDisabled`、`FinderPanelDisabled`…，伺服器下發，程式碼讀不到實際值）。12.1.7 PTR 另新增 `GetGameType()`／`GetGameFamily()`，Forever 70532 還沒有。
 - Beta 早期 build 69913 的 `WOW_PROJECT_ID` 還是 1，社群的「專案 ID＝1 就是正式服」判斷因此出過包；只信 `WOW_PROJECT_CAMELOT`。

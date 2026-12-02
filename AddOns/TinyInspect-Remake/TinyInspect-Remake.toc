@@ -1,4 +1,4 @@
-## Interface: 120100, 120105
+## Interface: 120100, 120105, 120107
 ## Title: TinyInspect-Remake
 ## Version: v1.5.3
 ## LastUpdated: 2026-10-14

@@ -676,8 +676,12 @@ local function AboveBag(frame)
     local w, h = frame:GetWidth(), frame:GetHeight()
     local sw, sh = UIParent:GetWidth(), UIParent:GetHeight()
     if w and h and sw and sh and w >= sw * 0.9 and h >= sh * 0.9 then return false end
-    local a = STRATA_RANK[frame:GetFrameStrata()] or 0
-    local b = STRATA_RANK[bag:GetFrameStrata()] or 0
+    -- 12.1.7：GetFrameStrata 對帶 FrameStrata 秘密面向的框回秘密字串，拿去查表會直接報錯
+    -- ⇒ 秘密就當成「不在袋子上面」（袋子照常收，失敗方向安全）
+    local fs, bs = frame:GetFrameStrata(), bag:GetFrameStrata()
+    if issecretvalue and (issecretvalue(fs) or issecretvalue(bs)) then return false end
+    local a = STRATA_RANK[fs] or 0
+    local b = STRATA_RANK[bs] or 0
     if a ~= b then return a > b end
     return (frame:GetFrameLevel() or 0) > (bag:GetFrameLevel() or 0)
 end

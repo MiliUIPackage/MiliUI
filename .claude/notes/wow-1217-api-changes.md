@@ -76,6 +76,17 @@ AllowedWhenTainted）；`C_Build.GetGameFamily()/GetGameType()`；`GLOBAL_REGION
 CVar 新：`showSwingTimer`、`spellBookHideFlyouts`、`ShowAllSpellRanks`、`displayFreeBagSlots`、`showKeyring`、`categorizeTrainerUI`；
 刪：`SSAOType`、`useShadowMapping`、`volumeFog*`（套組沒引用）。`nameplateMaxVerticalDistance` 不在這版 cvar 清單。
 
+**2026-12-02 上線前一天重掃**（Gethe `live` 分支已指向 `12.1.7` tag，build 71240）：全套組 TOC 用 `bump_toc.py --target 120107` 加上 120107。
+用腳本把兩版的「頂層全域函式／全域表／XML `name=`／parentKey／API 文件函式與事件」差集掃過全套組（旗艦版資料夾 Classic／Cata／Mists／Camelot 要排除，不然滿地假陽性），
+**比 11-08 多抓到「具名框改 parentKey」這一類**——只掃 `hooksecurefunc` 目標抓不到：
+- 專業書：`PrimaryProfession1/2`、`SecondaryProfession1-3`、`ProfessionsContentFrame` 全域名沒了，改 `ProfessionsBookFrame.ProfessionsContentFrame.<同名 key>`；
+  parentKey 改大小寫 `professionName`→`ProfessionName`、`statusBar`→`StatusBar`、`rank`→`Rank`；等級條裝飾 `$parentBGLeft` 等改成條上的 key（`BGLeft`／`BGMiddle`／`BGRight`／`capLeft`／`capRight`）；
+  `$parentIconBorder`→key `IconBorder`；`CircleMask` 與技能鈕的 `$parentNameFrame` 整個拿掉；`SpellButton1/2`、`IconTexture` 兩版都有。`MiliUI_Skin/Skins/ProfessionsBook.lua` 已改成先 parentKey 後全域（未實機）。
+- 信箱：`InboxPrevPageButton`／`InboxNextPageButton`→`InboxFrame.PrevPageButton`／`.NextPageButton`（Mail.lua 已兩邊都認）。
+- 已修：Plumber TOC `[Game]` 拆兩行、MRT `lootListKey`（各有 `.claude/patches/` 重套腳本＋check_forks 守門）、兩處 strata 查表加 `issecretvalue` 守衛。
+- 沒修（影響小）：Plumber `LegionRemix_Core.lua:1324` 的 `C_PaperDollInfo.CanCursorCanGoInSlot`（軍臨天下 Remix 專用）；MRT BossWatcher 的 spawnID。
+其餘命中都是註解或經典版分支（`ToggleTalentFrame`、`OpacitySliderFrame`、`WOW_PROJECT_*_CLASSIC` 在正式服本來就沒有）。
+
 **比對法**照 [[wow-1215-api-changes]]，但 partial clone 別用 `git cat-file --batch` 逐 blob 抓（600 秒跑不完），
 `git worktree add --detach ../wus-old 12.1.5` 一次 checkout 再 grep；hook 核對要把 `function Obj:method` 正規化後用 comm，
 macOS sed 不吃 `\s`，用 perl。

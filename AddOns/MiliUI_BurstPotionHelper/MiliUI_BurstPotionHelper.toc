@@ -1,4 +1,4 @@
-## Interface: 120007, 120100, 120105
+## Interface: 120007, 120100, 120105, 120107
 ## AllowLoadGameType: standard
 ## Title: MiliUI Burst Potion Helper
 ## Title-zhTW: |cff00FFFF[巨集]|r 米利的爆發藥水助手

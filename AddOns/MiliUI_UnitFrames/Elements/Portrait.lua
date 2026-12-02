@@ -323,14 +323,22 @@ local function ScreenRect(f)
     return l * s, b * s, w * s, h * s
 end
 
+-- 12.1.7：GetFrameStrata 對帶 FrameStrata 秘密面向的框回秘密字串，拿去查表會直接報錯
+-- ⇒ 秘密就用預設值（跟「查不到這個 strata」同一條路）
+local function StrataRank(frame, default)
+    local strata = frame:GetFrameStrata()
+    if issecretvalue and issecretvalue(strata) then return default end
+    return STRATA_ORDER[strata] or default
+end
+
 local function IsCovered(f)
     local al, ab, aw, ah = ScreenRect(f)
     if not al then return false end
-    local mine = STRATA_ORDER[f:GetFrameStrata()] or 2
+    local mine = StrataRank(f, 2)
     for panel in pairs(occluders) do
         -- 只有真的比我們高的層級才算遮擋：使用者可以把整組框調到 HIGH／DIALOG，
         -- 那時候框在視窗上面是他要的，頭像不該跟著消失
-        if (STRATA_ORDER[panel:GetFrameStrata()] or 0) > mine then
+        if StrataRank(panel, 0) > mine then
             local bl, bb, bw, bh = ScreenRect(panel)
             if bl and al < bl + bw and bl < al + aw and ab < bb + bh and bb < ab + ah then
                 return true

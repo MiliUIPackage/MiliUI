@@ -1,4 +1,4 @@
-## Interface: 120007, 120100, 120105
+## Interface: 120007, 120100, 120105, 120107
 ## AllowLoadGameType: standard
 ## Title: MiliUI Adventure Guide Spec Compare
 ## Title-zhTW: |cff2DA267[裝備]|r 冒險指南天賦比較

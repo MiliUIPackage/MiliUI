@@ -1,4 +1,4 @@
-## Interface: 120100, 120105
+## Interface: 120100, 120105, 120107
 ## AllowLoadGameType: standard
 ## Title: MiliUI Mythic Plus
 ## Title-zhTW: |cffFF7F00[M+]|r 米利的傳奇鑰石

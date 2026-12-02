@@ -179,7 +179,8 @@
 -- | `hooksecurefunc("FormatProfession", …)` | **全域函式**後置勾 | 只做一件事：對「我們拿掉過圓形遮罩」的那顆圖示重裁 texCoord（第一行查自己的弱鍵表，不是我們處理過的就返回）。**不讀 `index`、不讀 frame 的任何欄位** |
 -- | `Skin.CloseButton` → `Engine.TrackButtonHover` 的 `HookScript("OnEnter"/"OnLeave")` | frame script 後掛 | 只對關閉鈕；內容只有換我們自己 overlay 的底色與邊色 |
 --
--- **`hooksecurefunc` 在 `ProfessionsBookFrame` 或它任何子框上：0 支。**
+-- **`hooksecurefunc` 在 `ProfessionsBookFrame` 上：12.1.7 起 1 支（`FormatProfession`，
+--   取代被拿掉的同名全域）；它的子框上：0 支。**
 -- **`hooksecurefunc` 在 `ProfessionSpellButtonMixin`／`ProfessionsUnlearnButtonMixin`
 --   上：0 支。**
 -- **`HookScript` 在任何 secure 技能鈕上：0 支。**
@@ -197,6 +198,26 @@ local function Field(owner, key)
     return nil
 end
 
+-- 12.1.7 把這個視窗的具名框幾乎全收成 parentKey（`PrimaryProfession1` 等五個專業框、
+-- `ProfessionsContentFrame`、等級條的裝飾貼圖、`$parentIconBorder` 都沒有全域名字了），
+-- 幾個 parentKey 也換了大小寫（`professionName`→`ProfessionName`、`statusBar`→`StatusBar`）。
+-- 12.1.5 以前反過來：只有全域名字。兩邊都認 —— 先 parentKey、後全域。
+local function FirstField(owner, ...)
+    for i = 1, select("#", ...) do
+        local v = Field(owner, (select(i, ...)))
+        if v then return v end
+    end
+    return nil
+end
+
+local function ContentFrame(book)
+    return Field(book, "ProfessionsContentFrame") or _G.ProfessionsContentFrame
+end
+
+local function ProfessionFrame(book, name)
+    return Field(ContentFrame(book), name) or _G[name]
+end
+
 ------------------------------------------------------------
 -- 兩張書頁：只有全域名字（沒有 parentKey），而且 `Blizzard_ProfessionsBook.lua`
 -- 整份**零引用** ⇒ 沒有任何路徑會把中和打回來。
@@ -209,7 +230,8 @@ local PAGE_ART = { "ProfessionsBookPage1", "ProfessionsBookPage2" }
 -- ⚠ `$parentRight`（parentKey `capRight`）不在這張表裡，但一樣會被中和 ——
 --   另外點名，理由寫在用到的地方。
 ------------------------------------------------------------
-local BAR_ART = { "BGLeft", "BGMiddle", "BGRight", "Left" }
+local BAR_ART = { "BGLeft", "BGMiddle", "BGRight", "Left" }          -- 12.1.5 以前：全域名後綴
+local BAR_ART_KEYS = { "BGLeft", "BGMiddle", "BGRight", "capLeft" }  -- 12.1.7：parentKey
 
 -- 等級條的填充色：跟成就視窗的進度條同一個綠（暴雪在那邊用的 0, 0.6, 0）
 local RANK_BAR_COLOR = { 0, 0.6, 0, 1 }
@@ -257,16 +279,17 @@ local SINGLE_SPELL_LIFT = 22
 local TEMPLATES = {
     {   -- PrimaryProfessionTemplate
         frames  = { "PrimaryProfession1", "PrimaryProfession2" },
-        white   = { "professionName", "missingHeader" },
-        dim     = { "specialization", "missingText" },
-        buttons = { "SpellButtonTop", "SpellButtonBottom" },
+        white   = { { "ProfessionName", "professionName" }, { "missingHeader" } },
+        dim     = { { "specialization" }, { "missingText" } },
+        -- { parentKey（兩版都有）, 12.1.5 以前的全域名後綴 }
+        buttons = { { "SpellButton2", "SpellButtonTop" }, { "SpellButton1", "SpellButtonBottom" } },
         icon    = true,
     },
     {   -- SecondaryProfessionTemplate（沒有 icon，也沒有 specialization）
         frames  = { "SecondaryProfession1", "SecondaryProfession2", "SecondaryProfession3" },
-        white   = { "professionName", "missingHeader" },
-        dim     = { "missingText" },
-        buttons = { "SpellButtonRight", "SpellButtonLeft" },
+        white   = { { "ProfessionName", "professionName" }, { "missingHeader" } },
+        dim     = { { "missingText" } },
+        buttons = { { "SpellButton1", "SpellButtonRight" }, { "SpellButton2", "SpellButtonLeft" } },
         icon    = false,
     },
 }
@@ -317,8 +340,8 @@ local ROOT_X, ROOT_Y = 56, -67
 -- 拿不掉（或 `T.categoryIconStyle = "ring"`）就退回「只中和外圈雕花」。
 ------------------------------------------------------------
 local function SkinProfessionIcon(frameName, frame, key)
-    -- 72x72 的雕花環，只有全域名字
-    E.Neutralize(_G[frameName .. "IconBorder"], key .. ".IconBorder")
+    -- 72x72 的雕花環：12.1.7 是 parentKey，之前只有全域名字
+    E.Neutralize(Field(frame, "IconBorder") or _G[frameName .. "IconBorder"], key .. ".IconBorder")
 
     local icon = Field(frame, "icon")
     if not icon then
@@ -327,7 +350,10 @@ local function SkinProfessionIcon(frameName, frame, key)
     end
 
     if T.categoryIconStyle ~= "square" then return end
-    if not E.UnmaskIcon(icon, Field(frame, "CircleMask"), key .. ".icon") then return end
+    -- 12.1.7 的模板已經沒有 `CircleMask`（圖示本來就是方的）⇒ 沒遮罩可拆就直接裁邊；
+    -- 有遮罩（12.1.5 以前）而拆不掉才退回。
+    local mask = Field(frame, "CircleMask")
+    if mask and not E.UnmaskIcon(icon, mask, key .. ".icon") then return end
 
     E.CropIcon(icon, key .. ".icon")
     squareIcons[frame] = icon
@@ -345,23 +371,30 @@ end
 -- 等級條
 ------------------------------------------------------------
 local function SkinProfessionBar(frameName, frame, key)
-    local bar = Field(frame, "statusBar")
+    local bar = FirstField(frame, "StatusBar", "statusBar")
     if not bar then
         E.Missing(key .. ".statusBar")
         return
     end
 
-    local names = {}
-    for i, suffix in ipairs(BAR_ART) do
-        names[i] = frameName .. "StatusBar" .. suffix
+    -- 12.1.7：`BGLeft`／`BGMiddle`／`BGRight`／`capLeft` 是條上的 parentKey；
+    -- 之前是 `<框名>StatusBar<後綴>` 的全域名字。
+    if Field(bar, "BGLeft") then
+        E.NeutralizeKeys(bar, BAR_ART_KEYS, key .. ".statusBar")
+    else
+        local names = {}
+        for i, suffix in ipairs(BAR_ART) do
+            names[i] = frameName .. "StatusBar" .. suffix
+        end
+        E.NeutralizeGlobals(names)
     end
-    E.NeutralizeGlobals(names)
 
     -- 練滿時右端那顆端帽（`$parentRight`，parentKey `capRight`）。第一版把它當成
     -- 「狀態指示」留著，實機看是一坨凸出條外的綠色光點（它是為暴雪那條立體條的
     -- 端頭畫的）；「練滿了」已經由「100/100」的數字與整條填滿表達 ⇒ 中和。
     -- 暴雪對它只有 Show／Hide（FormatProfession），不碰 alpha，設一次就永久有效。
-    E.NeutralizeGlobals({ frameName .. "StatusBarRight" })
+    E.Neutralize(Field(bar, "capRight") or _G[frameName .. "StatusBarRight"],
+        key .. ".statusBar.capRight")
 
     -- ⚠ 這條**一定要給顏色**。暴雪原本的顏色是「烤在那張條材質裡」的（綠色立體條），
     --   不是 `SetStatusBarColor` 設的；材質一換成套組的平面條就只剩灰白（實機擷圖）。
@@ -372,8 +405,8 @@ end
 ------------------------------------------------------------
 -- 一個專業區塊
 ------------------------------------------------------------
-local function SkinProfession(frameName, spec)
-    local frame = _G[frameName]
+local function SkinProfession(book, frameName, spec)
+    local frame = ProfessionFrame(book, frameName)
     if not E.Usable(frame, frameName) then return end
 
     -- 每個專業一塊 `fillInset` 的內嵌區（書頁是 `fill`）
@@ -382,11 +415,11 @@ local function SkinProfession(frameName, spec)
         points = spec.icon and CARD_POINTS.primary or CARD_POINTS.secondary,
     })
 
-    for _, fieldKey in ipairs(spec.white) do
-        E.TextColor(Field(frame, fieldKey), T.text, frameName .. "." .. fieldKey)
+    for _, keys in ipairs(spec.white) do
+        E.TextColor(FirstField(frame, unpack(keys)), T.text, frameName .. "." .. keys[1])
     end
-    for _, fieldKey in ipairs(spec.dim) do
-        E.TextColor(Field(frame, fieldKey), T.textDim, frameName .. "." .. fieldKey)
+    for _, keys in ipairs(spec.dim) do
+        E.TextColor(FirstField(frame, unpack(keys)), T.textDim, frameName .. "." .. keys[1])
     end
 
     if spec.icon then
@@ -404,12 +437,15 @@ local function SkinProfession(frameName, spec)
     --   底透明只有 1px 黑邊、不吃滑鼠 ⇒ 點擊與拖曳照樣落在暴雪的按鈕上。
     -- ⚠ `UpdateButton` 每次 `IconTexture:SetTexture(...)`（.lua:323,344）⇒ 裁邊要重申，
     --   掛在既有的 `FormatProfession` 後置勾上（它逐顆呼叫 UpdateProfessionButton）。
-    local names, icons = {}, {}
-    for i, suffix in ipairs(spec.buttons) do
-        local btnName = frameName .. suffix
-        names[i] = btnName .. "NameFrame"
-        local icon = _G[btnName .. "IconTexture"]
-        local btn = _G[btnName]
+    -- 名牌底板（`$parentNameFrame`）只有 12.1.5 以前有，而且只有全域名字；12.1.7 的模板拿掉了。
+    local legacy = _G[frameName] ~= nil
+    local names, icons, btns = {}, {}, {}
+    for i, pair in ipairs(spec.buttons) do
+        local btnName = frameName .. pair[2]
+        if legacy then names[#names + 1] = btnName .. "NameFrame" end
+        local btn = Field(frame, pair[1]) or _G[btnName]
+        local icon = Field(btn, "IconTexture") or _G[btnName .. "IconTexture"]
+        btns[i] = btn
         if icon and btn then
             icons[#icons + 1] = icon
             E.CropIcon(icon, btnName .. ".IconTexture")
@@ -434,7 +470,7 @@ local function SkinProfession(frameName, spec)
     spellIcons[frame] = icons
 
     if spec.icon then
-        local top, bottom = _G[frameName .. "SpellButtonTop"], _G[frameName .. "SpellButtonBottom"]
+        local top, bottom = btns[1], btns[2]
         if top and bottom then
             liftable[frame] = { top, bottom }
             CenterSingleSpell(frame)
@@ -481,12 +517,12 @@ local function Apply()
     -- 暴雪的 Lua 沒有任何地方重設或讀回 `PrimaryProfession1` 的位置（grep 過整個
     -- Blizzard_ProfessionsBook.lua）。要在畫內嵌區**之前**做：內嵌區是錨點跟隨的，先後都對，
     -- 但先移再畫可以少一幀跳動。
-    E.ShiftRoot(_G.PrimaryProfession1, "TOPLEFT", _G.ProfessionsContentFrame, "TOPLEFT",
+    E.ShiftRoot(ProfessionFrame(f, "PrimaryProfession1"), "TOPLEFT", ContentFrame(f), "TOPLEFT",
         ROOT_X, ROOT_Y, "PrimaryProfession1")
 
     for _, spec in ipairs(TEMPLATES) do
         for _, frameName in ipairs(spec.frames) do
-            SkinProfession(frameName, spec)
+            SkinProfession(f, frameName, spec)
         end
     end
 end
@@ -498,18 +534,15 @@ end
 -- （.lua:439 學會的專業、:485 沒學的那張捲軸圖），而 `SetTexture` 會把
 -- texCoord 打回 `0,1,0,1`（陷阱 4）。
 --
--- ⚠ 勾的是**全域函式**，不是 `ProfessionsBookFrame` 的方法
---   ⇒ 不在暴雪框上寫任何欄位。
--- ⚠ 不讀第二個參數（`index`），也不讀 frame 的任何欄位 ——
---   只拿 frame 當我們自己那張弱鍵表的 key。
+-- ⚠ 12.1.5 以前勾的是**全域函式** `FormatProfession(frame, index)`。
+--   12.1.7 把它收成 `ProfessionsBookFrameMixin:FormatProfession(frame, index)`，全域沒了
+--   ⇒ 改用 `hooksecurefunc(ProfessionsBookFrame, "FormatProfession", …)`（跟信箱皮對
+--   `InboxFrame:Update` 的做法一樣；`hooksecurefunc` 是引擎提供的安全後置勾，不是我們寫欄位）。
+--   兩邊都認，先認框架方法。
+-- ⚠ 不讀 `index`，也不讀 frame 的任何欄位 —— 只拿 frame 當我們自己那張弱鍵表的 key。
 ------------------------------------------------------------
 local function InstallHooks()
-    if type(_G.FormatProfession) ~= "function" then
-        E.Missing("FormatProfession")
-        return
-    end
-
-    hooksecurefunc("FormatProfession", function(frame)
+    local function After(frame)
         if type(frame) ~= "table" then return end
         local icon = squareIcons[frame]
         if icon then
@@ -522,7 +555,16 @@ local function InstallHooks()
             end
         end
         CenterSingleSpell(frame)
-    end)
+    end
+
+    local book = _G.ProfessionsBookFrame
+    if book and type(Field(book, "FormatProfession")) == "function" then
+        hooksecurefunc(book, "FormatProfession", function(_, frame) After(frame) end)
+    elseif type(_G.FormatProfession) == "function" then
+        hooksecurefunc("FormatProfession", After)
+    else
+        E.Missing("FormatProfession")
+    end
 end
 
 ------------------------------------------------------------

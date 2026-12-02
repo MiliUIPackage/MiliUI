@@ -159,7 +159,8 @@ function module.main:LOOT_HISTORY_UPDATE_ENCOUNTER(encounterID)
 	local drops = C_LootHistory.GetSortedDropsForEncounter(encounterID)
 	if not drops then return end
 	for _, dropInfo in ipairs(drops) do
-		local lootListID = dropInfo.lootListID
+		-- fix from MiliUI: 12.1.7 把 lootListID 改名成 lootListKey，兩個都認
+		local lootListID = dropInfo.lootListKey or dropInfo.lootListID
 
 		--local dropInfo = C_LootHistory.GetSortedInfoForDrop(encounterID, lootListID)
 

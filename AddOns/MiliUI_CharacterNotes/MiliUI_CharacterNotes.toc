@@ -1,4 +1,4 @@
-## Interface: 120007, 120100, 120105
+## Interface: 120007, 120100, 120105, 120107
 ## AllowLoadGameType: standard
 ## Title: MiliUI Character Notes
 ## Title-zhTW: |cff33FFA3[筆記]|r 米利的角色筆記
