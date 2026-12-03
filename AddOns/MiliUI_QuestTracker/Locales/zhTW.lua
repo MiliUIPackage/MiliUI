@@ -187,8 +187,6 @@ L["Clear the list"] = "清空清單"
 L["Remove every NPC from the list? Built-in entries will not come back on their own."] = "把名單裡的 NPC 全部移除？內建的 NPC 也不會自己再加回來。"
 L["Nothing yet — every quest is accepted instantly."] = "目前是空的——所有任務都是秒接。"
 
--- 接失敗時的提示
-L["Couldn't accept \"%s\" — talk to the quest giver again."] = "沒接到「%s」，請再跟任務發布者對話一次。"
 
 -- 傳奇鑰石面板（Modules/MythicPlus.lua、Options/Tab_MythicPlus.lua）
 L["Mythic+"] = "傳奇鑰石"

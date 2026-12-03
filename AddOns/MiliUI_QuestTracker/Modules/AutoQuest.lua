@@ -239,7 +239,7 @@ end
 --   之前是「秒接失敗就把 questID 記起來、下次先等」的逐條學習＋內建 questID 清單。
 --   拿掉的理由：週任的 questID 會輪替，要蒐集好幾輪才湊得齊；發那些任務的 NPC
 --   就那幾個，認 NPC 一筆就涵蓋。代價是名單外的 NPC 秒接失敗時不會自己學起來
---   —— 只提示玩家再對話一次（刻意不提示「把 NPC 加進名單」，使用者指定）。
+--   —— 也不提示（使用者指定：沒接到的提醒有誤報，拿掉）。
 --
 --   為什麼不乾脆全部都等 0.5 秒：那是把少數任務的成本攤到每一條上。練等時一路
 --   接幾十條任務，每條都慢半拍是看得出來的。
@@ -257,14 +257,8 @@ local WAIT_STEP = 0.1
 local MAX_WAIT  = 2.0
 AQ.MIN_WAIT, AQ.MAX_WAIT = BASE_WAIT, MAX_WAIT
 
--- 按下去之後多久宣告「沒接到」。從**按下去**起算，跟前面等多久無關。
---
--- 判定本身不看計時器，看任務日誌：時間到了還不在日誌裡才算失敗。所以這個值
--- 只決定「多久之後告訴玩家」，不會因為調短就把成功誤判成失敗 —— 除非伺服器
--- 真的慢到超過這個時間，而那種情況本來就該把等待往上加，所以誤判的後果也是對的。
---
--- 0.5 秒是為了讓玩家**還站在 NPC 面前**的時候就知道要再點一次。訊息來得太晚，
--- 人已經走開了，那則提示就等於沒有。
+-- 按下去之後多久查一次任務日誌。從**按下去**起算，跟前面等多久無關。
+-- 時間到了還不在日誌裡 ⇒ 這次的等待不夠（只對等過的那幾次查，見 ClickAccept）。
 local VERIFY_AFTER = 0.5
 
 local pending   -- 等待中的 questID，用來擋掉過期的計時器
@@ -308,7 +302,7 @@ end
 --   （對話早就關了），直接問就會判成「不在名單上」。
 --   所以對話／招呼視窗打開時先把 NPC 記下來（RememberNPC），詳情頁問不到人時
 --   在 NPC_MEMORY 秒內沿用它。問得到的時候永遠以當下的為準。
-local NPC_MEMORY = 30
+local NPC_MEMORY = 60
 local lastNPC, lastNPCTime
 
 local function RememberNPC()
@@ -417,31 +411,20 @@ local function ClickAccept(questID, why, waited)
         AcceptQuest()
     end
 
-    -- 任務視窗在按下去之後就會關掉，所以名字要**現在**拿 —— 查勤的時候已經沒有了。
-    -- 秘密字串不能進 format，先擋一次
-    local title = GetTitleText and GetTitleText()
-    if type(title) ~= "string" or title == "" or ns.Secret.IsSecret(title) then
-        title = nil
-    end
+    -- 查勤只剩一個用途：**等過了還是沒接到** ⇒ 把共用秒數往上加。
+    --
+    -- ⚠ 刻意不告訴玩家「沒接到」（2026-12-04 使用者指定拿掉）。判定是「按下去
+    --   VERIFY_AFTER 秒後不在日誌裡」，伺服器回得慢、或接受後還要再按一次確認的任務
+    --   都會被誤報成沒接到；而名單外的 NPC 本來就沒有東西可以學。
+    --   秒接（沒等過）的失敗跟秒數夠不夠無關，所以那條路連查都不用查。
+    --
+    -- ⚠ **沒有 questID 也不查**：`InLog(0)` 永遠是 nil，0 一定被判成「沒接到」，
+    --   會把共用秒數白白養大。QUEST_DETAIL 讀不到 ID 時退成 0 是刻意的（照樣按下去接）。
+    if not waited or questID == 0 then return end
 
-    -- ⚠ **沒有 questID 就不查勤。**（實測過：玩家存檔裡出現過 `[0] = true`。）
-    --   查勤拿 questID 查日誌：`InLog(0)` 永遠是 nil，所以 0 一定被判成「沒接到」——
-    --   接成功了照樣跳一則接失敗訊息罵玩家。
-    --   QUEST_DETAIL 讀不到 ID 時退成 0 是刻意的（照樣按下去接），但那是
-    --   「不知道這是哪一條」的意思 —— 不知道是哪一條，就沒有東西可以查。
-    if questID == 0 then
-        Trace("   沒有 questID ⇒ 接了但不查勤（沒有鑰匙可以查）")
-        return
-    end
-
-    -- 查勤：按完看一眼任務日誌，沒進去就告訴玩家
     C_Timer.After(VERIFY_AFTER, function()
         if InLog(questID) then return end      -- 接到了，沒事
-        if waited then Escalate(questID) end
-        -- ⚠ 一定要講。任務視窗已經關掉、任務也沒進日誌，玩家如果不知道就這樣走了。
-        --   帶上任務名稱才有意義 —— 只給一個編號等於要他自己去查
-        ns.Print("|cffff9900" .. L["Couldn't accept \"%s\" — talk to the quest giver again."]
-            :format(title or ("#" .. tostring(questID))) .. "|r")
+        Escalate(questID)
     end)
 end
 

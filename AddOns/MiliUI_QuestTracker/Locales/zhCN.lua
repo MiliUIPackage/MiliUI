@@ -188,7 +188,6 @@ L["Remove every NPC from the list? Built-in entries will not come back on their 
 L["Nothing yet — every quest is accepted instantly."] = "目前是空的——所有任务都是秒接。"
 
 -- 接失败时的提示
-L["Couldn't accept \"%s\" — talk to the quest giver again."] = "没接到「%s」，请再跟任务发布者对话一次。"
 
 -- 傳奇鑰石面板（Modules/MythicPlus.lua、Options/Tab_MythicPlus.lua）
 L["Mythic+"] = "史诗钥石"
