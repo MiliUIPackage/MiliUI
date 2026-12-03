@@ -9,8 +9,10 @@ function Auctionator.CraftingInfo.InitializeProfessionsFrame()
     addedFunctionality = true
 
     local craftingPageContainer = CreateFrame("Frame", "AuctionatorCraftingInfoProfessionsFrame", ProfessionsFrame.CraftingPage.SchematicForm, "AuctionatorCraftingInfoProfessionsFrameTemplate");
-    local ordersPageContainer = CreateFrame("Frame", "AuctionatorCraftingInfoProfessionsOrderFrame", ProfessionsFrame.OrdersPage.OrderView.OrderDetails.SchematicForm, "AuctionatorCraftingInfoProfessionsFrameTemplate");
-    ordersPageContainer:SetDoNotShowProfit()
+    if not Auctionator.Constants.IsForever then
+      local ordersPageContainer = CreateFrame("Frame", "AuctionatorCraftingInfoProfessionsOrderFrame", ProfessionsFrame.OrdersPage.OrderView.OrderDetails.SchematicForm, "AuctionatorCraftingInfoProfessionsFrameTemplate");
+      ordersPageContainer:SetDoNotShowProfit()
+    end
   end
 end
 
@@ -96,8 +98,15 @@ local function GetCheapestQualityTotal(schematicForm)
   return Auctionator.CraftingInfo.CalculateCraftCost(recipeSchematic, transaction)
 end
 
-local function CalculateProfitFromCosts(currentAH, toCraft, count)
-  return math.floor(math.floor(currentAH * count * Auctionator.Constants.AfterAHCut - toCraft) / 100) * 100
+local CalculateProfitFromCosts
+if Auctionator.Constants.IsForever then
+  CalculateProfitFromCosts = function(currentAH, toCraft, count)
+    return currentAH * count * Auctionator.Constants.AfterAHCut - toCraft
+  end
+else
+  CalculateProfitFromCosts = function(currentAH, toCraft, count)
+    return math.floor(math.floor(currentAH * count * Auctionator.Constants.AfterAHCut - toCraft) / 100) * 100
+  end
 end
 
 -- Search through a list of items for the first matching the wantedQuality

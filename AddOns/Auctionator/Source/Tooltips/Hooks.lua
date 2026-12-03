@@ -79,7 +79,7 @@ if GameTooltip.SetRecipeReagentItem then -- Dragonflight onwards
     for _, reagentSlotSchematic in ipairs(schematic.reagentSlotSchematics) do
       if reagentSlotSchematic.dataSlotIndex == slotID then
         local itemCount = reagentSlotSchematic.quantityRequired
-        local _, itemLink = GetItemInfo(reagentSlotSchematic.reagents[1].itemID)
+        local _, itemLink = C_Item.GetItemInfo(reagentSlotSchematic.reagents[1].itemID)
 
         Auctionator.Tooltip.ShowTipWithPricing(tip, itemLink, itemCount)
         break
@@ -285,12 +285,14 @@ if GameTooltip.SetItemKey then
       if C_Item.GetItemInfoInstant(itemLink) ~= itemID then
         itemLink = select(2, C_Item.GetItemInfo(itemID))
       end
-      Auctionator.Tooltip.ShowTipWithPricingDBKey(
-        tip,
-        Auctionator.Utilities.DBKeyFromBrowseResult({itemKey = {itemID = itemID, itemLevel = itemLevel, itemSuffix = itemSuffix, battlePetSpeciesID = 0}}),
-        itemLink,
-        1
-      )
+      Auctionator.Utilities.DBKeyFromItemKey({itemID = itemID, itemLevel = itemLevel, itemSuffix = itemSuffix, battlePetSpeciesID = 0}, function(allDBKeys)
+        Auctionator.Tooltip.ShowTipWithPricingDBKey(
+          tip,
+          allDBKeys,
+          itemLink,
+          1
+        )
+      end)
     end
   end
 end

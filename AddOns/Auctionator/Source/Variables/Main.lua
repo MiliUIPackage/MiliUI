@@ -110,20 +110,41 @@ function Auctionator.Variables.InitializeDatabase()
   local realm = Auctionator.Variables.GetConnectedRealmRoot()
   Auctionator.State.CurrentRealm = realm
 
-  if C_EncodingUtil then
-    local frame = CreateFrame("Frame")
-    frame:RegisterEvent("PLAYER_LOGOUT")
-    frame:SetScript("OnEvent", function()
-      local raw = AUCTIONATOR_PRICE_DATABASE[realm]
-      AUCTIONATOR_PRICE_DATABASE[realm] = C_EncodingUtil.SerializeCBOR(raw)
-    end)
+  local function PartsSerialize(realm)
+    if AUCTIONATOR_PRICE_DATABASE[realm].serialized then
+      return
+    end
+    local parts = {{}}
+    local counter = 10000
+    for key, value in pairs(AUCTIONATOR_PRICE_DATABASE[realm]) do
+      counter = counter - 1
+      if counter < 0 then
+        table.insert(parts, {})
+        counter = 10000
+      end
+      parts[#parts][key] = value
+    end
+    for i = 1, #parts do
+      parts[i] = C_EncodingUtil.SerializeCBOR(parts[i])
+    end
+    parts.serialized = true
+    AUCTIONATOR_PRICE_DATABASE[realm] = parts
   end
+
+  local frame = CreateFrame("Frame")
+  frame:RegisterEvent("PLAYER_LOGOUT")
+  frame:SetScript("OnEvent", function()
+    PartsSerialize(realm)
+  end)
 
   -- Check for current realm and initialize if not present
   if AUCTIONATOR_PRICE_DATABASE[realm] == nil then
-    if not ImportFromNotNormalizedName(realm) and not ImportFromConnectedRealm(realm) then
+    if not ImportFromNotNormalizedName(realm) and not ImportFromConnectedRealm(realm)then
       AUCTIONATOR_PRICE_DATABASE[realm] = {}
     end
+  elseif RegionalUniqueNamesEnabled and RegionalUniqueNamesEnabled() and AUCTIONATOR_PRICE_DATABASE[Auctionator.Variables.GetRegionalRulesetName()] then
+    AUCTIONATOR_PRICE_DATABASE[realm] = AUCTIONATOR_PRICE_DATABASE[Auctionator.Variables.GetRegionalRulesetName()]
+    AUCTIONATOR_PRICE_DATABASE[Auctionator.Variables.GetRegionalRulesetName()] = nil
   end
 
   C_Timer.After(0, function()
@@ -131,16 +152,37 @@ function Auctionator.Variables.InitializeDatabase()
     -- a constant overflow when the client parses the saved variables.
     for key, data in pairs(AUCTIONATOR_PRICE_DATABASE) do
       -- Convert one realm at a time, no need to hold up a login indefinitely
-      if key ~= "__dbversion" and key ~= realm and type(data) == "table" then
-        if C_EncodingUtil then
-          AUCTIONATOR_PRICE_DATABASE[key] = C_EncodingUtil.SerializeCBOR(data)
-        else
-          AUCTIONATOR_PRICE_DATABASE[key] = LibCBOR:Serialize(data)
-        end
+      if key ~= "__dbversion" and key ~= realm and type(data) == "table" and not data.serialized then
+        PartsSerialize(key)
         break
       end
     end
   end)
+
+  local function DeserializeParts(raw)
+    local result = {}
+    local index = 1
+    while raw[index] do
+      local data
+      if type(raw[index]) == "table" and (raw[index].serialized or type(raw[1]) == "string") then
+        -- Fallback if storage recursively serialized
+        data = DeserializeParts(raw[index])
+      elseif type(raw[index]) == "table" then
+        -- Fallback if storage recursively serialized
+        data = raw[index]
+      else
+        data = C_EncodingUtil.DeserializeCBOR(raw[index])
+        -- Fallback if storage recursively serialized
+        if type(data) == "table" and data.serialized then
+          data = DeserializeParts(data)
+        end
+      end
+      Mixin(result, data)
+      index = index + 1
+    end
+
+    return result
+  end
 
   -- Only deserialize the current realm and save the deserialization in the
   -- saved variables to speed up reloads or changing character on the same
@@ -149,15 +191,16 @@ function Auctionator.Variables.InitializeDatabase()
   -- Deserialize the current realm if it was left serialized by a previous
   -- version of Auctionator
   local raw = AUCTIONATOR_PRICE_DATABASE[realm]
-  if type(raw) == "string" then
+  if type(raw) == "string" or raw.serialized then
     local success, data
-    if C_EncodingUtil then
-      success, data = pcall(C_EncodingUtil.DeserializeCBOR, raw)
+    if type(raw) == "table" then
+      data = DeserializeParts(raw)
+      success = true
     else
-      success, data = pcall(LibCBOR.Deserialize, LibCBOR, raw)
+      success, data = pcall(C_EncodingUtil.DeserializeCBOR, raw)
     end
     if not success then
-      AUCTIONATOR_PRICE_DATABASE[realm] = {}
+      AUCTIONATOR_PRICE_DATABASE[realm] = {suffixes = true}
     else
       AUCTIONATOR_PRICE_DATABASE[realm] = data
     end
@@ -166,6 +209,20 @@ function Auctionator.Variables.InitializeDatabase()
   -- Fix conversion error from old code
   if type(AUCTIONATOR_PRICE_DATABASE[realm]) ~= "table" then
     AUCTIONATOR_PRICE_DATABASE[realm] = {}
+  end
+
+  if Auctionator.Constants.IsForever and AUCTIONATOR_PRICE_DATABASE[realm].suffixes == nil then
+    local new = {suffixes = true}
+    for key, value in pairs(AUCTIONATOR_PRICE_DATABASE[realm]) do
+      local p1, p2 = key:match("(gr:%d+:)([%a%s']+)")
+      if p1 and p2 then
+        local newKey = p1 .. tIndexOf(Auctionator.Utilities.SuffixLabels, p2)
+        new[newKey] = value
+      else
+        new[key] = value
+      end
+    end
+    AUCTIONATOR_PRICE_DATABASE[realm] = new
   end
 
   assert(AUCTIONATOR_PRICE_DATABASE[realm], "Realm data missing somehow")
@@ -187,11 +244,7 @@ function Auctionator.Variables.InitializeDatabase()
         end
         -- Reverse per-item CBOR format
         if type(itemData) == "string" then
-          if C_EncodingUtil then
-            realmData[key] = C_EncodingUtil.DeserializeCBOR(itemData)
-          else
-            realmData[key] = LibCBOR:Deserialize(itemData)
-          end
+          realmData[key] = C_EncodingUtil.DeserializeCBOR(itemData)
         end
       end
       realmData.version = 2

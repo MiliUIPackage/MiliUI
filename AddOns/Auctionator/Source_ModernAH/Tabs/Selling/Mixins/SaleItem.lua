@@ -8,7 +8,9 @@ local SALE_ITEM_EVENTS = {
 local function NormalizePrice(price)
   local normalizedPrice = price
 
-  if Auctionator.Constants.IsRetail then
+  if Auctionator.Constants.IsForever then
+    return normalizedPrice
+  elseif Auctionator.Constants.IsRetail then
     -- Round up
     if normalizedPrice % 100 ~= 0 then
       normalizedPrice = normalizedPrice + (100 - normalizedPrice % 100)
@@ -303,8 +305,10 @@ function AuctionatorSaleItemMixin:UpdateVisuals()
     -- Fade the (optionally visible) bid price if posting a commodity
     if self.itemInfo.isCommodity then
       self.BidPrice:SetAlpha(0.5)
+      self.Price.MoneyInput:SetNextEditBox(nil)
     else
       self.BidPrice:SetAlpha(1)
+      self.Price.MoneyInput:SetNextEditBox(self.BidPrice.MoneyInput.GoldBox)
     end
 
   else
@@ -363,11 +367,6 @@ function AuctionatorSaleItemMixin:UpdateForNoItem()
   self.TotalPrice:SetText(GetMoneyString(100, true))
 end
 
-local DURATIONS_TO_TIME = {
-  [1] = 12,
-  [2] = 24,
-  [3] = 48,
-}
 function AuctionatorSaleItemMixin:SetDuration()
   local duration = Auctionator.Config.Get(Auctionator.Config.Options.AUCTION_DURATION)
 
@@ -558,10 +557,11 @@ function AuctionatorSaleItemMixin:ProcessItemResults(itemKey)
   -- from the searched for itemKey)
   if C_AuctionHouse.GetNumItemSearchResults(itemKey) > 0 then
     local result = C_AuctionHouse.GetItemSearchResultInfo(itemKey, 1)
-    local dbKeys = Auctionator.Utilities.DBKeyFromBrowseResult({ itemKey = result.itemKey })
-    for _, key in ipairs(dbKeys) do
-      Auctionator.Database:SetPrice(key, result.buyoutAmount or result.bidAmount)
-    end
+    Auctionator.Utilities.DBKeyFromItemKey(result.itemKey, function(dbKeys)
+      for _, key in ipairs(dbKeys) do
+        Auctionator.Database:SetPrice(key, result.buyoutAmount or result.bidAmount)
+      end
+    end)
   end
 
   -- Get the first result that matches the price matching requirements
@@ -639,11 +639,6 @@ function AuctionatorSaleItemMixin:GetConfirmationMessage()
     effectiveUnitPrice = self.BidPrice:GetAmount()
   end
 
-  -- Check if the item was underpriced compared to the currently on sale items
-  if self.priceThreshold ~= nil and self.priceThreshold >= effectiveUnitPrice then
-    return AUCTIONATOR_L_CONFIRM_POST_LOW_PRICE:format(GetMoneyString(effectiveUnitPrice, true))
-  end
-
   -- Determine if the item is worth more to sell to a vendor than to post on the
   -- AH.
   local itemInfo = { C_Item.GetItemInfo(self.itemInfo.itemLink) }
@@ -652,6 +647,11 @@ function AuctionatorSaleItemMixin:GetConfirmationMessage()
      vendorPrice * self.Quantity:GetNumber()
        > math.floor(effectiveUnitPrice * self.Quantity:GetNumber() * Auctionator.Constants.AfterAHCut) then
     return AUCTIONATOR_L_CONFIRM_POST_BELOW_VENDOR
+  end
+
+  -- Check if the item was underpriced compared to the currently on sale items
+  if self.priceThreshold ~= nil and self.priceThreshold >= effectiveUnitPrice then
+    return AUCTIONATOR_L_CONFIRM_POST_LOW_PRICE:format(GetMoneyString(effectiveUnitPrice, true))
   end
 end
 

@@ -31,7 +31,7 @@ local function InitializeTierDropDown(dropDown)
     end
     do
       table.insert(tierStrings, CreateAtlasMarkup("Professions-Icon-Quality-Tier" .. 3 .. "-Small", 17, 17))
-      table.insert(tierIDs, tostring(tier))
+      table.insert(tierIDs, tostring(3))
     end
   end
 
@@ -113,7 +113,7 @@ function AuctionatorShoppingItemMixin:OnLoad()
   InitializeQualityDropDown(self.QualityContainer.DropDown)
   InitializeTierDropDown(self.TierContainer.DropDown)
 
-  if Auctionator.Constants.IsRetail then
+  if Auctionator.Constants.IsRetail and not Auctionator.Constants.IsForever then
     self:SetHeight(470)
     self.TierContainer:Show()
     self.ExpansionContainer:Show()
