@@ -70,6 +70,30 @@ local ModifyType = {
 };
 
 
+local GetSpellFullName;
+
+if addon.IS_RETAIL or addon.IS_MISTS then
+	GetSpellFullName = GetSpellName;
+else
+	local GetSpellSubtext = C_Spell.GetSpellSubtext;
+
+	GetSpellFullName = function(id)
+		local name = GetSpellName(id);
+		if name then
+			local fullName;
+			local subtext = GetSpellSubtext(id); -- Can be Rank X, Racial...
+			if subtext and subtext ~= "" then
+				fullName = name.."("..subtext..")";
+			else
+				fullName = name;
+				subtext = nil;
+			end
+			return fullName, name, subtext;
+		end
+	end
+end
+
+
 local function AddExtraLineToMacroBody(extraLine, body)
 	extraLine = "\n\n"..extraLine;
 	local numRequired = strlenutf8(extraLine) + 3;
@@ -119,7 +143,7 @@ do
 		end,
 
 		addFunc = function()
-			local spellName = (GetSpellName(PlumberMacros["drive"].spellID)) or "G-99 Breakneck";
+			local spellName = (GetSpellFullName(PlumberMacros["drive"].spellID)) or "G-99 Breakneck";
 			--return "/cast spell:460013\n/cast [noswimming] "..spellName
 			return "/cast "..spellName
 			--The first /cast doesn't get executed but it's necessary to make GetActionInfo() return the macroIndex instead of spellID
@@ -950,6 +974,7 @@ do  --MacroInterpreter
 		["(/dismisspet)"] = "SetDismissPet",
 		["/emote%s+(.+)"] = "SetCustomEmote",
 		["/e%s+(.+)"] = "SetCustomEmote",
+		["/macro%s+(.+)"] = "macro",
 	};
 
 	function MacroInterpreter:Init()
@@ -983,7 +1008,9 @@ do  --MacroInterpreter
 			end
 			TooltipDataProcessor.AddTooltipPostCall(tooltipDataType, Callback);
 		else
-			print("Plumber AddOn Alert: WoW\'s TooltipDataProcessor methods changed.")
+			if addon.IS_MODERN then
+				print("Plumber AddOn Alert: WoW\'s TooltipDataProcessor methods changed.");
+			end
 		end
 	end
 
@@ -994,7 +1021,7 @@ do  --MacroInterpreter
 		local tbl;
 		local n = 0;
 		local processed, usable;
-		local name, icon, actionType, id, macroText, craftingQuality, tempID;
+		local name, icon, actionType, id, macroText, craftingQuality, tooltipLeftText, tooltipRightText, tempID;
 		local canPerform, isConsumable;
 
 		for line in gmatch(body, "#(/[^\n]+)") do
@@ -1005,6 +1032,8 @@ do  --MacroInterpreter
 			actionType = nil;
 			id = nil;
 			macroText = nil;
+			tooltipLeftText = nil;
+			tooltipRightText = nil;
 			tempID = nil;
 
 			if not processed then
@@ -1044,7 +1073,10 @@ do  --MacroInterpreter
 				if id then
 					processed = true;
 					actionType = "spell";
-					name = GetSpellName(tonumber(id));
+					local fullName, spellName, subtext = GetSpellFullName(tonumber(id));
+					name = fullName;
+					tooltipLeftText = spellName or fullName;
+					tooltipRightText = subtext;
 				end
 			end
 
@@ -1186,7 +1218,7 @@ do  --MacroInterpreter
 						id = _spellID;
 					else
 						local _name, _spellID, _icon, _isActive, _isUsable, _sourceType, _isFavorite, _isFactionSpecific, _faction, _shouldHideOnChar, _isCollected = GetMountInfoByID(id);
-						name = GetSpellName(_spellID) or _name;
+						name = GetSpellFullName(_spellID) or _name;
 						icon = _icon;
 						usable = _isCollected and not _shouldHideOnChar;
 						macroText = format("/run C_MountJournal.SummonByID(%d)", id);
@@ -1194,6 +1226,10 @@ do  --MacroInterpreter
 					end
 				elseif actionType == "profession" then
 					--Action will be set in SpellFlyout_Secure.lua
+				elseif actionType == "macro" then
+					local macroIndex = id and GetMacroIndexByName(id);
+					usable = macroIndex and macroIndex ~= 0;
+					name = (MACRO or "Macro")..": "..id;
 				else
 					name = name or line;
 					macroText = macroText or line;
@@ -1220,7 +1256,8 @@ do  --MacroInterpreter
 
 					n = n + 1;
 					tbl[n] = {
-						tooltipLineText = name,
+						tooltipLineText = tooltipLeftText or name,
+						tooltipRightText = tooltipRightText,
 						icon = icon,
 						actionType = actionType,
 						id = id,
@@ -1246,10 +1283,18 @@ do  --MacroInterpreter
 
 			for _, info in ipairs(drawerInfo) do
 				if info.tooltipLineText then
-					if info.usable then
-						tooltip:AddLine(info.tooltipLineText, 1, 0.82, 0);
+					if info.tooltipRightText then
+						if info.usable then
+							tooltip:AddDoubleLine(info.tooltipLineText, info.tooltipRightText, 1, 0.82, 0, 0.5, 0.5, 0.5);
+						else
+							tooltip:AddDoubleLine(info.tooltipLineText, info.tooltipRightText, 0.6, 0.6, 0.6, 0, 0.5, 0.5, 0.5);
+						end
 					else
-						tooltip:AddLine(info.tooltipLineText, 0.6, 0.6, 0.6);
+						if info.usable then
+							tooltip:AddLine(info.tooltipLineText, 1, 0.82, 0);
+						else
+							tooltip:AddLine(info.tooltipLineText, 0.6, 0.6, 0.6);
+						end
 					end
 				end
 			end
@@ -1463,7 +1508,7 @@ do  --Editor Setup
 		spell = {
 			command = "/cast",
 			argGetter = function(spellIndex, bookType, spellID, baseSpellID)
-				local name = GetSpellName(spellID);
+				local name = GetSpellFullName(spellID);
 				local info;
 				for i = 1, 2 do
 					info = API.GetProfessionSpellInfo(i);
@@ -1492,11 +1537,31 @@ do  --Editor Setup
 			argGetter = function(mountID, mountIndex)
 				if mountID > 9999 then
 					--the exact id for RandomFavoriteMount is (2^28 - 1)
-					local name = GetSpellName(150544);
+					local name = GetSpellFullName(150544);
 					return name, "mount:0"
 				end
 				local name = GetMountInfoByID(mountID);
 				return name, (mountID and "mount:"..mountID) or nil
+			end,
+		},
+
+		macro = {
+			command = "/macro",
+			validityCheck = function(macroIndex)
+				local name, body = GetMacroInfo(macroIndex);
+				if name and body then
+					if match(body, "#plumber") then
+						return false, L["Drawer Error Attempt Adding Plumber Macro"];
+					else
+						return true;
+					end
+				end
+			end,
+			argGetter = function(macroIndex)
+				local name, body = GetMacroInfo(macroIndex);
+				if name then
+					return name, name
+				end
 			end,
 		},
 
@@ -1530,8 +1595,22 @@ do  --Editor Setup
 				local receptor = EditorSetup.ReceptorFrame;
 				local info = SupportedCursorInfo[infoType];
 				local inCombat = InCombatLockdown();
+				local isValid, failedReason, useRedText;
 
-				if (not inCombat) and info and (arg1 ~= nil) then
+				if inCombat then
+					isValid = false;
+					failedReason = L["PlumberMacro Error EditMacroInCombat"];
+					useRedText = true;
+				elseif not (info and arg1 ~= nil) then
+					isValid = false;
+				elseif info.validityCheck then
+					isValid, failedReason = info.validityCheck(arg1, arg2, arg3, arg4);
+					useRedText = true;
+				else
+					isValid = true;
+				end
+
+				if isValid then
 					receptor.PlusSign:Show();
 					receptor.Instruction:Hide();
 					local name, commandArg, overrideCommand = info.argGetter(arg1, arg2, arg3, arg4);
@@ -1593,11 +1672,13 @@ do  --Editor Setup
 				else
 					receptor.PlusSign:Hide();
 					receptor.Instruction:Show();
-					if inCombat then
-						receptor.Instruction:SetText(L["PlumberMacro Error EditMacroInCombat"]);
+					if not failedReason then
+						failedReason = format(L["Unsupported Action Type Format"], infoType);
+					end
+					receptor.Instruction:SetText(failedReason);
+					if useRedText then
 						receptor.Instruction:SetTextColor(1, 0.1, 0.1);
 					else
-						receptor.Instruction:SetText(format(L["Unsupported Action Type Format"], infoType));
 						receptor.Instruction:SetTextColor(0.6, 0.6, 0.6);
 					end
 					receptor:SetScript("OnEnter", nil);

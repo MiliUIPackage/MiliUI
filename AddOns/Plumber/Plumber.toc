@@ -1,5 +1,5 @@
 ## Interface: 120107, 120105, 50504, 20506, 11509, 16001
-## Version: 1.9.6 d
+## Version: 1.9.7 g
 
 ## Title: Plumber
 ## Title-zhTW: |r|cffFFFFFF[工具]|r 實用工具包
@@ -19,6 +19,8 @@
 ## X-GameType: Camelot [AllowLoadGameType camelot]
 ## X-GameType: Standard [AllowLoadGameType standard]
 ## X-GameType: Mists [AllowLoadGameType mists]
+## X-GameType: TBC [AllowLoadGameType tbc]
+## X-GameType: Vanilla [AllowLoadGameType vanilla]
 
 
 Initialization.lua
@@ -32,13 +34,14 @@ Modules\ReputationTracker.lua [AllowLoadGameType standard, camelot]
 #Modules\DirectionArrow.lua [AllowLoadGameType standard]
 #Modules\SuperTrack.xml [AllowLoadGameType standard]
 
-#Modules\DevTool.lua [AllowLoadGameType standard]
+#Modules\DevTool.lua [AllowLoadGameType standard, camelot]
 #Modules\DevTool_HyperlinkEditor.lua [AllowLoadGameType standard]
 
 Modules\ControlCenter\ControlCenter.xml
 
 Modules\LootUI\LootUI.xml
 Modules\SpellFlyout_Secure.lua
+Modules\SpellFlyout_Insecure.lua
 Modules\Macros.lua
 Modules\StaticPopup_Basic.lua
 
@@ -51,14 +54,13 @@ Modules\BackpackItemTracker.lua [AllowLoadGameType standard, camelot]
 Modules\AutoJoinEvents.lua [AllowLoadGameType standard]
 Modules\PlayerChoiceFrameToken.lua [AllowLoadGameType standard]
 Modules\QuickSlot.xml [AllowLoadGameType standard, camelot]
-#Modules\SpellFlyout.lua [AllowLoadGameType standard]
 Modules\QuestAreaTrigger.lua [AllowLoadGameType standard]
 Modules\Dreamseed.lua [AllowLoadGameType standard]
 #Modules\EventMap.lua [AllowLoadGameType standard]
 Modules\MapPin.xml [AllowLoadGameType standard, camelot]
 Modules\RareAnnouncement.lua [AllowLoadGameType standard]
 Modules\PlayerChoiceUI.lua [AllowLoadGameType standard]
-Modules\Lockpicking.lua [AllowLoadGameType standard]
+Modules\Lockpicking.lua [AllowLoadGameType standard, camelot]
 #Modules\BlizzFix_EventToast.lua [AllowLoadGameType standard]
 Modules\TalkingHead.lua [AllowLoadGameType standard]
 Modules\AzerothianArchives.lua [AllowLoadGameType standard]
@@ -71,9 +73,7 @@ Modules\Housing\Housing.xml [AllowLoadGameType standard]
 Modules\DelvesScenario.lua [AllowLoadGameType standard]
 Modules\DelvesDashboard.lua [AllowLoadGameType standard]
 Modules\DelvesAutomation.lua [AllowLoadGameType standard]
-# fix from MiliUI: 12.1.7 起 [Game] 不再展開、整行跳過，拆成兩行明寫
-Modules\GameTooltipExtension_Standard.xml [AllowLoadGameType standard]
-Modules\GameTooltipExtension_Camelot.xml [AllowLoadGameType camelot]
+Modules\GameTooltipExtension_[Game].xml [AllowLoadGameType standard, camelot]
 Modules\UnderlightAngler.lua [AllowLoadGameType standard]
 Modules\ChatOptions.lua [AllowLoadGameType standard, camelot]
 Modules\NameplateResources.lua [AllowLoadGameType standard]
@@ -83,7 +83,7 @@ Modules\PlayerTitleUI.lua [AllowLoadGameType standard]
 Modules\BlizzardSuperTrack.lua [AllowLoadGameType standard]
 Modules\ItemUpgradeUI.xml [AllowLoadGameType standard]
 Modules\ProfessionsBook.lua [AllowLoadGameType standard]
-Modules\HolidayDungeon.lua [AllowLoadGameType standard]
+Modules\HolidayDungeon.lua [AllowLoadGameType standard, mists]
 Modules\QueueStatus.lua [AllowLoadGameType standard]
 Modules\RaidCheck\RaidCheck.xml [AllowLoadGameType standard]
 Modules\TransmogUtil.lua [AllowLoadGameType standard, mists, camelot]
@@ -95,6 +95,7 @@ Modules\CatalystUI.lua [AllowLoadGameType standard]
 Modules\HuntTable.lua [AllowLoadGameType standard]
 Modules\PreyQuestSuperTrack.lua [AllowLoadGameType standard]
 Modules\TransmogRestorePending.lua [AllowLoadGameType standard, mists, camelot]
+Modules\PetHappiness.lua [AllowLoadGameType camelot]
 
 #Modules\MerchantUI\MerchantUI.xml [AllowLoadGameType standard]
 
@@ -103,7 +104,7 @@ Modules\TransmogRestorePending.lua [AllowLoadGameType standard, mists, camelot]
 #Modules\QuestSpecialItemCooldown.lua [AllowLoadGameType standard]
 #Modules\SecretOfAzeroth.lua [AllowLoadGameType standard]
 #Modules\AddonList.lua [AllowLoadGameType standard]
-#Modules\WoWAnniversary.lua [AllowLoadGameType standard]
+Modules\WoWAnniversary.lua [AllowLoadGameType standard]
 #Modules\Navigator_Dreamseed.lua [AllowLoadGameType standard]
 #Modules\AccountStore.lua [AllowLoadGameType standard]
 #Modules\MinimapMouseover.lua [AllowLoadGameType standard]

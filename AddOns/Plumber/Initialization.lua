@@ -1,5 +1,9 @@
-local VERSION_TEXT = "1.9.6 d";
-local VERSION_DATE = 1792100000;
+local VERSION_TEXT = "1.9.7 g";
+local VERSION_DATE = 1795700000;
+
+-- If "AutoShowChangelog" is enabled: The following dates determine if the changelog should auto open
+local RETAIL_CHANGELOG_DATE = 1794200000;
+local FOREVER_CHANGELOG_DATE = 1795700000;
 
 
 local addonName, addon = ...
@@ -190,7 +194,6 @@ local DefaultValues = {
 	Delves_SeasonProgress = true,       --Display Seaonal Journey changes on a progress bar
 	Delves_Automation = true,           --Auto select enhancement (PlayerChoiceFrame)
 	WoWAnniversary = true,              --QuickSlot for Mount Maniac Event
-		VotingResultsExpanded = true,
 	BlizzFixFishingArtifact = true,     --Fix Fishing Artifact Traits Not Showing bug
 	QuestItemDestroyAlert = true,       --Show related quest info when destroying a quest-starting item
 	SpellcastingInfo = false,           --Show the spell info when hovering over target/focus cast bars. Logging target spells and displayed it on UnitPopupMenu
@@ -231,6 +234,8 @@ local DefaultValues = {
 	PreyQuestSuperTrack = true,			--During the final stage, clicking the Prey widget also super track the target location.
 	TransmogRaestorePending = true,		--Restore unsaved transmog changes
 		TransmogRaestorePending_AlwaysMoveChanges = false,
+	PetHappiness = true,				--Forever Only: Click PetFrameHappiness to show food buttons
+
 
 	--Tooltip
 	TooltipChestKeys = true,            --Show keys that unlocked the current chest or door
@@ -448,12 +453,13 @@ local function LoadDatabase()
 		DB.installTime = VERSION_DATE;
 	end
 
+	local changelogDate = addon.IS_FOREVER and FOREVER_CHANGELOG_DATE or RETAIL_CHANGELOG_DATE;
 	if DB.lastVersionTime then
-		if (VERSION_DATE - 1 > DB.lastVersionTime) and DB.SettingsPanel_AutoShowChangelog then
+		if (changelogDate - 1 > DB.lastVersionTime) and DB.SettingsPanel_AutoShowChangelog then
 			CallbackRegistry:Trigger("ShowChangelog");
 		end
 	end
-	DB.lastVersionTime = VERSION_DATE;
+	DB.lastVersionTime = changelogDate;
 
 	DefaultValues = nil;
 

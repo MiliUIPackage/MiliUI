@@ -46,6 +46,7 @@ L["Always On Module"] = "此模块将被一直启用。";
 L["Return To Module List"] = "返回模块列表";
 L["Generic Addon Conflict"] = "此模块可能与以下功能类似的插件不兼容：";
 L["Addon Conflict Format"] = "此模块可能与 %s 不兼容。";
+L["Module Disabled Due To Addon Conflict"] = "由于“%s”提供类似功能，此模块已被禁用。";
 L["Work In Progress Tag"] = "[施工中]";
 L["Colon With Space"] = "：";
 L["Disabled Module Requires Reload Format"] = "你必须%s才能使改变生效。";	--We'll replace %s with a clickable "reload the UI"
@@ -372,7 +373,7 @@ L["Power Borrowed"] = "获得特效";
 
 --WoW Anniversary
 L["ModuleName WoWAnniversary"] = "魔兽周年庆";
-L["ModuleDescription WoWAnniversary"] = "- 在坐骑狂欢活动期间轻松召唤相应坐骑。\n\n- 在时尚比赛期间显示投票结果。";
+L["ModuleDescription WoWAnniversary"] = "在坐骑狂欢活动期间轻松召唤相应坐骑。";
 L["Voting Result Header"] = "投票结果";
 L["Mount Not Collected"] = "你尚未收集到该坐骑。";
 
@@ -629,6 +630,7 @@ L["ModuleName FastLoot"] = "快速拾取";
 L["ModuleDescription FastLoot"] = "快速拾取物品。";
 L["FastLoot Always On Reason"] = "快速拾取功能将一直生效，因为你已启用Plumber拾取窗口。";
 L["FastLoot User Notes"] = "*Plumber快速拾取只干一项任务...快速拾取。若你想要更多功能，请尝试其它拾取插件例如\"Speedy AutoLoot\"或\"XLoot\".";
+L["Loot Feature Disabled For Master Loot Format"] = "由于你是战利品分配者，Plumber%s功能已被暂时禁用。";
 
 
 --Quick Slot For Third-party Dev
@@ -668,10 +670,12 @@ L["Drawer Option Hide Unusable Tooltip"] = "隐藏身上没有的物品和未学
 L["Drawer Option Hide Unusable Tooltip 2"] = "消耗品例如药水不受此选项影响。"
 L["Drawer Option Update Frequently"] = "频繁更新";
 L["Drawer Option Update Frequently Tooltip"] = "在你背包或法术书发生变化时更新所有收纳宏。启用此选项可能会略微增加运算量。";
+L["Drawer Error Attempt Adding Plumber Macro"] = "不能在收纳宏内加入其他Plumber宏。";
 L["ModuleName DrawerMacro"] = "技能收纳宏";
 L["ModuleDescription DrawerMacro"] = "创建自定义弹出菜单来整理你的物品、法术、宠物、坐骑、玩具。\n\n要创建技能收纳宏, 请先创建一个新宏，然后在宏编辑框中输入 |cffd7c0a3#plumber:drawer|r";
 L["No Slot For New Character Macro Alert"] = "需要一个空的角色专用宏栏位来完成此操作。";
 L["Unknown Pet"] = "未知小宠物";
+L["Unknown Macro"] = "未知宏";
 
 
 --New Expansion Landing Page
@@ -729,6 +733,23 @@ L["Inactive Currencies Tooltip"] = "以下货币因为被你设为“未使用�
 L["New Quest"] = "新任务";
 L["Trait Points Available"] = "可分配点数";
 L["Unspent Points"] = "你有待分配的点数";
+L["Manage Activities"] = "管理活动";
+L["Manage Activities Abbr"] = "管理活动";
+L["Manage Activities Tooltip"] = "显示或隐藏条目。\n\n所有角色将共享此设置。";
+L["Total Ignored Tooltip Format"] = "%d个条目已被隐藏。";
+L["Save And Exit"] = "保存并退出";
+L["Activity Shown Condition Generic"] = "此条目仅在特定条件下显示。";
+L["Activity Shown Condition ShownIfActive"] = "此条目仅在任务激活时显示。";
+L["Activity Shown Condition ShownIfOnQuest"] = "此条目仅在你已接受任务后显示。";
+L["Click To Ignore Activity"] = "点击以隐藏";
+L["Click To Enable Activity"] = "点击以启用";
+L["Click To Mark As Deleted"] = "设为待删除";
+L["Click To Cancel Deletion"] = "取消删除";
+L["Currency Button Layout 1"] = "名称和图标";
+L["Currency Button Layout 2"] = "仅图标";
+L["Edit Resource List"] = "编辑";
+L["Resource Shown Condition Generic"] = "此条目仅在特定条件下显示。";
+L["Resource Shown Condition ShownIfOwned"] = "此条目仅在你持有数量大于零时显示。";
 
 
 --ExpansionSummaryMinimapButton
@@ -924,6 +945,17 @@ L["ModuleDescription BlizzFixActionBarArt"] = "修复被你隐藏的动作条装
 L["ModuleName Housing_HouseList"] = "房屋列表";
 L["ModuleDescription Housing_HouseList"] = "改进房屋列表界面：\n\n- 用图片展示房屋所属的阵营。\n\n- 如果玩家有两栋房子，直接显示两个“访问住宅”按钮。";
 L["View Houses In Combat Warning"] = "你无法在战斗中查看住宅。";
+
+
+--PetHappiness
+L["ModuleFrame PetFoodMenu"] = "猎人：宠物食物菜单";
+L["ModuleDescription PetFoodMenu"] = "点击宠物快乐度图标可显示背包中合适的食物，便于你喂食。";
+L["No Available Pet Food Warning"] = "背包中没有合适的食物。";
+L["Instruction Click To Show Food Menu"] = "<点击以显示食物菜单>";
+L["Instruction Click To Feed Food"] = "<点击将此食物喂给你的宠物>";
+L["No Learned Spell Format"] = "你还未学会|cffffffff%s|r。";
+L["Not Usable Spell Format"] = "你现在无法施放|cffffffff%s|r。";
+L["Blizzard PetFrameHappiness Not Found Error"] = "暴雪原生的宠物快乐度图标当前不可见。";
 
 
 --Generic

@@ -46,6 +46,7 @@ L["Always On Module"] = "Este módulo está sempre ativado.";
 L["Return To Module List"] = "Retornar ao addon";
 L["Generic Addon Conflict"] = "Esse módulo pode ser incompatível com addons de funcionalidades semelhantes:";
 L["Addon Conflict Format"] = "Esse módulo pode ser incompatível com %s."; -- Show one addon name. Used in changelogs.
+L["Module Disabled Due To Addon Conflict"] = "Esse módulo está desativado porque \"%s\" tem recursos semelhantes.";
 L["Work In Progress Tag"] = "[WIP]";
 L["Colon With Space"] = ": ";
 L["Disabled Module Requires Reload Format"] = "Você precisa %s para aplicar estas mudanças.";	--We'll replace %s with a clickable "reload the UI"
@@ -372,7 +373,7 @@ L["Power Borrowed"] = "Poder emprestado";
 
 --WoW Anniversary
 L["ModuleName WoWAnniversary"] = "Aniversário do WoW";
-L["ModuleDescription WoWAnniversary"] = "- Invoca a montaria correspondente facilmente durante o evento Maníaco por Montarias.\n\n- Exibe resultados de votação durante o evento Frenesi da Moda.";
+L["ModuleDescription WoWAnniversary"] = "Invoca a montaria correspondente facilmente durante o evento Maníaco por Montarias.";
 L["Voting Result Header"] = "Resultados";
 L["Mount Not Collected"] = MOUNT_JOURNAL_NOT_COLLECTED or "Você não coletou esta montaria.";
 
@@ -668,10 +669,12 @@ L["Drawer Option Hide Unusable Tooltip"] = "Oculta itens não possuídos e feiti
 L["Drawer Option Hide Unusable Tooltip 2"] = "Itens consumíveis, como poções, sempre serão mostrados.";
 L["Drawer Option Update Frequently"] = "Atualizar frequentemente";
 L["Drawer Option Update Frequently Tooltip"] = "Tenta atualizar os estados dos botões sempre que houver uma mudança em suas bolsas ou livros de feitiços. Ativar esta opção pode aumentar ligeiramente o uso de recursos.";
+L["Drawer Error Attempt Adding Plumber Macro"] = "Não é possível adicionar uma macro do Plumber à gaveta.";
 L["ModuleName DrawerMacro"] = "Macro de gaveta";
 L["ModuleDescription DrawerMacro"] = "Cria um menu flutuante personalizado para administrar seus itens, feitiços, mascotes, montarias, brinquedos.\n\nPara fazer uma macro de gaveta, primeiro crie uma macro, então digite |cffd7c0a3#plumber:drawer|r na caixa de texto.";
 L["No Slot For New Character Macro Alert"] = "Você precisa ter um slot de macro específico de personagem disponível para completar esta ação.";
 L["Unknown Pet"] = "Mascote desconhecido";
+L["Unknown Macro"] = "Macro desconhecida";
 
 
 --New Expansion Landing Page
@@ -760,6 +763,23 @@ L["Inactive Currencies Tooltip"] = "Essas moedas estão ocultas porque você as 
 L["New Quest"] = "Nova missão";
 L["Trait Points Available"] = "Pontos Disponíveis";
 L["Unspent Points"] = "Pontos não gastos";
+L["Manage Activities"] = "Gerenciar atividades";
+L["Manage Activities Abbr"] = "Gerenciar";
+L["Manage Activities Tooltip"] = "Escolha as entradas para ignorar.\n\nAs configurações são compartilhadas entre seus personagens.";
+L["Total Ignored Tooltip Format"] = "%d |4entrada foi ignorada:entradas foram ignoradas;.";
+L["Save And Exit"] = "Salvar e sair";
+L["Activity Shown Condition Generic"] = "Essa entrada só é visível se certas condições forem atendidas.";
+L["Activity Shown Condition ShownIfActive"] = "Essa entrada só é visível se a missão estiver ativa.";
+L["Activity Shown Condition ShownIfOnQuest"] = "Essa entrada só é visível se você estiver na missão.";
+L["Click To Ignore Activity"] = "Clique para ignorar";
+L["Click To Enable Activity"] = "Clique para ativar";
+L["Click To Mark As Deleted"] = "Marcar como excluído";
+L["Click To Cancel Deletion"] = "Cancelar exclusão";
+L["Currency Button Layout 1"] = "Nome e ícone";
+L["Currency Button Layout 2"] = "Apenas ícone";
+L["Edit Resource List"] = "Editar";
+L["Resource Shown Condition Generic"] = "Essa entrada só é visível se certas condições forem atendidas.";
+L["Resource Shown Condition ShownIfOwned"] = "Essa entrada só é visível se você tiver algum.";
 
 
 --ExpansionSummaryMinimapButton
@@ -956,6 +976,17 @@ L["ModuleDescription BlizzFixActionBarArt"] = "Corrigido um problema em que a ar
 L["ModuleName Housing_HouseList"] = "Lista de Moradias";
 L["ModuleDescription Housing_HouseList"] = "Melhoria na interface da Lista de Moradias:\n\n- Exibe a facção da casa com um ícone à direita.\n\n- Exibe ambos os botões Visitar Casa caso o jogador possua duas casas.";
 L["View Houses In Combat Warning"] = "Você não pode visualizar casas em combate.";
+
+
+--PetHappiness
+L["ModuleName PetFoodMenu"] = "Caçador: Menu de petiscos";
+L["ModuleDescription PetFoodMenu"] = "Clique no indicador de felicidade do ajudante para mostrar uma lista de alimentos adequados, permitindo que você o alimente facilmente.";
+L["No Available Pet Food Warning"] = "Nenhum petisco disponível em suas bolsas.";
+L["Instruction Click To Toggle Food Menu"] = "<Clique para exibir o menu de petiscos>";
+L["Instruction Click To Feed Food"] = "<Clique para alimentar este petisco ao seu ajudante>";
+L["Not Learned Spell Format"] = "Você não aprendeu |cffffffff%s|r ainda.";
+L["Not Usable Spell Format"] = "Você não pode lançar |cffffffff%s|r agora.";
+L["Blizzard PetFrameHappiness Not Found Error"] = "O indicador de felicidade do ajudante da Blizzard está oculto.";
 
 
 --Generic

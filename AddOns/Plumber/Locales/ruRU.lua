@@ -1,4 +1,4 @@
---Coutesy of ZamestoTV. Thank you!    --Translator: ZamestoTV as of 1.9.6 b
+--Coutesy of ZamestoTV. Thank you!    --Translator: ZamestoTV as of 1.9.7 f
 
 if not (GetLocale() == "ruRU") then return end;
 
@@ -46,6 +46,7 @@ L["Always On Module"] = "Этот модуль всегда включен.";
 L["Return To Module List"] = "Вернуться к списку";
 L["Generic Addon Conflict"] = "Этот модуль может быть несовместим с аддонами, обладающими аналогичными функциональными возможностями:";
 L["Addon Conflict Format"] = "Этот модуль может быть несовместим с %s."; -- Show one addon name. Used in changelogs.
+L["Module Disabled Due To Addon Conflict"] = "Этот модуль отключен, так как \"%s\" имеет аналогичные функции.";
 L["Work In Progress Tag"] = "[ВТЗ]";
 L["Colon With Space"] = ": ";
 L["Disabled Module Requires Reload Format"] = "Вы должны %s, чтобы применить изменения.";	--We'll replace %s with a clickable "reload the UI"
@@ -372,7 +373,7 @@ L["Power Borrowed"] = "Заимствованная мощность";
 
 --WoW Anniversary
 L["ModuleName WoWAnniversary"] = "Годовщина WoW";
-L["ModuleDescription WoWAnniversary"] = "- Легко призовите средство передвижения во время события Ездомания.\n\n- Показать результаты голосования во время мероприятия Модной лихорадки. ";
+L["ModuleDescription WoWAnniversary"] = "Легко призовите средство передвижения во время события Ездомания.";
 L["Voting Result Header"] = "Результаты";
 L["Mount Not Collected"] = MOUNT_JOURNAL_NOT_COLLECTED or "У вас нет этого средства передвижения.";
 
@@ -629,6 +630,7 @@ L["ModuleName FastLoot"] = "Быстрый сбор добычи";
 L["ModuleDescription FastLoot"] = "Быстрый сбор предметов.";
 L["FastLoot Always On Reason"] = "Быстрый сбор добычи всегда включен при использовании окна добычи Plumber.";
 L["FastLoot User Notes"] = "*Функция быстрого сбора добычи в Plumber делает только одно... быстро собирает добычу. Если вам нужен более точный контроль, попробуйте такие аддоны, как \"Speedy AutoLoot\" или \"XLoot\".";
+L["Loot Feature Disabled For Master Loot Format"] = "Модуль %s Plumber временно отключен, так как вы являетесь ответственным за добычу.";
 
 
 --Quick Slot For Third-party Dev
@@ -668,10 +670,12 @@ L["Drawer Option Hide Unusable Tooltip"] = "Скрыть бесполезные 
 L["Drawer Option Hide Unusable Tooltip 2"] = "Расходные материалы, такие как зелья, всегда будут отображаться."
 L["Drawer Option Update Frequently"] = "Часто обновляйте";
 L["Drawer Option Update Frequently Tooltip"] = "Попробуйте обновить состояние кнопок всякий раз, когда в ваших сумках или книгах заклинаний происходят изменения. Включение этой опции может немного увеличить использование ресурсов.";
+L["Drawer Error Attempt Adding Plumber Macro"] = "Не удалось добавить макрос Plumber на выдвижную панель.";
 L["ModuleName DrawerMacro"] = "Макрос ящика";
 L["ModuleDescription DrawerMacro"] = "Создайте пользовательское всплывающее меню для управления вашими предметами, заклинаниями, питомцами, маунтами и игрушками.\n\nЧтобы создать макрос Ящика, сначала создайте новый макрос, затем введите |cffd7c0a3#plumber:drawer|r в поле редактирования команд.";
 L["No Slot For New Character Macro Alert"] = "Для завершения этого действия у вас должна быть свободная ячейка в макросах персонажа.";
 L["Unknown Pet"] = "Неизвестный питомец";
+L["Unknown Macro"] = "Неизвестный макрос";
 
 
 --New Expansion Landing Page
@@ -760,6 +764,23 @@ L["Inactive Currencies Tooltip"] = "Эти валюты скрыты, так к�
 L["New Quest"] = "Новое задание";
 L["Trait Points Available"] = "Доступно очков";
 L["Unspent Points"] = "Нераспределенные очки";
+L["Manage Activities"] = "Управление активностями";
+L["Manage Activities Abbr"] = "Управление";
+L["Manage Activities Tooltip"] = "Выберите элементы, которые хотите игнорировать.\n\nЭти настройки применяются ко всем вашим персонажам.";
+L["Total Ignored Tooltip Format"] = "Игнорируется: %d |4элемент:элемента;.";
+L["Save And Exit"] = "Сохранить и выйти";
+L["Activity Shown Condition Generic"] = "Этот элемент становится видимым только при выполнении определенных условий.";
+L["Activity Shown Condition ShownIfActive"] = "Этот элемент становится видимым только тогда, когда задание активно.";
+L["Activity Shown Condition ShownIfOnQuest"] = "Этот элемент становится видимым только тогда, когда вы выполняете это задание.";
+L["Click To Ignore Activity"] = "Кликните, чтобы игнорировать";
+L["Click To Enable Activity"] = "Кликните, чтобы включить";
+L["Click To Mark As Deleted"] = "Пометить как удаленное";
+L["Click To Cancel Deletion"] = "Отменить удаление";
+L["Currency Button Layout 1"] = "Название и иконка";
+L["Currency Button Layout 2"] = "Только иконка";
+L["Edit Resource List"] = "Редактировать";
+L["Resource Shown Condition Generic"] = "Этот элемент становится видимым только при выполнении определенных условий.";
+L["Resource Shown Condition ShownIfOwned"] = "Этот элемент становится видимым только в том случае, если он у вас есть.";
 
 
 --ExpansionSummaryMinimapButton
@@ -956,6 +977,17 @@ L["ModuleDescription BlizzFixActionBarArt"] = "Исправляет ошибку
 L["ModuleName Housing_HouseList"] = "Список домов";
 L["ModuleDescription Housing_HouseList"] = "Улучшение интерфейса списка домов:\n\n- Отображение фракции дома с помощью изображения справа.\n\n- Показ обеих кнопок «Посетить дом», если у игрока два дома.";
 L["View Houses In Combat Warning"] = "Вы не можете просматривать дома в бою.";
+
+
+--PetHappiness
+L["ModuleName PetFoodMenu"] = "Охотник: меню еды для питомца";
+L["ModuleDescription PetFoodMenu"] = "Нажмите на индикатор настроения питомца, чтобы открыть список подходящей еды и быстро покормить его.";
+L["No Available Pet Food Warning"] = "В вашей сумке нет подходящей еды для питомца.";
+L["Instruction Click To Toggle Food Menu"] = "<Нажмите, чтобы открыть/закрыть меню еды>";
+L["Instruction Click To Feed Food"] = "<Нажмите, чтобы покормить питомца этой едой>";
+L["Not Learned Spell Format"] = "Вы еще не изучили заклинание |cffffffff%s|r.";
+L["Not Usable Spell Format"] = "Сейчас вы не можете применить заклинание |cffffffff%s|r.";
+L["Blizzard PetFrameHappiness Not Found Error"] = "Индикатор настроения питомца от Blizzard в данный момент скрыт.";
 
 
 --Generic

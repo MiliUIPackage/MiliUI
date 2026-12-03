@@ -679,6 +679,9 @@ do
 	end
 
 	function EntryButtonMixin:UpdateState()
+		-- "disabled" means the button is not clickable
+		-- "overrideState" determines if the checkmark should be shown
+
 		local overrideState;
 		if self.data.getOverrideState then
 			---overrideState: true (Always On) | false (Always OFF) | nil (No Override)
@@ -698,10 +701,10 @@ do
 		end
 
 		if overrideState == false then
-			disabled = false;
+			disabled = true;
 		end
 
-		if GetDBBool(self.dbKey) then
+		if GetDBBool(self.dbKey) and overrideState ~= false then
 			if disabled then
 				SetTexCoord(self.Box, 784, 832, 64, 112);
 			else
@@ -1614,10 +1617,23 @@ do  --ChangelogTab
 		MainFrame:ShowLatestChangelog();
 	end
 
+	local function GetChangelogs(versionID)
+		local changelogs;
+		if addon.IS_FOREVER then
+			changelogs = ControlCenter.changelogs_Forever;
+		else
+			changelogs = ControlCenter.changelogs;
+		end
+		if versionID then
+			return changelogs and changelogs[versionID];
+		else
+			return changelogs or {};
+		end
+	end
 
 	function MainFrame:ShowChangelog(versionID)
 		--Format Changelog
-		local changelog = ControlCenter.changelogs[versionID];
+		local changelog = GetChangelogs(versionID);
 		if not changelog then return end;
 
 		Formatter:LoadUserFont();
@@ -1644,6 +1660,7 @@ do  --ChangelogTab
 		local content = {};
 		local objectHeight;
 		local postfixNewFeature = " ("..L["New Feature Abbr"]..")";
+		local maxImageWidth = math.floor(self.ChangelogTab.ScrollView:GetWidth() - 2 * leftOffset - 12); -- account for the slider
 
 		for i, info in ipairs(changelog) do
 			top = offsetY;
@@ -1852,6 +1869,10 @@ do  --ChangelogTab
 						t = 0;
 						b = (info.imageBottom and info.imageBottom / info.canvasHeight) or 1;
 						width = height / info.canvasHeight * info.imageRight;
+						if width > maxImageWidth then
+							width = maxImageWidth;
+							height = width * info.canvasHeight / info.imageRight;
+						end
 					else
 						l, r, t, b = 0, 1, 0, 1;
 					end
@@ -1935,7 +1956,7 @@ do  --ChangelogTab
 		if not self.changelogList then
 			local tbl = {};
 			local n = 0;
-			for versionID, changelog in pairs(ControlCenter.changelogs) do
+			for versionID, changelog in pairs(GetChangelogs()) do
 				n = n + 1;
 				tbl[n] = {
 					versionID = versionID,

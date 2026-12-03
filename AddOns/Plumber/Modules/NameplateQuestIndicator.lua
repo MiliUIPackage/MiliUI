@@ -1,6 +1,7 @@
 local _, addon = ...
 local L = addon.L;
 local API = addon.API;
+local IS_FOREVER = addon.IS_FOREVER;
 
 
 local GetNamePlateForUnit = C_NamePlate.GetNamePlateForUnit;
@@ -455,8 +456,11 @@ do  --Event Listener
 					widget:SetPoint("RIGHT", UnitFrame.HealthBarsContainer.healthBar, "LEFT", -2, 0);
 				end
 			else
-				local relativeTo = UnitFrame.AurasFrame.CrowdControlListFrame;
-				widget:SetPoint("LEFT", relativeTo, "RIGHT", -4, 0);
+				if IS_FOREVER then
+					widget:SetPoint("LEFT", UnitFrame.PlayerLevelDiffFrame, "RIGHT", 2, 0);
+				else
+					widget:SetPoint("LEFT", UnitFrame.AurasFrame.CrowdControlListFrame, "RIGHT", -4, 0);
+				end
 			end
 		else
 			if Def.Side == "LEFT" then
@@ -542,6 +546,12 @@ do  --Event Listener
 		self:SetScript("OnUpdate", self.OnUpdate);
 	end
 
+	function EL:RequestUpdateAllNameplates()
+		self.t = 0;
+		self.nameplateDirty = true;
+		self:SetScript("OnUpdate", self.OnUpdate);
+	end
+
 	function EL:OnUpdate(elapsed)
 		self.t = self.t + elapsed;
 		if self.t > 0 then
@@ -560,7 +570,12 @@ do  --Event Listener
 				end
 			end
 
-			if not (self.questDirty or self.modifierDirty) then
+			if self.nameplateDirty then
+				self.nameplateDirty = nil;
+				self:UpdateAllNameplates();
+			end
+
+			if not (self.questDirty or self.modifierDirty or self.nameplateDirty) then
 				self:SetScript("OnUpdate", nil);
 			end
 		end
@@ -583,7 +598,7 @@ do  --Event Listener
 		elseif event == "PLAYER_ENTERING_WORLD" then
 			self:UpdateZone();
 		elseif event == "RAID_TARGET_UPDATE" then
-			self:UpdateAllNameplates();
+			self:RequestUpdateAllNameplates();
 		end
 	end
 

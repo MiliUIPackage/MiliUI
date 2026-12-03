@@ -49,8 +49,10 @@ local UseSpellID = {
 
 local IS_CLASSIC = addon.IS_CLASSIC;
 local ACTION_BUTTON_SIZE = 45;
+local NUMBER_FONT_OFFSET = 5;
 if IS_CLASSIC then
 	ACTION_BUTTON_SIZE = 36;
+	NUMBER_FONT_OFFSET= 3;
 end
 
 --Flyout Cursor OffsetX = 24.0
@@ -133,8 +135,8 @@ do --SpellFlyout Main
 		self.Init = nil;
 
 		--Create Background. TO-DO convert into a template?
-		--This texture has a large shadow
-		local bg = addon.CreateNineSliceFrame(self, "NineSlice_GenericBox_Black_Shadowed");
+		local layoutName = addon.IS_FOREVER and "Forever_NineSlice_GenericBox_Black_Shadowed" or "NineSlice_GenericBox_Black_Shadowed";
+		local bg = addon.CreateNineSliceFrame(self, layoutName);
 		local buttonScale = ACTION_BUTTON_SIZE / 45;
 		bg:SetUsingParentLevel(true);
 		bg:CoverParent(16 * buttonScale);
@@ -177,7 +179,7 @@ do --SpellFlyout Main
 		SetupClampedFrame(self);
 	end
 
-	function SpellFlyout:ShowActions(actions)
+	function SpellFlyout:ShowActions(actions, noActionText)
 		self.actions = actions;
 		self.SpellButtons = {};
 		self.ItemButtons = {};
@@ -240,7 +242,7 @@ do --SpellFlyout Main
 
 			self:SetSize(h * (buttonSize + gap) + gap, (v + 1) * (buttonSize + gap) + gap);
 		else
-			self.Note:SetText(L["PlumberMacro Error NoAction"]);
+			self.Note:SetText(noActionText or L["PlumberMacro Error NoAction"]);
 			self.Note:Show();
 			h = 4;
 			v = 0;
@@ -281,7 +283,6 @@ do  --VisualButtonMixin
 		local file = "Interface/AddOns/Plumber/Art/Frame/SpellFlyout";
 
 		self.NormalTexture:SetTexture(file);
-		self.NormalTexture:SetTexCoord(0/512, 96/512, 48/512, 144/512);
 		self.PushedTexture:SetTexture(file);
 		self.PushedTexture:SetTexCoord(96/512, 192/512, 48/512, 144/512);
 		self.HighlightTexture:SetTexture(file);
@@ -292,11 +293,25 @@ do  --VisualButtonMixin
 		self.NormalTexture:SetDrawLayer("OVERLAY");
 		self.PushedTexture:SetDrawLayer("OVERLAY");
 
+		if addon.IS_FOREVER then
+			self.NormalTexture:SetTexCoord(288/512, 384/512, 48/512, 144/512);
+		else
+			self.NormalTexture:SetTexCoord(0/512, 96/512, 48/512, 144/512);
+		end
+
 		self:SetScript("OnEnter", self.OnEnter);
 		self:SetScript("OnLeave", self.OnLeave);
 
 		if IS_CLASSIC then
 			self:SetEffectiveSize(ACTION_BUTTON_SIZE);
+		end
+
+		if self.Count then
+			self.Count:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", -NUMBER_FONT_OFFSET, NUMBER_FONT_OFFSET);
+		end
+
+		if self.Subtext then
+			self.Subtext:SetPoint("TOPRIGHT", self, "TOPRIGHT", -NUMBER_FONT_OFFSET, -NUMBER_FONT_OFFSET);
 		end
 	end
 
@@ -313,7 +328,12 @@ do  --VisualButtonMixin
 			if not CanPlayerPerformAction("spell", self.id) then
 				self:SetUsableVisual(false);
 			end
-
+			if self.Subtext and action.tooltipRightText then
+				local rank = string.match(action.tooltipRightText, "%d+");
+				if rank then
+					self.Subtext:SetText(rank);
+				end
+			end
 		elseif self.actionType == "item" then
 			if API.IsToyItem(self.id) then
 				self.isToy = true;
@@ -331,6 +351,8 @@ do  --VisualButtonMixin
 			self:SetMount(self.id);
 		elseif self.actionType == "teleportHome" then
 			self:SetTeleportHome(self.id);
+		elseif self.actionType == "macro" then
+			self:SetRunMacroByName(self.id);
 		elseif self[action.actionType] then
 			self[action.actionType](self, action.id);
 		end
@@ -398,7 +420,13 @@ do  --VisualButtonMixin
 		if self.tooltipMethod then
 			local tooltip = GameTooltip;
 			tooltip:SetOwner(self, "ANCHOR_RIGHT");
-			tooltip[self.tooltipMethod](tooltip, self.id);
+			if self.actionType == "spell" then
+				local isPet = nil;
+				local showSubtext = true;
+				tooltip[self.tooltipMethod](tooltip, self.id, isPet, showSubtext);
+			else
+				tooltip[self.tooltipMethod](tooltip, self.id);
+			end
 			tooltip:Show();
 			self.UpdateTooltip = self.ShowTooltip;
 			return true
@@ -439,6 +467,9 @@ do  --VisualButtonMixin
 			end
 			if self.Count then
 				self.Count:SetText(nil);
+			end
+			if self.Subtext then
+				self.Subtext:SetText(nil);
 			end
 			self:SetUsableVisual(true);
 			self:SetCraftingQuality(nil);
@@ -532,6 +563,17 @@ do  --VisualButtonMixin
 			h.SetupActionButtonCooldown(self, self.id);
 		else
 			self.tooltipFunc = nil;
+		end
+	end
+
+	function VisualButtonMixin:SetRunMacroByName(macroName)
+		local name, icon = GetMacroInfo(macroName);
+		if name then
+			self.tooltipText = (MACRO or "Macro")..": "..macroName;
+			self.Icon:SetTexture(icon);
+		else
+			self.tooltipText = "|cffff4800"..L["Unknown Macro"]..": "..macroName.."|r";
+			self.Icon:SetTexture(134400);
 		end
 	end
 
@@ -645,8 +687,8 @@ do  --SecureControllerPool
 		if show then
 			frame:SetID(handlerID);
 			local UIParent = self:GetFrameRef("UIParent");
-			local uiWidth = UIParent:GetWidth();
-			local uiHeight = UIParent:GetHeight();
+			local uiWidth = self:GetWidth();
+			local uiHeight = self:GetHeight();
 			local xRatio, yRatio = self:GetMousePosition();
 			if xRatio and yRatio then
 				local numActions = self:GetAttribute("numActions");
@@ -683,6 +725,16 @@ do  --SecureControllerPool
 							end
 						end
 
+						local customMacroName = self:GetAttribute("runMacroByName"..i);
+						if customMacroName then
+							processed = true;
+							button:SetAttribute("type", "macro");
+							button:SetAttribute("macro", customMacroName);
+							button:SetAttribute("macrotext", nil);
+						else
+							button:SetAttribute("macro", nil);
+						end
+
 						if not processed then
 							local macroText = self:GetAttribute("customMacroText"..i);
 							button:SetAttribute("type", "macro");
@@ -714,7 +766,7 @@ do  --SecureControllerPool
 					h = 4;
 				end
 
-				ActionButtonContainer:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", x - 24.0, y + 26.0);
+				ActionButtonContainer:SetPoint("BOTTOMLEFT", self, "BOTTOMLEFT", x - 24.0, y + 26.0);
 				ActionButtonContainer:SetWidth(h * (buttonSize + gap) + gap);
 				ActionButtonContainer:SetHeight((v + 1) * (buttonSize + gap) + gap);
 				--ActionButtonContainer:RegisterAutoHide(2);
@@ -733,14 +785,14 @@ do  --SecureControllerPool
 	end
 	SecureControllerPool:UpdateLayout()
 
-	function SecureControllerPool:AddActions(actions)
+	function SecureControllerPool:AddActions(actions, handler, noActionText)
 		local numActions = actions and #actions or 0;
 
 		if numActions == 0 and self.emptyActionHandlerName then
 			return self.emptyActionHandlerName;
 		end
 
-		local handler = self:AcquireClickHandler();
+		handler = handler or self:AcquireClickHandler();
 		local handlerName = handler:GetName();
 
 		if numActions == 0 then
@@ -757,6 +809,12 @@ do  --SecureControllerPool
 			end
 
 			for i, action in ipairs(actions) do
+				if action.actionType == "macro" then
+					handler:SetAttribute("runMacroByName"..i, action.id or "");
+				else
+					handler:SetAttribute("runMacroByName"..i, nil);
+				end
+
 				if appendedMacro then
 					handler:SetAttribute("customMacroText"..i, (action.macroText or "")..appendedMacro);
 				else
@@ -768,13 +826,14 @@ do  --SecureControllerPool
 				else
 					handler:SetAttribute("shouldUseSpellID"..i, nil);
 				end
+
 				handler:SetAttribute("actionID"..i, action.id);
 			end
 		end
 
 		handler:SetScript("PreClick", function()
 			if not(SpellFlyout:IsShown() and SpellFlyout.actions == actions) then
-				SpellFlyout:ShowActions(actions);
+				SpellFlyout:ShowActions(actions, noActionText);
 			end
 			if not InCombatLockdown() then
 				ActionButtonPool:UpdateClicks();
@@ -801,6 +860,17 @@ do  --SecureControllerPool
 			self.clickToCloseMacro = "/click "..handler:GetName();
 		end
 		return self.clickToCloseMacro
+	end
+
+	function SecureControllerPool:CreateClickHandler(id)
+		local name = VIRTUAL_BUTTON_NAME..id;
+		local handler = CreateFrame("Button", name, UIParent, "SecureHandlerClickTemplate");
+		handler:Hide();
+		handler:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 0, 0);
+		handler:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", 0, 0);
+		self:SetupHandler(handler);
+		handler:SetID(id);
+		return handler
 	end
 
 
@@ -834,6 +904,25 @@ do  --SecureControllerPool
 				SecureRootContainer:Hide();
 			end
 		end
+	end
+
+	local CustomHandlers = {};
+	CustomHandlers.total = 0;
+	CustomHandlers.fromID = 1000;
+
+	function SpellFlyout:CreateCustomActionHandler(handlerName, actions, noActionText)
+		if not CustomHandlers[handlerName] then
+			if InCombatLockdown() then return; end
+			local actualName = string.format("PlumberSecure%sHandler", handlerName);
+			local handler = CreateFrame("Button", actualName, UIParent, "SecureHandlerClickTemplate");
+			CustomHandlers[handlerName] = handler;
+			handler:Hide();
+			SecureControllerPool:SetupHandler(handler);
+			CustomHandlers.total = CustomHandlers.total + 1;
+			handler:SetID(CustomHandlers.total + CustomHandlers.fromID);
+		end
+		SecureControllerPool:AddActions(actions, CustomHandlers[handlerName], noActionText);
+		return CustomHandlers[handlerName];
 	end
 end
 
