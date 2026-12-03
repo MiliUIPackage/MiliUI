@@ -2716,6 +2716,26 @@ local PROFILE_MIGRATIONS = {
             end
         end
     end,
+
+    -- v38（2026-12-04）：同一條百分比（ow2 大框數字那一行右端的「[perchp]%」）再往右挪 2（使用者指定；千萬級的最大血量
+    -- 只隔 2.4，挪完 4.4）。v37 已經推上 master，所以另開一版。x 直接 ＋2（相對位移）⇒ 玩家挪過位置的照他的位置再挪 2。
+    -- 值閘：樣式是 ow2、pattern 一字不差、靠右＋BOTTOM、字級是 v37 之後的 10（改過字級的 v37 沒動、這裡也不動）。
+    -- 只靠版本號保證跑一次（值上分不出挪過沒有）
+    [38] = function(profile)
+        local units = profile.units
+        if type(units) ~= "table" then return end
+        for _, unitKey in ipairs({ "player", "target", "boss" }) do
+            local udb = units[unitKey]
+            local els = type(udb) == "table" and udb.style == "ow2" and udb.elements
+            local hp = type(els) == "table" and els.hpbar
+            for _, t in ipairs(type(hp) == "table" and type(hp.texts) == "table" and hp.texts or {}) do
+                if type(t) == "table" and t.pattern == "[perchp]%" and t.justifyH == "RIGHT" and t.justifyV == "BOTTOM"
+                        and tonumber(t.size) == 10 and tonumber(t.x) then
+                    t.x = t.x + 2
+                end
+            end
+        end
+    end,
 }
 
 -- 把一份設定檔從 fromVersion 補到目前版本。fromVersion 認不出來就當最舊的（1）跑全套。

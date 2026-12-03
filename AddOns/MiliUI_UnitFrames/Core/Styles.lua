@@ -4046,7 +4046,10 @@ local OwHex = {
     CUR = 18, MAX = 9, JOIN = 62,
     -- 大框數字那一行右端的百分比（2026-12-02 使用者要的，玩家／目標／首領）：[perchp]% 一個字串、11 號白字照預設描邊
     -- 2026-12-04 改 10 號（跟「 / 最大」隔開，算式見上面 MAX）
-    BIGPCT = 10,
+    -- 同日再往右挪 2（BIGPCT_OUT，使用者指定）：右緣 ＝ R(基線) ＋ 2 ⇒ 平常隔 9.6、最大血量千萬級（四位數＋萬）隔 4.4。
+    --   斜線「/」往上是往右走的，字身那幾列的 R 本來就比基線那一列靠右（字中線約 ＋1.6）⇒ 視覺上還貼著斜邊；
+    --   目標側右緣 144.87，橘條在基線下面（列 ht 起）、六角 161.11 起，碰不到
+    BIGPCT = 10, BIGPCT_OUT = 2,
     -- 窄框／隊伍名牌右端的百分比：[perchp] 11 號＋「%」7.7 號；N100 ＝「100」的字寬 ÷ 字級（1.74）、PCTW ＝「%」÷ 字級（0.95）
     PCT = 11, PCTS = 7.7, N100 = 1.74, PCTW = 0.95,
     -- 參數（y 往下為正；W ＝ 框寬、H ＝ 浮空框高、Ho ＝ 六角外框高（寬 ＝ Ho × cos30°）、hy ＝ 六角外框頂；
@@ -4246,7 +4249,8 @@ end
 function OwHex.BigPct(g, hx)
     local top, h = OwHex.Row(g.base, OwHex.BIGPCT)
     local w = 2 * (OwHex.N100 + OwHex.PCTW) * OwHex.BIGPCT
-    return TextDef{ pattern = "[perchp]%", x = g.R(g.base) - w - hx, y = g.ht - top, w = w, h = h, size = OwHex.BIGPCT,
+    return TextDef{ pattern = "[perchp]%", x = g.R(g.base) + OwHex.BIGPCT_OUT - w - hx, y = g.ht - top, w = w, h = h,
+                    size = OwHex.BIGPCT,
                     justifyH = "RIGHT", justifyV = "BOTTOM" }
 end
 
@@ -4290,7 +4294,7 @@ function OwHex.Big(u, unitKey, panel)
             TextDef{ pattern = " / [maxhp]", x = J + 0.5 - c.hx, y = g.ht - mTop, w = g.R(g.base) - J - 0.5, h = mH,
                      size = OwHex.MAX, justifyH = "LEFT", justifyV = "BOTTOM", color = Col(OwHex.MAXHP) },
             -- 百分比（2026-12-02，使用者自己加了一條、指定位置：數字那一行的右端）：跟「目前 / 最大」同一條基線，
-            -- 右緣 ＝ R(基線)（內容右界那條斜線，名牌與斜格的右斜端都在這條線上）、靠右對齊；文字框往左放寬（位置不變）。
+            -- 右緣 ＝ R(基線) ＋ 2（內容右界那條斜線再往右 BIGPCT_OUT，名牌與斜格的右斜端都在這條線上）、靠右對齊；文字框往左放寬（位置不變）。
             --   例：浮空玩家 R(41.5) ＝ 220 − K·34 ＝ 207.76、目標 155.11 − K·34 ＝ 142.87；內容那一行寬 136.4，
             --   字寬與間距的算式見 OwHex.MAX（2026-12-04 兩條各縮 1 號：平常隔 7.6、最大血量四位數隔 2.4）
             -- 底板款放不下，百分比在名牌上（見上面）
