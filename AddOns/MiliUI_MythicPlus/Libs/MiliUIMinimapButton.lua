@@ -25,12 +25,17 @@
 -- 跟 MiliUI_Minimap 收納袋的契約（Map/Buttons.lua）：按鈕有全域名（當設定鍵）、是 Button、寬 ≥ 18、
 -- 圖示在 `.icon`；另外標 `btn.miliuiMinimapButton = true` 讓它不用猜。被收進袋子之後父層不是
 -- Minimap：那時候**不拖、也不重新定位**（SetPoint 回小地圖邊緣等於把它從袋子裡拽出來，格子留一個洞）。
+--
+-- 順手登記一筆 LibDataBroker 的 launcher（RegisterBroker）：按鈕本身照舊手刻，但資訊列類的顯示器、
+-- 主設定視窗右緣的圖示欄、別的整合包的啟動器清單都是列 LDB 物件，登記了它們才看得到我們。
+-- **不內嵌函式庫**：場上有別人帶了 LibStub＋LibDataBroker-1.1 才登記，沒有就什麼都不做。
+-- 也**不登記 LibDBIcon**——那會在小地圖上多長一顆重複的按鈕。
 ------------------------------------------------------------
-local _, ns = ...
+local addonName, ns = ...
 
 local M = {}
 ns.MiliUIMinimapButton = M
-M.VERSION = 1
+M.VERSION = 2
 
 local type, pcall, tonumber = type, pcall, tonumber
 local rad, deg, cos, sin, atan2, abs = math.rad, math.deg, math.cos, math.sin, math.atan2 or math.atan, math.abs
@@ -230,9 +235,46 @@ local function Build(self)
     self:RefreshIcon()
 end
 
+-- LibDataBroker launcher：場上有函式庫才登記，登記成功一次就不再試。
+-- 物件名用按鈕的全域名（唯一）；label 預設是所屬插件的 TOC 標題（剝色碼與「[標籤]」）。
+-- 小地圖按鈕被玩家關掉（shown 回 false）也照樣登記：launcher 是另一個入口，不跟著按鈕藏。
+local function BrokerLabel(opts)
+    if type(opts.label) == "string" then return opts.label end
+    local title = C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(addonName, "Title")
+    if type(title) ~= "string" or title == "" then return addonName end
+    title = title:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("^%s*%[.-%]%s*", "")
+    return title ~= "" and title or addonName
+end
+
+local function RegisterBroker(self)
+    if self.broker ~= nil then return end
+    local stub = _G.LibStub
+    if type(stub) ~= "table" and type(stub) ~= "function" then return end
+    local okLib, ldb = pcall(stub, "LibDataBroker-1.1", true)
+    if not okLib or type(ldb) ~= "table" or type(ldb.NewDataObject) ~= "function" then return end
+    local opts = self.opts
+    local label = BrokerLabel(opts)
+    local ok, obj = pcall(ldb.NewDataObject, ldb, opts.name, {
+        type  = "launcher",
+        icon  = opts.icon,
+        label = label,
+        text  = label,
+        miliuiMinimapButton = true,
+        OnClick = function(frame, button)
+            if opts.onClick then opts.onClick(button, frame) end
+        end,
+        OnTooltipShow = function(tt)
+            if opts.tooltip then opts.tooltip(tt, false) else tt:AddLine(label) end
+        end,
+    })
+    -- 同名已存在時 NewDataObject 回 nil：記 false，別每次 Apply 都重試
+    self.broker = (ok and obj) or false
+end
+
 -- 登入、設定改變、還原預設值都走這一支：該顯示就（建、）擺位置、Show；不該就 Hide
 function Handle:Apply()
     local opts = self.opts
+    RegisterBroker(self)
     local show = true
     if opts.shown then show = opts.shown() and true or false end
     if show then
@@ -263,6 +305,8 @@ end
 --   shown         function() → 要不要顯示（預設永遠顯示）
 --   onClick       function(button, btn)  點一下沒拖
 --   tooltip       function(GameTooltip, onMinimap)  在 SetOwner 之後、Show 之前加行
+--                 （LDB 顯示器來要提示時 onMinimap 是 false，別加「拖曳移動」那種行）
+--   label         選用：LDB launcher 的顯示名，預設是所屬插件的 TOC 標題
 --   log           function(fmt, ...)  除錯記錄
 ------------------------------------------------------------
 function M.Create(opts)

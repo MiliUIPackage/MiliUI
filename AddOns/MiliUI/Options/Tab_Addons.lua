@@ -1,13 +1,15 @@
 ------------------------------------------------------------
 -- 插件名冊的資料層：條目查詢、開設定的路由、待套用的開關
 --
--- 這裡沒有任何介面。原本是「插件總覽」分頁（左清單＋右詳情），2026-11-28 併進
--- 「快速設定」（Options/QuickPanel.lua，卡片底部的開關列）之後分頁拿掉了，留下兩頁
+-- 這裡沒有任何介面。介面是「快速設定」分頁（Options/QuickPanel.lua：左分組、中間搜尋＋兩欄列
+-- 與開關、右邊詳情欄）。原本另有一頁「插件總覽」，2026-11-28 併進快速設定後拿掉了，留下
 -- 本來就共用的這一層：
 --   · ns.AddonInfo：條目的標題／圖示／分組／啟用狀態、看得到的條目清單（CollectVisible）
+--   · 用量：近期 CPU（EntryCPU）與記憶體（MeasureMemory／EntryMemKB），快速設定的詳情欄在用
 --   · 開設定的路由（OpenSettings）：自製走 MiliUI_MenuEntries、第三方走斜線指令、再退到暴雪 Settings 分類
 --   · 待套用的開關（SetDesired／ApplyPending）：批次的，按「套用並重載介面」才一次
---     Enable/DisableAddOn ＋ ReloadUI——停用本來就要重載才生效，攢一批只重載一次
+--     Enable/DisableAddOn ＋ ReloadUI——停用本來就要重載才生效，攢一批只重載一次。
+--     ApplyPending(true) 只改這個角色，其他一律全部角色
 -- 名冊（開關綁定、指令、說明覆蓋）在 Options/Roster.lua。
 -- 用的人：快速設定、效能監控（Options/Tab_Perf.lua）、/miliui check（Api.lua）。
 -- 檔名沿用 Tab_Addons.lua：改檔名等於 TOC 多一支新檔，玩家得重開遊戲才載得到。
@@ -65,7 +67,7 @@ ns.AddonInfo = {
 }
 
 ------------------------------------------------------------
--- 用量：近期 CPU 與記憶體（快速設定的卡片在用；效能監控分頁有自己更完整的一套）
+-- 用量：近期 CPU 與記憶體（快速設定的詳情欄在用；效能監控分頁有自己更完整的一套）
 --
 -- CPU 走 C_AddOnProfiler：引擎本來就一直在量，讀值只是查表。
 --   回傳 ms/幀 與「佔整個遊戲一幀的幾 %」（這個插件 ÷ GetApplicationMetric，跟效能監控同一個算法）。
@@ -273,7 +275,15 @@ local function FindEntry(key)
     end
 end
 
-local function ApplyPending()
+-- perChar＝true：只改這個角色（快速設定底部的「套用範圍：只有這個角色」）；
+-- 其他（含 nil、或被當 OnClick 直接掛上時傳進來的按鈕）一律當全部角色。
+--
+-- character 參數：暴雪的 API 文件（Blizzard_APIDocumentationGenerated/AddOnsDocumentation.lua）
+-- 寫 cstring、預設 "0"；warcraft.wiki.gg 的 API_C_AddOns.EnableAddOn 寫「角色名或 GUID，不含伺服器名；
+-- 省略＝所有角色」（10.2.0 起預設改成所有角色）。暴雪自己的插件列表在遊戲內傳的是 UnitGUID("player")；
+-- 這裡傳角色名，跟上面 IsFolderEnabled 查狀態用的是同一個值。
+local function ApplyPending(perChar)
+    local who = (perChar == true) and UnitName("player") or nil
     local installed = GetInstalled()
     for key, desired in pairs(pending) do
         local entry = FindEntry(key)
@@ -282,7 +292,9 @@ local function ApplyPending()
                 if installed[folder] then
                     -- 不帶 character 參數 = 所有角色一起開關，跟 LegacyAddons 同一套邏輯
                     if desired then
-                        C_AddOns.EnableAddOn(folder)
+                        if who then C_AddOns.EnableAddOn(folder, who) else C_AddOns.EnableAddOn(folder) end
+                    elseif who then
+                        C_AddOns.DisableAddOn(folder, who)
                     else
                         C_AddOns.DisableAddOn(folder)
                     end

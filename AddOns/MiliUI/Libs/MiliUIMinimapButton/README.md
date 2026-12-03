@@ -8,6 +8,14 @@
 ＋最短按住時間，點擊統一在 OnMouseUp 判斷）、「被 MiliUI_Minimap 收納袋收走之後不能再往小地圖邊緣
 SetPoint」（會把它從袋子裡拽出來、格子留洞）。現在規則只住這裡。
 
+## LibDataBroker launcher
+
+`Apply()` 會順手登記一筆 LibDataBroker 的 launcher（物件名＝按鈕全域名、帶 `miliuiMinimapButton = true`）：
+資訊列類的顯示器、主設定視窗右緣的圖示欄、別的整合包的啟動器清單都是列 LDB 物件，登記了才看得到我們。
+按鈕本身照舊手刻。**不內嵌函式庫**（場上有別人帶 LibStub＋LibDataBroker-1.1 才登記）、**不登記 LibDBIcon**
+（會在小地圖上多長一顆重複的按鈕）。來要提示時 `tooltip` 的第二個參數是 `false`；`onClick` 的第二個參數
+是對方的框（拿來當選單錨點沒問題）。
+
 ## 為什麼是 vendor
 
 跟 [MiliUISnap](../MiliUISnap/README.md) 同一個理由：插件各自獨立發佈、玩家可能只裝一支。純函式庫、
