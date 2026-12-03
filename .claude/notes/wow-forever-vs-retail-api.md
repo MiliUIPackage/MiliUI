@@ -33,6 +33,8 @@ Gethe/wow-ui-source 有 `forever` 分支（1.60.1.70532，2026-10-22），跟 `l
 - 其他官方列的小差異：`C_PvP.IsWarModeFeatureEnabled` 回 false；試用帳號不能送插件訊息；`SendChatMessage("EMOTE")` 副本外要硬體事件；`GetFrameStrata` 對部分框回秘密值（新的 FrameStrata 秘密面向）；生物／載具／寵物／物件 GUID 的 server ID 與 spawn ID 打亂；`require` 改名 `import`。
 - 所以**「API 存不存在」不是問題**，問題是下面三件：哪些 Blizzard 插件不載入、哪些面板被 Camelot 版取代、遊戲內容不同。
 
+- **`GetRaidRosterInfo` 的名字在永恆是「名 姓」（空格分隔，`Constants.CharacterNameSeparatorConsts.CHARACTERNAME_SURNAME_SEPARATOR`），不是 `名-姓`**；`UnitName` 則拆成兩個回傳（名、姓）。小隊（非團隊）裡名冊照樣給地區欄。2026-12-03 實機確認（`烏達斯 猛斯塔 … 辛特蘭`）。拿名字對名冊要三種寫法都認：只有名、`名-伺服器`、`名＋分隔符＋姓`（MiliUI_Tooltip 的 `GetZone` 就栽在這）。
+
 ## 哪些 Blizzard 插件在 Forever 不載入（對我們有影響的）
 
 `Blizzard_ChallengesUI`（M+）、**`Blizzard_EncounterJournal`**（冒險指南整個沒有；`EncounterJournal` 框是 nil，`C_EncounterJournal.*` 函式還在但沒資料）、`Blizzard_EncounterTimeline`／`Blizzard_EncounterWarnings`（首領時間軸）、**`Blizzard_GroupFinder`**（`PVEFrame`／`LFGListFrame` 是 nil，改載 `Blizzard_GroupFinder_VanillaStyle`）、`Blizzard_PVPUI`、`Blizzard_Delves*`、`Blizzard_Housing*`／`HouseEditor`、`Blizzard_ExpansionLandingPage`（但 `ExpansionLandingPageMinimapButton` 本身定義在 Blizzard_Minimap 的 Mainline/Minimap.xml，永恆也有，只是永遠藏著）、`Blizzard_PerksProgram`、`Blizzard_GarrisonUI`、`Blizzard_ClassTrial`、`Blizzard_AccountStore`、`Blizzard_RemixArtifactUI`、**`Blizzard_DeprecatedSpecialization`**（見下）。
