@@ -48,6 +48,7 @@ Modules\CraftingOrders_RewardColumn.lua
 Modules\AutoStoryStroll.lua
 Modules\AuctionHouseFilter.lua
 Modules\WorldMapCoords.lua
+Modules\Minimap_HideExternalEventButton.lua
 Modules\Delves_MarkButton.lua
 Modules\ItemUpgrade_PreviewIcon.lua
 Modules\ColorPicker_Tools.lua

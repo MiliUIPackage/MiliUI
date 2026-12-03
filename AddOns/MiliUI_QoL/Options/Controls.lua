@@ -387,7 +387,22 @@ Append({
     { type = "text", label = "關掉世界地圖左下角內建的「玩家地圖座標」與「游標地圖座標」兩塊面板"
         .. "（worldMapShowPlayerCoords、worldMapShowCursorCoords），一次兩個一起。"
         .. "取消勾選則兩個都顯示。改完立即生效，不需要重載。" },
+})
 
+-- 小地圖的外部活動連結按鈕（Modules/Minimap_HideExternalEventButton.lua）：只有國服客戶端有
+-- 這個框，沒有的客戶端整節不列。暴雪的框在插件載入前就建好了，檔案層判斷得到。
+if ns.HideExternalEventButton and ns.HideExternalEventButton.Exists() then
+    Append({
+        { type = "header", label = "小地圖" },
+        { type = "toggle", label = "隱藏活動連結按鈕",
+          get = function() return ns.HideExternalEventButton.IsEnabled() end,
+          set = function(v) ns.HideExternalEventButton.SetEnabled(v) end },
+        { type = "text", label = "隱藏小地圖邊上那顆會開啟外部活動網頁的按鈕。取消勾選就顯示回來。"
+            .. "改完立即生效，不需要重載。" },
+    })
+end
+
+Append({
     { type = "header", label = "調色盤" },
     { type = "toggle", label = "調色盤旁邊加工具列",
       get = function() return ns.ColorPickerTools and ns.ColorPickerTools.IsEnabled() end,
