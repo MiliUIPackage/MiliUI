@@ -1,17 +1,17 @@
 -- Only the patterns (c) tannerng
 local patterns = {
   -- X://Y most urls
-  "%f[%S](%a[%w+.-]+://%S+)",
+  "%f[%S]([\"']?)(%a[%w+.-]+://[^%s\"']+)",
   -- www.X.Y domain and path
-  "%f[%S](www%.[-%w_%%]+%.(%a%a+)/%S+)",
+  "%f[%S]([\"']?)(www%.[-%w_%%]+%.(%a%a+)/[^%s\"']+)",
   -- www.X.Y domain
-  "%f[%S](www%.[-%w_%%]+%.(%a%a+))",
+  "%f[%S]([\"']?)(www%.[-%w_%%]+%.(%a%a+))",
 }
 
 ---@class addonTableChattynator
 local addonTable = select(2, ...)
 
-local substitution = "|cff149bfd|Haddon:chattynatorurllink:%1|h[%1]|h|r"
+local substitution = "%1|cff149bfd|Haddon:chattynatorurllink:%2|h[%2]|h|r"
 local function URLs(data)
   if data.text:find("%swww%.") or data.text:find("://") then
     data.text = data.text:gsub(patterns[1], substitution)

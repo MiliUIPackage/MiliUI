@@ -176,11 +176,17 @@ function addonTable.Display.TabsBarMixin:SetupPool()
       function tabButton:SetColor(r, g, b)
         tabButton.color = {r = r, g = g, b = b}
       end
+      function tabButton:SetNotificationColor(r, g, b)
+        tabButton.notificationColor = {r = r, g = g, b = b}
+      end
       function tabButton:GetColor()
         return tabButton.color.r, tabButton.color.g, tabButton.color.b
       end
       function tabButton:SetFlashing(state)
         tabButton.flashing = state
+      end
+      function tabButton:IsFlashing()
+        return tabButton.flashing
       end
       addonTable.Skins.AddFrame("ChatTab", tabButton)
     end
@@ -228,6 +234,10 @@ function addonTable.Display.TabsBarMixin:ApplyFlashing(newMessages)
 
   for index in pairs(tabsMatching) do
     self.Tabs[index]:SetFlashing(true)
+
+    if #self.dropdownTabs > 0 and self.tabsEnd - #self.dropdownTabs <= index then
+      self.Tabs[#self.Tabs]:SetFlashing(true)
+    end
   end
 end
 
@@ -279,16 +289,26 @@ function addonTable.Display.GetTabNameFromName(name)
 end
 
 function addonTable.Display.TabsBarMixin:RefreshTabs()
+  local keyedFlashing = {}
+  for _, tab in ipairs(self.Tabs) do
+    if tab:IsFlashing() and tab.tabData then
+      keyedFlashing[tab.tabData] = true
+    end
+  end
+
   self.tabsPool:ReleaseAll()
+
   local allTabs = {}
   for index, tabData in ipairs(addonTable.Config.Get(addonTable.Config.Options.WINDOWS)[self.chatFrame:GetID()].tabs) do
     local tabButton = self.tabsPool:Acquire()
     tabButton.minWidth = false
+    tabButton.tabData = tabData
     tabButton:SetID(index)
     tabButton:Show()
     tabButton:SetText(addonTable.Display.GetTabNameFromName(tabData.name))
     local tabColor = CreateColorFromRGBHexString(tabData.tabColor)
     local bgColor = CreateColorFromRGBHexString(tabData.backgroundColor)
+    local ntColor = CreateColorFromRGBHexString(tabData.notificationColor or tabData.tabColor)
     local tabTag = self.chatFrame:GetID() .. "_" .. index
     tabButton.filter = self:GetFilter(tabData, tabTag)
     tabButton.bgColor = bgColor
@@ -390,6 +410,27 @@ function addonTable.Display.TabsBarMixin:RefreshTabs()
                 colorInfo
               )
             end
+            do
+              local oldColor = tabData.notificationColor
+              local colorInfo = {
+                r = ntColor.r, g = ntColor.g, b = ntColor.b,
+                swatchFunc = function()
+                  ntColor.r, ntColor.g, ntColor.b =  ColorPickerFrame:GetColorRGB()
+                  tabData.notificationColor = ntColor:GenerateHexColorNoAlpha()
+                  addonTable.CallbackRegistry:TriggerEvent("RefreshStateChange", {[addonTable.Constants.RefreshReason.Tabs] = true})
+                end,
+                cancelFunc = function()
+                  tabData.notificationColor = oldColor
+                  addonTable.CallbackRegistry:TriggerEvent("RefreshStateChange", {[addonTable.Constants.RefreshReason.Tabs] = true})
+                end,
+              }
+              rootDescription:CreateColorSwatch(addonTable.Locales.NOTIFICATION_COLOR,
+                function()
+                  ColorPickerFrame:SetupColorPickerAndShow(colorInfo)
+                end,
+                colorInfo
+              )
+            end
             if tabButton:GetID() ~= 1 then
               rootDescription:CreateButton(addonTable.Locales.MOVE_TO_NEW_WINDOW, function()
                 local newChatFrame = addonTable.Core.MakeChatFrame()
@@ -431,7 +472,9 @@ function addonTable.Display.TabsBarMixin:RefreshTabs()
       end
     end)
 
+    tabButton:SetNotificationColor(ntColor.r, ntColor.g, ntColor.b)
     tabButton:SetColor(tabColor.r, tabColor.g, tabColor.b)
+    tabButton:SetFlashing(keyedFlashing[tabData] ~= nil)
     table.insert(allTabs, tabButton)
   end
 
@@ -440,8 +483,15 @@ function addonTable.Display.TabsBarMixin:RefreshTabs()
     newTab.minWidth = true
     newTab.isDraggable = false
     newTab:SetText(addonTable.Constants.NewTabMarkup)
+    newTab:SetFlashing(false)
     newTab:SetScript("OnClick", function()
-      table.insert(addonTable.Config.Get(addonTable.Config.Options.WINDOWS)[self.chatFrame:GetID()].tabs, addonTable.Config.GetEmptyTabConfig(addonTable.Locales.NEW_TAB))
+      local allTabsForWindow = addonTable.Config.Get(addonTable.Config.Options.WINDOWS)[self.chatFrame:GetID()].tabs
+      local newTabData = addonTable.Config.GetEmptyTabConfig(addonTable.Locales.NEW_TAB)
+      newTabData.backgroundColor = allTabsForWindow[1].backgroundColor
+      newTabData.tabColor = allTabsForWindow[1].tabColor
+      newTabData.notificationColor = allTabsForWindow[1].notificationColor
+
+      table.insert(allTabsForWindow, newTabData)
       addonTable.CallbackRegistry:TriggerEvent("RefreshStateChange", {[addonTable.Constants.RefreshReason.Tabs] = true})
     end)
     newTab:Show()
@@ -469,6 +519,9 @@ function addonTable.Display.TabsBarMixin:RefreshTabs()
     end)
     self.dropdownTabButton:Show()
     self.dropdownTabButton:SetColor(0.3, 0.3, 0.3)
+    self.dropdownTabButton:SetNotificationColor(0.6, 0.6, 0.6)
+    self.dropdownTabButton.tabData = "dropdown"
+    self.dropdownTabButton:SetFlashing(keyedFlashing["dropdown"] ~= nil)
 
     table.insert(allTabs, self.dropdownTabButton)
   end
@@ -568,6 +621,8 @@ addonTable.CallbackRegistry:RegisterCallback("Render", function(_, newMessages)
             tabConfig.tabColor = CreateColor(c.r, c.g, c.b):GenerateHexColorNoAlpha()
             tabConfig.whispersTemp[testPlayer] = true
             tabConfig.isTemporary = true
+            tabConfig.backgroundColor = window.tabs[1].backgroundColor
+            tabConfig.notificationColor = window.tabs[1].notificationColor
             table.insert(window.tabs, tabConfig)
             C_Timer.After(0, function()
               addonTable.CallbackRegistry:TriggerEvent("RefreshStateChange", {[addonTable.Constants.RefreshReason.Tabs] = true})
@@ -591,6 +646,8 @@ addonTable.CallbackRegistry:RegisterCallback("Render", function(_, newMessages)
             tabConfig.tabColor = CreateColor(c.r, c.g, c.b):GenerateHexColorNoAlpha()
             tabConfig.groups = groups
             tabConfig.isTemporary = true
+            tabConfig.backgroundColor = window.tabs[1].backgroundColor
+            tabConfig.notificationColor = window.tabs[1].notificationColor
             table.insert(window.tabs, tabConfig)
             C_Timer.After(0, function()
               addonTable.CallbackRegistry:TriggerEvent("RefreshStateChange", {[addonTable.Constants.RefreshReason.Tabs] = true})

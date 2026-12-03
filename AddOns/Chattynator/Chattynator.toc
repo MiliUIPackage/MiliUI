@@ -1,6 +1,6 @@
-## Interface: 120100, 120105, 120107, 16001, 50504, 38001, 20506, 11509
+## Interface: 120107, 120105, 16001, 50504, 38001, 20506, 11509
 ## Title: Chattynator
-## Version: 235
+## Version: 244
 ## Author: plusmouse
 ## IconTexture: Interface\AddOns\Chattynator\Assets\Logo.png
 ## AddonCompartmentFunc: Chattynator_AddonCompartmentCallback
@@ -55,6 +55,8 @@ Display/CopyChat.lua
 Modifiers/ShortenChannels.lua
 Modifiers/ClassColors.lua
 Modifiers/Level.lua
+Modifiers/HideLastNames.lua
+Modifiers/ItemIcons.lua
 Modifiers/URLs.lua
 Modifiers/RedundantText.lua
 

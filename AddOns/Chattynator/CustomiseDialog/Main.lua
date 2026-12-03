@@ -741,6 +741,36 @@ local function SetupFormatting(parent)
     table.insert(allFrames, showPlayerLevel)
   end
 
+  if addonTable.Constants.IsMidnightNext or addonTable.Constants.IsForever then
+    local showItemIcons = addonTable.CustomiseDialog.Components.GetCheckbox(container, addonTable.Locales.SHOW_ITEM_ICONS, 28, function(state)
+      addonTable.Config.Set(addonTable.Config.Options.ITEM_ICONS, state)
+    end)
+    showItemIcons.option = addonTable.Config.Options.ITEM_ICONS
+    showItemIcons:SetPoint("TOP", allFrames[#allFrames], "BOTTOM", 0, 0)
+    table.insert(allFrames, showItemIcons)
+  end
+  if addonTable.Constants.IsForever then
+    local hideLastNamesDropdown = addonTable.CustomiseDialog.Components.GetBasicDropdown(container, addonTable.Locales.HIDE_LAST_NAMES, function(value)
+      return addonTable.Config.Get(addonTable.Config.Options.HIDE_LAST_NAMES) == value
+    end, function(value)
+      addonTable.Config.Set(addonTable.Config.Options.HIDE_LAST_NAMES, value)
+    end)
+    hideLastNamesDropdown:SetPoint("TOP", allFrames[#allFrames], "BOTTOM", 0, 0)
+    do
+      local entries = {
+      addonTable.Locales.NONE,
+      addonTable.Locales.SELF,
+      addonTable.Locales.EVERYONE,
+      }
+      local values = {
+        "none",
+        "self",
+        "everyone",
+      }
+      hideLastNamesDropdown:Init(entries, values)
+    end
+  end
+
   container:SetScript("OnShow", function()
     timestampSpacing:SetValue(addonTable.Config.Get(addonTable.Config.Options.TIMESTAMP_SPACING) * 100)
     for _, f in ipairs(allFrames) do
@@ -1013,6 +1043,10 @@ function addonTable.CustomiseDialog.Toggle()
   frame:SetSize(600, 700)
   frame:SetPoint("CENTER")
   frame:Raise()
+
+  frame.CloseButton:SetScript("OnClick", function()
+    frame:Hide()
+  end)
 
   frame:SetMovable(true)
   frame:SetClampedToScreen(true)

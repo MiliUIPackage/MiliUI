@@ -10,6 +10,7 @@ function addonTable.Display.ChatFrameMixin:OnLoad()
   self:SetResizable(true)
   self:SetResizeBounds(240, 140)
   self:SetClampedToScreen(true)
+  self:SetIgnoreParentAlpha(true)
 
   self.editBoxBaseOffset = 6
 
@@ -17,6 +18,13 @@ function addonTable.Display.ChatFrameMixin:OnLoad()
     self.ButtonsBar:Update()
     self:SavePosition()
     self:SaveSize()
+  end)
+
+  hooksecurefunc(self, "SetID", function()
+    if self:GetID() == 1 then
+      ChattynatorHyperlinkHandler:SetAllPoints(self)
+      ChattynatorHyperlinkHandler:SetAlpha(0)
+    end
   end)
 
   self.ScrollingMessagesWrapper = CreateFrame("Frame", nil, self)
@@ -62,6 +70,15 @@ function addonTable.Display.ChatFrameMixin:OnLoad()
     end
     self.TabsBar:ApplyFlashing(newMessages)
     self.ScrollingMessages:Render(newMessages)
+
+    if newMessages and newMessages > 0 and self.shouldFadeCompletely and not self.isFadingMessages and self.filterFunc then
+      for i = 1, newMessages do
+        if self.filterFunc(addonTable.Messages:GetMessageRaw(i)) then
+          self.lastReshowTime = GetTime()
+          break
+        end
+      end
+    end
   end, self)
 
   addonTable.CallbackRegistry:RegisterCallback("RefreshStateChange", function(_, refreshState)
@@ -126,6 +143,10 @@ function addonTable.Display.ChatFrameMixin:OnLoad()
       self.shouldFadeCompletely = addonTable.Config.Get(addonTable.Config.Options.FADE_COMPLETELY)
     elseif settingName == addonTable.Config.Options.FADED_ALPHA then
       self.fadedAlpha = addonTable.Config.Get(addonTable.Config.Options.FADED_ALPHA)
+    elseif settingName == addonTable.Config.Options.ENABLE_MESSAGE_FADE then
+      self.isFadingMessages = addonTable.Config.Get(addonTable.Config.Options.ENABLE_MESSAGE_FADE)
+    elseif settingName == addonTable.Config.Options.MESSAGE_FADE_TIME then
+      self.messageFadeTime = addonTable.Config.Get(addonTable.Config.Options.MESSAGE_FADE_TIME)
     end
   end)
 
@@ -133,17 +154,32 @@ function addonTable.Display.ChatFrameMixin:OnLoad()
 
   self.shouldFadeCompletely = addonTable.Config.Get(addonTable.Config.Options.FADE_COMPLETELY)
   self.fadedAlpha = addonTable.Config.Get(addonTable.Config.Options.FADED_ALPHA)
+  self.isFadingMessages = addonTable.Config.Get(addonTable.Config.Options.ENABLE_MESSAGE_FADE)
+  self.messageFadeTime = addonTable.Config.Get(addonTable.Config.Options.MESSAGE_FADE_TIME)
+  self.lastReshowTime = GetTime()
 
   local step = 0.08
   C_Timer.NewTicker(step, function()
     local alpha = self:GetAlpha()
-    if not self.shouldFadeCompletely or self:IsMouseOver() or self.ButtonsBar:IsMouseOver() or ChatFrame1EditBox:HasFocus() or self.ScrollingMessages:IsAnyShown() or alpha < self.fadedAlpha or not self.ScrollingMessages:IsShown() then
+    local editBoxActive = ChatFrame1EditBox:HasFocus()
+    if issecretvalue(editBoxActive) then
+      editBoxActive = ChatFrame1EditBox:IsShown()
+    end
+    if not self.shouldFadeCompletely
+      or self:IsMouseOver()
+      or self.ButtonsBar:IsMouseOver()
+      or editBoxActive
+      or self.ScrollingMessages:IsAnyShown()
+      or not self.ScrollingMessages:IsShown()
+      or not self.isFadingMessages and GetTime() - self.lastReshowTime < self.messageFadeTime
+    then
       if alpha < 1 then
-        local newAlpha = alpha + step * 8
-        self:SetAlpha(newAlpha)
+        self:SetAlpha(alpha + step * 8)
       end
+    elseif alpha < self.fadedAlpha then
+      self:SetAlpha(math.min(alpha + step * 8, self.fadedAlpha))
     elseif self.shouldFadeCompletely then
-      if alpha > 0 and not self.ScrollingMessages:IsAnyShown() then
+      if alpha > self.fadedAlpha and not self.ScrollingMessages:IsAnyShown() then
         local newAlpha = math.max(self.fadedAlpha, alpha - 1/3 * step)
         self:SetAlpha(newAlpha)
       end
@@ -222,7 +258,7 @@ end
 
 function addonTable.Display.ChatFrameMixin:ApplyTabsShowing()
   local position = addonTable.Config.Get(addonTable.Config.Options.BUTTON_POSITION)
-  self.ScrollingMessages:SetPoint("TOPRIGHT",position == "outside_right" and -34 or 0, 0)
+  self.ScrollingMessages:SetPoint("TOPRIGHT",position == "outside_right" and -34 or -5, 0)
   if addonTable.Config.Get(addonTable.Config.Options.SHOW_TABS) ~= "never" then
     self.ScrollingMessagesWrapper:SetPoint("TOPLEFT", position == "outside_left" and 34 or 2, -27)
   else
@@ -290,6 +326,7 @@ function addonTable.Display.ChatFrameMixin:SetFilter(func)
       return true
     end
   end
+  self.filterFunc = func
   self.ScrollingMessages:SetFilter(func)
 end
 

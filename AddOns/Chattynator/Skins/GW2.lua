@@ -170,6 +170,10 @@ local skinners = {
       tab:SetColor(tab.color.r, tab.color.g, tab.color.b)
     end
 
+    hooksecurefunc(tab, "SetNotificationColor", function(_, r, g, b)
+      tab.notificationColor={r = r, g = g, b = b}
+    end)
+    
     tab.FlashAnimation = tab:CreateAnimationGroup()
     tab.FlashAnimation:SetLooping("BOUNCE")
     local alpha2 = tab.FlashAnimation:CreateAnimation("Alpha")
@@ -184,6 +188,11 @@ local skinners = {
       end
       tab.glow:SetShown(state)
       tab.FlashAnimation:SetPlaying(state)
+      if state then
+        tab.glow:SetVertexColor(tab.notificationColor.r, tab.notificationColor.g, tab.notificationColor.b)
+      elseif tab.color then
+        tab.glow:SetVertexColor(tab.color.r, tab.color.g, tab.color.b)
+      end
     end)
   end,
   ChatEditBox = function(frame)
@@ -199,7 +208,16 @@ local skinners = {
     frame.backgroundTex:SetTexture("Interface/AddOns/GW2_UI/textures/chat/chateditboxmid")
     frame.backgroundTex:SetPoint("BOTTOMLEFT")
     frame.backgroundTex:SetPoint("BOTTOMRIGHT")
-    frame.backgroundTex:SetHeight(32)
+    frame.backgroundTex:SetHeight(addonTable.Config.Get(addonTable.Config.Options.EDIT_BOX_HEIGHT))
+    addonTable.CallbackRegistry:RegisterCallback("SettingChanged", function(_, settingName)
+      if not enableHooks then
+        return
+      end
+      if settingName == addonTable.Config.Options.EDIT_BOX_HEIGHT then
+        local editboxHeight = addonTable.Config.Get(addonTable.Config.Options.EDIT_BOX_HEIGHT)
+        frame.backgroundTex:SetHeight(editboxHeight)
+      end
+    end)
   end,
   ChatFrame = function(frame)
     frame.visuals = CreateFrame("Frame", nil, frame)
@@ -221,7 +239,6 @@ local skinners = {
     frame.visuals.dockTex:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", 0, -22)
     frame.visuals.dockTex:SetPoint("BOTTOMRIGHT", frame, "TOPRIGHT", 0, -22)
     if frame:GetID() == 1 then
-      frame:SetClampRectInsets(0, 0, 0, -16)
       if frame:GetBottom() < 16 then
         frame:AdjustPointsOffset(0, 16 - frame:GetBottom())
       end
@@ -231,11 +248,11 @@ local skinners = {
     frame.visuals.fakeEditBoxTex:SetTexture("Interface/AddOns/GW2_UI/textures/chat/chateditboxmid")
     frame.visuals.fakeEditBoxTex:SetPoint("BOTTOMLEFT")
     frame.visuals.fakeEditBoxTex:SetPoint("BOTTOMRIGHT")
-    frame.visuals.fakeEditBoxTex:SetHeight(32)
+    frame.visuals.fakeEditBoxTex:SetHeight(addonTable.Config.Get(addonTable.Config.Options.EDIT_BOX_HEIGHT))
     frame.visuals.fakeEditBoxTex:SetScale(addonTable.Core.GetFontScalingFactor())
 
     local position = addonTable.Config.Get(addonTable.Config.Options.EDIT_BOX_POSITION)
-    frame.visuals.fakeEditBoxTex:SetShown(position == "bottom")
+    frame.visuals.fakeEditBoxTex:SetShown(position == "bottom" and frame:GetID() == 1)
 
     addonTable.CallbackRegistry:RegisterCallback("SettingChanged", function(_, settingName)
       if not enableHooks then
@@ -243,7 +260,12 @@ local skinners = {
       end
       if settingName == addonTable.Config.Options.EDIT_BOX_POSITION then
         position = addonTable.Config.Get(addonTable.Config.Options.EDIT_BOX_POSITION)
-        frame.visuals.fakeEditBoxTex:SetShown(position == "bottom")
+        frame.visuals.fakeEditBoxTex:SetShown(position == "bottom" and frame:GetID() == 1)
+      elseif settingName == addonTable.Config.Options.EDIT_BOX_HEIGHT then
+        local editboxHeight = addonTable.Config.Get(addonTable.Config.Options.EDIT_BOX_HEIGHT)
+        if frame:GetID() == 1 then
+          frame.visuals.fakeEditBoxTex:SetHeight(editboxHeight)
+        end
       end
     end)
   end,

@@ -8,7 +8,7 @@ function addonTable.Config.GetEmptyTabConfig(name)
     groups = {},
     channels = {},
     addons = {},
-    backgroundColor = "1a1a1a", tabColor = "b5926c",
+    backgroundColor = "1a1a1a", tabColor = "b5926c", notificationColor = "b5926c",
     whispersTemp = {}, filters = {},
     isTemporary = false,
   }
@@ -40,7 +40,7 @@ local settings = {
             ["VOICE_TEXT"] = false,
           },
           invert = true,
-          channels = {}, backgroundColor = "1a1a1a", tabColor = "06a1ff",
+          channels = {}, backgroundColor = "1a1a1a", tabColor = "06a1ff", notificationColor = "06a1ff",
           whispersTemp = {}, filters = {},
           isTemporary = false,
         },
@@ -51,7 +51,7 @@ local settings = {
             ["OFFICER"] = true,
             ["GUILD_ACHIEVEMENT"] = true,
           },
-          channels = {}, backgroundColor = "1a1a1a", tabColor = "309944",
+          channels = {}, backgroundColor = "1a1a1a", tabColor = "309944", notificationColor = "309944",
           whispersTemp = {}, filters = {},
           isTemporary = false,
         },
@@ -119,6 +119,8 @@ local settings = {
   SHORTEN_FORMAT = {key = "shorten_format", default = "none", refresh = {addonTable.Constants.RefreshReason.MessageModifier}},
   CLASS_COLORS = {key = "class_colors", default = true, refresh = {addonTable.Constants.RefreshReason.MessageModifier}},
   SHOW_LEVEL = {key = "show_level", default = false, refresh = {addonTable.Constants.RefreshReason.MessageModifier}}, -- MiliUI: default false (upstream true)
+  ITEM_ICONS = {key = "item_icons", default = false, refresh = {addonTable.Constants.RefreshReason.MessageModifier}},
+  HIDE_LAST_NAMES = {key = "hide_last_names_2", default = "none", refresh = {addonTable.Constants.RefreshReason.MessageModifier}},
   LINK_URLS = {key = "link_urls", default = true, refresh = {addonTable.Constants.RefreshReason.MessageModifier}},
   REDUCE_REDUNDANT_TEXT = {key = "reduce_redundant_text", default = false, refresh = {addonTable.Constants.RefreshReason.MessageModifier}},
 

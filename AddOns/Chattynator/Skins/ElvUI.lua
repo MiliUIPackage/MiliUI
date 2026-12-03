@@ -242,6 +242,9 @@ local skinners = {
     if tab.color then
       tab:SetColor(tab.color.r, tab.color.g, tab.color.b)
     end
+    hooksecurefunc(tab, "SetNotificationColor", function(_, r, g, b)
+      tab.notificationColor={r = r, g = g, b = b}
+    end)
 
     tab.FlashAnimation = tab:CreateAnimationGroup()
     tab.FlashAnimation:SetLooping("BOUNCE")
@@ -256,6 +259,11 @@ local skinners = {
         return
       end
       tab.FlashAnimation:SetPlaying(state)
+      if state then
+        tab.glow:SetVertexColor(tab.notificationColor.r, tab.notificationColor.g, tab.notificationColor.b)
+      elseif tab.color then
+        tab.glow:SetVertexColor(tab.color.r, tab.color.g, tab.color.b)
+      end
     end)
     table.insert(toUpdate, function()
       tab:SetText(text)

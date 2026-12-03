@@ -48,6 +48,7 @@ function addonTable.Core.MigrateSettings()
       local blank = addonTable.Config.GetEmptyTabConfig("COMBAT_LOG")
       blank.backgroundColor = "262626"
       blank.tabColor = "c97c48"
+      blank.notificationColor = "c97c48"
       blank.custom = "combat_log"
       table.insert(allWindows[1].tabs, blank)
     end
@@ -152,6 +153,8 @@ function addonTable.Core.Initialize()
     GameTooltip:Hide()
   end)
 
+  ChattynatorHyperlinkHandler:SetScript("OnUpdate", nil)
+
   addonTable.Messages = CreateFrame("Frame")
   Mixin(addonTable.Messages, addonTable.MessagesMonitorMixin)
   addonTable.Messages:OnLoad()
@@ -206,7 +209,9 @@ function addonTable.Core.Initialize()
   addonTable.Modifiers.InitializeShortenChannels()
   addonTable.Modifiers.InitializeClassColors()
   addonTable.Modifiers.InitializeLevels()
+  addonTable.Modifiers.InitializeHideLastNames()
   addonTable.Modifiers.InitializeURLs()
+  addonTable.Modifiers.InitializeItemIcons()  
   addonTable.Modifiers.InitializeRedundantText()
   addonTable.CustomiseDialog.Initialize()
 end

@@ -1,10 +1,7 @@
 # Chattynator
 
-## [235](https://github.com/TheMouseNest/Chattynator/tree/235) (2026-11-14)
-[Full Changelog](https://github.com/TheMouseNest/Chattynator/compare/234...235) 
+## [244](https://github.com/TheMouseNest/Chattynator/tree/244) (2026-12-01)
+[Full Changelog](https://github.com/TheMouseNest/Chattynator/compare/243...244) 
 
-- Fix this \_again\_  
-- Fix edit box history breaking with an error  
-- Fix buttons not moving correctly when never show tabs is selected (#238)  
-- (Lilia) Button alignment to right and text align right/center, info section update  
-    Plus themes all get button transparency options  
+- Update toc for 12.1.7  
+- Fix closing /chatty config window in combat  
