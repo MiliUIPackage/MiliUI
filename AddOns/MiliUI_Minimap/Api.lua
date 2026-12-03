@@ -14,6 +14,13 @@ function _G.MiliUIMinimap_OnAddonCompartmentClick()
     ns.OpenOptions()
 end
 
+-- 收納袋收到的按鈕（給套組本體設定視窗外側的小地圖圖示欄用，MiliUI/Options/Launchers.lua）。
+-- 回傳：frame 陣列（**唯讀**，別改它）、找圖示貼圖的函式、取標籤的函式。
+-- 做成全域函式而不是共用表：兩邊沒有相依宣告，對方拿不到就自己掃小地圖。
+function _G.MiliUIMinimap_GetCollectedButtons()
+    return ns.Buttons.List(), ns.Buttons.FindIcon, ns.Buttons.Label
+end
+
 -- 米利UI選單（ESC 選單「米利UI設定」滑過展開）的項目。
 -- 直接往全域表塞而不是呼叫 MiliUI 的函式：兩邊沒有相依宣告，載入順序不保證，
 -- 而且玩家可能只裝這支、根本沒有 MiliUI 套組。接口說明見 MiliUI/Menu.lua。

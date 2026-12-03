@@ -8,6 +8,11 @@
 --   1. LibDBIcon-1.0 登記的按鈕：GetButtonList() ＋ GetMinimapButton(name).dataObject
 --   2. LibDataBroker-1.1 裡標了 miliuiMinimapButton = true 的物件——套組自製插件的手刻小地圖鈕
 --      （Libs/MiliUIMinimapButton）在 Apply 時順手登記的 launcher
+--   3. 沒登記任何函式庫的手刻小地圖鈕（後備）：MiliUI_Minimap 的收納袋有收就問它要清單
+--      （MiliUIMinimap_GetCollectedButtons），沒裝就自己掃 Minimap 底下名字帶 minimap 的 Button。
+--      這種沒有 dataObject，替身轉發的是**原按鈕自己的 script**（OnClick，沒有就 OnMouseDown＋OnMouseUp；
+--      OnEnter／OnLeave），self 傳原按鈕——它們的處理函式讀的是自己身上的狀態。
+--      只讀它的圖示、只呼叫它的 script，一樣不搬、不藏、不寫欄位。原按鈕藏著（插件自己關掉）就不列。
 --   其他沒有 LibDBIcon 登記的一般 LDB 物件不列（那些本來就不在小地圖上）。
 -- 兩個函式庫都是別的插件帶進來的，可能都不存在：一律 silent 取，取不到就整條不顯示，
 -- 每次主視窗顯示時再試一次（晚載入的插件才帶進來的也接得到）。
@@ -38,7 +43,7 @@ local REANCHOR_TICK = 0.25
 
 local panel, bar
 local dbi, ldb
-local proxies, byName, entries = {}, {}, {}  -- 替身池、name -> 替身、這次要列的 { name, obj, label }
+local proxies, byName, entries = {}, {}, {}  -- 替身池、name -> 替身、這次要列的 { name, obj | frame, label }
 local handle = {}                           -- CallbackHandler 的 self（我們自己的表）
 local dirty, queued = true, false
 local side                                  -- "right"｜"left"：貼在主視窗的哪一側
@@ -68,6 +73,37 @@ local function Label(name, obj)
     return name
 end
 
+-- 手刻按鈕（來源 3）。回傳 frame 陣列、找圖示的函式、取標籤的函式（後兩個可能是 nil）。
+-- 沒裝收納袋時自己掃：名字帶 minimap 的具名 Button、寬 ≥ 18，暴雪自己的幾顆排除。
+local SCAN_SKIP = {
+    MinimapZoomIn = true, MinimapZoomOut = true, MinimapBackdrop = true, MinimapCluster = true,
+    MiniMapMailFrame = true, MiniMapTracking = true, MinimapZoneTextButton = true,
+    QueueStatusMinimapButton = true, ExpansionLandingPageMinimapButton = true,
+}
+
+local function HandMade()
+    local api = _G.MiliUIMinimap_GetCollectedButtons
+    if type(api) == "function" then
+        local ok, list, findIcon, label = pcall(api)
+        if ok and type(list) == "table" then return list, findIcon, label end
+    end
+    local list = {}
+    if Minimap then
+        for _, child in ipairs({ Minimap:GetChildren() }) do
+            local name = child:GetName()
+            if name and not SCAN_SKIP[name] and name:lower():find("minimap", 1, true)
+                    and child:IsObjectType("Button") and (child:GetWidth() or 0) >= 18 then
+                list[#list + 1] = child
+            end
+        end
+    end
+    return list
+end
+
+local function FrameLabel(name)
+    return (name:gsub("_?MinimapButton$", ""):gsub("_?MinimapIcon.*$", ""):gsub("_?MinimapFrame$", ""))
+end
+
 local function Collect()
     wipe(entries)
     local seen = {}
@@ -87,6 +123,20 @@ local function Collect()
             if obj.miliuiMinimapButton == true then Add(name, obj) end
         end
     end
+    -- 手刻按鈕：名字已經列過的（自製插件登記的 launcher 跟按鈕同名）與 LibDBIcon 自己的框跳過
+    local list, findIcon, labelOf = HandMade()
+    for _, f in ipairs(list) do
+        local name = f.GetName and f:GetName()
+        if name and not seen[name] and not name:match("^LibDBIcon") and not f.dataObject and f:IsShown() then
+            seen[name] = true
+            local label
+            if type(labelOf) == "function" then
+                local ok, l = pcall(labelOf, f)
+                if ok and type(l) == "string" and l ~= "" then label = l end
+            end
+            entries[#entries + 1] = { name = name, frame = f, findIcon = findIcon, label = label or FrameLabel(name) }
+        end
+    end
     table.sort(entries, function(a, b)
         local la, lb = a.label:lower(), b.label:lower()
         if la ~= lb then return la < lb end
@@ -97,7 +147,49 @@ end
 ------------------------------------------------------------
 -- 替身按鈕
 ------------------------------------------------------------
+-- 手刻按鈕的圖示：抄原按鈕那張貼圖的圖（atlas 或檔案）、座標與顏色。找不到就問號。
+local function FrameIconTexture(p)
+    local f = p.frame
+    if type(p.findIcon) == "function" then
+        local ok, tex = pcall(p.findIcon, f)
+        if ok and tex then return tex end
+        return nil
+    end
+    local tex = f.icon or f.Icon
+    if type(tex) == "table" and tex.GetTexture then return tex end
+    tex = f.GetNormalTexture and f:GetNormalTexture()
+    if tex and tex:GetTexture() then return tex end
+end
+
+local function PaintFrameIcon(p)
+    local tex = FrameIconTexture(p)
+    local atlas = tex and tex.GetAtlas and tex:GetAtlas()
+    if atlas and atlas ~= "" then
+        p.icon:SetAtlas(atlas)
+    else
+        p.icon:SetTexture(tex and tex:GetTexture() or QMARK)
+        if tex then
+            p.icon:SetTexCoord(tex:GetTexCoord())
+        else
+            p.icon:SetTexCoord(0, 1, 0, 1)
+        end
+    end
+    if tex then
+        p.icon:SetVertexColor(tex:GetVertexColor())
+    else
+        p.icon:SetVertexColor(1, 1, 1, 1)
+    end
+end
+
 local function PaintIcon(p)
+    if p.frame then
+        if not pcall(PaintFrameIcon, p) then
+            p.icon:SetTexture(QMARK)
+            p.icon:SetTexCoord(0, 1, 0, 1)
+            p.icon:SetVertexColor(1, 1, 1, 1)
+        end
+        return
+    end
     local o = p.obj
     if not o then return end
     p.icon:SetTexture(o.icon or QMARK)
@@ -115,6 +207,25 @@ end
 local function OnEnter(self)
     self:SetBackdropColor(unpack(BG_HOVER))
     self:SetBackdropBorderColor(W.Accent(1))
+    local f = self.frame
+    if f then
+        -- 原按鈕自己的 OnEnter 會把提示框掛在原按鈕上（它可能在收納袋裡、甚至看不到）：
+        -- 叫完之後把提示框拉到替身旁邊
+        local fn = f:GetScript("OnEnter")
+        if fn then Call(fn, f, false) end
+        if GameTooltip:IsShown() and GameTooltip:GetOwner() == f then
+            GameTooltip:SetAnchorType("ANCHOR_NONE")
+            GameTooltip:ClearAllPoints()
+            GameTooltip:SetPoint(TipPoint(self))
+        elseif not GameTooltip:IsShown() then
+            GameTooltip:SetOwner(self, "ANCHOR_NONE")
+            GameTooltip:ClearAllPoints()
+            GameTooltip:SetPoint(TipPoint(self))
+            GameTooltip:SetText(self.label or self.name or "", 1, 1, 1)
+            GameTooltip:Show()
+        end
+        return
+    end
     local o = self.obj
     if not o then return end
     if type(o.OnTooltipShow) == "function" then
@@ -137,12 +248,36 @@ end
 local function OnLeave(self)
     self:SetBackdropColor(unpack(BG))
     self:SetBackdropBorderColor(0, 0, 0, 1)
+    local f = self.frame
+    if f then
+        local fn = f:GetScript("OnLeave")
+        if fn then Call(fn, f, false) end
+        local owner = GameTooltip:GetOwner()
+        if owner == f or owner == self then GameTooltip:Hide() end
+        return
+    end
     if GameTooltip:GetOwner() == self then GameTooltip:Hide() end
     local o = self.obj
     if o and type(o.OnLeave) == "function" then Call(o.OnLeave, self) end
 end
 
 local function OnClick(self, button)
+    local f = self.frame
+    if f then
+        local owner = GameTooltip:GetOwner()
+        if owner == f or owner == self then GameTooltip:Hide() end
+        ns.Options.YieldFront()
+        -- 有 OnClick 就走它；有些手刻按鈕為了自己判斷拖曳，把點擊寫在 OnMouseDown／OnMouseUp
+        local click = f:GetScript("OnClick")
+        if click then
+            Call(click, f, button, false)
+        else
+            local down, up = f:GetScript("OnMouseDown"), f:GetScript("OnMouseUp")
+            if down then Call(down, f, button) end
+            if up then Call(up, f, button, true) end
+        end
+        return
+    end
     local o = self.obj
     if not o or type(o.OnClick) ~= "function" then return end
     if GameTooltip:GetOwner() == self then GameTooltip:Hide() end
@@ -202,6 +337,7 @@ local function Layout()
             proxies[i] = p
         end
         p.name, p.label, p.obj = e.name, e.label, e.obj
+        p.frame, p.findIcon = e.frame, e.findIcon
         p.dataObject = e.obj        -- 照 LibDBIcon 按鈕的欄位名：有些插件的 OnEnter 會讀 self.dataObject
         byName[e.name] = p
         local col, row = math.floor((i - 1) / perCol), (i - 1) % perCol
@@ -213,7 +349,7 @@ local function Layout()
     for i = n + 1, #proxies do
         local p = proxies[i]
         p:Hide()
-        p.name, p.label, p.obj, p.dataObject = nil, nil, nil, nil
+        p.name, p.label, p.obj, p.dataObject, p.frame, p.findIcon = nil, nil, nil, nil, nil, nil
     end
     if n > 0 then
         local cols, rows = math.ceil(n / perCol), math.min(n, perCol)
@@ -265,15 +401,10 @@ local function FindLibs()
     end
 end
 
+-- 每次開窗都重排：手刻按鈕沒有「新增／顯示狀態變了」的通知可聽，重收一次很便宜（十來顆）
 local function OnPanelShow()
     FindLibs()
-    if dirty then
-        Layout()
-    else
-        side = nil
-        Reanchor()
-        UpdateVisibility()
-    end
+    Layout()
 end
 
 local function Init()
