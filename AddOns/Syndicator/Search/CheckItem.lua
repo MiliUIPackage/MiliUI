@@ -89,6 +89,12 @@ else
   end
 end
 
+local function SpellReagentCheck(details)
+  GetClassSubClass(details)
+  return details.classID == Enum.ItemClass.Reagent and details.subClassID == Enum.ItemReagentSubclass.Reagent
+    or details.classID == Enum.ItemClass.Miscellaneous and details.subClassID == Enum.ItemMiscellaneousSubclass.Reagent
+end
+
 local function SetCheck(details)
   return details.setInfo ~= nil
 end
@@ -1104,6 +1110,7 @@ AddKeywordLocalised("KEYWORD_SWORD", SwordCheck, addonTable.Locales.GROUP_WEAPON
 AddKeywordLocalised("KEYWORD_STAFF", StaffCheck, addonTable.Locales.GROUP_WEAPON_TYPE)
 AddKeywordLocalised("KEYWORD_RING", RingCheck, addonTable.Locales.GROUP_ARMOR_TYPE)
 AddKeywordLocalised("KEYWORD_REAGENT", ReagentCheck, addonTable.Locales.GROUP_ITEM_TYPE)
+AddKeywordLocalised("KEYWORD_SPELL_REAGENT", SpellReagentCheck, addonTable.Locales.GROUP_ITEM_TYPE)
 AddKeywordLocalised("KEYWORD_FOOD", FoodCheck, addonTable.Locales.GROUP_ITEM_TYPE)
 AddKeywordLocalised("KEYWORD_DRINK", FoodCheck, addonTable.Locales.GROUP_ITEM_TYPE)
 AddKeywordLocalised("KEYWORD_POTION", PotionCheck, addonTable.Locales.GROUP_ITEM_TYPE)
@@ -1336,14 +1343,17 @@ for _, quality in pairs(Enum.ItemQuality) do
 end
 
 local keyringBagFamily = bit.lshift(1, 9 - 1)
-AddKeywordLocalised("KEYWORD_KEY", function(details)
+local function KeyringCheck(details)
   local itemFamily = C_Item.GetItemFamily(details.itemID)
   if itemFamily == nil then
     return
   else
     return bit.band(keyringBagFamily, itemFamily) ~= 0
   end
-end, addonTable.Locales.GROUP_ITEM_TYPE)
+end
+
+AddKeywordLocalised("KEYWORD_KEY", KeyringCheck, addonTable.Locales.GROUP_ITEM_TYPE)
+AddKeywordManual(KEYRING:lower(), "keyring", KeyringCheck, addonTable.Locales.GROUP_ITEM_TYPE)
 
 local fishingBagFamily = bit.lshift(1, 16 - 1)
 AddKeywordLocalised("KEYWORD_FISH", function(details)
@@ -2094,6 +2104,9 @@ function addonTable.Search.CheckItem(details, searchString)
 
   local doNotCache
   result, doNotCache = check(details, searchString)
+  if result == nil and details.classID == -1 then
+    result = false
+  end
   if not doNotCache then
     details.fullMatchInfo[searchString] = result
   end
@@ -2112,7 +2125,7 @@ function addonTable.Search.InitializeSearchEngine()
     [2] = "weapon",
     [3] = "gem",
     [4] = "armor",
-    [5] = "reagent",
+    --[5] = "reagent", -- handled separately
     [6] = "projectile",
     [7] = "tradeskill",
     [8] = "item enhancement",
