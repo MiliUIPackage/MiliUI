@@ -13,9 +13,11 @@
 --    就會開始被封鎖。追蹤器上本來就有暴雪自己的「自動完成」彈窗，玩家點一下即可，
 --    而且點完之後底下的 QUEST_COMPLETE 照樣會幫他領獎勵。
 --
--- ⚠ 這裡完全不用 UnitGUID 記 NPC。12.1 之後 GUID 可能是秘密值，拿去當 table 的
---    key 會直接丟「cannot be indexed with secret keys」。「同一個 NPC 有多個任務
---    就別亂挑」用「可接任務不只一個就不挑」表達，語意一樣而且不必記住任何人。
+-- ⚠ NPC 的 GUID 只在一個地方讀：延時接任務的名單（NPCIDFromUnit）。12.1 之後
+--    GUID 可能是秘密值，所以讀到先過 IsSecret，秘密的當成「不知道是誰」⇒ 秒接；
+--    **絕對不拿 GUID 本身當 table 的 key**（「cannot be indexed with secret keys」），
+--    只拆出 npcID（數字）來查。12.1.7 的 GUID 混淆只動 serverID／spawnID，npcID 照拆。
+--    「同一個 NPC 有多個任務就別亂挑」仍用「可接任務不只一個就不挑」表達，不必記住任何人。
 ------------------------------------------------------------
 local _, ns = ...
 
@@ -211,7 +213,7 @@ local function HandleGreeting()
 end
 
 ------------------------------------------------------------
--- 接受任務：預設秒接，接不到的那幾條記起來、下次先等
+-- 接受任務：預設秒接，名單上的 NPC 給的任務先等一下
 --
 -- 案例：週任「至暗之夜：阿塔烏特克寶庫」(98232) 立刻接**必定**失敗（任務視窗閃
 -- 一下就關、沒進日誌），第二次才成功；放棄之後重演；手動點永遠第一次就成功。
@@ -230,17 +232,17 @@ end
 --   0 / 0.25 秒 → 失敗        0.5 / 1 / 3 秒 → 成功
 -- 也就是說有一個**只有伺服器知道的暖機**，客戶端沒有任何訊號可以事先判斷。
 --
--- ⚠ 所以**不能事先知道哪條任務要等，但可以事後知道** —— 這就是這裡的形狀：
---   預設立刻接（絕大多數任務本來就沒問題，秒接秒交），按完查勤，沒進日誌就把
---   那個 questID 記進存檔，下次遇到同一條先等 0.5 秒。
+-- 形狀（2026-12-04 改版）：**認 NPC 不認任務。** 存檔裡有一張 NPC 名單
+-- （automation.slowNPCs，內建＋玩家在設定頁自己加），名單上的 NPC 給的任務先等
+-- acceptWait 秒再按，其餘 NPC 一律秒接。
+--
+--   之前是「秒接失敗就把 questID 記起來、下次先等」的逐條學習＋內建 questID 清單。
+--   拿掉的理由：週任的 questID 會輪替，要蒐集好幾輪才湊得齊；發那些任務的 NPC
+--   就那幾個，認 NPC 一筆就涵蓋。代價是名單外的 NPC 秒接失敗時不會自己學起來
+--   —— 只提示玩家再對話一次（刻意不提示「把 NPC 加進名單」，使用者指定）。
 --
 --   為什麼不乾脆全部都等 0.5 秒：那是把少數任務的成本攤到每一條上。練等時一路
 --   接幾十條任務，每條都慢半拍是看得出來的。
---
---   為什麼不寫死一張清單：**週任的 questID 每週都不一樣**，寫死的隔週就過期。
---
---   為什麼記在帳號層級：SavedVariables（不是 PerCharacter），所以一隻角色踩過
---   一次，同帳號其他分身直接就是對的 —— 而週任正好是每隻分身都要跑的東西。
 ------------------------------------------------------------
 -- 等待秒數的收斂範圍。
 --
@@ -272,8 +274,8 @@ local function InLog(questID)
         and C_QuestLog.GetLogIndexForQuestID(questID)
 end
 
-local function SlowList()
-    local c = Cfg(); return c and c.slowQuests
+local function SlowNPCs()
+    local c = Cfg(); return c and c.slowNPCs
 end
 
 -- 目前共用的等待秒數
@@ -283,59 +285,80 @@ local function Wait()
 end
 AQ.Wait = Wait
 
-local function NeedsWait(questID)
-    local db = SlowList()
-    return (db and db[questID]) and true or false
+------------------------------------------------------------
+-- 從單位拆出 npcID。拿不到（沒有這個單位、是玩家、GUID 是秘密值）回 nil
+--
+-- GUID 形如 "Creature-0-<server>-<instance>-<zone>-<npcID>-<spawn>"。
+-- 只收 Creature／Vehicle：會發任務的就這兩種，寵物與玩家不算。
+------------------------------------------------------------
+function AQ.NPCIDFromUnit(unit)
+    local guid = UnitGUID(unit)
+    if type(guid) ~= "string" or ns.Secret.IsSecret(guid) then return nil end
+    local kind, _, _, _, _, id = strsplit("-", guid)
+    if kind ~= "Creature" and kind ~= "Vehicle" then return nil end
+    id = tonumber(id)
+    return (id and id > 0) and id or nil
+end
+
+-- 正在對話的那個 NPC
+local function CurrentNPC()
+    return AQ.NPCIDFromUnit("npc") or AQ.NPCIDFromUnit("questnpc")
+end
+
+local function NeedsWait(npcID)
+    local db = SlowNPCs()
+    return (npcID and db and db[npcID]) and true or false
 end
 
 ------------------------------------------------------------
--- 載入時把清單正規化一次
---
--- ⚠ 這個欄位的格式改過三次（true → 時間戳 → 逐條秒數 → 現在只存「要不要等」）。
---   玩家的存檔裡可能是任何一種，而只在讀取時臨時換算是不夠的：值永遠不會被寫回去，
---   /mquest slow 就會一直顯示舊格式換算出來的怪數字（實際回報過「98232=0.00s」）。
---   在入口正規化一次，之後全部程式碼都可以假設它就是 true。
---   舊的逐條秒數不丟掉 —— 取最大值併進共用的那個，之前學到的東西就不用重學。
+-- 名單的增刪（設定頁用）。被擋回來的內建預設值記在 dismissedNPCs，見 Core/DB.lua
 ------------------------------------------------------------
-local function NormalizeSlowList()
-    local db = SlowList()
-    if not db then return end
-    local learned = Wait()
-    for questID, v in pairs(db) do
-        -- questID <= 0 是舊版查勤留下的垃圾（讀不到 ID 時退成 0，查勤必定判失敗
-        -- 就把 0 記了進來）。留著的話每一條讀不到 ID 的任務都要先白等一次。
-        if type(questID) ~= "number" or questID <= 0 then
-            db[questID] = nil
-        else
-            local secs = tonumber(v)
-            if secs and secs > learned and secs <= MAX_WAIT then learned = secs end
-            db[questID] = true
-        end
-    end
-    Cfg().acceptWait = learned
+function AQ.AddNPC(npcID, name)
+    local c = Cfg()
+    npcID = tonumber(npcID)
+    if not (c and npcID and npcID > 0 and npcID % 1 == 0) then return false end
+    if type(name) ~= "string" or name == "" or ns.Secret.IsSecret(name) then name = nil end
+    c.slowNPCs[npcID] = name or true
+    -- 玩家自己加回來的，就不再是「不要」
+    c.dismissedNPCs[npcID] = nil
+    return true
 end
 
--- 沒接到時的學習。加的是**共用的**秒數，不是這條任務專屬的
---
--- ⚠ 只有「這一次**真的等過**、還是沒接到」才往上加。判斷看的是**按下去那一刻**
---   有沒有等（waited），不是查勤時這條在不在清單裡 —— 秒接失敗的那一刻起它就
---   在清單裡了，拿清單判斷的話，「第一次秒接失敗」跟「等過還失敗」會分不清。
---   秒接失敗只代表「這條需要等」，跟目前的秒數夠不夠完全無關，不能拿來加時間。
-local function Escalate(questID, waited)
-    local db = SlowList()
-    if not db then return end
+function AQ.RemoveNPC(npcID)
+    local c = Cfg()
+    if not (c and npcID) then return end
+    c.slowNPCs[npcID] = nil
+    -- 記下「玩家不要這一筆」，否則下次登入內建名單會把它併回來
+    c.dismissedNPCs[npcID] = true
+end
 
-    if not waited then
-        if db[questID] then return end
-        db[questID] = true
-        -- 實測蓋過玩家的忽略：「我不要你預設塞給我」跟「量出來就是會失敗」是兩件事
-        local dismissed = Cfg() and Cfg().dismissedSlow
-        if dismissed then dismissed[questID] = nil end
-        Trace("   %s 秒接沒接到 ⇒ 記進清單，下次先等 %.2fs（秒數不變）", Safe(questID), Wait())
-        return
+------------------------------------------------------------
+-- 沒有備註名稱的那幾筆（內建名單）顯示時跟客戶端問名字。
+-- 用工具提示資料查：不建任何框、回的是該客戶端語系的名字。查不到（沒快取）回 nil，
+-- 下次刷新再問；查到的記在記憶體裡，不寫回存檔（換語系才不會留著舊語系的名字）。
+------------------------------------------------------------
+local nameCache = {}
+function AQ.NPCName(npcID)
+    local db = SlowNPCs()
+    local saved = db and db[npcID]
+    if type(saved) == "string" then return saved end
+    if nameCache[npcID] then return nameCache[npcID] end
+    if not (C_TooltipInfo and C_TooltipInfo.GetHyperlink) then return nil end
+    local ok, data = pcall(C_TooltipInfo.GetHyperlink, ("unit:Creature-0-0-0-0-%d-0000000000"):format(npcID))
+    local line = ok and type(data) == "table" and data.lines and data.lines[1]
+    local text = line and line.leftText
+    if type(text) == "string" and text ~= "" and not ns.Secret.IsSecret(text) then
+        nameCache[npcID] = text
+        return text
     end
+    return nil
+end
 
-    -- 等過了還是沒接到 ⇒ 是等待時間不夠
+-- 等過了還是沒接到 ⇒ 是等待時間不夠，把**共用的**秒數往上加
+--
+-- ⚠ 只有「這一次**真的等過**」才會進來。秒接失敗（名單外的 NPC）跟目前的秒數
+--   夠不夠完全無關，不能拿來加時間 —— 拿錯證據調參數會讓這個值單調漂移。
+local function Escalate(questID)
     local cur = Wait()
     if cur >= MAX_WAIT then
         -- 加到上限還是不行，代表成因不是等待時間。再加下去只是讓玩家更慢
@@ -343,7 +366,7 @@ local function Escalate(questID, waited)
         return
     end
     Cfg().acceptWait = math.min(MAX_WAIT, cur + WAIT_STEP)
-    Trace("   %s 等了 %.2fs 還是沒接到 ⇒ 所有需要等的任務改成 %.2fs",
+    Trace("   %s 等了 %.2fs 還是沒接到 ⇒ 名單上的 NPC 改成等 %.2fs",
         Safe(questID), cur, Cfg().acceptWait)
 end
 
@@ -380,34 +403,35 @@ local function ClickAccept(questID, why, waited)
     end
 
     -- ⚠ **沒有 questID 就不查勤。**（實測過：玩家存檔裡出現過 `[0] = true`。）
-    --   查勤跟學習整套都是拿 questID 當鑰匙的：`InLog(0)` 永遠是 nil，所以 0 一定
-    --   被判成「沒接到」—— 接成功了照樣跳一則接失敗訊息罵玩家，還把 0 記進清單，
-    --   之後每一條讀不到 ID 的任務都要先白等一次。
-    --   上面 QUEST_DETAIL 讀不到 ID 時退成 0 是刻意的（照樣按下去接），但那是
-    --   「不知道這是哪一條」的意思 —— 不知道是哪一條，就沒有東西可以查、可以學。
+    --   查勤拿 questID 查日誌：`InLog(0)` 永遠是 nil，所以 0 一定被判成「沒接到」——
+    --   接成功了照樣跳一則接失敗訊息罵玩家。
+    --   QUEST_DETAIL 讀不到 ID 時退成 0 是刻意的（照樣按下去接），但那是
+    --   「不知道這是哪一條」的意思 —— 不知道是哪一條，就沒有東西可以查。
     if questID == 0 then
-        Trace("   沒有 questID ⇒ 接了但不查勤（沒有鑰匙可以查也可以學）")
+        Trace("   沒有 questID ⇒ 接了但不查勤（沒有鑰匙可以查）")
         return
     end
 
-    -- 查勤。這是整個機制的核心：我們沒辦法事先知道哪條要等，但按完看一眼就知道了
+    -- 查勤：按完看一眼任務日誌，沒進去就告訴玩家
     C_Timer.After(VERIFY_AFTER, function()
         if InLog(questID) then return end      -- 接到了，沒事
-        Escalate(questID, waited)
+        if waited then Escalate(questID) end
         -- ⚠ 一定要講。任務視窗已經關掉、任務也沒進日誌，玩家如果不知道就這樣走了。
         --   帶上任務名稱才有意義 —— 只給一個編號等於要他自己去查
-        ns.Print("|cffff9900" .. L["Couldn't accept \"%s\" — talk to the quest giver again. It will wait %.2fs before accepting next time."]
-            :format(title or ("#" .. tostring(questID)), Wait()) .. "|r")
+        ns.Print("|cffff9900" .. L["Couldn't accept \"%s\" — talk to the quest giver again."]
+            :format(title or ("#" .. tostring(questID))) .. "|r")
     end)
 end
 
 local function AcceptWhenReady(questID)
-    if not NeedsWait(questID) then
+    local npcID = CurrentNPC()
+    if not NeedsWait(npcID) then
+        Trace("   NPC %s 不在名單上 ⇒ 立刻接", Safe(npcID))
         ClickAccept(questID, "立刻", false)
         return
     end
     local delay = Wait()
-    Trace("   %s 在清單裡 ⇒ 先等 %.2fs", Safe(questID), delay)
+    Trace("   NPC %s 在名單上 ⇒ 先等 %.2fs", Safe(npcID), delay)
     pending = questID
     C_Timer.After(delay, function()
         if pending ~= questID then return end
@@ -470,8 +494,8 @@ local function OnEvent(_, event)
             return
         end
 
-        -- 多數任務立刻接；接不到的那幾條會被記起來，下次先等。
-        -- 為什麼是這個形狀（以及六條走不通的路），寫在 AcceptWhenReady() 上面
+        -- 多數任務立刻接；名單上的 NPC 給的先等一下。
+        -- 為什麼是這個形狀（以及六條走不通的路），寫在「接受任務」那段的開頭
         AcceptWhenReady(questID)
     elseif event == "QUEST_ACCEPT_CONFIRM" then
         -- 隊友分享的護送任務會多問一次
@@ -521,7 +545,8 @@ function AQ.LeatrixConflict()
 end
 
 ns.RegisterCallback("Init", "autoquest", function()
-    NormalizeSlowList()
+    -- 共用秒數夾回範圍（/mquest delay 可以手動設到範圍外）
+    Cfg().acceptWait = Wait()
 
     local evt = CreateFrame("Frame")
     for _, e in ipairs({

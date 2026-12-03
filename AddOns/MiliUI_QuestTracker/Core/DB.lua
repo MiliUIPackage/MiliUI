@@ -150,69 +150,37 @@ local function BuildDefaults()
             preventMulti = true,
             -- 要花金幣／貨幣才能交的任務不自動交（誤交會直接扣錢）
             skipCostQuests = true,
-            -- 自動接任務時要先等一下的那幾條，以及共用的等待秒數。
+            -- 自動接任務：要先等一下再接的 NPC，以及共用的等待秒數。
             --
-            -- ⚠ 兩件事刻意分開：**哪些任務要等**逐條記（絕大多數不用，秒接秒交），
-            --   **要等多久**全部共用一個值 —— 延遲的成因是伺服器暖機／連線來回，
-            --   那是玩家連線的性質、不是某條任務的性質，針對單一任務調整沒有意義。
-            --   共用還讓任何一條任務學到的教訓其他任務直接受惠，收斂快得多。
+            -- 少數任務（至暗之夜那組週任等）在視窗跳出來的瞬間按接受會被伺服器丟掉，
+            -- 客戶端沒有任何訊號可以事先判斷（六種都試過，記在 Modules/AutoQuest.lua）。
+            -- 2026-12-04 起改成**認 NPC 不認任務**：名單上的 NPC 給的任務一律先等
+            -- acceptWait 秒再接，其餘 NPC 秒接。原本逐條記 questID 的 slowQuests／
+            -- dismissedSlow 已拿掉（Normalize 會把舊存檔裡的清掉）——週任的 questID
+            -- 會輪替、要蒐集好幾輪，而發任務的 NPC 就那幾個。
             --
-            -- 不是設定，是**量出來的**：客戶端沒有任何訊號可以事先判斷哪條任務要等
-            -- （六種都試過，記在 Modules/AutoQuest.lua），所以接不到就記起來、下次先等，
-            -- 還是不行就每次加 0.1 秒往上收斂（上限 2 秒）。
+            -- ⚠ 秒數全部共用一個值：延遲的成因是伺服器暖機／連線來回，那是玩家連線的
+            --   性質，不是某個 NPC 的性質。名單上的 NPC 等過還是沒接到時每次加 0.1 秒
+            --   （上限 2 秒）。
             acceptWait = 0.5,
 
-            -- questID → true
-            -- ⚠ 存在帳號層級（TOC 是 SavedVariables 不是 PerCharacter）是刻意的：
-            --   週任每隻分身都要跑，一隻角色踩過一次，其他分身直接就是對的。
+            -- npcID → 備註名稱（字串）或 true（沒有名稱，顯示時再跟遊戲問）
+            -- ⚠ 存在帳號層級（TOC 是 SavedVariables 不是 PerCharacter）是刻意的。
             --
-            -- 內建已知的 questID。MergeDefaults 對 table 是遞迴、對值只補 nil，
-            -- 所以玩家已經有的原封不動、沒有的才補上；玩家手動移除過的由
-            -- dismissedSlow 擋著不會被併回來。
-            --
-            -- 週任的 ID 每週換，但會**輪替**，蒐集幾輪就湊得齊 —— 這也是這張清單
-            -- 值得內建的理由。要加就照下面的格式寫一行，順手把任務名稱留在註解裡：
-            -- 只有編號的話，下次要判斷「這條還在不在輪替裡」會完全無從查起。
-            --
-            -- 大半是「至暗之夜」那組週任 —— 每一條都會秒接失敗。⚠ 不是只有那一組：
-            -- 93598「征戰使節」同樣每次都失敗，卻不屬於那組，所以別拿「開頭是不是
-            -- 至暗之夜」當收錄判準，判準只有一個：實測秒接接不到。
-            -- 依 ID 排序方便比對與去重；名稱查 wowhead 的 hreflang zh-TW
-            -- （⚠ 那邊的 slug 用「-」是網址編碼的關係，遊戲內是全形冒號，這裡照遊戲）。
-            --   2026-08-30 第一批：93890 93910 93912 98232
-            --   2026-09-05 第二批：93769 93913 95843
-            --   2026-09-20 第三批：93598 93909 95842 96727
-            --   2026-10-01 第四批：93611 93766 93889 93911
-            --   2026-10-15 第五批：93767
-            slowQuests = {
-                [93598] = true,   -- 征戰使節
-                [93611] = true,   -- 穿越時光的破碎之路
-                [93766] = true,   -- 至暗之夜：世界任務
-                [93767] = true,   -- 至暗之夜：亞肯提納
-                [93769] = true,   -- 至暗之夜：房屋系統
-                [93889] = true,   -- 至暗之夜：薩瑟里的晚會
-                [93890] = true,   -- 至暗之夜：豐足
-                [93909] = true,   -- 至暗之夜：探究
-                [93910] = true,   -- 至暗之夜：狩獵
-                [93911] = true,   -- 至暗之夜：地城
-                [93912] = true,   -- 至暗之夜：團隊副本
-                [93913] = true,   -- 至暗之夜：世界首領
-                [95842] = true,   -- 至暗之夜：虛無襲擊
-                [95843] = true,   -- 至暗之夜：儀式地點
-                [96727] = true,   -- 至暗之夜：異界決戰場
-                [98232] = true,   -- 至暗之夜：阿塔烏特克寶庫
+            -- 內建名單。MergeDefaults 對 table 是遞迴、對值只補 nil，所以玩家已經有的
+            -- 原封不動（含他自己改過的備註）、沒有的才補上 —— 這裡加一行，所有玩家下次
+            -- 登入就會收到；玩家手動移除過的由 dismissedNPCs 擋著不會被併回來。
+            -- 內建的值一律寫 true、名稱留在註解：名稱由客戶端依語系自己查，
+            -- 寫死字串的話非中文玩家會看到中文。依 ID 排序方便比對與去重。
+            slowNPCs = {
             },
 
-            -- 玩家自己從清單移除過的。
+            -- 玩家自己從名單移除過的 npcID。
             --
-            -- ⚠ 沒有這張表的話，內建清單一上線就會出現「移除了、下次登入又冒出來」——
-            --   因為 nil-merge 分不出「玩家沒有過」跟「玩家刪掉了」，兩種都是 nil。
-            --   玩家看到的是「移除鈕壞掉」，而且只有內建清單存在時才會發生，現在測不出來。
-            --
-            -- ⚠ 它只擋**內建預設值**被併回來，不擋實測。真的又接失敗時 Escalate 會把
-            --   這裡的紀錄清掉重新學 —— 「我不要你預設塞給我」跟「量出來就是會失敗」
-            --   是兩件事，後者該贏。
-            dismissedSlow = {},
+            -- ⚠ 沒有這張表的話，內建名單會出現「移除了、下次登入又冒出來」——
+            --   nil-merge 分不出「玩家沒有過」跟「玩家刪掉了」，兩種都是 nil。
+            --   玩家自己再加回來（或編輯成那個 ID）時要把這裡的紀錄清掉。
+            dismissedNPCs = {},
 
             -- 標題列上的開關 chip
             showTurnInToggle = true,
@@ -239,12 +207,25 @@ local function Clamp(tbl, key, limits)
 end
 
 local function Normalize(db)
-    -- 玩家拒絕過的，不要讓 MergeDefaults 又把內建清單併回來。
-    -- ⚠ 順序：一定要在 MergeDefaults **之後**跑
     local au = db.automation
-    if au and au.slowQuests and au.dismissedSlow then
-        for questID in pairs(au.dismissedSlow) do
-            au.slowQuests[questID] = nil
+    if au then
+        -- 逐條任務的延時清單已由 NPC 名單取代，舊存檔裡的直接丟掉
+        au.slowQuests, au.dismissedSlow = nil, nil
+
+        -- 玩家移除過的，不要讓 MergeDefaults 又把內建名單併回來。
+        -- ⚠ 順序：一定要在 MergeDefaults **之後**跑
+        if type(au.slowNPCs) ~= "table" then au.slowNPCs = {} end
+        if type(au.dismissedNPCs) ~= "table" then au.dismissedNPCs = {} end
+        for npcID in pairs(au.dismissedNPCs) do
+            au.slowNPCs[npcID] = nil
+        end
+        -- 鍵只收正整數、值只收非空字串或 true（手改存檔的防呆）
+        for npcID, v in pairs(au.slowNPCs) do
+            if type(npcID) ~= "number" or npcID <= 0 or npcID % 1 ~= 0 then
+                au.slowNPCs[npcID] = nil
+            elseif not (type(v) == "string" and v ~= "") then
+                au.slowNPCs[npcID] = true
+            end
         end
     end
 

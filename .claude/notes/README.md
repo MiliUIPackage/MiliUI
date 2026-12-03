@@ -303,7 +303,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [wow-actionbar-text-overlay-level-500.md](wow-actionbar-text-overlay-level-500.md) | 自訂 HUD 被快捷鍵文字蓋住的真正原因——ActionButton 的文字層在 MEDIUM level 500，按鈕本體只有 3 |
 | [wow-addon-profiler-cost.md](wow-addon-profiler-cost.md) | 插件效能數據的官方來源——C_AddOnProfiler 讀值免費，UpdateAddOnMemoryUsage 是全堆掃描；兩者的成本差了好幾個數量級。**記帳規則是「誰建的框／計時器就算誰的」**，跨插件開窗會把整場的 OnUpdate 記到呼叫者頭上 |
 | [wow-addon-texture-negative-fileid.md](wow-addon-texture-negative-fileid.md) | 插件自己的貼圖（Masque 皮等）GetTextureFileID／GetTexture 回負數編號、GetTextureFilePath 回 nil；判斷「有沒有貼圖」不能用 id > 0 |
-| [wow-autoaccept-quest-delay.md](wow-autoaccept-quest-delay.md) | 自動接任務要延後約 0.5 秒才按，立刻接會被伺服器丟掉；含七輪實測打掉的六個假設；實作形狀＝預設秒接＋按完查勤＋內建種子清單＋逐條學習＋**共用秒數只在「等過還失敗」才加**、questID 讀不到時不查勤 |
+| [wow-autoaccept-quest-delay.md](wow-autoaccept-quest-delay.md) | 自動接任務要延後約 0.5 秒才按，立刻接會被伺服器丟掉；含七輪實測打掉的六個假設；實作形狀（2026-12-04 改版）＝認 NPC 不認任務：slowNPCs 名單上的 NPC 先等共用秒數、其餘秒接；內建名單＋dismissedNPCs；**共用秒數只在「等過還失敗」才加**、questID 讀不到時不查勤 |
 | [wow-blizzard-window-skin-strategies.md](wow-blizzard-window-skin-strategies.md) | 暴雪原生視窗換皮（12.x）的通用策略——背景直接建成目標框的貼圖、池化框與選單的層級、進度條邊與文字同框交錯、池化列掛法、物品格方框、SetVertexColor 的 alpha 陷阱、哪些區域一律不碰與原因；做 MiliUI_Skin 或任何「重畫暴雪視窗」時先看 |
 | [wow-cdm-equipslot-stale-cache.md](wow-cdm-equipslot-stale-cache.md) | 暴雪冷卻管理器的飾品格「有時變灰、沒給框」＝設定資料提供者的 isKnown 快取過期（API 已是 true）；不能從插件標髒。MCDM 的出路：代畫缺框的格、增益法術從 linkedSpellIDs 解（暴雪沒給框照樣讀得到）、觸發增益＝全部扣掉使用效果（SlotUseBuffIDs 沒使用效果時會退回第 1 個增益，先判有沒有使用效果） |
 | [wow-cell-fork-comm.md](wow-cell-fork-comm.md) | MiliUI 版 Cell 為什麼不廣播 CELL_VERSION，以及哪些 comm 前綴刻意保持互通 |

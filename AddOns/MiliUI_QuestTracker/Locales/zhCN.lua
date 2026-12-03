@@ -159,24 +159,36 @@ L["Wait before accepting set to %.2fs."] = "接受任务前的等待改成 %.2f 
 L["Usage: /mquest delay <seconds 0-10>"] = "用法：/mquest delay <秒数 0-10>"
 
 
--- 學到的任務等待清單
-L["Cleared the learned quest delays."] = "已清除学到的任务等待列表。"
-L["Quests that need a wait (%.2fs each): %s"] = "需要先等一下的任务（每条都等 %.2f 秒）：%s"
+-- 延時接任務的 NPC 名單（指令）
+L["Cleared the delayed-accept NPC list."] = "已清空延时接任务的 NPC 列表。"
+L["NPCs whose quests wait %.2fs before accepting: %s"] = "给的任务会先等 %.2f 秒再接的 NPC：%s"
 
--- 需要稍等一下的任務清單（設定頁）
-L["Quests that need a moment"] = "需要稍等一下的任务"
-L["A few quests — weekly ones especially — refuse to be accepted the instant their window opens: the window flashes and nothing happens. Nothing in the game tells us in advance which ones, so quests are accepted immediately by default; when one doesn't go through it is remembered here and gets a short wait next time."] = "少数任务（尤其是周常）在窗口一跳出来的瞬间接不上：窗口闪一下就关，什么也没发生。游戏没有提供任何方法可以事先知道是哪几条，所以默认一律秒接；某一条没接成功时就会被记在这里，下次先等一下再接。"
-L["The list is shared by every character on the account, so a quest only has to fail once."] = "这份列表是整个账号共用的，所以同一条任务只会失败一次。"
+-- 延時接任務的 NPC 名單（設定頁）
+L["Quest givers that need a moment"] = "需要稍等一下的任务 NPC"
+L["A few quests — weekly ones especially — refuse to be accepted the instant their window opens: the window flashes and nothing happens. Quests are accepted immediately by default; the ones offered by the NPCs listed below get a short wait first."] = "少数任务（尤其是周常）在窗口一跳出来的瞬间接不上：窗口闪一下就关，什么也没发生。默认一律秒接；只有下面列表里的 NPC 给的任务会先等一下再接。"
+L["The list is shared by every character on the account. New built-in entries arrive with updates; the ones you remove stay removed."] = "这张列表是整个账号共用的。内置的 NPC 会随更新补上；你移除过的不会再被加回来。"
 L["Wait first"] = "先等多久"
-L["Seconds, and only for the quests listed below — everything else is still accepted the moment it appears. If a listed quest fails even after waiting, this goes up by 0.1 on its own."] = "单位是秒，而且只套用在下面列表里的任务——其余任务仍然是一跳出来就接。列表里的任务如果等了还是没接到，这个值会自己加 0.1。"
-L["Remembered"] = "已记住"
+L["Seconds, and only for the NPCs listed below — everything else is still accepted the moment it appears. If a quest from a listed NPC fails even after waiting, this goes up by 0.1 on its own."] = "单位是秒，而且只套用在下面列表里的 NPC——其余任务仍然是一跳出来就接。列表里的 NPC 给的任务如果等了还是没接到，这个值会自己加 0.1。"
+L["NPC list"] = "NPC 列表"
+L["Edit"] = "编辑"
+L["Add current target"] = "加入当前目标"
+L["Add by ID"] = "输入 ID 添加"
+L["Add an NPC"] = "添加 NPC"
+L["Edit the NPC"] = "编辑 NPC"
+L["NPC ID"] = "NPC ID"
+L["The number in the NPC's Wowhead address (npc=12345)."] = "Wowhead 上该 NPC 网址里的数字（npc=12345）。"
+L["Name (optional)"] = "名称（选填）"
+L["That is not a valid NPC ID."] = "这不是有效的 NPC ID。"
+L["Target the quest giver first."] = "请先把任务 NPC 设为目标。"
+L["%s (%d) is already on the list."] = "%s（%d）已经在列表里了。"
+L["Added %s (%d) to the list."] = "已把 %s（%d）加入列表。"
 L["Remove"] = "移除"
 L["Clear the list"] = "清空列表"
-L["Forget every quest in the list? They will be learned again the next time they fail."] = "把列表里的任务全部忘掉？下次它们再失败时会重新学回来。"
+L["Remove every NPC from the list? Built-in entries will not come back on their own."] = "把列表里的 NPC 全部移除？内置的 NPC 也不会自己再加回来。"
 L["Nothing yet — every quest is accepted instantly."] = "目前是空的——所有任务都是秒接。"
 
 -- 接失败时的提示
-L["Couldn't accept \"%s\" — talk to the quest giver again. It will wait %.2fs before accepting next time."] = "没接到「%s」，请再跟任务发布者对话一次。已记住这条，下次会先等 %.2f 秒再接。"
+L["Couldn't accept \"%s\" — talk to the quest giver again."] = "没接到「%s」，请再跟任务发布者对话一次。"
 
 -- 傳奇鑰石面板（Modules/MythicPlus.lua、Options/Tab_MythicPlus.lua）
 L["Mythic+"] = "史诗钥石"

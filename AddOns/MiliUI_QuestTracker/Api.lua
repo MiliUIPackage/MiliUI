@@ -46,20 +46,21 @@ SlashCmdList.MILIUIQUEST = function(msg)
             or L["Quest automation trace off."])
 
     elseif msg:match("^slow") then
-        -- 學到的「要先等一下」清單。清空是為了能重測 —— 同一條任務學會之後就不會
-        -- 再失敗，不清就再也量不到了
-        local db = ns.db.automation.slowQuests
+        -- 「先等一下再接」的 NPC 名單（設定頁「自動化」分頁管的那張）
+        local db = ns.db.automation.slowNPCs
         if msg:match("clear") then
-            -- 逐條記成「不要」再清空，否則下次登入內建清單會把它們併回來
-            for questID in pairs(db) do ns.db.automation.dismissedSlow[questID] = true end
-            wipe(db)
-            ns.Print(L["Cleared the learned quest delays."])
+            -- 逐筆記成「不要」再清空，否則下次登入內建名單會把它們併回來
+            local ids = {}
+            for npcID in pairs(db) do ids[#ids + 1] = npcID end
+            for _, npcID in ipairs(ids) do ns.AutoQuest.RemoveNPC(npcID) end
+            ns.Fire("SettingsChanged")
+            ns.Print(L["Cleared the delayed-accept NPC list."])
         else
             local ids = {}
             for id in pairs(db) do ids[#ids + 1] = id end
             table.sort(ids)
-            -- 秒數是所有任務共用的，印一次就好，不要逐條列
-            ns.Print(L["Quests that need a wait (%.2fs each): %s"]:format(
+            -- 秒數是共用的，印一次就好，不要逐筆列
+            ns.Print(L["NPCs whose quests wait %.2fs before accepting: %s"]:format(
                 ns.AutoQuest.Wait(),
                 #ids > 0 and table.concat(ids, ", ") or "—"))
         end

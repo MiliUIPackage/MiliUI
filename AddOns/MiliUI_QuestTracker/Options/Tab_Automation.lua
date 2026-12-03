@@ -16,61 +16,130 @@ local function Apply()
 end
 
 ------------------------------------------------------------
--- 「記住的任務」清單：一列一條，右邊一顆移除鈕
+-- 「先等一下再接」的 NPC 名單：一列一筆（名稱＋ID），右邊編輯／移除；
+-- 清單底下兩顆：加入當前目標、輸入 ID 新增
 --
--- ⚠ 列會回收再用，所以 OnClick 一律讀 row.questID，不要把 id 抓進 closure ——
+-- ⚠ 列會回收再用，所以 OnClick 一律讀 row.npcID，不要把 id 抓進 closure ——
 --   捲幾次之後那個 closure 會指到別筆（共用層 README 特別點名的坑）。
+-- 增刪一律走 ns.AutoQuest.AddNPC／RemoveNPC：那兩支負責維護 dismissedNPCs
+-- （玩家移除過的內建名單不會被併回來；自己加回來就解除）。
 ------------------------------------------------------------
-local function BuildSlowList(parent, x, y, width, ctx)
-    local W = ns.W
-    local list = W.CreateRowList(parent, width - 24, 120, 22, function(row)
-        row.label = row:CreateFontString(nil, "OVERLAY")
-        row.label:SetFontObject(W.fontNormal)
-        row.label:SetPoint("LEFT", 4, 0)
-        row.label:SetJustifyH("LEFT")
+local npcPopup
 
+-- 新增與編輯共用一個彈窗。oldID 是 nil ＝ 新增
+local function OpenNPCPopup(oldID)
+    local AQ = ns.AutoQuest
+    if not npcPopup then
+        npcPopup = ns.W.CreateInputPopup(ns.Options.panel, 340, L["Add an NPC"], {
+            { key = "id", label = L["NPC ID"], maxLetters = 10,
+              hint = L["The number in the NPC's Wowhead address (npc=12345)."] },
+            { key = "name", label = L["Name (optional)"], maxLetters = 60 },
+        })
+    end
+    local saved = oldID and ns.db.automation.slowNPCs[oldID]
+    npcPopup:Open({
+        id = oldID or "",
+        -- 內建名單沒有備註名稱：帶入查到的名字當起點，玩家不改就照存
+        name = oldID and (type(saved) == "string" and saved or AQ.NPCName(oldID)) or "",
+    }, function(v)
+        local id = tonumber(v.id)
+        if not (id and id > 0 and id % 1 == 0) then
+            ns.Print("|cffff9900" .. L["That is not a valid NPC ID."] .. "|r")
+            return false
+        end
+        -- 改了 ID ＝ 舊的那筆不要了（內建的也一樣，所以走 RemoveNPC 記進 dismissed）
+        if oldID and oldID ~= id then AQ.RemoveNPC(oldID) end
+        AQ.AddNPC(id, v.name)
+        ns.Fire("SettingsChanged")
+    end, oldID and L["Edit the NPC"] or L["Add an NPC"])
+end
+
+local function AddTarget()
+    local AQ = ns.AutoQuest
+    local id = AQ.NPCIDFromUnit("target")
+    if not id then
+        ns.Print("|cffff9900" .. L["Target the quest giver first."] .. "|r")
+        return
+    end
+    local name = UnitName("target")
+    if type(name) ~= "string" or name == "" or ns.Secret.IsSecret(name) then name = nil end
+    if ns.db.automation.slowNPCs[id] then
+        ns.Print(L["%s (%d) is already on the list."]:format(name or "NPC", id))
+        return
+    end
+    AQ.AddNPC(id, name)
+    ns.Print(L["Added %s (%d) to the list."]:format(name or "NPC", id))
+    ns.Fire("SettingsChanged")
+end
+
+local LIST_H, BTN_H, GAP = 120, 22, 8
+
+local function BuildNPCList(parent, x, y, width, ctx)
+    local W = ns.W
+    local list = W.CreateRowList(parent, width - 24, LIST_H, 22, function(row)
         row.del = W.CreateButton(row, L["Remove"], "red", 56, 18)
         row.del:SetPoint("RIGHT", -4, 0)
         row.del:SetScript("OnClick", function(self)
-            local id = self:GetParent().questID
+            local id = self:GetParent().npcID
             if not id then return end
-            local au = ns.db.automation
-            au.slowQuests[id] = nil
-            -- 記下「玩家不要這一條」，否則下次登入內建清單會把它併回來
-            au.dismissedSlow[id] = true
+            ns.AutoQuest.RemoveNPC(id)
             ns.Fire("SettingsChanged")
         end)
+
+        row.edit = W.CreateButton(row, L["Edit"], "normal", 56, 18)
+        row.edit:SetPoint("RIGHT", row.del, "LEFT", -4, 0)
+        row.edit:SetScript("OnClick", function(self)
+            local id = self:GetParent().npcID
+            if id then OpenNPCPopup(id) end
+        end)
+
+        row.label = row:CreateFontString(nil, "OVERLAY")
+        row.label:SetFontObject(W.fontNormal)
+        row.label:SetPoint("LEFT", 4, 0)
+        row.label:SetPoint("RIGHT", row.edit, "LEFT", -6, 0)
+        row.label:SetJustifyH("LEFT")
+        row.label:SetWordWrap(false)
     end)
     list:SetPoint("TOPLEFT", parent, "TOPLEFT", x + 12, y)
 
+    -- 開關型以外、一個區塊最多一顆 primary：最常用的「加入當前目標」拿走
+    local addTarget = W.CreateButton(parent, L["Add current target"], "primary", 150, BTN_H)
+    addTarget:SetPoint("TOPLEFT", list, "BOTTOMLEFT", 0, -GAP)
+    addTarget:SetScript("OnClick", AddTarget)
+
+    local addByID = W.CreateButton(parent, L["Add by ID"], "normal", 110, BTN_H)
+    addByID:SetPoint("LEFT", addTarget, "RIGHT", 6, 0)
+    addByID:SetScript("OnClick", function() OpenNPCPopup(nil) end)
+
     local function Refresh()
-        local db = ns.db.automation.slowQuests
+        local db = ns.db.automation.slowNPCs
         local ids = {}
         for id in pairs(db) do ids[#ids + 1] = id end
         table.sort(ids)
         list:Update(ids, function(row, id)
-            row.questID = id
-            -- 列會回收：空清單那一輪把移除鈕藏起來了，這裡要記得開回來
+            row.npcID = id
+            -- 列會回收：空清單那一輪把兩顆鈕藏起來了，這裡要記得開回來
             row.del:Show()
-            -- 任務名稱查得到就顯示，查不到（沒接過、資料還沒到）就只印編號
-            local title = C_QuestLog and C_QuestLog.GetTitleForQuestID
-                and C_QuestLog.GetTitleForQuestID(id)
-            if title and title ~= "" and not ns.Secret.IsSecret(title) then
-                row.label:SetText(("%s  |cff808080%d|r"):format(title, id))
+            row.edit:Show()
+            -- 有備註用備註；內建的那幾筆跟客戶端問名字，問不到就只印編號
+            local name = ns.AutoQuest.NPCName(id)
+            if name then
+                row.label:SetText(("%s  |cff808080%d|r"):format(name, id))
             else
                 row.label:SetText(tostring(id))
             end
         end)
         if #ids == 0 then
             list:Update({ 0 }, function(row)
-                row.questID = nil
+                row.npcID = nil
                 row.label:SetText("|cff808080" .. L["Nothing yet — every quest is accepted instantly."] .. "|r")
                 row.del:Hide()
+                row.edit:Hide()
             end)
         end
     end
     Refresh()
-    return 132, Refresh
+    return LIST_H + GAP + BTN_H + 12, Refresh
 end
 
 local function BuildControls()
@@ -106,32 +175,31 @@ local function BuildControls()
         label = L["Dialogue windows with a coloured or bracketed option — skip-ahead prompts, faction choices — are always left alone."] }
 
     ------------------------------------------------------------
-    -- 秒接會失敗的那幾條任務
+    -- 先等一下再接的 NPC
     --
-    -- 這一段是**量出來的資料**，不是設定 —— 所以文案要先解釋「為什麼會有這張
-    -- 清單」，玩家才不會以為是自己設錯了什麼。
+    -- 文案要先解釋「為什麼會有這張名單」，玩家才知道什麼樣的 NPC 該加進來。
     ------------------------------------------------------------
-    controls[#controls + 1] = { type = "header", label = L["Quests that need a moment"] }
+    controls[#controls + 1] = { type = "header", label = L["Quest givers that need a moment"] }
     controls[#controls + 1] = { type = "text",
-        label = L["A few quests — weekly ones especially — refuse to be accepted the instant their window opens: the window flashes and nothing happens. Nothing in the game tells us in advance which ones, so quests are accepted immediately by default; when one doesn't go through it is remembered here and gets a short wait next time."] }
+        label = L["A few quests — weekly ones especially — refuse to be accepted the instant their window opens: the window flashes and nothing happens. Quests are accepted immediately by default; the ones offered by the NPCs listed below get a short wait first."] }
     controls[#controls + 1] = { type = "text",
-        label = L["The list is shared by every character on the account, so a quest only has to fail once."] }
+        label = L["The list is shared by every character on the account. New built-in entries arrive with updates; the ones you remove stay removed."] }
 
     controls[#controls + 1] = { type = "slider", key = "acceptWait", label = L["Wait first"],
         min = ns.AutoQuest.MIN_WAIT, max = ns.AutoQuest.MAX_WAIT, step = 0.1 }
     controls[#controls + 1] = { type = "text",
-        label = L["Seconds, and only for the quests listed below — everything else is still accepted the moment it appears. If a listed quest fails even after waiting, this goes up by 0.1 on its own."] }
+        label = L["Seconds, and only for the NPCs listed below — everything else is still accepted the moment it appears. If a quest from a listed NPC fails even after waiting, this goes up by 0.1 on its own."] }
 
-    controls[#controls + 1] = { type = "custom", label = L["Remembered"], h = 132,
-        build = BuildSlowList }
+    controls[#controls + 1] = { type = "custom", label = L["NPC list"], h = 162,
+        build = BuildNPCList }
 
     controls[#controls + 1] = { type = "button", label = "", text = L["Clear the list"],
-        color = "red", confirm = L["Forget every quest in the list? They will be learned again the next time they fail."],
+        color = "red", confirm = L["Remove every NPC from the list? Built-in entries will not come back on their own."],
         onClick = function()
-            local au = ns.db.automation
-            -- 逐條記成「不要」再清空，理由同單筆移除
-            for questID in pairs(au.slowQuests) do au.dismissedSlow[questID] = true end
-            wipe(au.slowQuests)
+            -- 逐筆走 RemoveNPC（記成「不要」），理由同單筆移除
+            local ids = {}
+            for npcID in pairs(ns.db.automation.slowNPCs) do ids[#ids + 1] = npcID end
+            for _, npcID in ipairs(ids) do ns.AutoQuest.RemoveNPC(npcID) end
             ns.Fire("SettingsChanged")
         end }
 
