@@ -10,12 +10,12 @@
 | !BugGrabber | v12.0.10 | 2026-12-02 9d4f0fe70 | https://github.com/funkydude/BugGrabber |
 | AdvancedInterfaceOptions | 2.1.9 | 2026-12-02 9d4f0fe70 | https://www.curseforge.com/wow/addons/advancedinterfaceoptions |
 | AppearanceTooltip | v81 | 2026-12-02 9d4f0fe70 | https://www.curseforge.com/projects/101155 |
-| Auctionator | 320 | 2026-12-02 9d4f0fe70 | https://www.curseforge.com/wow/addons/auctionator |
-| Baganator | 855 | 2026-12-02 9d4f0fe70 | https://github.com/plusmouse/Baganator（套組用的是 fork 的 miliui 分支，見 notes/project-baganator-miliui-skin.md） |
+| Auctionator | 358 | 2026-12-03 217d00722 | https://www.curseforge.com/wow/addons/auctionator |
+| Baganator | 871 | 2026-12-03 21781c290 | https://github.com/plusmouse/Baganator（套組用的是 fork 的 miliui 分支，見 notes/project-baganator-miliui-skin.md） |
 | BuffReminders | v6.8.7 | 2026-12-02 9d4f0fe70 | https://www.curseforge.com/projects/1441094 |
 | BugSack | v12.0.4 | 2026-12-02 9d4f0fe70 | https://github.com/funkydude/BugSack |
 | Cell | r321_MiliUI | 2026-12-02 9d4f0fe70 | fork 自 https://github.com/enderneko/Cell，**2026-08-16 起不再追上游、我們自己就是上游** |
-| Chattynator | 235 | 2026-12-02 9d4f0fe70 | https://github.com/plusmouse/Chattynator |
+| Chattynator | 244 | 2026-12-03 0536684d6 | https://github.com/plusmouse/Chattynator |
 | DiGuaTimelineAudioHelper | 2.0.9 | 2026-12-02 9d4f0fe70 | 待補 |
 | EasyExperienceBar | 2026.03.09.A | 2026-12-02 9d4f0fe70 | 待補 |
 | HandyNotes | v1.6.31 | 2026-12-02 9d4f0fe70 | https://www.curseforge.com/projects/14154 |
@@ -40,12 +40,12 @@
 | MythicDungeonTools_UI | 6.2.20 | 2026-12-02 9d4f0fe70 | 隨 MythicDungeonTools 一起 |
 | ParagonReputation | 1.75 | 2026-12-02 9d4f0fe70 | 待補 |
 | Platynator | 506 | 2026-12-02 9d4f0fe70 | https://github.com/plusmouse/Platynator |
-| Plumber | 1.9.6 d | 2026-12-02 9d4f0fe70 | https://github.com/Peterodox/Plumber |
+| Plumber | 1.9.7 g | 2026-12-03 68ab77ccd | https://github.com/Peterodox/Plumber |
 | Postal | v4.2.0 | 2026-12-02 9d4f0fe70 | 待補 |
 | PremadeGroupsFilter | 7.5.2 | 2026-12-02 9d4f0fe70 | https://github.com/0xbs/premade-groups-filter |
 | SharedMedia | 3.1.0-191 | 2026-12-02 9d4f0fe70 | 待補 |
 | Shooter | 1.0.8 | 2026-12-02 9d4f0fe70 | 待補 |
-| Syndicator | 290-1-g63b09fa | 2026-12-02 9d4f0fe70 | https://github.com/plusmouse/Syndicator |
+| Syndicator | 294 | 2026-12-03 e10ed9833 | https://github.com/plusmouse/Syndicator |
 | TeleportMenu | v12.8 | 2026-12-02 9d4f0fe70 | https://www.curseforge.com/projects/1087836 |
 | TinyInspect-Remake | v1.5.3 | 2026-12-02 9d4f0fe70 | 待補 |
 | TrueStatValues | 1.5.7 | 2026-12-02 9d4f0fe70 | https://www.curseforge.com/projects/437378 |
