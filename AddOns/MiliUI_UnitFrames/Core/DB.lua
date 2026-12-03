@@ -2682,6 +2682,40 @@ local PROFILE_MIGRATIONS = {
             end
         end
     end,
+
+    -- v37（2026-12-04）：鬥陣特攻（六角頭像，ow2）大框（玩家／目標／首領）數字那一行的兩條小字各縮 1 號——
+    -- 「 / [maxhp]」10 ⇒ 9、右端的「[perchp]%」11 ⇒ 10（使用者實機截圖：「/ 100萬100%」兩條相碰，要求改預設值並遷移）。
+    -- 兩條都是 justifyV BOTTOM、文字框照字級算（Styles 的 OwHex.Row：框高 ＝ 1.35 × 字級、下緣 ＝ 基線 ＋ 0.2 × 字級）⇒
+    --   字級少 d：框高少 1.35d、y（相對血條頂，正的往上）少 1.15d，基線不動；百分比靠右對齊、框寬跟字級等比例，右緣不動。
+    -- 用存檔自己的值加減（不從 Styles.Build 拿）⇒ 玩家挪過位置的照他的位置縮。
+    -- 值閘：只動套用中樣式是 ow2 的單位、pattern 一字不差、字級還是樣式給的舊值的那一條；改過字級的不動。冪等（改完字級就不符了）
+    [37] = function(profile)
+        local units = profile.units
+        if type(units) ~= "table" then return end
+        local function Shrink(t, from, to, right)
+            if tonumber(t.size) ~= from then return end
+            local d = from - to
+            t.size = to
+            if tonumber(t.h) then t.h = t.h - 1.35 * d end
+            if tonumber(t.y) then t.y = t.y - 1.15 * d end
+            if right and tonumber(t.w) then
+                local nw = t.w * to / from
+                if tonumber(t.x) then t.x = t.x + (t.w - nw) end
+                t.w = nw
+            end
+        end
+        for _, unitKey in ipairs({ "player", "target", "boss" }) do
+            local udb = units[unitKey]
+            local els = type(udb) == "table" and udb.style == "ow2" and udb.elements
+            local hp = type(els) == "table" and els.hpbar
+            for _, t in ipairs(type(hp) == "table" and type(hp.texts) == "table" and hp.texts or {}) do
+                if type(t) == "table" and t.justifyV == "BOTTOM" then
+                    if t.pattern == " / [maxhp]" then Shrink(t, 10, 9, false)
+                    elseif t.pattern == "[perchp]%" and t.justifyH == "RIGHT" then Shrink(t, 11, 10, true) end
+                end
+            end
+        end
+    end,
 }
 
 -- 把一份設定檔從 fromVersion 補到目前版本。fromVersion 認不出來就當最舊的（1）跑全套。
