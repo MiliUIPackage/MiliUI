@@ -177,13 +177,18 @@ local function GetZone(unit, unitname, realm)
     if t ~= "party" and not (S.SafeBool(UnitInParty, unit) or S.PlainNumber((S.SafeCall(UnitInRaid, unit)))) then
         return
     end
-    local fullname = unitname .. "-" .. tostring(S.PlainText(realm) or "")
+    -- 名冊上的名字有三種寫法：同服只有名字、跨服「名-伺服器」、永恆版「名＋姓氏分隔符＋姓」
+    -- （永恆沒有伺服器，UnitName 的第二回傳是姓氏；分隔符是暴雪的常數，不是「-」）⇒ 三種都認
+    local extra = S.PlainText(realm)
+    if extra == "" then extra = nil end
+    local seps = Constants and Constants.CharacterNameSeparatorConsts
+    local sep = seps and seps.CHARACTERNAME_SURNAME_SEPARATOR
+    local withRealm = extra and (unitname .. "-" .. extra) or nil
+    local withSurname = (extra and type(sep) == "string") and (unitname .. sep .. extra) or nil
     for j = 1, GetNumGroupMembers() do
         local name, _, _, _, _, _, zone = GetRaidRosterInfo(j)
         name = S.PlainText(name)
-        if name and not string.find(name, "-", 1, true) and name == unitname then
-            return zone
-        elseif name and string.find(name, "-", 1, true) and name == fullname then
+        if name and (name == unitname or name == withRealm or name == withSurname) then
             return zone
         end
     end
