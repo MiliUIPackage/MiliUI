@@ -46,6 +46,7 @@
 ------------------------------------------------------------
 local _, ns = ...
 if ns.legacyCore then return end
+local L = ns.L
 
 -- 可以設定的列（全域框名）。名字就是存檔的 key，不要改。
 -- 不存在的（別的客戶端沒有那條）自然跳過。
@@ -58,12 +59,12 @@ local BAR_NAMES = {
 
 local MODES = { "always", "hover", "combat" }
 local MODE_TEXT = {
-    always = "一直顯示",
-    hover  = "滑鼠移過才顯示",
-    combat = "戰鬥中或滑鼠移過才顯示",
+    always = L["Always show"],
+    hover  = L["Show on mouseover"],
+    combat = L["Show in combat or on mouseover"],
 }
-local MODE_LABEL  = "顯示方式"
-local ALPHA_LABEL = "淡出時透明度"
+local MODE_LABEL  = L["Visibility"]
+local ALPHA_LABEL = L["Faded opacity"]
 
 local STEP_PERCENT = 5      -- 滑桿一格 5%
 -- 淡入快、淡出慢一點（秒，跑完 0 → 1 整段的時間）
@@ -511,12 +512,12 @@ ns.BarFade = {
     SetAlpha  = function(name, alpha) SetAlpha(name, alpha); RefreshPanel() end,
     -- 設定列沒出現／沒有淡出的時候看現場：`/run MiliUIQoL.BarFade.Debug()`
     Debug = function()
-        print("|cff338FFFMiliUI QoL 列淡出|r 已掛上編輯模式:", tostring(installed),
-            "輪詢中:", tostring(fader:IsShown()), "視窗掛在:", tostring(current),
-            "面板:", tostring(panel and panel:IsShown() or false))
+        print("|cff338FFF" .. L["MiliUI QoL bar fade"] .. "|r", L["Edit Mode hooked:"], tostring(installed),
+            L["Polling:"], tostring(fader:IsShown()), L["Docked to:"], tostring(current),
+            L["Panel:"], tostring(panel and panel:IsShown() or false))
         for _, name in ipairs(BAR_NAMES) do
             local frame = frames[name]
-            print(("  %s 存在=%s 方式=%s 淡出=%d%% 目前=%s"):format(name, tostring(frame ~= nil),
+            print(L["  %s exists=%s mode=%s fade=%d%% current=%s"]:format(name, tostring(frame ~= nil),
                 GetMode(name), math.floor(GetAlpha(name) * 100 + 0.5),
                 shownAlpha[name] and ("%.2f"):format(shownAlpha[name]) or "-"))
         end

@@ -21,6 +21,7 @@
 -- 沒裝 Skin：清單擺在暴雪原生的底圖上（自己的字、自己的線，底是暴雪的）。
 ------------------------------------------------------------
 local _, ns = ...
+local L = ns.L
 
 local P = ns.P
 local S = ns.Secret
@@ -177,20 +178,16 @@ end)
 ------------------------------------------------------------
 -- 語系：暴雪沒有的兩個區標題（其餘標題一律用暴雪的 GlobalStrings）
 ------------------------------------------------------------
-local LOCALE_STRINGS = {
-    zhTW = { secondary = "次要屬性", tertiary = "第三屬性" },
-    zhCN = { secondary = "次要属性", tertiary = "第三属性" },
-}
-X.STRINGS = LOCALE_STRINGS[GetLocale()] or { secondary = "Secondary Stats", tertiary = "Tertiary Stats" }
+X.STRINGS = { secondary = L["Secondary Stats"], tertiary = L["Tertiary Stats"] }
 
 -- 數值顯示方式的下拉選項（齒輪面板與設定頁同一組）。
 -- 「評等」玩家不直覺，選項裡一律叫「數值」（使用者 2026-10-15）
 function X.ValueFormatItems()
     return {
-        { text = "百分比", value = "pct" },
-        { text = "數值", value = "rating" },
-        { text = "百分比 (數值)", value = "pct_rating" },
-        { text = "數值 (百分比)", value = "rating_pct" },
+        { text = L["Percentage"], value = "pct" },
+        { text = L["Rating"], value = "rating" },
+        { text = L["Percentage (Rating)"], value = "pct_rating" },
+        { text = L["Rating (Percentage)"], value = "rating_pct" },
     }
 end
 

@@ -2,6 +2,7 @@
 -- /story 開關功能，按住 Shift 暫停自動選擇
 local _, ns = ...
 if ns.legacyCore then return end
+local L = ns.L
 local KEYWORD = "故事漫遊"
 local TELEPORT_KEYWORD = "傳送"
 local EXIT_KEYWORD = "退出"
@@ -13,9 +14,9 @@ SLASH_AUTOSTORYSTROLL1 = "/story"
 SlashCmdList["AUTOSTORYSTROLL"] = function()
     enabled = not enabled
     if enabled then
-        print("|cff00ff00[MiliUI]|r 故事漫遊自動點擊：|cff00ff00已啟用|r")
+        print("|cff00ff00[MiliUI]|r " .. L["Story Stroll auto-select: %s"]:format("|cff00ff00" .. L["Enabled"] .. "|r"))
     else
-        print("|cff00ff00[MiliUI]|r 故事漫遊自動點擊：|cffff4444已停用|r")
+        print("|cff00ff00[MiliUI]|r " .. L["Story Stroll auto-select: %s"]:format("|cffff4444" .. L["Disabled"] .. "|r"))
     end
 end
 

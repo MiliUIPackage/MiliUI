@@ -7,6 +7,7 @@
 --   那些 key 的預設值在各模組裡，不在這裡。**檔案作用域不准讀 DB**（那時還是 nil）。
 ------------------------------------------------------------
 local _, ns = ...
+local L = ns.L
 
 ns.DB = {}
 local DB = ns.DB
@@ -210,7 +211,7 @@ function DB.Init()
         db.miliuiMigration = ok and "migrated" or "none"
         if ok then
             C_Timer.After(5, function()
-                ns.Print("已從米利UI套組搬入便利功能的設定（" .. moved .. " 項）。")
+                ns.Print(L["Moved the QoL settings from the MiliUI pack (%d items)."]:format(moved))
             end)
         end
     end
@@ -220,7 +221,7 @@ function DB.Init()
         db.skinExtrasMigration = ok and "migrated" or "none"
         if ok then
             C_Timer.After(5, function()
-                ns.Print("已從米利的介面外觀搬入角色面板的設定（屬性清單的排序與配色、畫面顯示屬性）。")
+                ns.Print(L["Moved the character sheet settings from MiliUI Skin (stat list order and colors, on-screen stats)."])
             end)
         end
     end

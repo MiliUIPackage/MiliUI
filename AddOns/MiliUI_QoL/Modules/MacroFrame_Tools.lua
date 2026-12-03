@@ -35,6 +35,7 @@
 ------------------------------------------------------------
 local _, ns = ...
 if ns.legacyCore then return end
+local L = ns.L
 
 -- ns.W（共用層）在 QoL 的 TOC 排在 Modules\ 之後，檔案載入當下還是 nil ⇒ BuildPanel 時才取
 local W
@@ -168,7 +169,7 @@ local function DrawRows()
             row.data = r
             row.icon:SetTexture(r.icon)
             row.name:SetText(r.name)
-            row.tag:SetText(r.char and "角色" or "通用")
+            row.tag:SetText(r.char and L["Character"] or L["General"])
             row:Show()
         else
             row.data = nil
@@ -176,13 +177,13 @@ local function DrawRows()
         end
     end
     if Query() == "" then
-        statusFS:SetText("輸入名稱或內文的一部分")
+        statusFS:SetText(L["Type part of a macro name or text"])
     elseif total == 0 then
-        statusFS:SetText("沒有符合的巨集")
+        statusFS:SetText(L["No matching macros"])
     elseif total > visibleRows then
-        statusFS:SetText(string.format("符合 %d 個，滾輪看更多", total))
+        statusFS:SetText(string.format(L["%d matches, scroll for more"], total))
     else
-        statusFS:SetText(string.format("符合 %d 個", total))
+        statusFS:SetText(string.format(L["%d matches"], total))
     end
 end
 
@@ -198,12 +199,12 @@ local function ShowRowTip(row)
     if not r then return end
     GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
     GameTooltip:AddLine(r.name, 1, 1, 1)
-    GameTooltip:AddLine((r.char and "角色專用巨集" or "通用巨集"), 0.6, 0.6, 0.6)
+    GameTooltip:AddLine((r.char and L["Character-specific macro"] or L["General macro"]), 0.6, 0.6, 0.6)
     GameTooltip:AddLine(" ")
-    GameTooltip:AddLine(r.body ~= "" and r.body or "（空白）", 0.9, 0.9, 0.9, false)
+    GameTooltip:AddLine(r.body ~= "" and r.body or L["(empty)"], 0.9, 0.9, 0.9, false)
     GameTooltip:AddLine(" ")
-    GameTooltip:AddLine("左鍵：拿起巨集，放到快捷列上", 1, 0.82, 0)
-    GameTooltip:AddLine("要編輯：切到對應分頁，點框起來的那一格", 1, 0.82, 0)
+    GameTooltip:AddLine(L["Left-click: pick up the macro and drop it on an action bar"], 1, 0.82, 0)
+    GameTooltip:AddLine(L["To edit: switch to its tab and click the highlighted slot"], 1, 0.82, 0)
     GameTooltip:Show()
 end
 
@@ -219,7 +220,7 @@ local function BuildPanel()
     local title = panel:CreateFontString(nil, "OVERLAY")
     title:SetFontObject(W.fontTitle)
     title:SetPoint("TOPLEFT", 10, -10)
-    title:SetText("搜尋巨集")
+    title:SetText(L["Macro Search"])
 
     searchBox = W.CreateEditBox(panel, PANEL_W - 20, 22)
     searchBox:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)

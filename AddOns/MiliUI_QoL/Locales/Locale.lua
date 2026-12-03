@@ -1,26 +1,17 @@
 ------------------------------------------------------------
 -- 翻譯表
 --
--- 跟套組本體同一個做法：介面字串直接寫繁中（這支的功能是從本體搬出來的，原本就是
--- 繁中寫死），語系表只補共用層（Libs/MiliUIWidgets）要查的那四個 key，
--- 其餘 key 原樣返回 —— 這樣共用層照契約查 L 也不會炸。
--- ⚠ 不要往這裡擴充 key：共用層的語系契約只有這四個。
+-- key 就是英文原文，查不到就回傳 key 本身。因此：
+--   * enUS／enGB 不需要語系檔
+--   * 沒翻到的字串會退成英文，不會變空白，也不會對外國玩家吐中文
+--   * 譯者只要補自己那個檔，漏掉幾條不會壞
+--
+-- 共用層（Libs/MiliUIWidgets）查的四個 key（Apply／Okay／Cancel／
+-- Can't change settings during combat）也在各語系檔裡；⚠ 不要替共用層擴充 key。
+--
+-- 遊戲本身就有的名詞（屬性名、物品品質、法術名）能用暴雪的全域字串就用全域字串——
+-- 那些十二個語系都是官方譯名，比我們自己翻準。
 ------------------------------------------------------------
 local _, ns = ...
 
-local WIDGET_STRINGS = {
-    zhTW = {
-        ["Apply"]  = "套用",
-        ["Okay"]   = "確定",
-        ["Cancel"] = "取消",
-        ["Can't change settings during combat"] = "戰鬥中無法調整設定",
-    },
-    zhCN = {
-        ["Apply"]  = "应用",
-        ["Okay"]   = "确定",
-        ["Cancel"] = "取消",
-        ["Can't change settings during combat"] = "战斗中无法调整设置",
-    },
-}
-
-ns.L = setmetatable(WIDGET_STRINGS[GetLocale()] or {}, { __index = function(_, k) return k end })
+ns.L = setmetatable({}, { __index = function(_, k) return k end })

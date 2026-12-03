@@ -12,6 +12,7 @@
 --   PLAYER_LOGIN          → ns.Fire("Init")：各模組與宿主在這裡開工。
 ------------------------------------------------------------
 local ADDON, ns = ...
+local L = ns.L
 
 -- 永恆版（WoW Forever，遊戲型別 camelot）：WOW_PROJECT_CAMELOT 只在永恆載入時才定義，
 -- 正式服是 nil。詳見 .claude/notes/wow-forever-vs-retail-api.md
@@ -27,7 +28,7 @@ ns.DB_VERSION = 2   -- 2 = 2026-10-19 顯示數值預設改「數值 (百分比)
 ns.playerClass = select(2, UnitClass("player"))   -- player token 不受 12.1 身分限制，安全
 
 ns.PREFIX_COLOR = "|cff338FFF"
-ns.TITLE = "米利的便利功能"
+ns.TITLE = L["MiliUI QoL"]
 
 function ns.Print(...)
     print(ns.PREFIX_COLOR .. "[" .. ns.TITLE .. "]|r", ...)
@@ -131,7 +132,7 @@ boot:SetScript("OnEvent", function(self, event, name)
 
     if ns.legacyCore then
         C_Timer.After(6, function()
-            ns.Print("|cffff5555套組本體版本過舊，便利功能暫由舊本體提供，請更新米利UI套組。|r")
+            ns.Print(L["|cffff5555The MiliUI pack core is outdated, so the QoL features are provided by the old core for now. Please update the MiliUI pack.|r"])
         end)
     end
 end)

@@ -20,6 +20,7 @@
 --------------------------------------------------------------------------------
 local _, ns = ...
 if ns.legacyCore then return end
+local L = ns.L
 -- 永恆版沒有物品升級（Blizzard_ItemUpgradeUI 照載，但遊戲裡永遠不會開）：整支不載入
 if ns.IS_FOREVER then return end
 
@@ -134,7 +135,7 @@ EventUtil.ContinueOnAddOnLoaded("Blizzard_ItemUpgradeUI", function()
     SlashCmdList["MILIUIUPGRADEDEBUG"] = function()
         local function out(fmt, ...) print("|cff00ff00[MiliUI]|r " .. fmt:format(...)) end
         local up = ItemUpgradeFrame.upgradeInfo
-        if not up then return out("upgradeInfo = nil（升級槽是空的？）") end
+        if not up then return out(L["upgradeInfo = nil (is the upgrade slot empty?)"]) end
 
         local target = ItemUpgradeFrame.targetUpgradeLevel
         out("currUpgrade=%s maxUpgrade=%s target=%s",
@@ -160,7 +161,7 @@ EventUtil.ContinueOnAddOnLoaded("Blizzard_ItemUpgradeUI", function()
                 and GetDetailedIlvl(WithBonusReplaced(parts, i, id + step))
             out("  bonus[%d]=%s  +%d -> ilvl %s", i - 14, tostring(id), step, tostring(ilvl))
         end
-        out("結果連結=%s", tostring(GetUpgradedItemLink()))
+        out(L["Result link=%s"], tostring(GetUpgradedItemLink()))
     end
 
     ----------------------------------------------------------------------------

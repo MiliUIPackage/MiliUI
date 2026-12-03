@@ -13,6 +13,7 @@
 
 local _, ns = ...
 if ns.legacyCore then return end
+local L = ns.L
 -- 永恆版只有一個資料片，「僅限當前資料片」沒有可篩的東西；而且這個篩選預設是開的，
 -- 伺服器在永恆怎麼解讀「當前資料片」沒驗過，萬一把瀏覽結果整個濾空，玩家只會看到
 -- 拍賣場什麼都搜不到。整支不載入，設定頁那一節也不列。
@@ -67,10 +68,10 @@ EventUtil.ContinueOnAddOnLoaded("Blizzard_AuctionHouseUI", function()
 
     local function UpdateAppearance(hover)
         if db.ahAutoCurrentExpansion then
-            btn:SetText("僅限當前資料片")
+            btn:SetText(L["Current Expansion Only"])
             btn._colors = onColors
         else
-            btn:SetText("所有資料片")
+            btn:SetText(L["All Expansions"])
             btn._colors = offColors
         end
         if hover == nil then hover = btn:IsVisible() and btn:IsMouseOver() end
@@ -81,9 +82,9 @@ EventUtil.ContinueOnAddOnLoaded("Blizzard_AuctionHouseUI", function()
         db.ahAutoCurrentExpansion = not db.ahAutoCurrentExpansion
         UpdateAppearance()
         if db.ahAutoCurrentExpansion then
-            print("|cff00ff00[MiliUI]|r 僅限當前資料片: |cff00ff00開|r")
+            print("|cff00ff00[MiliUI]|r " .. L["Current expansion only: %s"]:format("|cff00ff00" .. L["On"] .. "|r"))
         else
-            print("|cff00ff00[MiliUI]|r 僅限當前資料片: |cffff6600關|r")
+            print("|cff00ff00[MiliUI]|r " .. L["Current expansion only: %s"]:format("|cffff6600" .. L["Off"] .. "|r"))
         end
     end)
 
@@ -91,8 +92,8 @@ EventUtil.ContinueOnAddOnLoaded("Blizzard_AuctionHouseUI", function()
         W.PaintButton(self, true)
         GameTooltip:SetOwner(self, "ANCHOR_NONE")
         GameTooltip:SetPoint("TOPLEFT", self, "TOPRIGHT", 2, 0)
-        GameTooltip:SetText("僅限當前資料片", 1, 1, 1)
-        GameTooltip:AddLine("由 MiliUI 提供，搜尋時自動篩選當前資料片的物品。點擊切換。\n\n可在「便利功能」設定（/mqol）→ 拍賣行中關閉此功能。", 0.7, 0.7, 0.7, true)
+        GameTooltip:SetText(L["Current Expansion Only"], 1, 1, 1)
+        GameTooltip:AddLine(L["Provided by MiliUI: searches automatically filter to items from the current expansion. Click to toggle.\n\nYou can turn this off in the Quality of Life settings (/mqol) → Auction House."], 0.7, 0.7, 0.7, true)
         GameTooltip:Show()
     end)
     btn:SetScript("OnLeave", function()

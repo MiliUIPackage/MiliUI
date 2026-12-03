@@ -20,6 +20,7 @@
 ------------------------------------------------------------
 local _, ns = ...
 if ns.legacyCore then return end
+local L = ns.L
 -- 永恆版沒有探究（Blizzard_Delves* 不載入）：整支不載入，設定頁那一節也不列（Options/Controls.lua）
 if ns.IS_FOREVER then return end
 
@@ -56,7 +57,7 @@ local MACRO_LINES = {
     "/ping [@target]",
 }
 local MACRO_TEXT  = table.concat(MACRO_LINES, "\n")
-local BUTTON_TEXT = "點擊標記" .. TARGET_NAME
+local BUTTON_TEXT = L["Click to mark %s"]:format(TARGET_NAME)
 
 -- 畫面正中央往上 400（CENTER 對 CENTER，y 正值 = 往上）。
 -- ⚠ 400 在小螢幕上會超出畫面上緣：UIParent 的座標高度大約是 768（預設縮放），
@@ -283,7 +284,7 @@ local function CreateButton()
         for _, line in ipairs(MACRO_LINES) do
             GameTooltip:AddLine(line, 0.6, 0.9, 1)
         end
-        GameTooltip:AddLine("拖曳可移動（戰鬥中不能移動）", 0.6, 0.6, 0.6)
+        GameTooltip:AddLine(L["Drag to move (not in combat)"], 0.6, 0.6, 0.6)
         GameTooltip:Show()
     end)
     button:HookScript("OnLeave", GameTooltip_Hide)
@@ -359,7 +360,7 @@ end)
 -- 對外 API（給 Options/Controls.lua 用）
 ------------------------------------------------------------
 local function Say(...)
-    print("|cff4DD2FF[米利UI 探究]|r", ...)
+    print("|cff4DD2FF[" .. L["MiliUI Delves"] .. "]|r", ...)
 end
 
 MiliUI_DelveMarkButton = {
@@ -376,17 +377,17 @@ MiliUI_DelveMarkButton = {
 
     -- 在探究裡跑這支，把判定過程整串印出來（要補豐碩的法術 ID 就看這個）
     Debug = function()
-        Say("在探究裡:", tostring(InDelve()))
-        Say("探究等級:", tostring(SeasonLevel()),
-            ("（需要 >= %d，賽季陣營 ID %s）"):format(MIN_LEVEL, tostring(seasonFaction)))
+        Say(L["In delve:"], tostring(InDelve()))
+        Say(L["Delve level:"], tostring(SeasonLevel()),
+            L["(needs >= %d, season faction ID %s)"]:format(MIN_LEVEL, tostring(seasonFaction)))
         local info = DelveHeaderInfo()
         if not info then
-            Say("讀不到探究標頭 widget")
+            Say(L["Can't read the delve header widget"])
             return
         end
-        Say("標頭:", tostring(info.headerText), " 層級文字:", tostring(info.tierText))
+        Say(L["Header:"], tostring(info.headerText), L[" Tier text:"], tostring(info.tierText))
         if not info.spells or #info.spells == 0 then
-            Say("標頭上沒有詞綴法術")
+            Say(L["No affix spells on the header"])
         else
             for i, sp in ipairs(info.spells) do
                 local si = C_Spell and C_Spell.GetSpellInfo and C_Spell.GetSpellInfo(sp.spellID)
@@ -394,6 +395,6 @@ MiliUI_DelveMarkButton = {
                     i, tostring(sp.spellID), tostring(sp.shownState), si and si.name or "?"))
             end
         end
-        Say("判定為豐碩:", tostring(IsBountiful()), " 該不該顯示:", tostring(ShouldShow()))
+        Say(L["Bountiful:"], tostring(IsBountiful()), L[" Should show:"], tostring(ShouldShow()))
     end,
 }

@@ -4,11 +4,12 @@
 -- ⚠ 版本那行與按鈕文字一定要在這裡傳：共用層不查語系表（語系契約只有四個 key）。
 ------------------------------------------------------------
 local _, ns = ...
+local L = ns.L
 
 ns.BlizzCategory = ns.RegisterBlizzardCategory{
     title        = ns.TITLE,
-    instructions = "輸入 /mqol 開啟設定",
-    versionText  = "版本：" .. ns.VERSION,
-    buttonText   = "開啟設定",
+    instructions = L["Type /mqol to open settings"],
+    versionText  = L["Version: %s"]:format(ns.VERSION),
+    buttonText   = L["Open Settings"],
     onClick      = function() ns.Host.Open() end,
 }

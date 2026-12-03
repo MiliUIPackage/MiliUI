@@ -43,6 +43,7 @@
 ------------------------------------------------------------
 local _, ns = ...
 if ns.legacyCore then return end
+local L = ns.L
 
 local DEFAULTS = {
     autoRepair = true,
@@ -149,8 +150,8 @@ local function SellJunk()
         if sold <= 0 then return end
         local gained = valueBefore - valueAfter
         print("|cff00FFFFMiliUI|r " .. (gained > 0
-            and ("已賣出 " .. sold .. " 件垃圾，得到 " .. CoinText(gained) .. "。")
-            or  ("已賣出 " .. sold .. " 件垃圾。")))
+            and L["Sold %d junk items for %s."]:format(sold, CoinText(gained))
+            or  L["Sold %d junk items."]:format(sold)))
     end)
 end
 
@@ -175,8 +176,8 @@ local function AutoRepair()
     end
 
     print("|cff00FFFFMiliUI|r " .. (useGuild
-        and ("已修裝，花費 " .. CoinText(cost) .. "（優先使用公會金庫）。")
-        or  ("已修裝，花費 " .. CoinText(cost) .. "。")))
+        and L["Repaired for %s (guild bank first)."]:format(CoinText(cost))
+        or  L["Repaired for %s."]:format(CoinText(cost))))
 end
 
 local frame = CreateFrame("Frame")
@@ -197,10 +198,10 @@ frame:SetScript("OnEvent", function(_, event)
         local repairClash = db.autoRepair and LeatrixConflict()
         local junkClash = db.sellJunk and LeatrixJunkConflict()
         if not (repairClash or junkClash) then return end
-        local what = repairClash and junkClash and "自動修裝與自動賣垃圾"
-            or (repairClash and "自動修裝" or "自動賣垃圾")
-        print("|cffff9900登入時偵測到 Leatrix Plus 也開著" .. what .. "。請關掉其中一邊。"
-            .. (repairClash and "兩支插件會各修一次，「優先使用公會金庫」不一定是勝出的那邊。" or "") .. "|r")
+        local what = repairClash and junkClash and L["auto repair and auto sell junk"]
+            or (repairClash and L["auto repair"] or L["auto sell junk"])
+        print("|cffff9900" .. L["Detected at login that Leatrix Plus also has %s on. Turn off one of them."]:format(what)
+            .. (repairClash and L["Both addons will repair once each, and 'Use guild bank first' may not be the one that wins."] or "") .. "|r")
     end)
 end)
 

@@ -15,6 +15,7 @@
 --   暴雪的執行裡讀它的位置，戰鬥中拾取、開關背包與天賦有沒有 taint 要實機確認。
 ------------------------------------------------------------
 local _, ns = ...
+local L = ns.L
 
 local AN = {}
 ns.LootToastAnchor = AN
@@ -66,7 +67,7 @@ end
 local UpdateEditModeState   -- 下面定義
 
 local mover = EM.Attach(anchor, {
-    name     = "戰利品通知",
+    name     = L["Loot Toasts"],
     enabled  = MoveEnabled,
     save     = function(f)
         local c = Cfg()

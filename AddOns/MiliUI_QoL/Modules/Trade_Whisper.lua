@@ -25,15 +25,12 @@
 ------------------------------------------------------------
 local _, ns = ...
 if ns.legacyCore then return end
+local L = ns.L
 
-local LOCALE = GetLocale()
-local T = ({
-    zhTW = { head = "交易完成：", give = "給予", get = "收到", sep = "、", group = "；",
-             local_ = "聊天受限，交易明細只印在這裡：" },
-    zhCN = { head = "交易完成：", give = "给予", get = "收到", sep = "、", group = "；",
-             local_ = "聊天受限，交易明细只显示在这里：" },
-})[LOCALE] or { head = "Trade complete: ", give = "gave", get = "received", sep = ", ", group = "; ",
-                local_ = "Chat is restricted; trade summary shown locally only:" }
+local T = {
+    head = L["Trade complete: "], give = L["gave"], get = L["received"], sep = L[", "], group = L["; "],
+    local_ = L["Chat is restricted; trade summary shown locally only:"],
+}
 
 local SendChat = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
 local function ChatLocked()

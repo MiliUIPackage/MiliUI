@@ -29,6 +29,7 @@
 -- ⚠ 轉交出去的通知走的是暴雪自己的流程，MiliUI_Skin 掛在 AlertFrame_ShowNewAlert 的配方照樣套得到。
 ------------------------------------------------------------
 local _, ns = ...
+local L = ns.L
 
 local LT = {}
 ns.LootToast = LT
@@ -48,11 +49,11 @@ LT.EVENTS = EVENTS
 LT.EVENT_CATS = EVENT_CATS
 
 LT.CATEGORY_NAMES = {
-    rollWon  = "團隊擲骰獲得",
-    item     = "拾取物品",
-    currency = "貨幣",
-    money    = "金錢",
-    upgrade  = "裝備升級",
+    rollWon  = L["Group roll won"],
+    item     = L["Looted item"],
+    currency = L["Currency"],
+    money    = L["Money"],
+    upgrade  = L["Item upgrade"],
 }
 
 local taken = {}
@@ -66,7 +67,7 @@ local started = false
 local LOG_MAX = 10
 local log = {}
 local function Log(cat, quality, verdict)
-    log[#log + 1] = ("%s  %s  品質=%s  %s"):format(date("%H:%M:%S"), cat, quality, verdict)
+    log[#log + 1] = L["%s  %s  quality=%s  %s"]:format(date("%H:%M:%S"), cat, quality, verdict)
     if #log > LOG_MAX then tremove(log, 1) end
 end
 
@@ -146,17 +147,17 @@ end
 -- 回傳 show, 品質字串, 判定字串
 local function Decide(cat, link)
     local c = Cfg()
-    if not (c and c.enabled and c.hide[cat]) then return true, "-", "顯示（沒有隱藏這類）" end
-    if cat == "money" then return false, "-", "隱藏" end
+    if not (c and c.enabled and c.hide[cat]) then return true, "-", L["show (category not hidden)"] end
+    if cat == "money" then return false, "-", L["hide"] end
 
     local kq = tonumber(c.keepQuality) or 0
-    if kq <= 0 then return false, "-", "隱藏" end
+    if kq <= 0 then return false, "-", L["hide"] end
 
     local q
     if cat == "currency" then q = CurrencyQuality(link) else q = ItemQuality(link) end
-    if q == nil then return true, "?", "顯示（品質拿不到）" end
-    if q >= kq then return true, tostring(q), "顯示（品質例外）" end
-    return false, tostring(q), "隱藏"
+    if q == nil then return true, "?", L["show (quality unavailable)"] end
+    if q >= kq then return true, tostring(q), L["show (quality exception)"] end
+    return false, tostring(q), L["hide"]
 end
 
 -- 把事件交回暴雪自己的分派。AlertFrames.xml：<OnEvent method="OnEvent"/>
@@ -202,7 +203,7 @@ listener:SetScript("OnEvent", function(self, ev, ...)
     end
 
     if not cat then
-        Log("其他", "-", "轉交（不分類）")
+        Log(L["Other"], "-", L["forward (uncategorized)"])
         Forward(ev, ...)
         return
     end
@@ -217,20 +218,20 @@ end)
 ------------------------------------------------------------
 function LT.Debug()
     local c = Cfg() or {}
-    ns.Print("戰利品通知過濾：enabled=" .. tostring(c.enabled)
-        .. "  keepQuality=" .. tostring(c.keepQuality) .. "  started=" .. tostring(started))
+    ns.Print(L["Loot toast filter: enabled=%s  keepQuality=%s  started=%s"]:format(
+        tostring(c.enabled), tostring(c.keepQuality), tostring(started)))
     for _, ev in ipairs(EVENTS) do
-        local state = taken[ev] and "|cff33ff66由本插件接手|r"
-            or (LT.IsForeign(ev) and "|cffff9900被其他插件拿走|r" or "暴雪自己處理")
-        print("  " .. ev .. "：" .. state)
+        local state = taken[ev] and L["|cff33ff66taken over by this addon|r"]
+            or (LT.IsForeign(ev) and L["|cffff9900taken by another addon|r"] or L["handled by Blizzard"])
+        print("  " .. L["%s: %s"]:format(ev, state))
     end
     local parts = {}
     for _, cat in ipairs({ "rollWon", "item", "currency", "money", "upgrade" }) do
-        parts[#parts + 1] = cat .. "=" .. ((c.hide and c.hide[cat]) and "隱藏" or "顯示")
+        parts[#parts + 1] = cat .. "=" .. ((c.hide and c.hide[cat]) and L["hide"] or L["show"])
     end
     print("  " .. table.concat(parts, "  "))
     if #log == 0 then
-        print("  （還沒有紀錄）")
+        print(L["  (no entries yet)"])
     else
         for _, line in ipairs(log) do print("  " .. line) end
     end

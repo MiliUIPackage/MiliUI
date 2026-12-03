@@ -29,6 +29,7 @@
 ------------------------------------------------------------
 local _, ns = ...
 if ns.legacyCore then return end
+local L = ns.L
 
 -- ns.W（共用層）在 QoL 的 TOC 排在 Modules\ 之後，檔案載入當下還是 nil ⇒ Build 時才取
 -- （用到 W 的 Label／CreateSwatch／NumberRow 都只從 Build 裡叫）
@@ -163,7 +164,7 @@ local function ShowSwatchTip(self)
     if self.tipTitle then GameTooltip:AddLine(self.tipTitle, 1, 1, 1) end
     GameTooltip:AddLine("#" .. Hex(self.color), 0.8, 0.8, 0.8)
     if HasOpacity() and self.useAlpha then
-        GameTooltip:AddLine(string.format("透明度 %d%%", math.floor(self.color[4] * 100 + 0.5)), 0.8, 0.8, 0.8)
+        GameTooltip:AddLine(string.format(L["Opacity %d%%"], math.floor(self.color[4] * 100 + 0.5)), 0.8, 0.8, 0.8)
     end
     GameTooltip:Show()
 end
@@ -280,15 +281,15 @@ local function Build()
     panel:SetPoint("TOPLEFT", picker, "TOPRIGHT", 2, 0)
     panel:SetBackdropColor(0.06, 0.06, 0.06, 0.95)
 
-    local r = NumberRow(panel, "r", "紅", 255)
-    local g = NumberRow(panel, "g", "綠", 255, r)
-    NumberRow(panel, "b", "藍", 255, g)
+    local r = NumberRow(panel, "r", L["Red"], 255)
+    local g = NumberRow(panel, "g", L["Green"], 255, r)
+    NumberRow(panel, "b", L["Blue"], 255, g)
 
     -- 透明度列包一層，才能整列藏起來
     alphaRow = CreateFrame("Frame", nil, panel)
     alphaRow:SetSize(52, 18)
     alphaRow:SetPoint("TOPLEFT", boxes.b, "BOTTOMLEFT", 0, -6)
-    local a = NumberRow(alphaRow, "a", "透明度", 100)
+    local a = NumberRow(alphaRow, "a", L["Alpha"], 100)
     a:ClearAllPoints()
     a:SetAllPoints(alphaRow)
     local pct = Label(alphaRow, "%")
@@ -297,7 +298,7 @@ local function Build()
     lowerBlock = CreateFrame("Frame", nil, panel)
 
     -- 複製／貼上
-    local copyBtn = W.CreateButton(lowerBlock, "複製", "normal", 44, 20)
+    local copyBtn = W.CreateButton(lowerBlock, L["Copy"], "normal", 44, 20)
     copyBtn:SetPoint("TOPLEFT", lowerBlock, "TOPLEFT", 0, 0)
     copyBtn:SetScript("OnClick", function()
         local c = ReadColor()
@@ -305,7 +306,7 @@ local function Build()
         GetDB().clip = c
         RefreshClip()
     end)
-    pasteBtn = W.CreateButton(lowerBlock, "貼上", "normal", 44, 20)
+    pasteBtn = W.CreateButton(lowerBlock, L["Paste"], "normal", 44, 20)
     pasteBtn:SetPoint("LEFT", copyBtn, "RIGHT", 4, 0)
     pasteBtn:SetScript("OnClick", function()
         local clip = GetDB().clip
@@ -314,11 +315,11 @@ local function Build()
     end)
     clipSwatch = CreateSwatch(lowerBlock)
     clipSwatch:SetPoint("LEFT", pasteBtn, "RIGHT", 4, 0)
-    clipSwatch.tipTitle = "剪貼簿"
+    clipSwatch.tipTitle = L["Clipboard"]
     clipSwatch.useAlpha = true
 
     -- 職業色
-    local classTitle = Label(lowerBlock, "職業色")
+    local classTitle = Label(lowerBlock, L["Class color"])
     classTitle:SetPoint("TOPLEFT", copyBtn, "BOTTOMLEFT", 0, -8)
     local classSwatches = {}
     for _, token in ipairs(CLASS_SORT_ORDER or {}) do
@@ -334,7 +335,7 @@ local function Build()
     local classRows = math.max(1, math.ceil(#classSwatches / PER_ROW))
 
     -- 最近使用
-    local recentTitle = Label(lowerBlock, "最近使用")
+    local recentTitle = Label(lowerBlock, L["Recent"])
     recentTitle:SetPoint("TOPLEFT", classTitle, "BOTTOMLEFT", 0,
         -4 - classRows * (SWATCH + GAP) - 6)
     for i = 1, RECENT_MAX do
@@ -343,7 +344,7 @@ local function Build()
         recentSwatches[i] = sw
     end
     PlaceGrid(recentSwatches, lowerBlock, recentTitle, -4)
-    recentEmpty = Label(lowerBlock, "還沒有記錄")
+    recentEmpty = Label(lowerBlock, L["No history yet"])
     recentEmpty:SetPoint("TOPLEFT", recentTitle, "BOTTOMLEFT", 0, -4)
 
     -- 高度照內容算：按鈕 20、職業色標題＋格子、最近使用標題＋一排格子

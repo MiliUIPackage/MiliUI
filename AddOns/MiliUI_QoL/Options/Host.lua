@@ -10,6 +10,7 @@
 -- 不准直接摸本體的框。
 ------------------------------------------------------------
 local _, ns = ...
+local L = ns.L
 
 ns.Host = {}
 local Host = ns.Host
@@ -23,7 +24,7 @@ local function RegisterWithCore()
         return false
     end
     local ok = api.RegisterOptionsTab({
-        id = "qol", label = "便利功能", order = 20,
+        id = "qol", label = L["Quality of Life"], order = 20,
         readOnly = false,
         build = function(container, width)
             coreContainer = container

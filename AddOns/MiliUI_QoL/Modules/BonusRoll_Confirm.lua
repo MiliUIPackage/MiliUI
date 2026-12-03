@@ -25,6 +25,7 @@
 ------------------------------------------------------------
 local _, ns = ...
 if ns.legacyCore then return end
+local L = ns.L
 -- 永恆版沒有星雲之核骰裝（額外戰利品擲骰），也沒有拾取專精：整支不載入，設定頁那一節也不列
 if ns.IS_FOREVER then return end
 
@@ -58,7 +59,7 @@ local function LootSpecText()
         local index = GetSpecialization and GetSpecialization()
         if index then
             local _, name = GetSpecializationInfo(index)
-            if name then return name .. "（目前專精）" end
+            if name then return L["%s (current spec)"]:format(name) end
         end
     end
     return UNKNOWN
@@ -118,7 +119,7 @@ local function BuildPopup()
     fs:SetJustifyH("CENTER")
     popup.text = fs
 
-    local yes = W.CreateButton(popup, "擲骰", "primary", 80, 22)
+    local yes = W.CreateButton(popup, L["Roll"], "primary", 80, 22)
     yes:SetPoint("BOTTOMLEFT", 26, 12)
     yes:SetScript("OnClick", function()
         local p = pending
@@ -149,7 +150,7 @@ local function ShowConfirm(button, onClick)
         if popup:IsShown() and pending and not pending.demo then return end
         pending = { demo = true }
     end
-    popup.text:SetFormattedText("確定要使用星雲之核擲骰嗎？\n\n拾取專精：|cffffd200%s|r", LootSpecText())
+    popup.text:SetFormattedText(L["Use a Nebulous Voidcore for a bonus roll?\n\nLoot specialization: |cffffd200%s|r"], LootSpecText())
     -- 上緣 14 ＋ 字 ＋ 間距 14 ＋ 按鈕 22 ＋ 下緣 12
     popup:SetHeight(math.ceil(popup.text:GetStringHeight()) + 62)
     PlacePopup(pending.demo)

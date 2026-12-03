@@ -5,6 +5,22 @@
 ## Notes: Auto repair and sell junk at vendors, auto accept and turn in quests, highlight the most valuable quest reward, bonus roll prompt filter and roll confirmation, a custom stat list and title search on the character sheet, on-screen stats, macro search, number input for the color picker, class-colored friends list, and more.|n|n|cffffd200Usage: |r/mqol opens settings.
 ## Notes-zhTW: MiliUI QoL|n|n米利的便利功能。|n|n商人自動修裝與賣垃圾、任務自動接交、任務獎勵標出最值錢的、星雲之核骰裝提示過濾與擲骰確認、角色面板的自建屬性清單與稱號搜尋、畫面上顯示屬性、巨集搜尋、調色盤直接輸入數值、好友名單職業色等。|n|n|cffffd200使用方法: |r/mqol 開啟設定。
 ## Notes-zhCN: MiliUI QoL|n|n米利的便利功能。|n|n商人自动修理与卖垃圾、任务自动接受与交付、任务奖励标出最值钱的、额外战利品掷骰提示过滤与掷骰确认、角色面板的自建属性列表与头衔搜索、屏幕上显示属性、宏搜索、调色板直接输入数值、好友列表职业颜色等。|n|n|cffffd200使用方法: |r/mqol 打开设置。
+## Title-koKR: |cff338FFF[편의]|r MiliUI 편의 기능
+## Notes-koKR: MiliUI QoL|n|n상인 자동 수리와 잡동사니 판매, 퀘스트 자동 수락/완료, 가장 비싼 퀘스트 보상 표시, 보너스 주사위 창 필터와 주사위 확인, 캐릭터 정보창의 사용자 능력치 목록과 칭호 검색, 화면 능력치 표시, 매크로 검색, 색상 선택기 숫자 입력, 친구 목록 직업 색상 등.|n|n|cffffd200사용법: |r/mqol 로 설정 열기.
+## Title-ruRU: |cff338FFF[QoL]|r MiliUI: удобства
+## Notes-ruRU: MiliUI QoL|n|nАвторемонт и продажа хлама у торговцев, автопринятие и автосдача заданий, отметка самой дорогой награды за задание, фильтр окна дополнительного розыгрыша и подтверждение броска, свой список характеристик и поиск званий в окне персонажа, характеристики на экране, поиск макросов, ввод чисел в палитре, цвета классов в списке друзей и многое другое.|n|n|cffffd200Использование: |r/mqol открывает настройки.
+## Title-deDE: |cff338FFF[QoL]|r MiliUI Komfort
+## Notes-deDE: MiliUI QoL|n|nAutomatisch reparieren und Plunder verkaufen, Quests automatisch annehmen und abgeben, wertvollste Questbelohnung markieren, Bonuswurf-Filter und Wurfbestätigung, eigene Werteliste und Titelsuche im Charakterfenster, Werte auf dem Bildschirm, Makrosuche, Zahleneingabe im Farbwähler, Klassenfarben in der Freundesliste und mehr.|n|n|cffffd200Verwendung: |r/mqol öffnet die Einstellungen.
+## Title-frFR: |cff338FFF[QoL]|r MiliUI Confort
+## Notes-frFR: MiliUI QoL|n|nRéparation et vente de camelote automatiques chez les marchands, acceptation et rendu automatiques des quêtes, meilleure récompense de quête mise en évidence, filtre du jet bonus et confirmation du jet, liste de caractéristiques et recherche de titres sur la fiche de personnage, caractéristiques à l'écran, recherche de macros, saisie numérique dans le sélecteur de couleur, couleurs de classe dans la liste d'amis, et plus encore.|n|n|cffffd200Utilisation : |r/mqol ouvre les réglages.
+## Title-esES: |cff338FFF[QoL]|r MiliUI Comodidades
+## Notes-esES: MiliUI QoL|n|nReparación y venta de basura automáticas en mercaderes, aceptar y entregar misiones automáticamente, marcar la recompensa de misión más valiosa, filtro de la tirada de bonificación y confirmación de tirada, lista de atributos propia y búsqueda de títulos en la ficha de personaje, atributos en pantalla, búsqueda de macros, introducción numérica en el selector de color, colores de clase en la lista de amigos y más.|n|n|cffffd200Uso: |r/mqol abre los ajustes.
+## Title-esMX: |cff338FFF[QoL]|r MiliUI Comodidades
+## Notes-esMX: MiliUI QoL|n|nReparación y venta de basura automáticas en mercaderes, aceptar y entregar misiones automáticamente, marcar la recompensa de misión más valiosa, filtro de la tirada de bonificación y confirmación de tirada, lista de atributos propia y búsqueda de títulos en la ficha de personaje, atributos en pantalla, búsqueda de macros, introducción numérica en el selector de color, colores de clase en la lista de amigos y más.|n|n|cffffd200Uso: |r/mqol abre los ajustes.
+## Title-ptBR: |cff338FFF[QoL]|r MiliUI Conveniências
+## Notes-ptBR: MiliUI QoL|n|nReparo e venda de sucata automáticos nos mercadores, aceitar e entregar missões automaticamente, destaque da recompensa de missão mais valiosa, filtro da rolagem bônus e confirmação da rolagem, lista de atributos própria e busca de títulos na ficha do personagem, atributos na tela, busca de macros, entrada numérica no seletor de cores, cores de classe na lista de amigos e mais.|n|n|cffffd200Uso: |r/mqol abre as configurações.
+## Title-itIT: |cff338FFF[QoL]|r MiliUI Comodità
+## Notes-itIT: MiliUI QoL|n|nRiparazione e vendita cianfrusaglie automatiche dai mercanti, accettazione e consegna automatica delle missioni, evidenzia la ricompensa di missione più preziosa, filtro del tiro bonus e conferma del tiro, elenco statistiche proprio e ricerca titoli nella scheda personaggio, statistiche a schermo, ricerca macro, inserimento numerico nel selettore colore, colori di classe nell'elenco amici e altro.|n|n|cffffd200Uso: |r/mqol apre le impostazioni.
 ## Category: Interface
 ## Category-zhTW: 介面
 ## Category-zhCN: 界面
@@ -28,6 +44,15 @@ Libs\MiliUIStats.lua
 Libs\Callbacks.lua
 Libs\MiliUIDB.lua
 Locales\Locale.lua
+Locales\zhTW.lua
+Locales\zhCN.lua
+Locales\koKR.lua
+Locales\ruRU.lua
+Locales\deDE.lua
+Locales\frFR.lua
+Locales\esES.lua
+Locales\ptBR.lua
+Locales\itIT.lua
 
 Core\Init.lua
 Core\DB.lua

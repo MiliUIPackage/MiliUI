@@ -39,6 +39,7 @@
 -- 寫入暴雪欄位：無。我們的框是普通框（沒有 secure 子物件）⇒ 戰鬥中顯示、隱藏、拖曳都合法。
 ------------------------------------------------------------
 local _, ns = ...
+local L = ns.L
 
 local X = ns.CharSheet
 local C = X.C
@@ -54,23 +55,22 @@ local SNAP_KEY = "charStatsHud"   -- ⚠ 存檔內容（MiliUISnap 的 key），
 local DEFAULT_POS = { x = 30, y = -200 }   -- 相對 UIParent 左上角，UIParent 單位（設定面板沒開時的退路）
 local PANEL_GAP = 8                        -- 第一次開啟：擺在設定面板正下方，離它這麼遠
 local MAX_HEALS = 5       -- 量不到尺寸時的重試次數上限（每次 1 秒）
-local HUD_NAME = "畫面屬性"
+local HUD_NAME = L["On-screen Stats"]
 
--- 順序固定。def ＝ MiliUIStats 的 defKey；short ＝ 「標籤：縮寫」用的一字縮寫
--- （zhTW／zhCN 一字，其他語系用英文縮寫）。
-local SHORT_ZH = GetLocale() == "zhTW" or GetLocale() == "zhCN"
+-- 順序固定。def ＝ MiliUIStats 的 defKey；short ＝ 「標籤：縮寫」用的縮寫
+-- （key 是英文縮寫；中文一字，其他語系見各語系檔）。
 local HUD_STATS = {
-    { key = "primary",   def = "primary",     zh = "主", en = "P"  },
-    { key = "stamina",   def = "stamina",     zh = "耐", en = "S"  },
-    { key = "crit",      def = "crit",        zh = "爆", en = "C"  },
-    { key = "haste",     def = "haste",       zh = "急", en = "H"  },
-    { key = "mastery",   def = "mastery",     zh = "精", en = "M"  },
-    { key = "vers",      def = "versatility", zh = "全", en = "V"  },
-    { key = "leech",     def = "lifesteal",   zh = "汲", en = "L"  },
-    { key = "avoidance", def = "avoidance",   zh = "迴", en = "A"  },
-    { key = "speed",     def = "speed",       zh = "速", en = "Sp" },
-    { key = "power",     def = "power",       zh = "攻", en = "AP" },
-    { key = "armor",     def = "armor",       zh = "甲", en = "Ar" },
+    { key = "primary",   def = "primary",     short = L["P"]  },
+    { key = "stamina",   def = "stamina",     short = L["S"]  },
+    { key = "crit",      def = "crit",        short = L["C"]  },
+    { key = "haste",     def = "haste",       short = L["H"]  },
+    { key = "mastery",   def = "mastery",     short = L["M"]  },
+    { key = "vers",      def = "versatility", short = L["V"]  },
+    { key = "leech",     def = "lifesteal",   short = L["L"]  },
+    { key = "avoidance", def = "avoidance",   short = L["A"]  },
+    { key = "speed",     def = "speed",       short = L["Sp"] },
+    { key = "power",     def = "power",       short = L["AP"] },
+    { key = "armor",     def = "armor",       short = L["Ar"] },
 }
 
 local Hud = {}
@@ -87,7 +87,7 @@ local heals = 0
 local lastVisible = {}   -- [statKey] = hideZero 上一次明碼時的可見性（秘密時沿用；沒記過就當可見）
 
 local function Short(st)
-    return SHORT_ZH and st.zh or st.en
+    return st.short
 end
 
 -- 這一列的標籤顏色（{ r, g, b }）。分區色含玩家在清單裡換過的（statsColors）。
@@ -423,7 +423,7 @@ local function Build()
         if not Draggable() then return end
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:SetText(HUD_NAME, 1, 1, 1)
-        GameTooltip:AddLine("拖曳可以移動。", C.textDim[1], C.textDim[2], C.textDim[3])
+        GameTooltip:AddLine(L["Drag to move."], C.textDim[1], C.textDim[2], C.textDim[3])
         GameTooltip:Show()
     end)
     frame:SetScript("OnLeave", function(self)

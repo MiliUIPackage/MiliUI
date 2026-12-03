@@ -3,6 +3,7 @@
 -- 開設定一律走 ns.Host.Open（有本體就開本體的「便利功能」分頁，否則開自己的視窗）
 ------------------------------------------------------------
 local _, ns = ...
+local L = ns.L
 
 function ns.OpenOptions()
     ns.Host.Open()
@@ -36,11 +37,11 @@ SlashCmdList.MILIUIQOL = function(msg)
         -- 會覆蓋現有設定，所以只在明確下指令時跑。
         local ok, moved, fromSkin = ns.DB.RunMigration()
         if ok then
-            ns.Print(("已從米利UI套組搬入 %d 項設定%s，重新載入介面。"):format(moved,
-                fromSkin and "、從米利的介面外觀搬入角色面板的設定" or ""))
+            ns.Print(L["Moved %d settings from the MiliUI pack%s. Reloading the UI."]:format(moved,
+                fromSkin and L[", plus the character sheet settings from MiliUI Skin"] or ""))
             C_Timer.After(1, ReloadUI)
         else
-            ns.Print("沒有可以搬的設定（米利UI套組與介面外觀都沒有存過相關設定）。")
+            ns.Print(L["No settings to move (neither the MiliUI pack nor MiliUI Skin has saved any related settings)."])
         end
     elseif msg == "debug loot" then
         ns.LootToast.Debug()
@@ -55,17 +56,17 @@ SlashCmdList.MILIUIQOL = function(msg)
                 built[#built + 1] = tostring(type(k) == "string" and k or "hud/gear") .. "=" .. tostring(v)
             end
             table.sort(built)
-            print("  角色面板：" .. (#built > 0 and table.concat(built, " ") or "尚未建立")
-                .. (#ns.CharSheet.missing > 0 and ("  找不到：" .. table.concat(ns.CharSheet.missing, "、")) or ""))
+            print("  " .. L["Character sheet: %s"]:format(#built > 0 and table.concat(built, " ") or L["not built yet"])
+                .. (#ns.CharSheet.missing > 0 and ("  " .. L["Not found: %s"]:format(table.concat(ns.CharSheet.missing, L[", "]))) or ""))
         end
         if #ns.errors == 0 then
-            print("  沒有記錄到錯誤")
+            print(L["  No errors recorded"])
         else
             for i, err in ipairs(ns.errors) do
                 print(("  %d. %s"):format(i, err))
             end
         end
-        print("  |cff808080/mqol debug loot：戰利品通知過濾的狀態與最近 10 筆紀錄|r")
+        print("  |cff808080" .. L["/mqol debug loot: loot toast filter status and the last 10 entries"] .. "|r")
     else
         ns.OpenOptions()
     end

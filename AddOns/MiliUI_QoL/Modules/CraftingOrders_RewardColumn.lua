@@ -18,6 +18,7 @@
 --------------------------------------------------------------------------------
 local _, ns = ...
 if ns.legacyCore then return end
+local L = ns.L
 -- 永恆版沒有代工訂單（ProfessionsFrame 還是 Camelot 版整檔取代的）：整支不載入。
 -- 同目錄的 .xml 只定義一個 virtual 模板，沒人建就不會實體化，留著無妨。
 if ns.IS_FOREVER then return end
@@ -157,7 +158,7 @@ local function TryHook()
             COLUMN_WIDTH,
             PTC.NoPadding,
             PTC.NoPadding,
-            "獎勵",
+            L["Rewards"],
             "MiliUICrafterTableCellRewardsTemplate"
         )
         self.tableBuilder:Arrange()

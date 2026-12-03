@@ -36,6 +36,7 @@
 -- 宿主框 `SetIgnoreParentAlpha(true)`：保險——pane 本身沒中和，但跟屬性清單同一套寫法。
 ------------------------------------------------------------
 local _, ns = ...
+local L = ns.L
 -- 永恆版待實機確認：Camelot 版 PaperDollFrame 結構不同，先不接
 if ns.IS_FOREVER then return end
 
@@ -218,7 +219,7 @@ local function BuildSearch()
     placeholder:SetTextColor(C.textDim[1], C.textDim[2], C.textDim[3], 1)
     placeholder:SetPoint("LEFT", search, "LEFT", 6, 0)
     -- 輸入框的提示字（刪節號在這裡是「請輸入」的語氣，不是按鈕文字）
-    placeholder:SetText("搜尋稱號…")
+    placeholder:SetText(L["Search titles…"])
 
     clearBtn = CreateFrame("Button", nil, search)
     clearBtn:SetSize(SEARCH_H, SEARCH_H)

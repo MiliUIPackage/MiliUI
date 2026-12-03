@@ -38,6 +38,7 @@
 -- 在建立時做（X.Boot 已經把戰鬥中的建立延到脫戰）。
 ------------------------------------------------------------
 local _, ns = ...
+local L = ns.L
 
 local X = ns.CharSheet
 local C = X.C
@@ -277,43 +278,43 @@ end
 
 -- HUD 的設定項（/mqol 的「角色面板」頁也拿這份清單去排，Options/Controls.lua）
 X.HUD_LABEL_ITEMS = {
-    { text = "完整", value = "full" },
-    { text = "縮寫", value = "short" },
-    { text = "不顯示", value = "none" },
+    { text = L["Full"], value = "full" },
+    { text = L["Abbreviated"], value = "short" },
+    { text = L["Don't show"], value = "none" },
 }
 X.HUD_COLOR_ITEMS = {
-    { text = "分區色", value = "section" },
-    { text = "職業色", value = "class" },
-    { text = "自訂", value = "custom" },
+    { text = L["Section color"], value = "section" },
+    { text = L["Class color"], value = "class" },
+    { text = L["Custom"], value = "custom" },
 }
 X.HUD_OUTLINE_ITEMS = {
-    { text = "無", value = "" },
-    { text = "描邊", value = "OUTLINE" },
-    { text = "粗描邊", value = "THICKOUTLINE" },
+    { text = L["None"], value = "" },
+    { text = L["Outline"], value = "OUTLINE" },
+    { text = L["Thick outline"], value = "THICKOUTLINE" },
     -- 單色＝關掉反鋸齒：像素字體用（MiliUI_AuraEnhance 的 OUTLINE_ITEMS 同一組）
-    { text = "單色描邊", value = "MONOCHROME,OUTLINE" },
-    { text = "單色粗描邊", value = "MONOCHROME,THICKOUTLINE" },
+    { text = L["Monochrome outline"], value = "MONOCHROME,OUTLINE" },
+    { text = L["Monochrome thick outline"], value = "MONOCHROME,THICKOUTLINE" },
 }
 X.HUD_WHEN_ITEMS = {
-    { text = "永遠", value = "always" },
-    { text = "只在戰鬥中", value = "combat" },
-    { text = "只在副本中", value = "instance" },
+    { text = L["Always"], value = "always" },
+    { text = L["In combat only"], value = "combat" },
+    { text = L["In instances only"], value = "instance" },
 }
 X.PALETTE_ITEMS = {
-    { text = "米利UI", value = "miliui" },
-    { text = "職業色", value = "class" },
+    { text = L["MiliUI"], value = "miliui" },
+    { text = L["Class color"], value = "class" },
 }
 
 local function ListSpecs()
     return {
         {
-            type = "dropdown", label = "顯示數值",
+            type = "dropdown", label = L["Value format"],
             items = X.ValueFormatItems(),
             get = function() return Stats.ValueFormat(EX().statsValueFormat) end,
             set = function(v) EX().statsValueFormat = v; X.NotifyStatsChanged("rating") end,
         },
         {
-            type = "dropdown", label = "預設配色",
+            type = "dropdown", label = L["Default colors"],
             items = X.PALETTE_ITEMS,
             get = function() return EX().statsPalette or "miliui" end,
             set = X.ApplyPalette,
@@ -321,40 +322,40 @@ local function ListSpecs()
         {
             type = "buttons",
             buttons = {
-                { text = "重設顏色", onClick = function() X.ApplyPalette("miliui") end },
-                { text = "重設排序與顯示", onClick = X.ResetOrder },
+                { text = L["Reset colors"], onClick = function() X.ApplyPalette("miliui") end },
+                { text = L["Reset order and visibility"], onClick = X.ResetOrder },
             },
         },
-        { type = "text", label = "面板開著時：拖曳區標題可以排序、每列前面的勾選框決定顯示、區標題右端的色票換顏色。" },
+        { type = "text", label = L["While the panel is open: drag a section title to reorder, use the checkbox in front of each row to show or hide it, and click the swatch at the right end of a section title to change its color."] },
 
-        { type = "header", label = "其他" },
-        { type = "text", label = "自建屬性清單與稱號搜尋的開關在 /mqol 的「角色面板」分頁。" },
+        { type = "header", label = L["Other"] },
+        { type = "text", label = L["The toggles for the custom stat list and title search are on the Character Sheet tab of /mqol."] },
     }
 end
 
 local function HudSpecs()
     return {
-        HudSpec("enabled", "toggle", "在畫面上顯示屬性"),
-        { type = "text", indent = true, label = "設定面板或暴雪編輯模式開著時可以拖曳。" },
+        HudSpec("enabled", "toggle", L["Show stats on screen"]),
+        { type = "text", indent = true, label = L["Can be dragged while the settings panel or Blizzard Edit Mode is open."] },
         { type = "custom", build = BuildHudStats },
-        HudSpec("labelStyle", "dropdown", "標籤", { items = X.HUD_LABEL_ITEMS }),
-        HudSpec("valueFormat", "dropdown", "顯示數值", { items = X.ValueFormatItems() }),
-        { type = "text", label = "主屬性、耐力、攻擊／法術強度、護甲沒有百分比，一律顯示整數。" },
-        HudSpec("percentSign", "toggle", "顯示 % 符號"),
-        HudSpec("hideZero", "toggle", "不顯示數值為 0 的屬性"),
-        { type = "text", indent = true, label = "只對次要與第三屬性；戰鬥中讀不到數值時沿用脫戰時的判斷。" },
-        HudSpec("colorMode", "dropdown", "標籤顏色", { items = X.HUD_COLOR_ITEMS }),
-        HudSpec("valueColored", "toggle", "數值同標籤顏色"),
-        HudSpec("fontSize", "slider", "字型大小", { min = 8, max = 24, step = 1 }),
-        HudSpec("outline", "dropdown", "描邊", { items = X.HUD_OUTLINE_ITEMS }),
-        HudSpec("shadow", "toggle", "文字陰影"),
-        HudSpec("scale", "slider", "縮放", { min = 0.6, max = 2, step = 0.05 }),
-        HudSpec("backdrop", "toggle", "背景"),
-        HudSpec("when", "dropdown", "顯示時機", { items = X.HUD_WHEN_ITEMS }),
+        HudSpec("labelStyle", "dropdown", L["Label"], { items = X.HUD_LABEL_ITEMS }),
+        HudSpec("valueFormat", "dropdown", L["Value format"], { items = X.ValueFormatItems() }),
+        { type = "text", label = L["Primary stat, Stamina, Attack/Spell Power and Armor have no percentage and are always shown as whole numbers."] },
+        HudSpec("percentSign", "toggle", L["Show percent sign"]),
+        HudSpec("hideZero", "toggle", L["Hide stats at 0"]),
+        { type = "text", indent = true, label = L["Secondary and tertiary stats only. In combat, when values can't be read, the last out-of-combat result is kept."] },
+        HudSpec("colorMode", "dropdown", L["Label color"], { items = X.HUD_COLOR_ITEMS }),
+        HudSpec("valueColored", "toggle", L["Value uses label color"]),
+        HudSpec("fontSize", "slider", L["Font size"], { min = 8, max = 24, step = 1 }),
+        HudSpec("outline", "dropdown", L["Outline"], { items = X.HUD_OUTLINE_ITEMS }),
+        HudSpec("shadow", "toggle", L["Text shadow"]),
+        HudSpec("scale", "slider", L["Scale"], { min = 0.6, max = 2, step = 0.05 }),
+        HudSpec("backdrop", "toggle", L["Background"]),
+        HudSpec("when", "dropdown", L["Show when"], { items = X.HUD_WHEN_ITEMS }),
         {
             type = "buttons",
             buttons = {
-                { text = "重設位置", onClick = function() if X.Hud then X.Hud.ResetPosition() end end },
+                { text = L["Reset position"], onClick = function() if X.Hud then X.Hud.ResetPosition() end end },
             },
         },
     }
@@ -372,8 +373,8 @@ local TAB_PAD   = 20
 
 local function BuildContent()
     local tabs = {
-        { id = "list", label = "屬性清單", specs = ListSpecs },
-        { id = "hud",  label = "畫面顯示", specs = HudSpecs },
+        { id = "list", label = L["Stat list"], specs = ListSpecs },
+        { id = "hud",  label = L["On-screen"], specs = HudSpecs },
     }
     local buttons, pages = {}, {}
     local prev
@@ -427,7 +428,7 @@ local function BuildPanel()
     panel:Hide()
     X.Backdrop(panel, C.fill, C.border)
 
-    local title = W.CreateSectionTitle(panel, "角色面板", PANEL_W - 32)
+    local title = W.CreateSectionTitle(panel, L["Character Sheet"], PANEL_W - 32)
     title:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, -14)
 
     -- × 關閉鈕：同設定視窗（Options/Panel.lua 的 CreateCloseButton）
@@ -508,7 +509,7 @@ local function BuildGear(doll)
     gear:SetScript("OnEnter", function(self)
         PaintGear(true)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText("角色面板設定", 1, 1, 1)
+        GameTooltip:SetText(L["Character sheet settings"], 1, 1, 1)
         GameTooltip:Show()
     end)
     gear:SetScript("OnLeave", function(self)
