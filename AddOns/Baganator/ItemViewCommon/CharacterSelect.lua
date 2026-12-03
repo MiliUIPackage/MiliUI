@@ -48,6 +48,8 @@ function BaganatorCharacterSelectMixin:OnLoad()
     end
   end
 
+  local isOnRow = false
+
   local view = CreateScrollBoxListLinearView()
   view:SetElementExtent(20)
   view:SetElementInitializer("Button", function(frame, elementData)
@@ -71,7 +73,15 @@ function BaganatorCharacterSelectMixin:OnLoad()
       frame.RaceIcon:SetText(Syndicator.Utilities.GetCharacterIcon(elementData.race, elementData.sex))
     end
     frame:SetText(elementData.name)
-    frame.RealmName:SetText(elementData.realm)
+    local factionIcon = ""
+    if addonTable.Constants.IsForever or addonTable.Constants.IsClassic then
+      if elementData.faction == "Horde" then
+        factionIcon = " |A:charcreatetest-logo-horde:25:21|a"
+      elseif elementData.faction == "Alliance" then
+        factionIcon = " |A:charcreatetest-logo-alliance:25:21|a"
+      end
+    end
+    frame.RealmName:SetText(elementData.realm .. factionIcon)
     frame:GetFontString():SetPoint("LEFT", 48, 0)
     frame:GetFontString():SetPoint("RIGHT", -15, 0)
     frame:GetFontString():SetJustifyH("LEFT")
@@ -84,6 +94,12 @@ function BaganatorCharacterSelectMixin:OnLoad()
     frame:SetScript("OnClick", function()
       addonTable.CallbackRegistry:TriggerEvent("CharacterSelect", elementData.fullName)
     end)
+    function frame:OnSmartNavSelect()
+      isOnRow = true
+    end
+    function frame:OnSmartNavDeselect()
+      isOnRow = false
+    end
     UpdateForSelection(frame)
   end)
   ScrollUtil.InitScrollBoxListWithScrollBar(self.ScrollBox, self.ScrollBar, view)
@@ -105,6 +121,22 @@ function BaganatorCharacterSelectMixin:OnLoad()
     self:UpdateList()
   end)
   addonTable.Skins.AddFrame("SearchBox", self.SearchBox)
+
+  if addonTable.Constants.IsGamepadInUse then
+    local bindings = {
+      {
+        button = GAMEPAD_FACE_BOTTOM, label = ACTION_LABEL_SELECT,
+        condition = function()
+          return isOnRow and SmartNavigation:GetCurrentButton():IsEnabled()
+        end,
+      },
+      {
+        isBack = true, label = CLOSE
+      }
+    }
+    self.gamepadFooter = addonTable.Gamepad.GetBindingsFooter(bindings, self)
+    self.CloseButton:Hide()
+  end
 end
 
 function BaganatorCharacterSelectMixin:UpdateList()
@@ -161,4 +193,14 @@ function BaganatorCharacterSelectMixin:OnDragStop()
   self:SetUserPlaced(false)
   local point, _, _, x, y = self:GetPoint(1)
   addonTable.Config.Set(addonTable.Config.Options.CHARACTER_SELECT_POSITION, {point, x, y})
+end
+
+function BaganatorCharacterSelectMixin:StartFocus()
+  self.FrameGlow:Show()
+  self.gamepadFooter:ShowAndActivateBindings()
+end
+
+function BaganatorCharacterSelectMixin:EndFocus()
+  self.FrameGlow:Hide()
+  self.gamepadFooter:HideAndDeactivateBindings()
 end

@@ -1,7 +1,7 @@
-## Interface: 120100, 120105, 120107, 16001, 50504, 38001, 20506, 11509
+## Interface: 120107, 120105, 16001, 50504, 38001, 20506, 11509
 ## ExcludeLoadGameType: wowhack
 ## Title: Baganator
-## Version: 855
+## Version: 871
 ## Author: plusmouse
 ## OptionalDeps: Syndicator, Masque
 ## SavedVariables: BAGANATOR_CONFIG, BAGANATOR_DATA
@@ -65,6 +65,7 @@ Transfers\AddToTrade.lua
 ItemViewCommon\Utilities.lua
 ItemViewCommon\Search.lua
 ItemViewCommon\Search.xml
+ItemViewCommon\Buttons.lua
 ItemViewCommon\ItemButton.lua
 ItemViewCommon\ItemButton.xml
 ItemViewCommon\Pools.lua
@@ -82,8 +83,6 @@ ItemViewCommon\CurrencyBar.lua
 ItemViewCommon\CurrencyBar.xml
 ItemViewCommon\CurrencyPanel.lua
 ItemViewCommon\CurrencyBlizzardTracking.lua
-ItemViewCommon\ButtonVisibility.lua
-ItemViewCommon\ButtonVisibility.xml
 ItemViewCommon\OpenClose.lua
 ItemViewCommon\BackpackView.lua
 ItemViewCommon\BackpackView.xml
@@ -103,6 +102,7 @@ ItemViewCommon\NewItemsTracking.lua
 ItemViewCommon\AnchorSetter.lua
 ItemViewCommon\ShowBlizzardBagPreferences.lua
 ItemViewCommon\LinkGamepadGrid.lua
+ItemViewCommon\GamepadMenu.lua
 ItemViewCommon\Initialize.lua
 
 SingleViews\Pools.lua

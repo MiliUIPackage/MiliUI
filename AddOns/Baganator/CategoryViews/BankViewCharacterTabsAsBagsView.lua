@@ -110,13 +110,12 @@ function BaganatorCategoryViewBankViewCharacterTabsAsBagsViewMixin:ShowTab(chara
   end
 
   local characterData = Syndicator.API.GetCharacter(character)
-  local bagTypes = addonTable.CategoryViews.Utilities.GetBagTypes(characterData, "bank", Syndicator.Constants.AllBankIndexes)
+  local bagTypes = addonTable.CategoryViews.Utilities.GetBagTypes(characterData, "characterBank", Syndicator.Constants.AllBankIndexes)
   local bagWidth = addonTable.Config.Get(addonTable.Config.Options.BANK_VIEW_WIDTH)
   local bagData = {}
   local bagIndexes
   for _, tab in ipairs(characterData.bankTabs) do
     table.insert(bagData, tab.slots)
-    table.insert(bagTypes, 0)
   end
   bagIndexes = Syndicator.Constants.AllBankIndexes
   self.LayoutManager:Layout(bagData, bagWidth, bagTypes, bagIndexes, sideSpacing, topSpacing, function(maxWidth, maxHeight, firstVisible, lastVisible)
@@ -124,6 +123,13 @@ function BaganatorCategoryViewBankViewCharacterTabsAsBagsViewMixin:ShowTab(chara
       math.max(addonTable.CategoryViews.Utilities.GetMinWidth(bagWidth), self:GetButtonsWidth(sideSpacing), maxWidth),
       maxHeight
     )
+
+    if self:GetParent().SearchWidget:IsShown() then
+      self:GetParent().ButtonsManager:SetGamepadDown(self:GetParent().SearchWidget.SearchBox)
+    else
+      self:GetParent().ButtonsManager:SetGamepadDown(firstVisible)
+    end
+
     self:OnFinished()
 
     self.CurrencyWidget:UpdateCurrencyTextPositions(self.Container:GetWidth() - self.buttonsWidth - 5, self.Container:GetWidth())
@@ -136,7 +142,21 @@ function BaganatorCategoryViewBankViewCharacterTabsAsBagsViewMixin:ShowTab(chara
 
     self.refreshState = {}
 
+    self:GetParent().SearchWidget:LinkDown(firstVisible)
     self.CurrencyWidget:AddGamepadUp(lastVisible)
+    if self.isLive then
+      self.CurrencyWidget:AddGamepadLeft(self.DepositReagentsButton)
+    end
+
+    self:GetParent().ButtonsManager:Arrange()
+
+    addonTable.CategoryViews.ComputeGamepadGrid(self.activeLayouts,
+      self:GetParent().SearchWidget:IsShown() and self:GetParent().SearchWidget.SearchBox or self:GetParent().ButtonsManager.active.topLeft[1] or self:GetParent().ButtonsManager.active.topRight[1],
+      {self.isLive and self.DepositReagentsButton or nil},
+      function(b)
+        self.CurrencyWidget:AddGamepadUp(b)
+      end
+    )
 
     addonTable.CallbackRegistry:TriggerEvent("ViewComplete")
 

@@ -464,6 +464,9 @@ function addonTable.CategoryViews.BagLayoutMixin:Display(bagWidth, bagIndexes, b
         label.index = index
         label.source = details.source
         label.sourceKey = details.sourceKey
+        label.index = index .. "_" .. bagIndexes[1]
+        layout.associatedLabel = label
+        addonTable.Gamepad.ResetAssociations(label)
         container.layoutsBySourceKey[details.sourceKey] = layout
         activeLabels[index] = label
         layout.type = details.type
@@ -485,11 +488,19 @@ function addonTable.CategoryViews.BagLayoutMixin:Display(bagWidth, bagIndexes, b
 
   local width, height = addonTable.CategoryViews.PackSimple(layoutsShown, activeLabels, 0, 0, bagWidth, addonTable.CategoryViews.Utilities.GetMinWidth(bagWidth))
 
-  local firstHit, lastHit
+  local firstHit, lastHit, firstLabel
   if addonTable.Constants.IsGamepadInUse then
     local index = 0
     for _, layout in ipairs(container.activeLayouts) do
-      if layout.type == "category" then
+      if layout.type == "section" and not layout.moveOffscreen then
+        if not firstLabel then
+          firstLabel = layout
+        end
+      end
+      if layout.type == "category" and not layout.moveOffscreen then
+        if not firstLabel then
+          firstLabel = layout.associatedLabel
+        end
         for _, itemButton in ipairs(layout.buttons) do
           index = index + 1
           itemButton.gamepadIndex = index
@@ -502,50 +513,49 @@ function addonTable.CategoryViews.BagLayoutMixin:Display(bagWidth, bagIndexes, b
     end
   end
 
-  return width, height, firstHit, lastHit
+  return width, height, firstHit, lastHit, firstLabel
 end
 
 function addonTable.CategoryViews.BagLayoutMixin:RestoreGamepadFocus(bagIndexes)
-  local container = self:GetParent()
-  if container.showing then
+  local window = self:GetParent()
+  while window and not window:IsToplevel() and window:GetParent() ~= UIParent do
+    window = window:GetParent()
+  end
+  if window.showing then
     C_Timer.After(0, function()
-      addonTable.Gamepad.SetTargetButton(container, self.firstHit)
+      addonTable.Gamepad.SetTargetButton(window, self.firstHit)
     end)
-    container.showing = false
+    window.showing = false
   else
     local focus = addonTable.ItemButtonUtil.GetGamepadFocus()
     if focus then
       if tIndexOf(bagIndexes, focus.bag) ~= nil then
-        local found = false
         local itemButton
-        for _, layout in ipairs(container.activeLayouts) do
+        for _, layout in ipairs(self:GetParent().activeLayouts) do
           if layout.type == "category" then
+            local found = false
             for _, b in ipairs(layout.buttons) do
               if b.gamepadIndex == focus.index then
                 itemButton = b
                 found = true
                 break
               end
-              if found then
-                break
-              end
+            end
+            if found then
+              break
             end
           end
         end
         if itemButton then
-          C_Timer.After(0, function()
-            addonTable.Gamepad.SetTargetButton(container, itemButton)
-          end)
+          addonTable.Gamepad.SetTargetButton(window, itemButton)
         end
       end
     end
-    local sectionFocus = addonTable.CategoryViews.GetFocussedSectionIndex()
+    local sectionFocus = addonTable.CategoryViews.GetFocussedSectionIndex() or addonTable.CategoryViews.GetFocussedCategoryIndex()
     if sectionFocus then
-      for _, layout in ipairs(container.activeLayouts) do
+      for _, layout in ipairs(self:GetParent().activeLayouts) do
         if layout.index == sectionFocus then
-          C_Timer.After(0, function()
-            addonTable.Gamepad.SetTargetButton(container, layout)
-          end)
+          addonTable.Gamepad.SetTargetButton(window, layout)
         end
       end
     end
@@ -589,9 +599,9 @@ function addonTable.CategoryViews.BagLayoutMixin:Layout(allBags, bagWidth, bagTy
   local function Next()
     if index > #calls then
       if #calls > 0 or refreshState[addonTable.Constants.RefreshReason.Cosmetic] or refreshState[addonTable.Constants.RefreshReason.ItemWidgets] or refreshState[addonTable.Constants.RefreshReason.ItemTextures] or refreshState[addonTable.Constants.RefreshReason.Layout] then
-        self.state.maxWidth, self.state.maxHeight, self.firstHit, self.lastHit = self:Display(bagWidth, bagIndexes, bagTypes, CopyTable(self.state.composed), self.state.emptySlotsOrder, self.state.emptySlotsByType, bagWidth, sideSpacing, topSpacing)
+        self.state.maxWidth, self.state.maxHeight, self.firstHit, self.lastHit, self.firstLabel = self:Display(bagWidth, bagIndexes, bagTypes, CopyTable(self.state.composed), self.state.emptySlotsOrder, self.state.emptySlotsByType, bagWidth, sideSpacing, topSpacing)
       end
-      callback(self.state.maxWidth, self.state.maxHeight, self.firstHit, self.lastHit)
+      callback(self.state.maxWidth, self.state.maxHeight, self.firstLabel, self.lastHit)
       self:RestoreGamepadFocus(bagIndexes)
     else
       index = index + 1

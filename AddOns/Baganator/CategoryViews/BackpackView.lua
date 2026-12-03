@@ -6,6 +6,52 @@ BaganatorCategoryViewBackpackViewMixin = CreateFromMixins(BaganatorItemViewCommo
 function BaganatorCategoryViewBackpackViewMixin:OnLoad()
   BaganatorItemViewCommonBackpackViewMixin.OnLoad(self)
 
+  if addonTable.Constants.IsGamepadInUse then
+    local bindings = {
+      {
+        button = GAMEPAD_FACE_BOTTOM, label = ACTION_LABEL_SELECT, visibility = "auto",
+        condition = function()
+          return addonTable.ItemButtonUtil.GetGamepadFocus() ~= nil
+        end,
+      },
+      {
+        button = GAMEPAD_FACE_LEFT, label = CONTEXT_ACTION_LABEL_USE, visibility = "auto",
+        condition = function()
+          return addonTable.ItemButtonUtil.GetGamepadFocus() ~= nil and addonTable.ItemButtonUtil.GetGamepadFocus().frame.BGR.itemLink ~= nil
+        end,
+      },
+      {
+        button = GAMEPAD_FACE_TOP, label = CONTEXT_ACTION_LABEL_MORE_ACTIONS, visibility = "auto",
+        condition = function()
+          return addonTable.ItemButtonUtil.GetGamepadFocus() ~= nil and addonTable.ItemButtonUtil.GetGamepadFocus().frame.BGR.itemLink ~= nil
+        end
+      },
+      {
+        button = GAMEPAD_FACE_LEFT, label = addonTable.Locales.TRANSFER, visibility = "auto",
+        condition = function()
+          return (addonTable.CategoryViews.GetFocussedCategoryIndex() ~= nil or addonTable.CategoryViews.GetFocussedSectionIndex() ~= nil)
+            and self:IsTransferActive()
+        end
+      },
+      {
+        button = GAMEPAD_FACE_BOTTOM, label = addonTable.Locales.CLEAR_RECENTS, visibility = "auto",
+        condition = function()
+          return addonTable.CategoryViews.GetFocussedCategoryIndex() ~= nil and SmartNavigation:GetCurrentButton().source == addonTable.CategoryViews.Constants.RecentItemsCategory
+        end
+      },
+      {
+        button = GAMEPAD_FACE_BOTTOM, label = addonTable.Locales.TOGGLE, visibility = "auto",
+        condition = function()
+          return addonTable.CategoryViews.GetFocussedSectionIndex() ~= nil
+        end
+      },
+      {
+        isBack = true, label = CLOSE
+      }
+    }
+    self.gamepadFooter = addonTable.Gamepad.GetBindingsFooter(bindings, self)
+  end
+
   self.Container.Layouts = {}
   self.LiveLayouts = {}
   self.CachedLayouts = {}
@@ -38,7 +84,7 @@ function BaganatorCategoryViewBackpackViewMixin:OnLoad()
   end)
 
   addonTable.AddBagTransferActivationCallback(function()
-    self:UpdateTransferButton()
+    self.ButtonsManager:Arrange()
     local oldState = self.splitStacksDueToTransfer
     self.splitStacksDueToTransfer = false
     for _, info in ipairs(addonTable.BagTransfers) do
@@ -176,7 +222,7 @@ function BaganatorCategoryViewBackpackViewMixin:UpdateForCharacter(character, is
     return
   end
 
-  local bagTypes = addonTable.CategoryViews.Utilities.GetBagTypes(characterData, "bags", Syndicator.Constants.AllBagIndexes)
+  local bagTypes = addonTable.CategoryViews.Utilities.GetBagTypes(characterData, "bags", Syndicator.Constants.AllBagIndexes, -1)
   local bagWidth = addonTable.Config.Get(addonTable.Config.Options.BAG_VIEW_WIDTH)
 
   self.LayoutManager:Layout(characterData.bags, bagWidth, bagTypes, Syndicator.Constants.AllBagIndexes, sideSpacing, topSpacing, function(maxWidth, maxHeight, firstVisible, lastVisible)
@@ -185,23 +231,25 @@ function BaganatorCategoryViewBackpackViewMixin:UpdateForCharacter(character, is
       maxHeight
     )
 
-    self.AllButtons = {}
-    tAppendAll(self.AllButtons, self.TopButtons)
-    tAppendAll(self.AllButtons, self.AllFixedButtons)
-    table.insert(self.AllButtons, self.CurrencyButton)
-
     local lastButton = self.CurrencyButton
     lastButton:ClearAllPoints()
     lastButton:SetPoint("BOTTOM", self, "BOTTOM", 0, 6)
     lastButton:SetPoint("LEFT", self.Container, -2, 0)
 
+    self.ButtonsManager:ClearButtons(true)
+    self.ButtonsManager:AddButton(self.CurrencyButton)
+
     local buttonsWidth = lastButton:GetWidth() + addonTable.Utilities.AddButtons(
-      self.AllButtons, lastButton, self, 5, addonTable.API.customRegions["backpack"]["bottom_left"]
+      lastButton, self, 5, addonTable.API.customRegions["backpack"]["bottom_left"]
     )
 
-    addonTable.Utilities.AddButtons(self.AllButtons, self.TopButtons[#self.TopButtons], self, 0, addonTable.API.customRegions["backpack"]["top_left"])
-
     self.CurrencyWidget:UpdateCurrencyTextPositions(self.Container:GetWidth() - buttonsWidth - 10, self.Container:GetWidth())
+
+    if self.SearchWidget:IsShown() then
+      self.ButtonsManager:SetGamepadDown(self.SearchWidget.SearchBox)
+    else
+      self.ButtonsManager:SetGamepadDown(firstVisible)
+    end
 
     self:OnFinished()
 
@@ -219,12 +267,15 @@ function BaganatorCategoryViewBackpackViewMixin:UpdateForCharacter(character, is
 
     self.SearchWidget:LinkDown(firstVisible)
     self.CurrencyWidget:AddGamepadUp(lastVisible)
-
-    addonTable.CategoryViews.ComputeGamepadGrid(self.activeLayouts, self.SearchWidget.SearchBox, {self.CurrencyButton}, function(b)
-      self.CurrencyWidget:AddGamepadUp(b)
-    end)
-
     self.CurrencyWidget:AddGamepadLeft(self.CurrencyButton)
+
+    addonTable.CategoryViews.ComputeGamepadGrid(self.activeLayouts,
+      self.SearchWidget:IsShown() and self.SearchWidget.SearchBox or self.ButtonsManager.active.topLeft[1] or self.ButtonsManager.active.topRight[1],
+      {self.CurrencyButton},
+      function(b)
+        self.CurrencyWidget:AddGamepadUp(b)
+      end
+    )
 
     addonTable.CallbackRegistry:TriggerEvent("ViewComplete")
   end)

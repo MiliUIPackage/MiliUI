@@ -1,6 +1,6 @@
 local addonTable = select(2, ...)
 
-local buttonMapping = {
+addonTable.Gamepad.ButtonMapping = {
   ["A"] = "PAD1",
   ["B"] = "PAD2",
   ["X"] = "PAD3",
@@ -28,13 +28,13 @@ if addonTable.Constants.IsGamepadInUse then
   function addonTable.Gamepad.ResetAssociations(button)
     SmartNavigation_ClearJumpNavigationOverrides(button)
   end
-  function addonTable.Gamepad.AnnounceShow(frame, isPopup)
+  function addonTable.Gamepad.AnnounceShow(frame, isPopup, shouldFocus)
     C_Timer.After(0, function()
-      GamepadMode.FrameControlsManager:FrameShown(frame, nil, isPopup)
+      GamepadMode.FrameControlsManager:FrameShown(frame, isPopup, shouldFocus)
     end)
   end
   function addonTable.Gamepad.AnnounceHide(frame, isPopup)
-    GamepadMode.FrameControlsManager:FrameHidden(frame, nil, isPopup)
+    GamepadMode.FrameControlsManager:FrameHidden(frame)
   end
 
   function addonTable.Gamepad.SetTargetButton(frame, target)
@@ -49,6 +49,30 @@ if addonTable.Constants.IsGamepadInUse then
 
   function addonTable.Gamepad.AllowFocus(frame)
     SmartNavigation_MarkFrameFocusable(frame)
+  end
+
+  function addonTable.Gamepad.GetBindingsFooter(bindings, parent, offsetX, offsetY)
+    local gamepadFooter = GamepadSharedUtility.CreatePromptedBindingFooter(parent);
+    for _, b in ipairs(bindings) do
+      if b.isBack then
+        gamepadFooter:AddStandardBackPrompt(b.label);
+      else
+        local widget = GamepadSharedUtility.CreatePromptedBinding(b.button, nil, b.label)
+        widget:SetVisibilityType(b.visibility == "auto" and PromptedBindingMixin.VISIBILITY_TYPE.ONLY_IF_USABLE or PromptedBindingMixin.VISIBILITY_TYPE.ALWAYS)
+        if b.condition then
+          widget:AddCondition(b.condition)
+        end
+        gamepadFooter:AddPromptedBinding(widget);
+      end
+    end
+    function gamepadFooter:Refresh()
+      self:RefreshPromptedBindingsActive();
+      self:RefreshInputLegend();
+    end
+    gamepadFooter:SetAnchorOffsets(offsetX or 10, offsetY or 6);
+    gamepadFooter:Finalize();
+
+    return gamepadFooter
   end
 
 else

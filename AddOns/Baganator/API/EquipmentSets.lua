@@ -3,7 +3,7 @@ local addonTable = select(2, ...)
 -- Blizzard Equipment sets (Wrath onwards)
 if not addonTable.Constants.IsEra and not addonTable.Constants.IsBC and Syndicator then
   local BlizzardSetTracker = CreateFrame("Frame")
-  local EQUIPMENT_SETS_PATTERN = EQUIPMENT_SETS:gsub("%%s", "(.*)")
+  local EQUIPMENT_SETS_PATTERN = EQUIPMENT_SETS:gsub("%%s", "\a"):gsub("([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1"):gsub("\a", "(.*)")
 
   function BlizzardSetTracker:OnLoad()
     FrameUtil.RegisterFrameForEvents(self, {
@@ -66,18 +66,7 @@ if not addonTable.Constants.IsEra and not addonTable.Constants.IsBC and Syndicat
       table.insert(self.equipmentSetNames, name)
       local info = {name = name, iconTexture = iconTexture}
 
-      -- Check for invalid items as attempting to get their locations will cause
-      -- a crash on Max OS X
-      local validItems = true
-      if IsMacClient() then
-        for _, itemID in pairs(C_EquipmentSet.GetItemIDs(setID)) do
-          if not C_Item.GetItemInfoInstant(itemID) then
-            validItems = false
-          end
-        end
-      end
-
-      if validItems then
+      if not IsMacClient() then
         -- Uses or {} because a set might exist without any associated item
         -- locations
         for _, locationID in pairs(C_EquipmentSet.GetItemLocations(setID) or {}) do
@@ -112,7 +101,7 @@ if not addonTable.Constants.IsEra and not addonTable.Constants.IsBC and Syndicat
             end
           end
         end
-      else
+      else--if IsMacClient()
         -- API will crash, so we do a much more intensive tooltip scan of all possible items
         local matchingItemIDs = {}
         for _, itemID in pairs(C_EquipmentSet.GetItemIDs(setID)) do
@@ -310,9 +299,16 @@ if not addonTable.Constants.IsRetail then
         DoBag(bagID, bagData)
       end
       if bankOpen then
-        for index, bagData in ipairs(characterData.bank) do
-          local bagID = Syndicator.Constants.AllBankIndexes[index]
-          DoBag(bagID, bagData)
+        if Syndicator.Constants.CharacterBankTabsActive then
+          for index, tab in ipairs(characterData.bankTabs) do
+            local bagID = Syndicator.Constants.AllBankIndexes[index]
+            DoBag(bagID, tab.slots)
+          end
+        else
+          for index, bagData in ipairs(characterData.bank) do
+            local bagID = Syndicator.Constants.AllBankIndexes[index]
+            DoBag(bagID, bagData)
+          end
         end
       end
       if next(missing) then

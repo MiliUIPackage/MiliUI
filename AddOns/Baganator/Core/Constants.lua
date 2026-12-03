@@ -52,7 +52,7 @@ addonTable.Constants.Events = {
   "CurrencyPanelToggle",
   "CurrencyPanelHide",
   "RefreshStateChange",
-
+  "BagHidden",
   "CloseAll",
 
   "ViewComplete",

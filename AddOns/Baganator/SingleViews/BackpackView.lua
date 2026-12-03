@@ -6,6 +6,33 @@ BaganatorSingleViewBackpackViewMixin = CreateFromMixins(BaganatorItemViewCommonB
 function BaganatorSingleViewBackpackViewMixin:OnLoad()
   BaganatorItemViewCommonBackpackViewMixin.OnLoad(self)
 
+  if addonTable.Constants.IsGamepadInUse then
+    local bindings = {
+      {
+        button = GAMEPAD_FACE_BOTTOM, label = ACTION_LABEL_SELECT, visibility = "auto",
+        condition = function()
+          return addonTable.ItemButtonUtil.GetGamepadFocus() ~= nil
+        end,
+      },
+      {
+        button = GAMEPAD_FACE_LEFT, label = CONTEXT_ACTION_LABEL_USE, visibility = "auto",
+        condition = function()
+          return addonTable.ItemButtonUtil.GetGamepadFocus() ~= nil and addonTable.ItemButtonUtil.GetGamepadFocus().frame.BGR.itemLink ~= nil
+        end,
+      },
+      {
+        button = GAMEPAD_FACE_TOP, label = CONTEXT_ACTION_LABEL_MORE_ACTIONS, visibility = "auto",
+        condition = function()
+          return addonTable.ItemButtonUtil.GetGamepadFocus() ~= nil and addonTable.ItemButtonUtil.GetGamepadFocus().frame.BGR.itemLink ~= nil
+        end
+      },
+      {
+        isBack = true, label = CLOSE
+      }
+    }
+    self.gamepadFooter = addonTable.Gamepad.GetBindingsFooter(bindings, self)
+  end
+
   self.Container.BagLive:SetPool(self.liveItemButtonPool)
   self.CollapsingBagSectionsPool = addonTable.SingleViews.GetCollapsingBagSectionsPool(self.Container)
   self.CollapsingBags = {}
@@ -19,7 +46,7 @@ function BaganatorSingleViewBackpackViewMixin:OnLoad()
   end)
 
   addonTable.AddBagTransferActivationCallback(function()
-    self:UpdateTransferButton()
+    self.ButtonsManager:Arrange()
   end)
 end
 
@@ -132,21 +159,25 @@ function BaganatorSingleViewBackpackViewMixin:UpdateForCharacter(character, isLi
     )
   end
 
+  if self.SearchWidget:IsShown() then
+    self.ButtonsManager:SetGamepadDown(self.SearchWidget.SearchBox)
+  else
+    self.ButtonsManager:SetGamepadDown(activeBag.buttons[1])
+  end
+
   self:OnFinished()
 
   if self.refreshState[addonTable.Constants.RefreshReason.Buttons] or self.refreshState[addonTable.Constants.RefreshReason.Layout] then
-    self.AllButtons = {}
-    tAppendAll(self.AllButtons, self.AllFixedButtons)
-    tAppendAll(self.AllButtons, self.TopButtons)
-
     self.SearchWidget:LinkDown(activeBag.buttons[1])
 
     local bottomButtons = {self.CurrencyButton}
 
+    self.ButtonsManager:ClearButtons(true)
+
     local lastButton = self.CurrencyButton
     lastButton:SetPoint("BOTTOM", self, "BOTTOM", 0, 6)
     lastButton:SetPoint("LEFT", self.Container, -2, 0)
-    table.insert(self.AllButtons, lastButton)
+    self.ButtonsManager:AddButton(self.CurrencyButton)
 
     self.buttonsWidth = lastButton:GetWidth()
 
@@ -160,14 +191,13 @@ function BaganatorSingleViewBackpackViewMixin:UpdateForCharacter(character, isLi
         self.buttonsWidth = self.buttonsWidth + 5 + button:GetWidth()
         button:SetPoint("LEFT", lastButton, "RIGHT", 5, 0)
         lastButton = button
-        table.insert(self.AllButtons, button)
+        self.ButtonsManager:AddButton(button)
       end
     end
 
-    self.buttonsWidth = self.buttonsWidth + addonTable.Utilities.AddButtons(self.AllButtons,
+    self.buttonsWidth = self.buttonsWidth + addonTable.Utilities.AddButtons(
       lastButton, self, 5, addonTable.API.customRegions["backpack"]["bottom_left"]
     )
-    addonTable.Utilities.AddButtons(self.AllButtons, self.TopButtons[#self.TopButtons], self, 0, addonTable.API.customRegions["backpack"]["top_left"])
 
     local all = {activeBag}
     tAppendAll(all, activeBagCollapsibles)
@@ -179,7 +209,7 @@ function BaganatorSingleViewBackpackViewMixin:UpdateForCharacter(character, isLi
 
   -- Necessary extra call as collapsing bag region buttons get updated
   -- out-of-sync with everything else
-  self.ButtonVisibility:Update()
+  self.ButtonsManager:Arrange()
 
   if self.refreshState[addonTable.Constants.RefreshReason.Layout] then
     self.CurrencyWidget:UpdateCurrencyTextPositions(self.Container:GetWidth() - self.buttonsWidth - 10, self.Container:GetWidth())

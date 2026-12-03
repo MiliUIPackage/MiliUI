@@ -432,7 +432,7 @@ local function GetItemContextMatch(self)
       else
         return auctionable
       end
-    elseif addonTable.Constants.IsRetail and addonTable.Compatibility.Context.MailInfo and addonTable.Compatibility.Context.SendMail then
+    elseif not addonTable.Constants.IsClassic and addonTable.Compatibility.Context.MailInfo and addonTable.Compatibility.Context.SendMail then
       if not C_Item.IsItemDataCachedByID(self.BGR.itemID) then
         C_Item.RequestLoadItemDataByID(self.BGR.itemID)
         needsData = true
@@ -652,7 +652,6 @@ function BaganatorRetailLiveContainerItemButtonMixin:SetItemDetails(cacheData)
   SetItemButtonCount(self, itemCount, itemCount and itemCount > 9999); -- true results in abbreviating large numbers
   SetItemButtonDesaturated(self, locked);
 
-  self:UpdateExtended();
   self:UpdateJunkItem(quality, noValue);
   if not addonTable.Constants.IsGamepadInUse then -- This taints the SmartNav, so we skip it
     self:SetReadable(readable);
@@ -757,24 +756,76 @@ function BaganatorRetailLiveContainerItemButtonMixin:ClearNewItem()
   end
 end
 
-local clicker = CreateFrame("Button", "BaganatorItemButtonClicker", UIParent, "SecureActionButtonTemplate")
-clicker:SetAttribute("type2", "click")
-clicker:RegisterForClicks("AnyDown")
-local stopTargeting = CreateFrame("Button", "BaganatorItemButtonStopTargeting", UIParent, "SecureActionButtonTemplate")
-stopTargeting:SetAttribute("type1", "stop")
-stopTargeting:RegisterForClicks("AnyDown", "AnyUp")
-local clearCursorButton = CreateFrame("Button", "BaganatorItemButtonClearCursor", UIParent)
-clearCursorButton:SetScript("OnClick", function()
-  ClearCursor()
-end)
-
-clicker:HookScript("OnClick", function()
-  if SpellIsTargeting() then
-    SetOverrideBindingClick(stopTargeting, true, "PAD2", stopTargeting:GetName())
-  end
-end)
-
 if addonTable.Constants.IsGamepadInUse then
+  local clicker = CreateFrame("Button", "BaganatorItemButtonClicker", UIParent, "SecureActionButtonTemplate")
+  clicker:SetAttribute("type2", "click")
+  clicker:RegisterForClicks("AnyDown")
+  local stopTargeting = CreateFrame("Button", "BaganatorItemButtonStopTargeting", UIParent, "SecureActionButtonTemplate")
+  stopTargeting:SetAttribute("type1", "stop")
+  stopTargeting:RegisterForClicks("AnyDown", "AnyUp")
+  local clearCursorButton = CreateFrame("Button", "BaganatorItemButtonClearCursor", UIParent)
+  clearCursorButton:SetScript("OnClick", function()
+    ClearCursor()
+  end)
+  local openMenuButton = CreateFrame("Button", "BaganatorItemButtonMenu", UIParent)
+  openMenuButton:SetScript("OnClick", function()
+    local focus = itemButtonFocus
+    local entries = {
+      {
+        label = CONTEXT_ACTION_LABEL_SPLIT_ITEM_STACK,
+        enabled = C_Item.GetStackCount(focus.frame.BGR.itemLocation) > 1,
+        callback = function()
+          local info = C_Container.GetContainerItemInfo(focus.bag, focus.slot);
+          local itemCount = info and info.stackCount;
+          local locked = info and info.isLocked;
+          if ((not locked) and itemCount and (itemCount > 1)) then
+            local currentButton = focus.frame
+            currentButton.SplitStack = function(button, split)
+              C_Container.SplitContainerItem(button:GetBagID(), button:GetID(), split);
+            end
+            StackSplitFrame:OpenStackSplitFrame(itemCount, currentButton, "BOTTOMRIGHT", "TOPRIGHT");
+            ShowUIPanel(StackSplitFrame);
+          else
+            UIErrorsFrame:AddMessage(addonTable.Locales.NO_STACK_TO_SPLIT, 1.0, 0.1, 0.1, 1.0)
+          end
+        end
+      },
+      {
+        label = CONTEXT_ACTION_LABEL_DESTROY_ITEM,
+        callback = function()
+          addonTable.Dialogs.ShowConfirm(DELETE_ITEM:format(focus.frame.BGR.itemLink:gsub("[%[%]]", "")), YES, NO, function()
+            C_Container.PickupContainerItem(focus.bag, focus.slot)
+            DeleteCursorItem()
+          end)
+        end
+      },
+    }
+    local offset = 1
+    local feedPet = 6991
+    if UnitClassBase("player") == "HUNTER" and UnitExists("pet") and C_Spell.IsSpellUsable(feedPet) and C_PetInfo.CanPetEatItem(focus.frame.BGR.itemID) then
+      table.insert(entries, offset, {
+        label = CONTEXT_ACTION_LABEL_FEED_TO_PET,
+        macro = "/cast " .. C_Spell.GetSpellName(feedPet) .. "\n/use " .. C_Item.GetItemNameByID(focus.frame.BGR.itemID)
+      })
+      offset = offset + 1
+    end
+    local disenchant = 13262
+    if focus.frame.BGR.quality >= Enum.ItemQuality.Uncommon and C_Spell.IsSpellUsable(disenchant) and C_SpellBook.IsSpellKnown(disenchant) then
+      local label = C_Spell.GetSpellName(disenchant)
+      table.insert(entries, 1 + offset, {
+        label = label,
+        macro = "/cast " .. label .. "\n/use " .. focus.bag .. " " .. focus.slot
+      })
+    end
+    addonTable.ItemViewCommon.ShowGamepadMenu(focus.frame, {"BOTTOMRIGHT", focus.frame, "BOTTOMLEFT"}, entries)
+  end)
+
+  clicker:HookScript("OnClick", function()
+    if SpellIsTargeting() then
+      SetOverrideBindingClick(stopTargeting, true, "PAD2", stopTargeting:GetName())
+    end
+  end)
+
   local monitor = CreateFrame("Frame")
   monitor:RegisterEvent("PLAYER_REGEN_DISABLED")
   monitor:RegisterEvent("CURSOR_CHANGED")
@@ -790,26 +841,23 @@ if addonTable.Constants.IsGamepadInUse then
       end
     end
   end)
-end
 
-function BaganatorRetailLiveContainerItemButtonMixin:OnSmartNavSelect()
-  if InCombatLockdown() or not self.BGR or not self.BGR.itemLink then
-    return
+  function BaganatorRetailLiveContainerItemButtonMixin:OnSmartNavSelect()
+    itemButtonFocus = {index = self.gamepadIndex, slot = self:GetID(), bag = self:GetParent():GetID(), frame = self}
+    if InCombatLockdown() or not self.BGR or not self.BGR.itemLink then
+      return
+    end
+    clicker:SetAttribute("clickbutton2", self)
+    SetOverrideBindingClick(clicker, true, "PAD3", clicker:GetName(), "RightButton")
+    SetOverrideBindingClick(clicker, true, "PAD4", openMenuButton:GetName())
   end
-  clicker:SetAttribute("clickbutton2", self)
-  SetOverrideBindingClick(clicker, true, "PAD3", clicker:GetName(), "RightButton")
-  if self.gamepadIndex then
-    itemButtonFocus = {index = self.gamepadIndex, slot = self:GetID(), bag = self:GetParent():GetID()}
-  end
-end
 
-function BaganatorRetailLiveContainerItemButtonMixin:OnSmartNavDeselect()
-  if InCombatLockdown() then
-    return
-  end
-  ClearOverrideBindings(clicker)
-  if self.gamepadIndex then
+  function BaganatorRetailLiveContainerItemButtonMixin:OnSmartNavDeselect()
     itemButtonFocus = nil
+    if InCombatLockdown() then
+      return
+    end
+    ClearOverrideBindings(clicker)
   end
 end
 
