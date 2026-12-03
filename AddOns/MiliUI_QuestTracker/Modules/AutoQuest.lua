@@ -301,8 +301,30 @@ function AQ.NPCIDFromUnit(unit)
 end
 
 -- 正在對話的那個 NPC
+--
+-- ⚠ QUEST_DETAIL 當下的 "npc" 不一定是發任務的人（2026-12-04 實測）：
+--   莉雅德倫女士 (256203) 的週任是「對話裡選任務 → 對話關閉 → 約 3 秒後伺服器才把
+--   任務詳情推過來」，而且推來的是另一個 questID。那一刻 "npc" 已經拆不出 npcID
+--   （對話早就關了），直接問就會判成「不在名單上」。
+--   所以對話／招呼視窗打開時先把 NPC 記下來（RememberNPC），詳情頁問不到人時
+--   在 NPC_MEMORY 秒內沿用它。問得到的時候永遠以當下的為準。
+local NPC_MEMORY = 30
+local lastNPC, lastNPCTime
+
+local function RememberNPC()
+    local id = AQ.NPCIDFromUnit("npc") or AQ.NPCIDFromUnit("questnpc")
+    if id then lastNPC, lastNPCTime = id, GetTime() end
+    Trace("   對話對象 npcID=%s", Safe(id))
+end
+
 local function CurrentNPC()
-    return AQ.NPCIDFromUnit("npc") or AQ.NPCIDFromUnit("questnpc")
+    local id = AQ.NPCIDFromUnit("npc") or AQ.NPCIDFromUnit("questnpc")
+    if id then return id end
+    if lastNPC and (GetTime() - lastNPCTime) <= NPC_MEMORY then
+        Trace("   詳情頁問不到 NPC ⇒ 沿用 %.1fs 前對話的 %s", GetTime() - lastNPCTime, Safe(lastNPC))
+        return lastNPC
+    end
+    return nil
 end
 
 local function NeedsWait(npcID)
@@ -457,9 +479,11 @@ local function OnEvent(_, event)
     end
 
     if event == "GOSSIP_SHOW" then
+        RememberNPC()
         HandleGossip()
 
     elseif event == "QUEST_GREETING" then
+        RememberNPC()
         HandleGreeting()
 
     elseif event == "QUEST_DETAIL" then
