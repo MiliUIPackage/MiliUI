@@ -13,7 +13,7 @@
 --   * **不寫它的欄位**（例如把 UpdateTransform 換成空函式）：暴雪框上寫欄位＝之後暴雪自己
 --     呼叫到就帶著 taint 跑；而且回呼註冊時抓的是函式參照，事後換欄位通常也掐不斷。
 --
--- 讀寫於 MiliUI_QoL_DB.hideExternalEventButton（boolean，預設 false）。
+-- 讀寫於 MiliUI_QoL_DB.hideExternalEventButton（boolean，預設 true；nil 視為 true）。
 -- ⚠ 沒有國服客戶端可以實機驗證，按鈕的結構是照玩家提供的框名寫的。
 ------------------------------------------------------------
 local _, ns = ...
@@ -28,7 +28,8 @@ local function Button()
 end
 
 local function IsEnabled()
-    return ns.db and ns.db.hideExternalEventButton and true or false
+    -- 預設開啟：沒設過（nil）也算勾選，只有明確存成 false 才顯示按鈕
+    return not ns.db or ns.db.hideExternalEventButton ~= false
 end
 
 local hidden            -- 隱藏用的父層，用到才建
