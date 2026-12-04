@@ -1682,6 +1682,30 @@ Styles.CASTBAR_OPTION = { key = "castbar", label = L["Cast bar"],
           desc = L["No cast bar on this frame (same as turning off Show on the cast bar page)."] },
     } }
 
+-- 沒挑過時的選擇（2026-12-04 使用者定案）：不重疊。用在三個地方——彈窗的預選（Styles.CastbarPreselect）、樣式庫點卡片試穿
+-- （Options/StylePicker.lua 的 InitialChoices）、全新設定檔的種子（Styles.Fresh）。
+-- ⚠ **不是** ResolveChoices 的 default：那邊沒給 ⇒ nil ＝ 照樣式原本的排法，已經套用過的存檔（styleOpts 沒有 castbar）
+--   才不會被改動、不用遷移。這個值只在「玩家這次選樣式」與「第一次安裝」時帶進去
+Styles.CASTBAR_DEFAULT = "separate"
+function Styles.DefaultChoices() return { castbar = Styles.CASTBAR_DEFAULT } end
+
+-- 全新設定檔的單位表（units ＝ DB.BuildDefaults().units，原地改、回傳同一張）：每個樣式管的單位換成
+-- 「經典＋沒挑過時的選擇」那一份，等於第一次安裝就套用過一次（style／styleOpts 照 ApplyMany 寫）。
+-- 預設值本身（BuildDefaults）不動：它是每款樣式的底、也是 MergeDefaults 補鍵的來源，動了舊存檔會跟著變
+function Styles.Fresh(units)
+    local ch = Styles.DefaultChoices()
+    local stored = Styles.StoredChoices("classic", Styles.ResolveChoices("classic", ch))
+    for _, key in ipairs(Styles.UNITS) do
+        local u = units[key] and Styles.Build(key, "classic", ch)
+        if u then
+            u.style = "classic"
+            u.styleOpts = stored and DeepCopy(stored) or nil
+            units[key] = u
+        end
+    end
+    return units
+end
+
 -- 這個單位能用哪幾個選擇（{ separate, overlap, hidden } ＝ true／false）。沒有施法條的單位（「某某的目標」）三個都不行。
 --   overlap：首領不行（首領一直在施法，蓋住框會擋名字，BossFix 才把它放到框下方）；CASTBAR_FIXED 的三款不行（理由見上）
 --   separate、hidden：有施法條就行
@@ -1731,7 +1755,8 @@ end
 -- 彈窗的預選，依序（2026-12-01 使用者定案）：
 --   1. 開彈窗的那個單位施法條現在關著 ⇒ 不顯示
 --   2. 存過的不重疊／重疊（stored：這次登入挑過的、或這個單位存檔裡套用中的 styleOpts.castbar），這次範圍能用才算
---   3. 這一款原本的樣子（Styles.CastbarNaturalFor）
+--   3. 不重疊（2026-12-04 使用者定案：能選不重疊就預選不重疊；有施法條的單位一律能選）
+--   4. 這一款原本的樣子（Styles.CastbarNaturalFor）
 -- 那個單位沒有施法條（「某某的目標」）⇒ 1 與 3 看範圍裡第一個有施法條的單位。預選的值反灰的話 ⇒ 照選項順序第一個能用的
 function Styles.CastbarPreselect(styleId, unitKey, unitKeys, stored)
     local key = Styles.CASTBAR_OPTION.units[unitKey] and unitKey or nil
@@ -1747,6 +1772,7 @@ function Styles.CastbarPreselect(styleId, unitKey, unitKeys, stored)
         if type(cb) == "table" and cb.enabled == false then return "hidden" end
     end
     if (stored == "separate" or stored == "overlap") and ok(stored) then return stored end
+    if ok(Styles.CASTBAR_DEFAULT) then return Styles.CASTBAR_DEFAULT end
     local v = key and Styles.CastbarNaturalFor(styleId, key)
     if ok(v) then return v end
     for _, c in ipairs(Styles.CASTBAR_OPTION.choices) do

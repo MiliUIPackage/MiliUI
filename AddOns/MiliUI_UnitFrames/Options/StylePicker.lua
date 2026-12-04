@@ -61,7 +61,8 @@ local function InitialChoices(unitKey, id)
     if lastChoices[id] then return lastChoices[id] end
     local udb = ns.GetUnitDB(unitKey)
     if udb and udb.style == id then return udb.styleOpts end
-    return nil
+    -- 沒挑過、也不是套用中的那一款 ⇒ 施法條從不重疊開始（Styles.CASTBAR_DEFAULT）；不能用的單位照原本的排法
+    return Styles.DefaultChoices()
 end
 
 local LABELS            -- [樣式 id] = 顯示名
@@ -75,8 +76,8 @@ end
 
 -- 會改長相的選項（沒有 apply 的）選了哪一個，接成一串顯示名（表單那一列的灰字）；沒有要列的 ⇒ nil
 -- 施法條（Styles.CASTBAR_OPTION）：這個單位的施法條關著 ⇒ 列「不顯示」（看開關，不看存檔：不顯示不存進 styleOpts）；
--- 開著 ⇒ 存的不重疊／重疊跟這個單位原本的樣子不一樣才列（不然每款後面都掛著「重疊」）；
--- 這個單位不能用那個選擇（照原本的排法）或沒有施法條 ⇒ 不列
+-- 開著 ⇒ 實際的排法（存的不重疊／重疊；沒存、這個單位不能用 ⇒ 這款原本的樣子）不是沒挑過時的那個（不重疊）才列，
+-- 不然每款後面都掛著「不重疊」；沒有施法條 ⇒ 不列
 local function ChoiceSummary(id, raw, unitKey)
     local ch, parts = Styles.ResolveChoices(id, raw), {}
     for _, opt in ipairs(Styles.OptionList(id)) do
@@ -91,8 +92,8 @@ local function ChoiceSummary(id, raw, unitKey)
                 local dcb = def and def.elements and def.elements.castbar
                 v, show = "hidden", not (type(dcb) == "table" and dcb.enabled == false)
             else
-                local mode = Styles.CastbarChoice(id, unitKey, v)
-                show = (mode == "separate" or mode == "overlap") and mode ~= Styles.CastbarNaturalFor(id, unitKey)
+                v = Styles.CastbarChoice(id, unitKey, v) or Styles.CastbarNaturalFor(id, unitKey)
+                show = (v == "separate" or v == "overlap") and v ~= Styles.CASTBAR_DEFAULT
             end
         end
         if show then
