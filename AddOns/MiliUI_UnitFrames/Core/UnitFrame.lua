@@ -805,7 +805,7 @@ function ns.AutoStackStep(udb)
             bottom = math.min(bottom, y - (tonumber(e.h) or 0))
         end
     end
-    -- 有開的施法條浮在框頂上方（套用樣式時選「浮在框上方」，Core/Styles.lua 的 FloatCastbar）：條頂（含粗外框）也算。
+    -- 有開的施法條浮在框頂上方（套用樣式時選「浮在框上方」，Core/Styles/Assemble.lua 的 FloatCastbar）：條頂（含粗外框）也算。
     -- 減益列開著的時候它已經搬到條的上面、這段不起作用；關掉減益列時靠這段，條才不會伸進上一格。
     -- 只看框頂上方：蓋在框上的施法條（y ≤ 0，原本的排法）照舊不算
     local cb = els.castbar
@@ -1167,7 +1167,7 @@ function ns.AccentColor()
 end
 
 -- 框的底板（frame.panel，預設關）：整個框矩形鋪半透明黑底＋1px 自己職業色的邊，就是套組的 HUD 皮。
--- 層級 0：在所有元件底下（元件層級從 0 起，開底板的樣式要把能量條墊到 2，見 Core/Styles.lua 的面板）
+-- 層級 0：在所有元件底下（元件層級從 0 起，開底板的樣式要把能量條墊到 2，見 Core/Styles/Layout.lua 的面板）
 -- frame.panelStyle（預設 "hud"＝上面那種）："pixel" ＝ 像素面板（Core/Shapes.lua 的 PixelFrame：缺角黑框＋深紫內填＋斜面，
 --   粗細 frame.panelPixel 版面單位，內填的 alpha 照 panelAlpha）；"neon" ＝ 霓虹面板（Core/Shapes.lua 的 NeonPanel：
 --   兩個角切角（frame.panelChamfer，panelFlip ＝ 右上＋左下）的深色內填＋掃描線＋單位色外框＋框外光暈）。
@@ -1371,7 +1371,7 @@ function ns.BuildElements(uf)
             end
         elseif uf.elements[def.name] then
             -- 設定表裡整個沒有這個元件、框上卻已經建過：設定表被整張換掉了（套用／復原樣式，
-            -- Core/Styles.lua —— 專注目標的頭像卡借了一個頭像元件，換回經典時那一欄消失）。
+            -- Core/Styles/Assemble.lua 的 Styles.Build —— 專注目標的頭像卡借了一個頭像元件，換回經典時那一欄消失）。
             -- 跟停用同一條路收掉；Refresh 的派發看不到 edb 也不會再更新它
             if def.disable then xpcall(def.disable, ns.ReportError, uf) end
             uf.elements[def.name]:Hide()

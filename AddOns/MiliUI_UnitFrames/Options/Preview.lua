@@ -22,7 +22,7 @@ local suppressedReal = false
 local interactive = false
 
 ------------------------------------------------------------
--- 試穿（樣式快速選擇，見 Core/Styles.lua）
+-- 試穿（樣式快速選擇，見 Core/Styles.lua 與 Core/Styles/）
 --
 -- overrides[unitKey] ＝ 一張臨時的單位設定表（樣式 ＋ 玩家的保留欄位），**不是**存檔那張。
 -- 有 override 的單位，孿生的 uf.db 指到它；真實框與存檔在試穿期間完全不動。

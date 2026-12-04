@@ -692,7 +692,7 @@ L["Always"] = "Toujours"
 L["Content or unhappy"] = "Content ou mécontent"
 L["Unhappy only"] = "Mécontent uniquement"
 
--- 樣式快速選擇（Core/Styles.lua、Options/StylePicker.lua）
+-- 樣式快速選擇（Core/Styles.lua、Core/Styles/*.lua、Options/StylePicker.lua）
 L["Classic portrait"] = "Portrait classique"
 L["Slim bars"] = "Barres fines"
 L["Portrait card"] = "Carte portrait"
@@ -734,7 +734,7 @@ L["Choose a style"] = "Choisir un style"
 L["Click a style to try it on the preview frames; nothing is saved until you press Apply. A style sets sizes, element positions, texts and icons. It keeps your frame position, scale, visibility rules, colours and aura filters."] = "Cliquez sur un style pour l’essayer sur les fenêtres d’aperçu ; rien n’est enregistré avant d’appuyer sur Appliquer. Un style règle les tailles, la position des éléments, les textes et les icônes. Il conserve la position, l’échelle, les conditions d’affichage, les couleurs et les filtres d’auras de la fenêtre."
 L["This unit frame is turned off, so the preview has nothing to show. You can still pick a style and apply it."] = "Cette fenêtre d’unité est désactivée : l’aperçu n’a rien à afficher. Vous pouvez quand même choisir un style et l’appliquer."
 
--- 水墨樣式（Core/Styles.lua、Core/Ink.lua、Elements/Portrait.lua、Options/Tab_Unit.lua）
+-- 水墨樣式（Core/Styles/Ink.lua、Core/Ink.lua、Elements/Portrait.lua、Options/Tab_Unit.lua）
 L["Ink splash"] = "Éclaboussure d'encre"
 L["Ink wash"] = "Lavis d'encre"
 L["Vermilion ink"] = "Encre vermillon"
@@ -760,7 +760,7 @@ L["White ring"] = "Anneau blanc"
 L["Box style"] = "Style du fond"
 L["Plain"] = "Simple"
 
--- 形狀第二批：像素、新粗獷（Core/Styles.lua、Core/Shapes.lua、Options/Tab_Unit.lua）
+-- 形狀第二批：像素、新粗獷（Core/Styles/Shape.lua、Core/Shapes.lua、Options/Tab_Unit.lua）
 L["Pixel"] = "Pixel"
 L["Neo-brutal"] = "Néo-brutaliste"
 L["Segmented"] = "Segmenté"
@@ -774,7 +774,7 @@ L["Bold (dark)"] = "Épais (sombre)"
 L["Backdrop style"] = "Style du panneau"
 L["HUD"] = "HUD"
 
--- 形狀第三批：霓虹、紋章（Core/Styles.lua、Core/Shapes.lua、Options/Tab_Unit.lua）
+-- 形狀第三批：霓虹、紋章（Core/Styles/Shape.lua、Core/Shapes.lua、Options/Tab_Unit.lua）
 L["Neon"] = "Néon"
 L["Heraldry"] = "Héraldique"
 L["Fill spark"] = "Éclat de remplissage"
@@ -782,7 +782,7 @@ L["Shield"] = "Écu"
 L["Hexagon"] = "Hexagone"
 L["Ribbon"] = "Ruban"
 
--- 形狀第四批：朱印、水彩（Core/Styles.lua、Core/Shapes.lua、Core/Ink.lua、Options/Tab_Unit.lua）
+-- 形狀第四批：朱印、水彩（Core/Styles/Craft.lua、Core/Shapes.lua、Core/Ink.lua、Options/Tab_Unit.lua）
 L["Vermilion seal"] = "Sceau vermillon"
 L["Watercolor"] = "Aquarelle"
 L["Brush stroke"] = "Coup de pinceau"
@@ -797,7 +797,7 @@ L["Slanted segments"] = "Segments obliques"
 L["Seal"] = "Sceau"
 L["Rice paper"] = "Papier de riz"
 
--- Shared cast bar option (Core/Styles.lua CASTBAR_OPTION, Options/StylePicker.lua apply popup)
+-- Shared cast bar option (Core/Styles/Assemble.lua CASTBAR_OPTION, Options/StylePicker.lua apply popup)
 L["Separate"] = "Séparée"
 L["Overlap"] = "Superposée"
 L["Not shown"] = "Masquée"

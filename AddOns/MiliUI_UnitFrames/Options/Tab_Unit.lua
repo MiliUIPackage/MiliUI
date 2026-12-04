@@ -1773,7 +1773,7 @@ function ns.Options.RebuildUnitPanel(unitKey, elementKey, keepScroll)
 end
 
 ------------------------------------------------------------
--- 套用／復原樣式之後（Core/Styles.lua 的 Finish）
+-- 套用／復原樣式之後（Core/Styles/Assemble.lua 的 Finish）
 --
 -- 一次換掉的是整個單位的設定：尺寸、文字條數、元件開關全部可能變。走同一套失效機制：
 --   * 這幾個單位**其他**的快取面板直接丟（下次點進去重建；範圍是全部單位時全部都丟）

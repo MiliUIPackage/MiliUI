@@ -194,12 +194,10 @@ do
 
     -- 全新安裝：BuildFresh 的單位帶著 style，第一次啟用建基準、值不動；補完預設值再對一次仍然不動
     local f = DB.BuildFresh().units
+    check("全新安裝的單位自帶基準", type(f.player.styleBase) == "table")
     before = DeepCopy(f)
     rep = Styles.Rebase(f)
-    local touched = next(rep) ~= nil
-    for _, u2 in pairs(f) do u2.styleBase = nil end
-    check("全新安裝第一次：值不動", not touched and #Diff(before, f) == 0)
-    Styles.Rebase(f)
+    check("全新安裝第一次：值不動", next(rep) == nil and #Diff(before, f) == 0, head(Diff(before, f)))
     DB.MergeDefaults(f, DB.BuildDefaults().units)
     before = DeepCopy(f)
     rep = Styles.Rebase(f)
@@ -224,6 +222,40 @@ do
     DB.Activate(ns.profileName)
     check("再啟用一次：值不動", #Diff(before, ns.db.units) == 0, head(Diff(before, ns.db.units)))
     check("再啟用一次：沒有單位被合併", next(Styles.lastRebase) == nil)
+end
+
+------------------------------------------------------------
+-- 6. 版本簽章（Styles.RebaseProfile）：版本沒變就跳過
+------------------------------------------------------------
+do
+    local function Profile()
+        local u = Applied("player", "slim")
+        local h = u.elements.hpbar.h
+        u.elements.hpbar.h, u.styleBase.elements.hpbar.h = h + 7, h + 7     -- 「樣式改過這格、玩家沒動」
+        return { global = {}, units = { player = u } }, h
+    end
+    ns.VERSION = "1.0"
+    local p, h = Profile()
+    check("沒有簽章：會對", Styles.RebaseProfile(p) ~= nil and p.units.player.elements.hpbar.h == h)
+    check("對完記下簽章", type(p.styleSig) == "string" and Styles.lastRebaseSkipped == false)
+
+    p = Profile()
+    p.styleSig = select(2, pcall(function() local q = Profile() Styles.RebaseProfile(q) return q.styleSig end))
+    check("簽章沒變：跳過、不動值", Styles.RebaseProfile(p) == nil and p.units.player.elements.hpbar.h == h + 7
+        and Styles.lastRebaseSkipped == true)
+    check("強制：照對", Styles.RebaseProfile(p, true) ~= nil and p.units.player.elements.hpbar.h == h)
+
+    p = Profile()
+    Styles.RebaseProfile(p)
+    p.units.player.elements.hpbar.h, p.units.player.styleBase.elements.hpbar.h = h + 7, h + 7
+    ns.VERSION = "1.1"
+    check("版本號變了：會對", Styles.RebaseProfile(p) ~= nil and p.units.player.elements.hpbar.h == h)
+
+    -- 簽章沒變但有單位少了基準 ⇒ 照對（補基準）
+    p.units.target = Styles.Build("target", "card")
+    p.units.target.style = "card"
+    check("少了基準的單位：不管簽章照對", Styles.RebaseProfile(p) ~= nil and type(p.units.target.styleBase) == "table")
+    check("怪輸入不拋錯", pcall(Styles.RebaseProfile, nil) and pcall(Styles.RebaseProfile, { units = 3 }))
 end
 
 print(("Rebase_test: %d passed, %d failed"):format(passed, failed))

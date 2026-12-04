@@ -83,7 +83,7 @@ local WHITE = "Interface\\BUTTONS\\WHITE8X8"
 local WRAP = "CLAMPTOWHITE"
 
 -- ⚠ 斜率跟 Media/shape-slant-end.png 的畫法綁在一起：貼圖裡斜邊從端蓋左下走到右上，端蓋寬 ＝ K × 高 才是這個斜率。
--- Core/Styles.lua 的斜切樣式拿它算每一條斜邊的位置
+-- Core/Styles/Shape.lua 的斜切樣式拿它算每一條斜邊的位置
 Shapes.SLANT_K = 0.36
 -- ⚠ 跟 .claude/skills/miliui-uf-shape-textures/scripts/shapes.py 的 soft_shadow() 的 PAD 是同一個數：
 -- 陰影圖四邊各留 PAD 倍的元件高給模糊（中間 1 ÷ (1 ＋ 2·PAD) 是元件本身）
@@ -147,14 +147,14 @@ Shapes.HEXGLOW_FILE = MEDIA_PATH .. "portrait-hexglow.png"
 -- V 形底板（3D 頭頂凸出時蓋在模型前面，藏住模型框長方形的下緣；參考 OwD／Quafe UI 的做法）：跟 portrait-hexring.png 同一張畫布、同樣拉到環的矩形。
 -- HEX_PLATE_TOP ＝ V 線中心離外框頂多遠（÷ 外框高），跟 shapes.py 的 hex_plate() 綁在一起。
 -- 模型寬 0.7 時模型下緣 ≈ 0.813、整條在 V 線以下；寬 1（2026-12-02 起）下緣 ≈ 0.766，比 V 線中心高 ⇒ 正中間 ±3（大框）露出來的那一小段
--- 由等級牌蓋住（牌頂 ＝ 模型下緣 − 2、牌寬 22，見 Core/Styles.lua 的 OwHex.Core），兩側照舊在 V 線以下
+-- 由等級牌蓋住（牌頂 ＝ 模型下緣 − 2、牌寬 22，見 Core/Styles/Ow.lua 的 OwHex.Core），兩側照舊在 V 線以下
 Shapes.HEXPLATE_FILE = MEDIA_PATH .. "portrait-hexplate.png"
 Shapes.HEX_PLATE_TOP = 0.793
 -- 印章頭像框（頭像的 ring "seal"，Elements/Portrait.lua）：印章的邊長 ＝ 頭像邊長 ÷ (Media.CRAFT_SEAL.inner ＋ SEAL_OVERLAP)
 -- ⇒ 頭像比印章的開口每邊大 SEAL_OVERLAP ÷ 2（以印章邊長計），壓在印泥底下才不露縫：
 --   印章開口的四個內角是圓的，方形頭像的角要整個藏進印泥裡。例：頭像 39 ⇒ 印章 39 ÷ (0.7574 ＋ 0.09) ≈ 46，
 --   開口 46 × 0.7574 ≈ 34.9，頭像每邊多出 (39 − 34.9) ÷ 2 ≈ 2.1 壓在印泥下
--- ⚠ 跟 inner **一起調**，兩者的和要維持 ≈ 0.848：朱印的版面是「頭像 39、印章 46 貼滿框高」（Core/Styles.lua 的
+-- ⚠ 跟 inner **一起調**，兩者的和要維持 ≈ 0.848：朱印的版面是「頭像 39、印章 46 貼滿框高」（Core/Styles/Craft.lua 的
 --   SealPortrait）。2026-12-01 換了更斑駁、框更粗的印章（inner 0.7982 → 0.7574），框變粗的部分往內吃頭像、
 --   不往外長（往外長的話印章凸出框體上下左緣各 1px）；舊圖那時是 0.05。
 Shapes.SEAL_OVERLAP = 0.09
@@ -277,7 +277,7 @@ function Shapes.HexPortraitSize(Wo, Ho)
     return (tonumber(Wo) or 0) * inner + 2 * ov, (tonumber(Ho) or 0) * inner + 2 * ov / Shapes.HEX_C30
 end
 
--- 頭頂凸出的 3D 模型框（純函式，版面單位；Elements/Portrait.lua 錨點、Core/Styles.lua 的等級牌都用它）。w、h ＝ 頭像矩形。
+-- 頭頂凸出的 3D 模型框（純函式，版面單位；Elements/Portrait.lua 錨點、Core/Styles/Ow.lua 的等級牌都用它）。w、h ＝ 頭像矩形。
 -- ratio ＝ 模型框寬 ÷ 頭像寬（種族鏡頭表的 width，Elements/Portrait.lua 的 ApplyCamera）；沒給 ＝ HEX_MODEL_W（預設 1）。
 -- 回傳 a ＝ 模型框半寬（＝ ratio × w ÷ 2，以頭像中心為準左右各 a）、bottom ＝ 模型框下緣離頭像矩形頂多遠（往下為正）。
 -- 下緣：模型框的兩個下角要藏在環帶裡（再低，角就露出環外）。V 形底板蓋住 V 線以下到環帶一半、環帶整條在模型前面

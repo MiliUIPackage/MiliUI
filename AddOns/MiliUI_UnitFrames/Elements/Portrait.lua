@@ -539,11 +539,11 @@ local function Build(uf, edb)
     --     種族鏡頭表可以逐種族×體型改（width；見 RACE_CAM 那一節、AnchorImages）
     --   上緣 ＝ 頭像矩形頂往上 popout（頭從六角頂的「∧」前面冒出去）
     --   下緣 ＝ 模型框兩個下角藏在環帶外側 1/4 的那一列（Shapes.HexModelBox：寬 1 時大框 0.811 × 頭像高）：
-    --     一刀水平切在六角下半，刀口的兩端壓在環底下、兩側在 V 形底板後面、中間被等級牌蓋住（Core/Styles.lua 的 OwHex.Core）
+    --     一刀水平切在六角下半，刀口的兩端壓在環底下、兩側在 V 形底板後面、中間被等級牌蓋住（Core/Styles/Ow.lua 的 OwHex.Core）
     -- 底色照舊掛六角整張遮罩、畫在頭像矩形裡（樣式給單位色 0.25：bgColor "unit"，見上面）。
     -- 環拆前後：頂上的「∧」在模型後面（頭擋在框前面）、兩條側邊與下面的「V」在模型前面（見六角框那一節）；等級牌是文字覆蓋層，壓在最上面。
     -- 上緣要高：模型框透明的地方看不見，但頭（帽子、角、髮型）碰到模型框上緣就被切平 ⇒ 樣式給 popout ≈ 0.45 × 六角外框高
-    -- （Core/Styles.lua 的 OwHex.SPEC）。
+    -- （Core/Styles/Ow.lua 的 OwHex.SPEC）。
     -- 鏡頭：樣式給 zoom 0.9、上下 −0.05（通用值），raceCam 開著再照種族×性別表蓋（見下面的 CameraFor）；構圖未實機，
     -- 玩家可以在頭像設定的縮放、位移調，或 /muf cam 逐種族校正
     -- 模型的其餘行為（永遠 Show、ClearModel、SetPortraitZoom／Rotation／Position、遮擋時 alpha 歸零）全部照舊，只改錨點。

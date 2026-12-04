@@ -692,7 +692,7 @@ L["Always"] = "항상"
 L["Content or unhappy"] = "만족 또는 불만족일 때"
 L["Unhappy only"] = "불만족일 때만"
 
--- 樣式快速選擇（Core/Styles.lua、Options/StylePicker.lua）
+-- 樣式快速選擇（Core/Styles.lua、Core/Styles/*.lua、Options/StylePicker.lua）
 L["Classic portrait"] = "클래식 초상화"
 L["Slim bars"] = "슬림 바"
 L["Portrait card"] = "초상화 카드"
@@ -734,7 +734,7 @@ L["Choose a style"] = "스타일 선택"
 L["Click a style to try it on the preview frames; nothing is saved until you press Apply. A style sets sizes, element positions, texts and icons. It keeps your frame position, scale, visibility rules, colours and aura filters."] = "스타일을 클릭하면 미리보기 프레임에 먼저 입혀 봅니다. 적용을 눌러야 저장됩니다. 스타일은 크기, 요소 위치, 텍스트, 아이콘을 정하며, 프레임의 위치, 크기 비율, 표시 조건, 색상, 효과 필터는 그대로 유지합니다."
 L["This unit frame is turned off, so the preview has nothing to show. You can still pick a style and apply it."] = "이 유닛 프레임이 꺼져 있어 미리보기에 보이는 것이 없습니다. 스타일을 고르고 적용하는 것은 그대로 할 수 있습니다."
 
--- 水墨樣式（Core/Styles.lua、Core/Ink.lua、Elements/Portrait.lua、Options/Tab_Unit.lua）
+-- 水墨樣式（Core/Styles/Ink.lua、Core/Ink.lua、Elements/Portrait.lua、Options/Tab_Unit.lua）
 L["Ink splash"] = "먹물 튀김"
 L["Ink wash"] = "수묵"
 L["Vermilion ink"] = "주묵"
@@ -760,7 +760,7 @@ L["White ring"] = "흰색 링"
 L["Box style"] = "배경 상자 스타일"
 L["Plain"] = "기본"
 
--- 形狀第二批：像素、新粗獷（Core/Styles.lua、Core/Shapes.lua、Options/Tab_Unit.lua）
+-- 形狀第二批：像素、新粗獷（Core/Styles/Shape.lua、Core/Shapes.lua、Options/Tab_Unit.lua）
 L["Pixel"] = "픽셀"
 L["Neo-brutal"] = "네오 브루탈"
 L["Segmented"] = "칸 나눔"
@@ -774,7 +774,7 @@ L["Bold (dark)"] = "굵은 테두리 (어둡게)"
 L["Backdrop style"] = "배경 패널 스타일"
 L["HUD"] = "기본"
 
--- 形狀第三批：霓虹、紋章（Core/Styles.lua、Core/Shapes.lua、Options/Tab_Unit.lua）
+-- 形狀第三批：霓虹、紋章（Core/Styles/Shape.lua、Core/Shapes.lua、Options/Tab_Unit.lua）
 L["Neon"] = "네온"
 L["Heraldry"] = "문장"
 L["Fill spark"] = "채움 끝 반짝임"
@@ -782,7 +782,7 @@ L["Shield"] = "방패"
 L["Hexagon"] = "육각형"
 L["Ribbon"] = "리본"
 
--- 形狀第四批：朱印、水彩（Core/Styles.lua、Core/Shapes.lua、Core/Ink.lua、Options/Tab_Unit.lua）
+-- 形狀第四批：朱印、水彩（Core/Styles/Craft.lua、Core/Shapes.lua、Core/Ink.lua、Options/Tab_Unit.lua）
 L["Vermilion seal"] = "주홍 인장"
 L["Watercolor"] = "수채화"
 L["Brush stroke"] = "붓질"
@@ -797,7 +797,7 @@ L["Slanted segments"] = "사선 칸"
 L["Seal"] = "인장"
 L["Rice paper"] = "화선지"
 
--- Shared cast bar option (Core/Styles.lua CASTBAR_OPTION, Options/StylePicker.lua apply popup)
+-- Shared cast bar option (Core/Styles/Assemble.lua CASTBAR_OPTION, Options/StylePicker.lua apply popup)
 L["Separate"] = "겹치지 않음"
 L["Overlap"] = "겹침"
 L["Not shown"] = "표시 안 함"

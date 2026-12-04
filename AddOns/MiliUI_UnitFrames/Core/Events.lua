@@ -475,6 +475,13 @@ for event in pairs(SCOPED) do unitScoped[event] = true end
 local qA, qB = {}, {}
 local queue, queueN, queueQueued = qA, 0, false
 
+-- 延後派送的筆數（`/muf debug` 印每秒幾筆）。每筆配置一張小表：這兩條路刻意不做物件池——
+-- 高頻的單位事件（血量、能量、光環）走各框自己的 tracker 或綁 token，根本不經過這裡；
+-- 會進來的是換目標、施法、顯示隱藏這類低頻事件，回收表省不到東西，卻要在 taint 隔離這段最敏感的
+-- 程式裡多一種「表被重用」的出錯方式。哪天這裡的數字真的衝到每秒上百筆，再回頭看是誰沒綁 token。
+local stats = { global = 0, deferred = 0, since = GetTime(), byEvent = {} }
+ns.Events.stats = stats
+
 -- 這幾個是「換單位」的來源，進時間線（ns.LogRefresh）。收到與 flush 各記一行，
 -- 中間隔了幾幀、flush 當下目標框可不可見，全部看得到。其餘全域事件不記。
 local JOURNAL_EVENT = {
@@ -516,6 +523,8 @@ eventFrame:SetScript("OnEvent", function(_, event, ...)
     local a = { n = select("#", ...), ... }
     a.event = event
     a.t = GetTime()
+    stats.global = stats.global + 1
+    stats.byEvent[event] = (stats.byEvent[event] or 0) + 1
     if JOURNAL_EVENT[event] then
         ns.LogRefresh("evt %s 收到", JOURNAL_EVENT[event])
     end
@@ -560,6 +569,7 @@ end
 function ns.Defer(fn, ...)
     local a = { n = select("#", ...), ... }
     a.fn = fn
+    stats.deferred = stats.deferred + 1
     dqN = dqN + 1
     dq[dqN] = a
     if not dqQueued then
