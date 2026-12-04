@@ -5,7 +5,7 @@ metadata:
   node_type: memory
   type: project
   originSessionId: d478c9c5-c99f-40df-ab6d-045c854c4b4a
-  modified: 2026-12-04T10:57:17.236Z
+  modified: 2026-12-04T11:43:51.172Z
 ---
 
 2026-10-09 開的插件（現 v1.0.1；奇樂另有單獨下載頁 addons.miliui.com/wow/miliui-bosstimeline，留言區是 JS 畫的，要用瀏覽器面板讀），`AddOns/MiliUI_BossTimeline`，
@@ -243,7 +243,16 @@ Title-zhTW `|cffFF7F00[副本]|r 米利的首領時間軸`，指令 `/mbt`（別
   （暴雪 > BigWigs > DBM > EXBoss > MRT）；MRT 讓位放寬到 4 秒；開怪倒數法術記 `"pull"` 互併。
   DBM↔暴雪事件靠 Identify 的同幀＋時長配對（`I.OfferDBM`，`DBM_TimerBegin` 全插件只在 `Sources/DBM.lua` 掛一次）。
 - 露露時間軸（Rurutia_Timeline）是 All Rights Reserved：只參考接口，程式自己寫。它是每場景單選主來源，不是真的合併。
-- 沒做：隱藏 DBM／BigWigs／EXBoss 原本的計時條、依場景（團本／五人本／小怪）分開選來源、EXBoss 直接開在 BunBar 上的外部計時。
+- **依場景分開勾**（同日第二版）：`display.external[raid／dungeon／trash][來源]`，預設全關；`display.sources` 只剩 blizzard／mine／other（全域）。
+  第一版短暫存在的 `sources.dbm` 等四鍵不讀、不遷移。raid 欄也管野外／探究；場景只看 `IsInInstance` 是不是 `party`，進世界／換區時算好存著。
+  小怪＝轉接器標 `rec.trash`（DBM `GetModByName(modId).isTrashMod`、BigWigs `module:IsTrashModule()`／沒 `engageId`、EXBoss `source=="trash"`），
+  查不到就看收進來那一刻有沒有在打首領；開怪倒數不算小怪。外部來源**不走** `Screen.Filter`（它只管三種原生來源）。
+- **藏原條**：`display.hideNative.dbm／bigwigs`，選項開＋時間軸啟用＋該來源在目前場景有勾才藏，否則還原。
+  ⚠ DBM 自己的 `HideDBMBars` 一開，`Timer:Start` 提早 return、**連 `DBM_TimerBegin` 都不發**，所以不能叫玩家用它，要我們藏：
+  DBM 是把 `DBT_Bar_<n>` 的 parent（整組容器）透明度設 0＋逐條關滑鼠，`hooksecurefunc(DBT,"CreateBar")` 補做；
+  BigWigs 聽 `BigWigs_BarCreated／BarEmphasized`（原始碼標已棄用）只藏會收的那幾種（`Classify` 與收記錄共用），LibCandyBar 重用條時自己把 alpha 設回 1。
+  EXBoss 不代藏（露露是改它存檔＋包它函式，不跟）。
+- 沒做：EXBoss 直接開在 BunBar 上的外部計時。
 - ⚠ 待實機：DBM 配對準不準（配不上就會暴雪一條＋DBM 一條）、EXBoss 欄位實戰是否明文、MRT 上百筆的每幀成本。
 
 ## 待實機驗證

@@ -47,6 +47,7 @@ Core\Styles\Shape.lua
 Core\Styles\Craft.lua
 Core\Styles\Ow.lua
 Core\Styles\Assemble.lua
+Core\Styles\Rebase.lua
 Core\Colors.lua
 Core\Cache.lua
 Core\Events.lua
