@@ -78,6 +78,13 @@ targettargettarget 都沒加**，要加就三個一起）。
 （`fixtures/defaults_v17|19|24.lua`，`make_fixture.sh <提交>` 產）補到現在不拋錯且型別相容、版本閘。
 `Tests/env.lua` 照 TOC 載入 Media／DB／Styles*／Tags。遷移步驟拋錯現在記進 `ns.errors`（`/muf debug` 看得到），不再靜默。
 加新遷移後測試紅在「不動現在的預設值」＝先檢查 BuildDefaults 有沒有一起改。
+其餘測試（同資料夾，2026-12-04）：`Rebase_test`（樣式基準）、`Tags_test`（依賴桶、Render、數字格式、秘密值用「比較就炸」的假物件模擬；
+**新加色彩方法沒登記 `COLOR_BUCKETS` 會紅**）、`ClassPowerCond_test`（資源條條件規則，靠 `ns.ClassPowerCond` 這個測試用出口）、
+`Share_test`（匯出匯入，C_EncodingUtil 用可逆的假實作）。`Env.Load(root, opts)` 的 opts 可多載檔案、先放假 API。
+**結構（2026-12-04）**：除錯輸出在 `Debug.lua`（`ns.Debug.Run／Secret／Bench／MaxHP`，`/muf debug` 的 12 段各一支函式），`Api.lua` 只剩入口與斜線指令；
+`DB.BuildDefaults` 拆成 `GlobalDefaults`＋每個單位一支 `Unit<名字>Defaults`（各回新表），主函式只組裝＋post-pass。
+`/muf debug` 多「延後派送 N 筆/秒」：全域事件與 `ns.Defer` 每筆配置一張小表，**刻意不做物件池**（高頻事件都綁 token、不走這兩條；數字衝到上百才回頭看誰沒綁）。
+同日修掉兩個 Tags 的 bug：`[%]`／`[lp]`／`[rp]` 印出跳脫字元（舊 gsub 管線殘留）、暗色與 classfirst／reactionnpc／petspec 色彩方法沒登記依賴桶（陣營翻轉後字色不重畫）。
 
 `Core/Init.lua` 的 `DB_VERSION`（現值看檔案；v19＝顯示條件，見 [[project-miliui-uf-visibility-gate]]；v22＝文字搬進條；
 v31＝驅散改框外光暈、刪 dispelHighlightSize、首領施法條縫 1→2；v32＝掛牌名牌／小籤層級 17，見下面「驅散類型高亮」），
@@ -410,8 +417,12 @@ y=323 spacing 80）——⚠ 首領那組座標是照使用者的寬螢幕調的
   `dispelHighlightSize` v31 刪掉。設定頁「測試」走同一支 BuildOuterGlow＋同一支呼吸。
 - 顏色：五種減益＝經典減益類型色，激怒＝名條那邊用的暴雪預設；`DEBUFF_TYPE_*_COLOR` 是引擎表
   GlobalColor 定義的，查 `https://wago.tools/db2/GlobalColor/csv`。
-- **敵我分流切 alpha 不切 Hide**（holder 底下有受保護的 intrinsic，戰鬥中藏它會跳封鎖），依
-  `cache.attackable`。
+- **敵我分流不切 Hide（holder 底下有受保護的 intrinsic，戰鬥中藏它會跳封鎖），也不能靠 holder 的 SetAlpha**：
+  2026-12-05 實機（副本戰鬥中）`/muf debug` 讀到目標分流＝只看激怒，減益側 holder 的 GetAlpha 卻還是 1、藍光照亮（焦點／首領框該是 0 的也全是 1）
+  ⇒ **含 AuraContainer 的 holder 上 SetAlpha(0) 留不住**（誰寫回去沒查到，Lua 端沒有別人動它）。改成每一側 holder 外各包一層 wrap
+  （`st.wraps[側]`），顯示與否由 wrap 上的動畫決定：藏＝Alpha 0→0 重播的 hold 動畫、亮＝呼吸動畫（`SetSideShown`），SetAlpha 照下當備援。
+  三態：`cache.attackable` ⇒ 看激怒；`cache.assist` 且不可攻擊 ⇒ 看減益類型；兩者皆非 ⇒ 都不亮（12-04 我先推「首領暫時不可攻擊」是錯的，
+  三態本身留著）。`/muf debug` 每側印 wrap／holder 的 alpha 與兩支動畫在不在播。**2026-12-05 使用者實機確認：藍光不見了、修好了**（動畫壓得住；要藏含 AuraContainer 的子樹就用外層框的 Alpha 動畫，別用 SetAlpha）。
 - 顏色與光暈寬度烘進按鈕，簽章變了只能換容器 ⇒ `Preview.IsOpen()` 時只標 dirty 不建；戰鬥中延到 REGEN。
 - 五個 slot 同層 ⇒ 多種類型同時在身上時誰在上面不保證。
 **尚未驗證**：首領戰中是否照亮、激怒在敵方目標上的 dispelName 是否真是 "Enrage"、
