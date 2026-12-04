@@ -40,6 +40,13 @@ Core\Secret.lua
 Core\Media.lua
 Core\DB.lua
 Core\Styles.lua
+Core\Styles\Basic.lua
+Core\Styles\Layout.lua
+Core\Styles\Ink.lua
+Core\Styles\Shape.lua
+Core\Styles\Craft.lua
+Core\Styles\Ow.lua
+Core\Styles\Assemble.lua
 Core\Colors.lua
 Core\Cache.lua
 Core\Events.lua

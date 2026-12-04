@@ -113,7 +113,28 @@ local function SyncWatch(units, key, fn)
 end
 
 local function SyncIndirectWatch() SyncWatch(INDIRECT_UNITS, INDIRECT_KEY, WatchIndirect) end
-local function SyncDirectWatch() SyncWatch(DIRECT_UNITS, DIRECT_KEY, WatchDirect) end
+-- 看門狗預設不跑：2026-09 那次回報之後三個月沒再發作，不值得每個玩家每半秒比一次 GUID。
+-- 要抓的時候 `/muf watch` 打開（記在帳號層 SV 的 watchdog，重載後還在），發作後 `/muf debug` 的時間線才會有 WATCHDOG 那幾行。
+function ns.WatchdogOn()
+    local db = MiliUI_UnitFrames_DB
+    return type(db) == "table" and db.watchdog == true
+end
+local function SyncDirectWatch()
+    if not ns.WatchdogOn() then ns.Metro.Remove(DIRECT_KEY) return end
+    SyncWatch(DIRECT_UNITS, DIRECT_KEY, WatchDirect)
+end
+-- 切換（Api.lua 的 /muf watch）。回傳切換後的狀態
+function ns.ToggleWatchdog()
+    local db = MiliUI_UnitFrames_DB
+    if type(db) ~= "table" then return false end
+    db.watchdog = (db.watchdog ~= true) or nil       -- 關＝拿掉鍵，不留 false 在存檔裡
+    for _, unit in ipairs(DIRECT_UNITS) do
+        local uf = ns.frames[unit]
+        if uf then uf.wdStrikes = 0 end
+    end
+    SyncDirectWatch()
+    return db.watchdog == true
+end
 
 -- 延後執行的本體寫成具名函式：換目標很頻繁，包在 HookScript 裡現做 closure
 -- 等於每次 OnShow 都生一個新物件。ns.Defer 收 (fn, ...)，框直接當參數傳。

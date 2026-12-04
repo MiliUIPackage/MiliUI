@@ -2772,12 +2772,17 @@ local PROFILE_MIGRATIONS = {
 }
 
 -- 把一份設定檔從 fromVersion 補到目前版本。fromVersion 認不出來就當最舊的（1）跑全套。
--- 每步各自 pcall（共用層 MiliUIDB.Migrate），炸掉的那步**靜默吞掉**、其他步照跑——
--- 這支從來不回報遷移錯誤，onError 給空函式維持原樣（不給的話共用層會丟進 geterrorhandler）。
-local function SilentStepError() end
+-- 每步各自 pcall（共用層 MiliUIDB.Migrate），炸掉的那步略過、其他步照跑。
+-- 錯誤不彈視窗（玩家處理不了，而且設定檔多的話登入時一份一次），但**記進 ns.errors**，`/muf debug` 看得到——
+-- 以前給的是空函式，某一步在某種存檔上炸掉的話誰都不會知道，症狀只剩「改了預設值卻沒生效」。
+-- 離線測試（Tests/Migration_test.lua）靠同一張表確認整條鏈沒有任何一步拋錯。
+local function RecordStepError(version, err)
+    ns.errors = ns.errors or {}
+    tinsert(ns.errors, ("DB 遷移 v%s 失敗：%s"):format(tostring(version), tostring(err)))
+end
 function DB.MigrateProfile(profile, fromVersion)
     if type(profile) ~= "table" then return end
-    MiliUIDB.Migrate(profile, PROFILE_MIGRATIONS, tonumber(fromVersion) or 1, ns.DB_VERSION, SilentStepError)
+    MiliUIDB.Migrate(profile, PROFILE_MIGRATIONS, tonumber(fromVersion) or 1, ns.DB_VERSION, RecordStepError)
 end
 
 -- 帳號層＋設定檔層的遷移。DB.Init 的版本閘（MiliUIDB.Versioned）只在存檔版本較舊時叫這支：

@@ -19,8 +19,10 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = subprocess.check_output(["git", "-C", HERE, "rev-parse", "--show-toplevel"], text=True).strip()
 ADDON = "AddOns/MiliUI_UnitFrames"
-FILES = ["Core/Media.lua", "Core/DB.lua", "Core/Styles.lua", "Core/UnitFrame.lua", "Core/Ink.lua", "Core/Shapes.lua",
-         "Elements/Texts.lua"]
+# 樣式拆成 Core/Styles.lua ＋ Core/Styles/*.lua（照 TOC 的順序）；base 還沒拆的話後面幾支不存在、自動跳過
+FILES = ["Core/Media.lua", "Core/DB.lua", "Core/Styles.lua",
+         "Core/Styles/Basic.lua", "Core/Styles/Layout.lua", "Core/Styles/Ink.lua", "Core/Styles/Shape.lua", "Core/Styles/Craft.lua", "Core/Styles/Ow.lua", "Core/Styles/Assemble.lua",
+         "Core/UnitFrame.lua", "Core/Ink.lua", "Core/Shapes.lua", "Elements/Texts.lua"]
 UNITS = "player,target,targettarget,targettargettarget,focus,focustarget,pet,pettarget,party,partytarget,boss,bosstarget"
 SKIP = {"ink", "bodies", "below", "shapes"}
 

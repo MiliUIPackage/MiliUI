@@ -27,7 +27,7 @@ cd "/Applications/World of Warcraft/_retail_/Interface" && python3 .claude/skill
   用哪張看**填充方向**、不看頭像側：從右往左填的條用 `-r`，起筆永遠在填充的起點（`Core/Shapes.lua` 的 `BarFlip`；
   飛白那端先長的話殘血只剩幾絲有色）。
 - **印章換圖之後 `inner` 會變，`SEAL_OVERLAP` 要跟著調**：印章邊長 ＝ 頭像 ÷ (inner ＋ SEAL_OVERLAP)，兩者的和要維持 ≈ 0.848，
-  朱印大框「頭像 39、印章 46 貼滿框高」才不變（框粗的部分往內吃頭像，不往外凸出框體）。改完同步 `Core/Styles.lua` 那段版面註解、
+  朱印大框「頭像 39、印章 46 貼滿框高」才不變（框粗的部分往內吃頭像，不往外凸出框體）。改完同步 `Core/Styles/Craft.lua` 那段版面註解、
   `miliui-uf-style-workflow/scripts/muf_render.py` 的 `sealinner`／`sealover` 預設值，跑 `preview.sh seal` 看印章上下緣貼著虛線框。
 - **印泥薄的地方在遊戲裡只會變透明、不會變淡**（白色剪影乘朱色）：紙上淡粉紅那幾塊疊在深色底上是暗紅近黑、像燒焦。
   `SEAL_GAIN` 就是在補這個；換圖時三款並排（1.0／1.4／2.0，深底＋灰底各一）看過再定。
