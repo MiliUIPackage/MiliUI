@@ -28,6 +28,7 @@ metadata:
 - 每框 `uf.lastUC`（最後一次 unitchanged 的 t／gen／src／name／guid）、`ucSkipHidden`／`ucSkipStamp`／`wdMiss` 計數，
   印在「換單位的帳」那節。
 - 每條文字 `f.lastT`／`f.lastGen`，跟 `ns.PaintGen()` 對時。
+- **看門狗預設不跑（2026-12-04 起）**：`/muf watch` 切換，記在帳號層 SV 的 `watchdog`（關＝拿掉鍵），重載後還在；`/muf debug` 的「換單位的帳」標題會印開或關。玩家回報這個症狀時**先請他 `/muf watch` 打開再重現**，不然時間線沒有 WATCHDOG 行。
 - **看門狗只記錄不修**（`Units.lua` 的 `WatchDirect`，target/focus 每 0.5s 比 GUID，**連續兩次**不符才記，排掉事件
   還在下一幀路上的那半秒；GUID 秘密時放過）。刻意不補畫：補了症狀消失、根因永遠找不到
   （[[feedback-fix-root-cause-not-symptom]]）。根因修掉後整段可拿掉。

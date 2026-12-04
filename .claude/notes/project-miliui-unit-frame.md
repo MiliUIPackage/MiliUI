@@ -1,6 +1,6 @@
 ---
 name: project-miliui-unit-frame
-description: MiliUI_UnitFrames（v1.4.8）— 架構、十個單位框、DB 遷移兩道閘、血條疊加層／頭像／施法條／光環／資源條的定案與陷阱、各功能的待驗證清單
+description: MiliUI_UnitFrames — 架構、十個單位框、DB 遷移兩道閘、血條疊加層／頭像／施法條／光環／資源條的定案與陷阱、各功能的待驗證清單
 metadata: 
   node_type: memory
   type: project
@@ -8,7 +8,7 @@ metadata:
   modified: 2026-11-30T18:12:33.826Z
 ---
 
-**MiliUI_UnitFrames**（2026-08-15 起，現 v1.4.8）：取代 Stuf 的自製單位框架，只支援 12.1+，秘密值
+**MiliUI_UnitFrames**（2026-08-15 起；版本號看 TOC、DB 版本看 `Core/Init.lua` 的 `DB_VERSION`，這裡不抄）：取代 Stuf 的自製單位框架，只支援 12.1+，秘密值
 防護內建。`AddOns/MiliUI_UnitFrames/`，SV `MiliUI_UnitFrames_DB`，全域框架名在 `Core/Init.lua`
 （`MiliUIUF_Player/Target/TargetTarget/TargetTargetTarget/Focus/FocusTarget/Pet/PetTarget/Boss1-5/
 Boss1-5Target/Totem`），namespace `_G.MiliUIUF`。
@@ -22,7 +22,7 @@ Boss1-5Target/Totem`），namespace `_G.MiliUIUF`。
   DB（明確 nil-merge、boolean 全明寫、schemaVersion）、Colors（Stuf colormethods 移植＋`petspec`）、
   Cache（**唯一消毒層，cache 保證全明文**）、Events（事件→桶對照集中一處）、
   Tags（pattern **編譯一次**成片段陣列快取在 `patternCache`，秘密值**直接串接**進結果；舊的 `\001N`
-  佔位符四階段管線已拆掉，檔頭註解還是舊說法）、Registry（宣告式元件註冊）、
+  佔位符四階段管線已拆掉）、Registry（宣告式元件註冊）、
   UnitFrame（SpawnUnitFrame/BuildElements/ApplySettings 唯一入口）、Visibility、Range、Interrupt、HideBlizzard。
 - Elements：Health（含 HealthThreat／最大生命值損失）、Power、ClassPower、Portrait、Texts、Castbar、
   Auras、DispelHighlight、Icons、Inspect、Totems。
@@ -72,7 +72,14 @@ targettargettarget 都沒加**，要加就三個一起）。
 
 ## DB 遷移
 
-`Core/Init.lua` 的 `DB_VERSION = 32`（v19＝顯示條件，見 [[project-miliui-uf-visibility-gate]]；v22＝文字搬進條；
+**離線測試在 `AddOns/MiliUI_UnitFrames/Tests/`（2026-12-04）**：`Migration_test.lua`（run_tests.sh／check-all 會跑）守五件事——
+版本號與步驟表對得上（12 是作廢號、13 之後不能有空號）、每一步在殘缺存檔上不拋錯、**每一步都不動現在的預設值**
+（值閘寫錯或忘了一起改 BuildDefaults 會在這裡紅；v26 是座標換算型，登記在測試的 `CONVERTS`）、舊版預設存檔
+（`fixtures/defaults_v17|19|24.lua`，`make_fixture.sh <提交>` 產）補到現在不拋錯且型別相容、版本閘。
+`Tests/env.lua` 照 TOC 載入 Media／DB／Styles*／Tags。遷移步驟拋錯現在記進 `ns.errors`（`/muf debug` 看得到），不再靜默。
+加新遷移後測試紅在「不動現在的預設值」＝先檢查 BuildDefaults 有沒有一起改。
+
+`Core/Init.lua` 的 `DB_VERSION`（現值看檔案；v19＝顯示條件，見 [[project-miliui-uf-visibility-gate]]；v22＝文字搬進條；
 v31＝驅散改框外光暈、刪 dispelHighlightSize、首領施法條縫 1→2；v32＝掛牌名牌／小籤層級 17，見下面「驅散類型高亮」），
 遷移表在 `Core/DB.lua` 的 `PROFILE_MIGRATIONS`。`DB.Init` 有 downgrade clamp，`DB.EachElement(db, name, fn)` 是走訪工具。
 - **v22 文字搬家**：每條框層文字用 `Tags.GetBuckets(pattern)` 分類（**不比字面**——會被改過、翻譯過、帶色），

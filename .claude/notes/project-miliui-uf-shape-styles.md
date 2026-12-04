@@ -29,7 +29,7 @@ metadata:
 
 **第二批**：霓虹 panelStyle "neon"（切角遮罩 tl/br、鏡像 tr/bl；掃描線平鋪；外框只畫外圈不墊整塊——內填半透明；光暈 BuildOuterGlow 加 anchor）、
 血條 spark（錨在填充貼圖上）、頭像 shape "shield"、outlineColor（"unit" 或色）、文字底板 ribbon（燕尾端蓋、單位色＋黑 0.45、襯底左右外擴 t(√(1＋k²)＋k)、k 0.8）、decor diamond。
-`Shapes.RegisterUnitTint` 統一單位色。**Styles.lua 主 chunk 撞到 Lua 200 個 local 上限**：新樣式的常數與函式一律收進表（`Neon`／`Herald`／`SHAPE_ANCHOR`），不要再開檔案層 local。
+`Shapes.RegisterUnitTint` 統一單位色。**（歷史）Styles.lua 主 chunk 曾撞到 Lua 200 個 local 上限**，所以 `Neon`／`Herald`／`Craft`／`Ow` 是收進表的寫法；2026-12-04 已拆成 `Core/Styles/` 多檔（見 [[project-miliui-uf-party-styles]]），上限不再是問題，但那些表別的檔也在用，別改回 local。
 
 **實機回饋後的修正（DB v33）**：非方形頭像（圓／斜切／盾）層級墊到細線之上（`ns.HIGHLIGHT_LEVEL ＋ 1`），滑鼠框／選取框不會從頭像上劃過；
 像素頭像 `inset ＝ p`（像素框的斜面亮線畫在框內那一圈，不縮會被頭像蓋掉）；膠囊與像素的已套用存檔由 v33 值閘遷移補上（離線驗過：舊版存檔遷移後跟新版 Build 一致）。
