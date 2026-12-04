@@ -2832,6 +2832,14 @@ local PROFILE_MIGRATIONS = {
             b.onlyMine = false
         end
     end,
+
+    -- v41（2026-12-05，使用者定案＋要求遷移）：全新預設的樣式從經典改成鬥陣特攻（六角頭像）＋施法條不重疊
+    -- （Styles.FRESH_STYLE），「之前沒自己改過的」舊設定檔也換過去。判定與換法在 Core/Styles/Assemble.lua 的
+    -- Styles.AdoptFresh：只看長相、整份一起判、位置／顏色／開關／光環過濾照留。這步不是值閘型——
+    -- 餵它「還是原廠經典」的設定檔本來就會整份換掉。
+    [41] = function(profile)
+        if ns.Styles and ns.Styles.AdoptFresh then ns.Styles.AdoptFresh(profile.units) end
+    end,
 }
 
 -- 把一份設定檔從 fromVersion 補到目前版本。fromVersion 認不出來就當最舊的（1）跑全套。
@@ -2898,7 +2906,7 @@ end
 DB.CharKey = CharKey
 
 -- 全新設定檔的內容（第一次安裝、從預設值新增、全部恢復預設、單位恢復預設都走這支）：預設值 ＋ 樣式層的種子
--- （Styles.Fresh：經典＋施法條不重疊，2026-12-04 使用者定案）。BuildDefaults 本身不動，舊存檔補鍵照舊、不遷移。
+-- （Styles.Fresh：Styles.FRESH_STYLE＋施法條不重疊，2026-12-05 使用者定案）。BuildDefaults 本身不動，舊存檔補鍵照舊、不遷移。
 -- Styles 比這支檔晚載入，執行期才拿
 function DB.BuildFresh()
     local d = DB.BuildDefaults()

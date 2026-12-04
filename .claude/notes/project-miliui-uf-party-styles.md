@@ -91,3 +91,8 @@ metadata:
 - **不遷移**（使用者明講）：`ResolveChoices` 對施法條照舊沒有 default、`BuildDefaults` 不動 ⇒ 已套用的存檔與 regress 一筆不變。要改這個預設別去動那兩處。
 - 第一次安裝、從預設值新增設定檔、全部恢復預設、單位恢復預設都走 `DB.BuildFresh`。表單那一列的灰字改成「實際排法不是不重疊才列」。
 - **隊伍框增益列預設（2026-12-04，DB v40，使用者定案＋同意遷移）**：開、過濾「全部」、只看自己放的（以前關＋重大減傷）；減益列本來就開。v40 值閘：enabled==false＋filterMode=="bigdef"＋onlyMine==nil 才整組換；動過的只把 onlyMine 明寫成 false（它是這版才有預設值的鍵，不寫會被 MergeDefaults 補成 true）。未實機。
+- **全新預設樣式＝鬥陣特攻（六角頭像）ow2＋施法條不重疊（2026-12-05，DB v41，使用者定案＋要求遷移）**：`Styles.FRESH_STYLE`（`Styles.Fresh` 用它；
+  `BuildDefaults` 仍是經典版面＝每款樣式的底）。v41 → `Styles.AdoptFresh(units)`（Core/Styles/Assemble.lua）：**還是原廠經典**的舊設定檔整份換過去。
+  判定（使用者選「只看長相」）：每個樣式管的單位去掉 PRESERVE 路徑後，存檔有的每一格都等於經典原樣（預設值／經典＋不重疊／存檔自己的 styleOpts 三份都算，
+  缺鍵不算改過）；**整份一起判**，任一單位改過或套著別款就整份不動。換法同手動套用（Build＋CopyPreserved），存檔缺的單位一起補成新樣式。
+  測試在 Migration_test 第 7 節；全新設定檔那組「步驟不動全新安裝」只查 v41 之後的步驟（`FRESH_SINCE`）。未實機。
