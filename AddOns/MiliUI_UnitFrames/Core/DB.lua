@@ -2829,6 +2829,15 @@ local function CharKey()
 end
 DB.CharKey = CharKey
 
+-- 全新設定檔的內容（第一次安裝、從預設值新增、全部恢復預設、單位恢復預設都走這支）：預設值 ＋ 樣式層的種子
+-- （Styles.Fresh：經典＋施法條不重疊，2026-12-04 使用者定案）。BuildDefaults 本身不動，舊存檔補鍵照舊、不遷移。
+-- Styles 比這支檔晚載入，執行期才拿
+function DB.BuildFresh()
+    local d = DB.BuildDefaults()
+    if ns.Styles and ns.Styles.Fresh then ns.Styles.Fresh(d.units) end
+    return d
+end
+
 function DB.Init()
     MiliUI_UnitFrames_DB = type(MiliUI_UnitFrames_DB) == "table" and MiliUI_UnitFrames_DB or {}
     local db = MiliUI_UnitFrames_DB
@@ -2856,7 +2865,10 @@ function DB.Init()
         name = DB.DEFAULT_PROFILE
         db.profileKeys[key] = name
     end
-    db.profiles[name] = db.profiles[name] or {}
+    if not db.profiles[name] then
+        local fresh = DB.BuildFresh()
+        db.profiles[name] = { global = fresh.global, units = fresh.units }
+    end
 
     local defaults = DB.BuildDefaults()
     MergeDefaults(db, { minimap = defaults.minimap, optionsWindow = defaults.optionsWindow })
@@ -2926,7 +2938,7 @@ function DB.SeedCharProfile(seed)
     local db = MiliUI_UnitFrames_DB
     local key = DB.CharProfileKey()
     if seed == "fresh" then
-        local d = DB.BuildDefaults()
+        local d = DB.BuildFresh()
         db.profiles[key] = { global = d.global, units = d.units }
         return key
     end
@@ -3047,7 +3059,7 @@ function DB.CreateProfile(name, copyFrom)
         if not src then return false, "nosource" end
         db.profiles[name] = DeepCopy(src)
     else
-        local defaults = DB.BuildDefaults()
+        local defaults = DB.BuildFresh()
         db.profiles[name] = { global = defaults.global, units = defaults.units }
     end
     return true
@@ -3075,7 +3087,7 @@ end
 ------------------------------------------------------------
 -- 單一單位（含 totem）：原地 wipe 再灌預設。必須原地——各 uf.db / Options 都抓著這張表的參照
 function DB.ResetUnit(unitKey)
-    local defaults = DB.BuildDefaults().units[unitKey]
+    local defaults = DB.BuildFresh().units[unitKey]
     local live = ns.db and ns.db.units[unitKey]
     if not (defaults and live) then return false end
     wipe(live)
@@ -3097,7 +3109,7 @@ function DB.ResetAll()
     local db = MiliUI_UnitFrames_DB
     local name = db and db.profileKeys and db.profileKeys[CharKey()]
     if db and name and db.profiles then
-        local defaults = DB.BuildDefaults()
+        local defaults = DB.BuildFresh()
         db.profiles[name] = { global = defaults.global, units = defaults.units }
     end
     ReloadUI()
