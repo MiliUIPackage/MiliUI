@@ -422,7 +422,7 @@ y=323 spacing 80）——⚠ 首領那組座標是照使用者的寬螢幕調的
   ⇒ **含 AuraContainer 的 holder 上 SetAlpha(0) 留不住**（誰寫回去沒查到，Lua 端沒有別人動它）。改成每一側 holder 外各包一層 wrap
   （`st.wraps[側]`），顯示與否由 wrap 上的動畫決定：藏＝Alpha 0→0 重播的 hold 動畫、亮＝呼吸動畫（`SetSideShown`），SetAlpha 照下當備援。
   三態：`cache.attackable` ⇒ 看激怒；`cache.assist` 且不可攻擊 ⇒ 看減益類型；兩者皆非 ⇒ 都不亮（12-04 我先推「首領暫時不可攻擊」是錯的，
-  三態本身留著）。`/muf debug` 每側印 wrap／holder 的 alpha 與兩支動畫在不在播。**動畫壓不壓得住未實機**。
+  三態本身留著）。`/muf debug` 每側印 wrap／holder 的 alpha 與兩支動畫在不在播。**2026-12-05 使用者實機確認：藍光不見了、修好了**（動畫壓得住；要藏含 AuraContainer 的子樹就用外層框的 Alpha 動畫，別用 SetAlpha）。
 - 顏色與光暈寬度烘進按鈕，簽章變了只能換容器 ⇒ `Preview.IsOpen()` 時只標 dirty 不建；戰鬥中延到 REGEN。
 - 五個 slot 同層 ⇒ 多種類型同時在身上時誰在上面不保證。
 **尚未驗證**：首領戰中是否照亮、激怒在敵方目標上的 dispelName 是否真是 "Enrage"、
