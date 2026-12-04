@@ -238,5 +238,40 @@ do
     check("拋錯之後的步驟照跑", ranAfter)
 end
 
+------------------------------------------------------------
+-- 6. v40：隊伍框增益列的新預設
+------------------------------------------------------------
+do
+    local function Party(buffs) return { units = { party = { elements = { buffs = buffs } } } } end
+    local p = Party({ enabled = false, filterMode = "bigdef", w = 20 })
+    STEPS[40](p, 40)
+    local b = p.units.party.elements.buffs
+    check("v40 沒動過的：開、全部、只看自己的", b.enabled == true and b.filterMode == "all" and b.onlyMine == true and b.w == 20)
+
+    for name, old in pairs({
+        ["自己打開過"]   = { enabled = true,  filterMode = "bigdef" },
+        ["換過過濾模式"] = { enabled = false, filterMode = "extdef" },
+    }) do
+        p = Party(DeepCopy(old))
+        STEPS[40](p, 40)
+        b = p.units.party.elements.buffs
+        check("v40 " .. name .. "：開關與過濾不動", b.enabled == old.enabled and b.filterMode == old.filterMode)
+        check("v40 " .. name .. "：只看自己的明寫成關（不讓補預設值打開）", b.onlyMine == false)
+    end
+    p = Party({ enabled = false, filterMode = "bigdef", onlyMine = false })
+    STEPS[40](p, 40)
+    check("v40 只看自己的已經有值：整組不動", p.units.party.elements.buffs.enabled == false
+        and p.units.party.elements.buffs.onlyMine == false)
+
+    -- 舊版樣本走整條鏈＋補預設值之後，隊伍增益列等於現在的預設
+    local fx = loadfile(here .. "/fixtures/defaults_v24.lua")()
+    Chain(fx.profile, fx.version)
+    local d = DB.BuildDefaults()
+    DB.MergeDefaults(fx.profile, { global = d.global, units = d.units })
+    b = fx.profile.units.party.elements.buffs
+    local nb = d.units.party.elements.buffs
+    check("v24 樣本補到現在：隊伍增益列跟新預設一樣", b.enabled == nb.enabled and b.filterMode == nb.filterMode and b.onlyMine == nb.onlyMine)
+end
+
 print(("Migration_test: %d passed, %d failed"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)

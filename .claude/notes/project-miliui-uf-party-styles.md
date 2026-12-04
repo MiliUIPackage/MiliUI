@@ -90,3 +90,4 @@ metadata:
 - `Styles.CASTBAR_DEFAULT = "separate"`：彈窗預選（關著 ⇒ 不顯示 → 存過的 → **不重疊** → 原本的樣子）、樣式庫點卡片試穿（`InitialChoices` 的退路）、全新設定檔的種子（`Styles.Fresh`／`DB.BuildFresh`：經典＋不重疊，`style`／`styleOpts` 照 ApplyMany 寫）。
 - **不遷移**（使用者明講）：`ResolveChoices` 對施法條照舊沒有 default、`BuildDefaults` 不動 ⇒ 已套用的存檔與 regress 一筆不變。要改這個預設別去動那兩處。
 - 第一次安裝、從預設值新增設定檔、全部恢復預設、單位恢復預設都走 `DB.BuildFresh`。表單那一列的灰字改成「實際排法不是不重疊才列」。
+- **隊伍框增益列預設（2026-12-04，DB v40，使用者定案＋同意遷移）**：開、過濾「全部」、只看自己放的（以前關＋重大減傷）；減益列本來就開。v40 值閘：enabled==false＋filterMode=="bigdef"＋onlyMine==nil 才整組換；動過的只把 onlyMine 明寫成 false（它是這版才有預設值的鍵，不寫會被 MergeDefaults 補成 true）。未實機。

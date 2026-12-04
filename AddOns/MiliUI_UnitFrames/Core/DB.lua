@@ -1358,11 +1358,14 @@ local function UnitPartyDefaults()
             --   增益 x = -5、y = -45：跟能量條同一個左緣（使用者指定），右緣 162（能量條 -5..163）；
             --                       框底 -36、能量條往下露到 -41，再留 4（同目標框 58 → 62）
             -- 減益 bossrole（isBossOrRoleAura）：首領技能與職責相關的減益——「這個隊友現在中了什麼該注意的」。
-            buffs  = { enabled = false, x = -5, y = -45, w = 20, h = 20,
+            -- 增益預設開、只看自己放的全部增益（2026-12-04 使用者定案，DB v40）：隊伍框要回答的是
+            -- 「我放在這個隊友身上的東西還在不在」（持續恢復、外部減傷）。以前是預設關＋重大減傷。
+            buffs  = { enabled = true, x = -5, y = -45, w = 20, h = 20,
                        maxCount = 8, perRow = 8, growth = "LRTB", spacing = 1,
                        showStack = true, stackSize = 10,
                        stackAnchor = "TOP", stackX = 0, stackY = 4,
-                       durationText = false, durationThreshold = 60, filterMode = "bigdef" },
+                       durationText = false, durationThreshold = 60,
+                       onlyMine = true, filterMode = "all" },
             debuffs = { enabled = true, x = 0, y = 4, w = 20, h = 20,
                         maxCount = 8, perRow = 8, growth = "LRBT", spacing = 1,
                         onlyMine = false, filterMode = "bossrole",
@@ -2812,6 +2815,21 @@ local PROFILE_MIGRATIONS = {
                     end
                 end
             end
+        end
+    end,
+
+    -- v40（2026-12-04，使用者定案＋同意遷移）：隊伍框的增益列預設「關、重大減傷」→「開、全部、只看自己放的」。
+    -- 值閘：三個欄位都還是舊預設（enabled == false、filterMode == "bigdef"、onlyMine 沒設過）才整組換新。
+    -- 動過任何一個的不碰——但 onlyMine 是這版才有預設值的鍵，舊存檔裡是 nil，不處理的話 MergeDefaults
+    -- 會把它補成 true（等於替調過的人打開「只看自己的」）⇒ 明寫成 false，維持他原本看到的樣子。
+    [40] = function(profile)
+        local party = type(profile.units) == "table" and profile.units.party
+        local b = type(party) == "table" and type(party.elements) == "table" and party.elements.buffs
+        if type(b) ~= "table" then return end
+        if b.enabled == false and b.filterMode == "bigdef" and b.onlyMine == nil then
+            b.enabled, b.filterMode, b.onlyMine = true, "all", true
+        elseif b.onlyMine == nil then
+            b.onlyMine = false
         end
     end,
 }
