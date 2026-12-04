@@ -36,6 +36,7 @@ local function Build()
                 scratch.spell = ev.spell
                 scratch.duration = ev.t
                 scratch.expires = due
+                scratch.trash = false        -- 只有首領戰資料（設定頁也沒有小怪那一格）
                 SRC.Upsert(SOURCE, i, scratch)
             end
         end

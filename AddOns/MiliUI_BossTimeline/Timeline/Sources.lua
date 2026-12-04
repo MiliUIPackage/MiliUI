@@ -15,6 +15,15 @@
 --   expires   GetTime 基準的到期時間；暫停時看 pausedRem
 --   nativeID  對應的暴雪時間軸事件 ID（明文數字）或 nil
 --   hold      到 0 之後要不要留著當「排隊中」（最多 HOLD_MAX 秒）
+--   trash     是不是小怪計時（轉接器給 data.trash；給 nil 就看「收進來那一刻有沒有在打首領」，
+--             開怪倒數一律不算）：只在五人副本裡有差，決定這筆看「地城首領」還是「地城小怪」那一格
+--
+-- 依場景分開勾（db.display.external[場景][來源]）：
+--   raid     團隊副本，以及五人副本以外的所有地方（野外、探究、事件）
+--   dungeon  五人副本裡、不是小怪計時的
+--   trash    五人副本裡的小怪計時（MRT 只有首領戰資料，沒有這一格）
+-- 轉接器在「任何一格有勾」時就啟動；每筆畫不畫看「目前場景＋這筆是不是小怪」對到的那一格。
+-- 目前場景在進世界／換區域時算好存起來（不每幀問 IsInInstance），變了就重算合併、通知畫面。
 --
 -- 合併（勾了好幾個來源時一個技能只畫一條）：見 Evaluate。
 -- ⚠ HasAny 與 Collect 共用 Evaluate 的結果：顯示與否跟畫什麼一定要同一套條件
@@ -33,6 +42,8 @@ SRC.PRIORITY = { blizzard = 1, bigwigs = 2, dbm = 3, exboss = 4, mrt = 5 }
 SRC.ORDER = { "dbm", "bigwigs", "exboss", "mrt" }
 -- 畫面上名稱前的灰色標籤（插件名，不翻譯）
 SRC.LABEL = { dbm = "DBM", bigwigs = "BigWigs", exboss = "EXBoss", mrt = "MRT" }
+-- 藏得了原本計時條的來源（EXBoss 不代藏：請玩家到它自己的設定關掉）
+SRC.HIDE_ORDER = { "dbm", "bigwigs" }
 
 local MERGE_WINDOW = 1.5   -- 秒：兩筆到期時間差這麼多以內算同一次施放
 local MRT_WINDOW   = 4.0   -- 秒：MRT 的預測比較會漂，讓位放寬
@@ -76,6 +87,12 @@ end
 ------------------------------------------------------------
 local FIELDS = { "name", "icon", "spell", "duration", "expires", "paused", "pausedRem", "nativeID", "hold", "module" }
 
+-- 現在是不是在打首領（判斷「查不到是不是小怪」的計時用）
+function SRC.InEncounter()
+    if ns.Identify and ns.Identify.Fight() then return true end
+    return S.ToBool(S.SafeCall(IsEncounterInProgress)) == true
+end
+
 function SRC.Key(source, id)
     return source .. ":" .. tostring(id)
 end
@@ -108,16 +125,25 @@ function SRC.Upsert(source, id, data)
     local rec = records[key]
     local isNew = rec == nil
     if isNew then
-        rec = { key = key, source = source, added = GetTime() }
+        -- 收進來那一刻不在首領戰裡：轉接器分不出來時當小怪計時
+        rec = { key = key, source = source, added = GetTime(), outside = not SRC.InEncounter() }
         records[key] = rec
         count = count + 1
     end
-    local wasPaused, wasNative = rec.paused, rec.nativeID
+    local wasPaused, wasNative, wasTrash = rec.paused, rec.nativeID, rec.trash
     for _, f in ipairs(FIELDS) do rec[f] = data[f] end
+    -- ⚠ 不能寫成 `data.trash ~= nil and data.trash or rec.outside`：false 會被吃掉
+    if rec.spell == "pull" then
+        rec.trash = false
+    elseif data.trash ~= nil then
+        rec.trash = data.trash and true or false
+    else
+        rec.trash = rec.outside
+    end
     rec.miss = nil
     if rec.nativeID ~= wasNative then rec.filled = nil end
     Fill(rec)
-    if isNew or wasPaused ~= rec.paused or wasNative ~= rec.nativeID then
+    if isNew or wasPaused ~= rec.paused or wasNative ~= rec.nativeID or wasTrash ~= rec.trash then
         Changed()
     else
         dirty = true
@@ -204,9 +230,72 @@ function SRC.Register(source, adapter)
     adapters[source] = adapter
 end
 
-function SRC.Enabled(source)
-    local src = ns.db and ns.db.display and ns.db.display.sources
-    return src and src[source] == true or false
+------------------------------------------------------------
+-- 場景與勾選
+------------------------------------------------------------
+SRC.CELLS = { "raid", "dungeon", "trash" }
+
+-- 這一格有沒有這個來源（MRT 只有首領戰資料，沒有小怪那一格）
+function SRC.HasCell(cell, source)
+    return not (cell == "trash" and source == "mrt")
+end
+
+local scene = "raid"      -- raid／dungeon：進世界、換區域時算好存著
+
+local function ComputeScene()
+    local _, itype = S.SafeCall(IsInInstance)
+    return S.PlainText(itype) == "party" and "dungeon" or "raid"
+end
+
+function SRC.Scene()
+    return scene
+end
+
+function SRC.SceneLabel()
+    local L = ns.L
+    return scene == "dungeon" and L["Dungeon"] or L["Raid or outside dungeons"]
+end
+
+function SRC.HideStateLabel(state)
+    local L = ns.L
+    if state == "yes" then return L["yes"] end
+    if state == "waiting" then return L["waiting for its bars"] end
+    return L["no"]
+end
+
+-- 這一格勾了沒（存檔沒有那一格就當沒勾）
+function SRC.Allowed(cell, source)
+    if not SRC.HasCell(cell, source) then return false end
+    local ext = ns.db and ns.db.display and ns.db.display.external
+    local row = type(ext) == "table" and ext[cell]
+    return type(row) == "table" and row[source] == true or false
+end
+
+-- 任何一格有勾：轉接器要不要啟動
+function SRC.EnabledAnywhere(source)
+    for _, cell in ipairs(SRC.CELLS) do
+        if SRC.Allowed(cell, source) then return true end
+    end
+    return false
+end
+
+-- 目前場景有沒有勾（五人副本裡首領、小怪任一格都算）：藏原條、清單標示用
+function SRC.EnabledHere(source)
+    if scene == "dungeon" then
+        return SRC.Allowed("dungeon", source) or SRC.Allowed("trash", source)
+    end
+    return SRC.Allowed("raid", source)
+end
+
+-- 這筆記錄在它所屬的那一格有沒有勾
+local function RecordCell(rec)
+    if scene == "dungeon" then return rec.trash and "trash" or "dungeon" end
+    return "raid"
+end
+SRC.RecordCell = RecordCell
+
+local function RecordEnabled(rec)
+    return SRC.Allowed(RecordCell(rec), rec.source)
 end
 
 local function Installed(source)
@@ -215,12 +304,42 @@ local function Installed(source)
 end
 SRC.Installed = Installed
 
+------------------------------------------------------------
+-- 藏對方原本的計時條（db.display.hideNative[來源]）
+-- 選項開著、時間軸本身啟用、而且那個來源在目前場景有勾，三個都成立才藏；任何一個不成立就還原。
+-- 怎麼藏是轉接器的事（adapter.SetHidden(want)、adapter.HideState() → 有沒有藏住）
+------------------------------------------------------------
+function SRC.HideWanted(source)
+    local d = ns.db and ns.db.display
+    if not d or not d.enabled then return false end
+    local h = d.hideNative
+    if type(h) ~= "table" or h[source] ~= true then return false end
+    return SRC.EnabledHere(source) and Installed(source)
+end
+
+function SRC.RefreshHide()
+    if not ns.db then return end
+    for source, a in pairs(adapters) do
+        if a.SetHidden then xpcall(a.SetHidden, ns.ReportError, SRC.HideWanted(source)) end
+    end
+end
+
+-- /mbt check 與一般分頁用：選項開沒開、實際有沒有藏住（"yes"／"no"／"waiting"）
+function SRC.HideStatus(source)
+    local d = ns.db and ns.db.display
+    local on = d and type(d.hideNative) == "table" and d.hideNative[source] == true or false
+    local a = adapters[source]
+    local state = a and a.HideState and a.HideState() or "no"
+    return on, state
+end
+
 -- 勾選狀態、目標插件載入與否改變時叫：該開的開、該關的關（關掉時清空那個來源的記錄）
 function SRC.Refresh()
     if not ns.db then return end
     dirty = true        -- 勾選改了：合併結果要重算（filter 是同一支函式，快取認不出來）
+    scene = ComputeScene()
     for source, a in pairs(adapters) do
-        local want = SRC.Enabled(source) and Installed(source)
+        local want = SRC.EnabledAnywhere(source) and Installed(source)
         if want and not running[source] then
             local ok = xpcall(a.Start, ns.ReportError)
             running[source] = ok or nil
@@ -230,31 +349,44 @@ function SRC.Refresh()
             SRC.RemoveAll(source)
         end
     end
+    SRC.RefreshHide()
+end
+
+-- 進世界、換區域：場景變了就重算合併並通知畫面；藏原條每次都重新判斷（對方的條可能剛建好）
+function SRC.UpdateScene()
+    if not ns.db then return end
+    local now = ComputeScene()
+    if now ~= scene then
+        scene = now
+        Changed()
+        ns.Fire("SourceSceneChanged", scene)
+    end
+    SRC.RefreshHide()
 end
 
 function SRC.Running(source)
     return running[source] == true
 end
 
--- /mbt check 與一般分頁用：啟用、已安裝、轉接器有沒有掛上
+-- /mbt check 與一般分頁用：任一格有勾、已安裝、轉接器有沒有掛上、目前場景有沒有勾
 function SRC.Status(source)
     local a = adapters[source]
     local active = running[source] == true
     if active and a and a.Active then active = a.Active() and true or false end
-    return SRC.Enabled(source), Installed(source), active
+    return SRC.EnabledAnywhere(source), Installed(source), active, SRC.EnabledHere(source)
 end
 
 ------------------------------------------------------------
 -- 合併
 --
 -- 每筆外部記錄依序判斷：
---   0. 自身：來源有勾、還沒過期（排隊中的最多 HOLD_MAX 秒）、玩家沒設「在時間軸上隱藏」這個法術
+--   0. 自身：這筆在目前場景所屬的那一格有勾（RecordCell）、還沒過期（排隊中的最多 HOLD_MAX 秒）、玩家沒設「在時間軸上隱藏」這個法術
 --   1. 同一個暴雪事件：nativeID 指到的暴雪記錄畫得出來 → 不畫（暴雪那條就是它）；
 --      編輯模式的示範事件、玩家藏掉的技能一律不畫；暴雪沒勾就畫外部這筆
 --   2. 外部對外部：nativeID 相同，或法術相同而且到期時間差 MERGE_WINDOW 內 → 只畫優先順序高的
 --   3. 外部對已認出的暴雪事件：法術等於 rec.ident.spell、到期時間差 MERGE_WINDOW 內 → 不畫
 --   4. MRT 的預測：上面 2、3 的時間差放寬到 MRT_WINDOW
--- 比的對象只看「自身條件成立」的那筆，不看它自己有沒有被併掉：被併掉代表有更高順位的在畫，
+-- 比的對象只看「自身條件成立」的那筆（所以在目前場景沒勾、畫不出來的記錄不會讓別人讓位），不看它自己有沒有被併掉：被併掉代表有更高順位的在畫，
 -- 一路往上總會停在某一條畫出來的（暴雪或最高順位的外部記錄）。
 --
 -- 同一幀（GetTime 不變）、同一個 filter、資料沒變就沿用上次結果：
@@ -282,8 +414,10 @@ local function IsHidden(spell)
     return type(spell) == "number" and A and A.IsHiddenSpell(spell) or false
 end
 
-local function Alive(rec, filter, now)
-    if filter and not filter(rec.source) then return false end
+-- ⚠ 外部來源不走 filter（Screen.Filter 只管暴雪／自己／其他插件三種）：存檔可能還留著
+--   舊版的 sources.dbm 之類，拿 kind 去問會誤判
+local function Alive(rec, now)
+    if not RecordEnabled(rec) then return false end
     local rem = Remaining(rec, now)
     rec.rem = rem
     if rem <= 0 and not rec.paused then
@@ -314,7 +448,7 @@ function SRC.Evaluate(filter)
 
     -- 外部記錄的自身條件
     for _, rec in pairs(records) do
-        local alive = Alive(rec, filter, now)
+        local alive = Alive(rec, now)
         rec.alive, rec.drawn = alive, false
         if alive then
             rec.due = now + rec.rem
@@ -464,6 +598,14 @@ ns.RegisterCallback("Init", "sources", SRC.Refresh)
 local loader = CreateFrame("Frame")
 loader:RegisterEvent("ADDON_LOADED")
 loader:RegisterEvent("PLAYER_LOGIN")
+-- 場景：進世界、換區域
+loader:RegisterEvent("PLAYER_ENTERING_WORLD")
+loader:RegisterEvent("ZONE_CHANGED_NEW_AREA")
 loader:SetScript("OnEvent", function(_, event)
-    if ns.db then SRC.Refresh() end
+    if not ns.db then return end
+    if event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" then
+        SRC.UpdateScene()
+    else
+        SRC.Refresh()
+    end
 end)

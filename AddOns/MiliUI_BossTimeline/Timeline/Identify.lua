@@ -148,7 +148,7 @@ ns.RegisterCallback("TimelineEventAdded", "identify", function(rec)
         end
     end
     local s = Settings()
-    if (s and s.mrt) or (ns.Sources and ns.Sources.Enabled("mrt")) then MatchMRT(rec) end
+    if (s and s.mrt) or (ns.Sources and ns.Sources.EnabledAnywhere("mrt")) then MatchMRT(rec) end
 end)
 
 -- 這一場（MRT 來源要拿 events／claimed／start）

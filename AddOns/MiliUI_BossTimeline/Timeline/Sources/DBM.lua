@@ -18,6 +18,17 @@
 --       排隊邀請／戰場／重生（extratimer）、自訂計時（pizzatimer）、休息（break）、
 --       名條專用的（cdnp／castnp、type 結尾是 np）。開怪倒數（pull）收，法術記成 "pull"，
 --       跟其他來源的開怪倒數互相合併。
+--
+-- 小怪計時：第 8 個參數 modId 用 DBM:GetModByName 查回模組，看 mod.isTrashMod；查不到就交給倉
+-- （收進來那一刻不在首領戰裡就算小怪）。
+--
+-- 藏 DBM 原本的計時條（下半段）：
+--   DBM 自己的「隱藏計時條」選項一開，計時根本不建、也不發 DBM_TimerBegin，時間軸就收不到——所以由我們藏。
+--   DBM 的每一條（DBT_Bar_<n>）都建在同一個容器框底下（放大的那組也是，只是錨點換到另一個框），
+--   把容器的透明度設成 0 就整組看不見；原值記著，還原時設回去。
+--   條本身會吃滑鼠（工具提示、右鍵選單）：藏的時候逐條關掉，還原時照 DBM 自己的規則
+--   （ClickThrough 沒開、或在移動模式）放回去。條是晚建、會回收重用的：每次建條（CreateBar 的後掛勾）、
+--   收到計時回呼都補做一次，下一幀再做一次。
 ------------------------------------------------------------
 local _, ns = ...
 
@@ -59,8 +70,21 @@ local function Accept(id, timer, simpType, ttype, isBarEnabled, textOnly)
     return true
 end
 
-local function OnBegin(_, id, msg, timer, icon, simpType, spellId, _, _, keep, _, name,
+-- modId → 是不是小怪模組；查不到回 nil（交給倉的後備判斷）
+local function IsTrashMod(modId)
+    modId = S.PlainText(modId) or S.PlainNumber(modId)
+    local dbm = DBMObject()
+    if modId == nil or not dbm or type(dbm.GetModByName) ~= "function" then return end
+    local ok, mod = pcall(dbm.GetModByName, dbm, modId)
+    if not ok or type(mod) ~= "table" then return end
+    return mod.isTrashMod == true
+end
+
+local OnTimerSeen   -- 藏原條（下面定義）
+
+local function OnBegin(_, id, msg, timer, icon, simpType, spellId, _, modId, keep, _, name,
                        _, _, _, ttype, _, maxTimer, isBarEnabled, textOnly)
+    if OnTimerSeen then OnTimerSeen() end
     local now = GetTime()
     timer = S.PlainNumber(timer)
     local plainID = S.PlainText(id)
@@ -78,6 +102,8 @@ local function OnBegin(_, id, msg, timer, icon, simpType, spellId, _, _, keep, _
         scratch.duration = S.PlainNumber(maxTimer) or timer
         scratch.expires = now + timer
         scratch.hold = S.ToBool(keep) == true
+        -- ⚠ 不能寫成 `x and IsTrashMod() or nil`：查到 false 會被吃成 nil
+        if spell ~= "pull" then scratch.trash = IsTrashMod(modId) end
         SRC.Upsert(SOURCE, plainID, scratch)
         dbmID = plainID
     end
@@ -155,6 +181,152 @@ function D.Hooked()
     return hooked
 end
 
+------------------------------------------------------------
+-- 藏 DBM 原本的計時條（見檔頭）
+------------------------------------------------------------
+local hideWanted = false
+local container            -- 我們藏住的容器框（nil＝沒藏）
+local savedAlpha           -- 容器原本的透明度
+local mouseOff = {}        -- [條的框] = true：滑鼠是我們關的
+local retryAfterCombat = false
+local createHooked = false
+local applyQueued = false
+
+local function DBT()
+    local dbt = rawget(_G, "DBT")
+    if type(dbt) == "table" then return dbt end
+end
+
+-- DBM 的條框依序叫 DBT_Bar_1、DBT_Bar_2…（回收重用、不刪）。parent 是 UIParent 的是設定介面的示範條，不算
+local function EachBar(fn)
+    local i = 1
+    while true do
+        local f = rawget(_G, "DBT_Bar_" .. i)
+        if type(f) ~= "table" then return end
+        local ok, parent = pcall(f.GetParent, f)
+        if ok and parent and parent ~= UIParent then fn(f, parent) end
+        i = i + 1
+    end
+end
+
+local function FindContainer()
+    local found
+    EachBar(function(_, parent)
+        if not found then found = parent end
+    end)
+    return found
+end
+
+-- DBM 自己的規則：ClickThrough 沒開、或在移動模式時條吃滑鼠
+local function NativeMouse()
+    local dbt = DBT()
+    local opts = dbt and type(dbt.Options) == "table" and dbt.Options
+    if not opts then return true end
+    return (not opts.ClickThrough) or (dbt.movable and true or false)
+end
+
+local function Apply()
+    if hideWanted then
+        local c = container or FindContainer()
+        if not c then return end           -- 還沒建過條：等計時回呼或建條再補
+        if container ~= c then
+            local okA, a = pcall(c.GetAlpha, c)
+            savedAlpha = okA and S.PlainNumber(a) or 1
+            container = c
+        end
+        if not pcall(c.SetAlpha, c, 0) then retryAfterCombat = true end
+        EachBar(function(f, parent)
+            if parent == c then
+                if pcall(f.EnableMouse, f, false) then
+                    mouseOff[f] = true
+                else
+                    retryAfterCombat = true
+                end
+            end
+        end)
+    else
+        if container then
+            if pcall(container.SetAlpha, container, savedAlpha or 1) then
+                container, savedAlpha = nil, nil
+            else
+                retryAfterCombat = true
+            end
+        end
+        if next(mouseOff) then
+            local on = NativeMouse()
+            for f in pairs(mouseOff) do
+                if pcall(f.EnableMouse, f, on) then
+                    mouseOff[f] = nil
+                else
+                    retryAfterCombat = true
+                end
+            end
+        end
+    end
+end
+
+local function SafeApply()
+    xpcall(Apply, ns.ReportError)
+end
+
+-- 下一幀再做一次（同一幀裡 DBM 可能還沒把條建好、擺好）
+local function ApplyNextFrame()
+    if applyQueued then return end
+    applyQueued = true
+    C_Timer.After(0, function()
+        applyQueued = false
+        SafeApply()
+    end)
+end
+
+-- 建條的後掛勾：只讀不改，藏著的時候把新條的滑鼠也關掉
+local function HookCreate()
+    if createHooked then return end
+    local dbt = DBT()
+    if not dbt or type(dbt.CreateBar) ~= "function" then return end
+    createHooked = pcall(hooksecurefunc, dbt, "CreateBar", function()
+        if hideWanted then
+            SafeApply()
+            ApplyNextFrame()
+        end
+    end)
+end
+
+-- 收到任何 DBM 計時（DBM_TimerBegin）時：條可能剛建好
+OnTimerSeen = function()
+    if not hideWanted then return end
+    HookCreate()
+    SafeApply()
+    ApplyNextFrame()
+end
+
+local function SetHidden(want)
+    want = want and true or false
+    if want then HookCreate() end
+    if want == hideWanted and not retryAfterCombat then
+        if want then SafeApply() end    -- 容器可能剛出現
+        return
+    end
+    hideWanted = want
+    retryAfterCombat = false
+    Apply()
+    if want then ApplyNextFrame() end
+end
+
+local function HideState()
+    if not hideWanted then return container and "yes" or "no" end
+    return container and "yes" or "waiting"
+end
+
+local combatFrame = CreateFrame("Frame")
+combatFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
+combatFrame:SetScript("OnEvent", function()
+    if retryAfterCombat then
+        retryAfterCombat = false
+        SafeApply()
+    end
+end)
+
 SRC.Register(SOURCE, {
     Installed = function() return DBMObject() ~= nil end,
     Start = function()
@@ -174,6 +346,8 @@ SRC.Register(SOURCE, {
         end
     end,
     Active = function() return hooked and active end,
+    SetHidden = SetHidden,
+    HideState = HideState,
 })
 
 ns.RegisterCallback("Init", "sourceDBM", Hook)

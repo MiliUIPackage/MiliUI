@@ -14,6 +14,7 @@
 --   castFired        已經放了 ⇒ 不畫
 --   trashReadyAt     有值＝時間到了、等它真的施放 ⇒ 留著當排隊中
 --   fixedAIPaused／fixedAIPausedAt                暫停
+--   displaySource、trashMeta／trashRuntime／trashSpellData   小怪計時的記號（見 IsTrash）
 --
 -- 這次輪詢沒看到的記錄，連續 MISS_LIMIT 次沒看到才移除（它的表在重排時可能有一幀空窗）。
 ------------------------------------------------------------
@@ -52,6 +53,15 @@ local function IconOrNil(v)
     if t == "number" or t == "string" then return v end
 end
 
+-- 小怪計時：source 是 trash，或顯示來源標成 trash，或掛著小怪的設定（暴雪時間軸上的小怪事件會帶這些）。
+-- EXBoss 自己分得出來，所以一律給明確的 true／false（不交給倉的後備判斷）；開怪倒數不算
+local function IsTrash(source, timer)
+    if source == "pull" then return false end
+    if source == "trash" or S.PlainText(timer.displaySource) == "trash" then return true end
+    -- type() 不會碰到值本身（秘密值也安全）
+    return type(timer.trashMeta) ~= "nil" or type(timer.trashRuntime) ~= "nil" or type(timer.trashSpellData) ~= "nil"
+end
+
 -- 讀一筆：欄位不對就當沒有（外面包 pcall，它的資料結構改版時不洗版報錯）
 local function ReadTimer(id, timer, now)
     local source = S.PlainText(timer.source)
@@ -69,6 +79,7 @@ local function ReadTimer(id, timer, now)
         scratch.spell = S.PlainNumber(timer.spellID) or S.PlainNumber(timer.spellIdentifier)
     end
     scratch.nativeID = S.PlainNumber(timer.timelineEventID)
+    scratch.trash = IsTrash(source, timer)
     scratch.duration = S.PlainNumber(timer.duration)
     if readyAt then
         -- 時間到了、等施放：到期時間記在就緒那一刻，排隊中最多留 15 秒
