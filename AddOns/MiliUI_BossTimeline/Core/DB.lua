@@ -37,8 +37,10 @@ local function BuildDefaults()
             -- 什麼時候顯示：always＝有東西就畫；instance＝只在副本裡（野外首領、世界任務不畫）
             visibility = "always",
             oocAlpha   = 1,          -- 戰鬥外的透明度（戰鬥中一律 1）
-            -- 誰放上去的才畫：暴雪的首領技能／自己的自訂時間軸／其他插件
-            sources = { blizzard = true, mine = true, other = true },
+            -- 誰放上去的才畫：暴雪的首領技能／自己的自訂時間軸／其他插件；
+            -- 外部來源（Timeline/Sources.lua）：DBM／BigWigs／EXBoss 自己的計時、MRT 統計的預測，預設全關
+            sources = { blizzard = true, mine = true, other = true,
+                        dbm = false, bigwigs = false, exboss = false, mrt = false },
 
             -- 版面：直式／橫式／計時條各一份（見檔頭）
             --   length    軸長（px）

@@ -5,7 +5,7 @@ metadata:
   node_type: memory
   type: project
   originSessionId: d478c9c5-c99f-40df-ab6d-045c854c4b4a
-  modified: 2026-10-21T14:17:27.286Z
+  modified: 2026-12-04T10:57:17.236Z
 ---
 
 2026-10-09 開的插件（現 v1.0.1；奇樂另有單獨下載頁 addons.miliui.com/wow/miliui-bosstimeline，留言區是 JS 畫的，要用瀏覽器面板讀），`AddOns/MiliUI_BossTimeline`，
@@ -229,6 +229,22 @@ Title-zhTW `|cffFF7F00[副本]|r 米利的首領時間軸`，指令 `/mbt`（別
   SavedVariables 有 `MiliUI_BossTimeline.lua`＋`.bak`（各 3KB），回報「正常了」。原本的成因沒抓到
   （他說重開遊戲也會重置，所以不只是「新插件要重開」）；程式端沒改任何存檔邏輯就好了 ⇒ 當成當時的環境問題結案。
   下次再有人報同樣症狀，先叫他 /reload 兩次再跑 `/mbt check`（第一次 reload 是舊版在存、沒有時間）。
+
+## 外部來源與自動合併（2026-12-04，奇樂留言要求比照露露時間軸）
+
+- 一般分頁來源區多四個勾選：`display.sources.dbm／bigwigs／exboss／mrt`，**預設全關**（沒寫遷移）。
+  倉在 `Timeline/Sources.lua`（`ns.Sources`），一個來源一支轉接器 `Timeline/Sources/*.lua`；`Events.HasAny／Collect` 接在後面。
+- 接口（對過 DBM 12.1.26、BigWigs v429.1、EXBoss v26.12.3 原始碼）：DBM 走 `DBM_Timer*` 回呼（鏡射暴雪事件的條**不發**回呼）；
+  BigWigs 走 `BigWigsLoader.RegisterMessage` 的 `BigWigs_StartBar(module, key, text, time, icon, isApprox, maxTime, eventId, indicatorEventId)`
+  （Timeline 外掛鏡射條 module／key 是 nil、文字圖示是秘密值、帶暴雪事件 ID；模組名 `BigWigs_Bosses_*`／`BigWigs_Plugins_Pull`）；
+  EXBoss 沒有公開 API，0.1 秒輪詢 `ExBoss.Timeline.Scheduler:GetActiveTimers()`，只讀不包裝；
+  MRT 是照 `MD.Events` 統計排的**預測**（MRT 提醒模組沒有對外回呼，接不到玩家自己的提醒）。
+- 合併（`Sources.Evaluate`）：同暴雪事件 ID（nativeID）→ 暴雪那條畫得出來就不畫外部的；外部對外部同法術、到期差 1.5 秒內留優先高的
+  （暴雪 > BigWigs > DBM > EXBoss > MRT）；MRT 讓位放寬到 4 秒；開怪倒數法術記 `"pull"` 互併。
+  DBM↔暴雪事件靠 Identify 的同幀＋時長配對（`I.OfferDBM`，`DBM_TimerBegin` 全插件只在 `Sources/DBM.lua` 掛一次）。
+- 露露時間軸（Rurutia_Timeline）是 All Rights Reserved：只參考接口，程式自己寫。它是每場景單選主來源，不是真的合併。
+- 沒做：隱藏 DBM／BigWigs／EXBoss 原本的計時條、依場景（團本／五人本／小怪）分開選來源、EXBoss 直接開在 BunBar 上的外部計時。
+- ⚠ 待實機：DBM 配對準不準（配不上就會暴雪一條＋DBM 一條）、EXBoss 欄位實戰是否明文、MRT 上百筆的每幀成本。
 
 ## 待實機驗證
 

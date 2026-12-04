@@ -61,6 +61,21 @@ local function Report()
         .. "   DBM: " .. (ns.Identify.DBMHooked() and L["yes"] or L["no"])
         .. "   MRT: " .. (ns.MRTData.Available() and L["yes"] or L["no"]))
 
+    -- 外部來源：勾了沒、裝了沒、轉接器掛上沒、幾筆（幾筆被合併掉）
+    local SRC = ns.Sources
+    SRC.Evaluate(ns.Screen.Filter)
+    local total, merged = {}, {}
+    for _, rec in SRC.Iterate() do
+        total[rec.source] = (total[rec.source] or 0) + 1
+        if rec.alive and not rec.drawn then merged[rec.source] = (merged[rec.source] or 0) + 1 end
+    end
+    for _, src in ipairs(SRC.ORDER) do
+        local on, installed, active = SRC.Status(src)
+        print("  " .. L["%s — selected: %s, installed: %s, hooked: %s, entries: %d (merged: %d)"]:format(
+            SRC.LABEL[src], on and L["yes"] or L["no"], installed and L["yes"] or L["no"],
+            active and L["yes"] or L["no"], total[src] or 0, merged[src] or 0))
+    end
+
     if ns.errors and #ns.errors > 0 then
         print("  " .. L["Errors:"])
         for i, err in ipairs(ns.errors) do
