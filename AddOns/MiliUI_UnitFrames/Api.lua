@@ -303,7 +303,20 @@ local function Debug()
         local parts = {}
         for key, n in pairs(ns.Styles and ns.Styles.lastRebase or {}) do parts[#parts + 1] = key .. "×" .. n end
         table.sort(parts)
-        p("  樣式跟上的格數：" .. (#parts > 0 and table.concat(parts, "  ") or "無"))
+        p("  樣式跟上的格數：" .. (ns.Styles and ns.Styles.lastRebaseSkipped and "這次沒對（版本沒變；/muf rebase 強制對一次）"
+            or (#parts > 0 and table.concat(parts, "  ") or "無")))
+        -- 延後派送的頻率（Core/Events.lua 的 stats）：每筆配置一張小表，這裡看它到底多頻繁
+        local st = ns.Events and ns.Events.stats
+        if st then
+            local secs = math.max(1, GetTime() - st.since)
+            local top = {}
+            for event, n in pairs(st.byEvent) do top[#top + 1] = { event, n } end
+            table.sort(top, function(a, b) return a[2] > b[2] end)
+            local names = {}
+            for i = 1, math.min(3, #top) do names[i] = top[i][1] .. "×" .. top[i][2] end
+            p(("  延後派送：全域事件 %.1f 筆/秒、Defer %.1f 筆/秒（登入至今 %d 秒）%s"):format(
+                st.global / secs, st.deferred / secs, secs, #names > 0 and ("　最多：" .. table.concat(names, " ")) or ""))
+        end
     end
 
     if #ns.errors == 0 then
@@ -1067,6 +1080,21 @@ SlashCmdList.MILIUIUF = function(msg)
         ShowSecretReadout()
     elseif msg == "bench" then
         Bench()
+    elseif msg == "rebase" then
+        -- 不看版本簽章，強制拿現在的樣式對一次基準（開發中改了樣式數字、版本號還沒 bump 時用）
+        local db = MiliUI_UnitFrames_DB
+        local prof = db and db.profiles and db.profiles[ns.profileName]
+        if InCombatLockdown() or not (prof and ns.Styles and ns.Styles.RebaseProfile) then
+            print("|cff4DD2FFMiliUI UnitFrames|r 現在不能對（戰鬥中或設定檔還沒載入）")
+        else
+            local report = ns.Styles.RebaseProfile(prof, true) or {}
+            local n = 0
+            for key, c in pairs(report) do
+                n = n + c
+                ns.ApplySettings(key)
+            end
+            print("|cff4DD2FFMiliUI UnitFrames|r 樣式基準對完，跟上 " .. n .. " 格")
+        end
     elseif msg == "watch" then
         -- 換目標漏畫的看門狗（Units.lua 的 WatchDirect）：預設關，要抓的時候才開
         local on = ns.ToggleWatchdog()

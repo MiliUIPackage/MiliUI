@@ -114,6 +114,9 @@ function Styles.Fresh(units)
         if u then
             u.style = "classic"
             u.styleOpts = stored and DeepCopy(stored) or nil
+            -- 基準一起帶（Core/Styles/Rebase.lua 比這支晚載入，執行期才拿）：單位恢復預設走這裡，
+            -- 不帶的話要等下次版本號變了才補得到基準
+            u.styleBase = Styles.Base and Styles.Base(key, "classic", stored) or nil
             units[key] = u
         end
     end

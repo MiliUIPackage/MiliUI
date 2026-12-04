@@ -130,3 +130,40 @@ function Styles.Rebase(units)
     Styles.lastRebase = report
     return report
 end
+
+------------------------------------------------------------
+-- 一份設定檔對基準（DB.Activate 叫的入口）
+--
+-- 重算 12 個單位的樣式要幾毫秒，而絕大多數登入樣式根本沒變 ⇒ 設定檔記一個簽章（插件版本＋DB 版本，
+-- p.styleSig），簽章沒變、而且每個套過樣式的單位都有基準，就整段跳過。
+--   * 版本號沒 bump 期間改了樣式（開發中、或玩家在兩次發佈之間拉 master）⇒ 先不跟，等版本號變了那次登入
+--     才跟：基準還是上次對過的那份，三方合併照樣正確，只是晚一點。開發時要立刻看到用 `/muf rebase`。
+--   * 匯入的設定檔沒有簽章（Share.Import 只帶 global／units）⇒ 一定會對。
+--   * 少了基準的單位（舊存檔第一次、或別的路徑寫進來的）⇒ 不管簽章，照對。
+------------------------------------------------------------
+local function Signature()
+    return tostring(ns.VERSION) .. "/" .. tostring(ns.DB_VERSION)
+end
+
+local function MissingBase(units)
+    for key, u in pairs(units) do
+        if type(u) == "table" and SUPPORTED[key] and KNOWN[u.style] and type(u.styleBase) ~= "table" then
+            return true
+        end
+    end
+    return false
+end
+
+-- 回傳 Styles.Rebase 的報表；跳過時回 nil（Styles.lastRebaseSkipped ＝ true，給 /muf debug）
+function Styles.RebaseProfile(p, force)
+    if type(p) ~= "table" or type(p.units) ~= "table" then return nil end
+    local sig = Signature()
+    if not force and p.styleSig == sig and not MissingBase(p.units) then
+        Styles.lastRebaseSkipped = true
+        return nil
+    end
+    Styles.lastRebaseSkipped = false
+    local report = Styles.Rebase(p.units)
+    p.styleSig = sig
+    return report
+end
