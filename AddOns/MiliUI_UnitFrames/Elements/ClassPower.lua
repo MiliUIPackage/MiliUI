@@ -485,6 +485,12 @@ local function ResolveConditions(key, edb, follow)
     return nil
 end
 
+-- 給離線測試（Tests/ClassPowerCond_test.lua）用的出口：只掛參照、不改邏輯，遊戲裡沒有人讀
+ns.ClassPowerCond = {
+    BuildState = BuildCondState, EvalLeaf = EvalLeaf, EvalCheck = EvalCheck,
+    FirstMatch = FirstMatch, Resolve = ResolveConditions, MAX_DEPTH = MAX_CHECK_DEPTH,
+}
+
 ------------------------------------------------------------
 -- 整條層級的覆寫（透明度與數值文字色）
 --
