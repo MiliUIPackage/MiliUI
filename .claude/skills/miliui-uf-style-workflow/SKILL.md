@@ -31,7 +31,7 @@ description: MiliUI_UnitFrames（MUF）新增或大改「樣式」的標準流�
 
 ## 2. 寫計畫：數字寫算式，照這張清單過一遍
 
-樣式就是 `Core/Styles.lua` 的一個 builder（一包設定值）。檔頭有座標語意；照最新那幾款（掛牌、水墨）的寫法。
+樣式就是 `Core/Styles/` 底下的一個 builder（一包設定值，組裝在 `Core/Styles/Assemble.lua` 的 `BUILDERS`）。`Core/Styles.lua` 檔頭有座標語意；照最新那幾款（掛牌、水墨）的寫法。
 
 ### 2.1 十二種單位各怎麼排
 

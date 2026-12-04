@@ -47,8 +47,10 @@ do
     if f then pcall(f, "MiliUI_UnitFrames", ns) end
 end
 
-local FILES = { "Core/Media.lua", "Core/DB.lua", "Core/Styles.lua", "Core/UnitFrame.lua", "Core/Ink.lua", "Core/Shapes.lua",
-                "Elements/Texts.lua" }
+-- 樣式拆成 Core/Styles.lua ＋ Core/Styles/*.lua（照 TOC 的順序）；舊版本只有 Core/Styles.lua，其餘不存在就跳過
+local FILES = { "Core/Media.lua", "Core/DB.lua", "Core/Styles.lua",
+                "Core/Styles/Basic.lua", "Core/Styles/Layout.lua", "Core/Styles/Ink.lua", "Core/Styles/Shape.lua", "Core/Styles/Craft.lua", "Core/Styles/Ow.lua", "Core/Styles/Assemble.lua",
+                "Core/UnitFrame.lua", "Core/Ink.lua", "Core/Shapes.lua", "Elements/Texts.lua" }
 -- 載入期間 ns 上別的檔案才建的表（ns.Events…）也回假物件；載完拿掉，之後查不到就是 nil
 setmetatable(ns, { __index = function() return any end })
 for _, file in ipairs(FILES) do

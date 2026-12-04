@@ -19,7 +19,7 @@
 沒有粗外框時硬陰影照斜格切）、填充前緣切斜（edgeCut：填充的切口照 K 斜成「/」）、空格上緣亮線（pipRim：條頂 1 畫布像素白線、
 跟著斜格切，畫在填充底下）、硬陰影的透明度（shadowAlpha，條與頭像）、等級小籤（boxStyle chip：近白的「/」底）、
 框的裝飾的 alpha 與 hairline（1 畫布像素高的細線）、斜切頭像的描邊色照 outlineColor。
-justifyV BOTTOM 的字照基線擺：基線 ＝ 文字框下緣 − 0.2 × 字級（同 Core/Styles.lua 的 Ow.DESC 那個模型），字號不同的兩串才看得出有沒有對齊。
+justifyV BOTTOM 的字照基線擺：基線 ＝ 文字框下緣 − 0.2 × 字級（同 Core/Styles/Ow.lua 的 Ow.DESC 那個模型），字號不同的兩串才看得出有沒有對齊。
 第七批（鬥陣特攻 2 第三版）：六角＋3D＋popout 的頭像畫模型框（灰塊＋黃框線、頭冒出六角頂）；模型框寬 ＝ 頭像寬 × HEX_MODEL_W
 （第五版 0.7、2026-12-02 起 1）、下角藏在環帶外側 1/4（同 Core/Shapes.lua 的 HexModelBox）；環只有頂上的「∧」畫在模型灰塊底下、其餘畫在上面（同 Elements/Portrait.lua）；
 底色 bgColor "unit" 畫血條色 × bgAlpha；

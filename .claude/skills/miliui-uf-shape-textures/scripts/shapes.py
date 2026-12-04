@@ -275,7 +275,7 @@ def hex_shapes():
 #   底板 ＝ 內六角裡、V 線以下的區域；V 線跟六角下緣平行（斜率 tan30°），中心在 HEX_PLATE_TOP（比模型下緣高 0.02）
 #   ⇒ 模型下緣整條（含兩個直角）都在底板裡，看到的切線是一條跟六角下緣平行的 V（參考 OwD／Quafe UI 的做法：前面蓋一塊 V 形的板）
 #   ⚠ 2026-12-02 起 Core/Shapes.lua 的 HEX_MODEL_W 改成 1、下緣改成「下角藏在環帶外側 1/4」⇒ 下緣 ≈ 0.766，比 V 線中心高；
-#     正中間露出來的那一小段由等級牌蓋住（Core/Styles.lua 的 OwHex.Core），底板這張圖沒重產。下面這個 0.7 只是當初定 HEX_PLATE_TOP 的依據
+#     正中間露出來的那一小段由等級牌蓋住（Core/Styles/Ow.lua 的 OwHex.Core），底板這張圖沒重產。下面這個 0.7 只是當初定 HEX_PLATE_TOP 的依據
 HEX_MODEL_W = 0.7
 HEX_PLATE_TOP = 0.793
 
