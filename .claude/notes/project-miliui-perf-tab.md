@@ -134,5 +134,11 @@ SV 在 `MiliUI_DB.perf.leak`（`on` / `sessions[]`，最多 4 次登入、每次
   「函式級」顯示的是 CVar 的值（勾了等 /reload），實際生效與否看工具提示的狀態行。
 - 時間都是開戰後秒數，`startDate` 對戰鬥記錄的 ENCOUNTER_START 就能對到招式。
 - 自保：任何報錯整台停到重載；每幀量自己，超過 1.2ms 平均就砍深度掃描。
-- ⚠ 寫完只用假 API 離線跑過，**遊戲內未實測**：`GetFunctionCPUUsage` 的單位、`GetSourceLocation`
-  對 CreateFrame 建的框有沒有值、scriptProfile 的實際拖慢幅度都還不知道。
+- **2026-12-04 實機六場（盤蛇祭壇／烏拉特克／克希斯，29 人，函式級）跑通**：資料完整、沒自停、記錄器自己 0.44ms／幀。
+  分析腳本沒進 repo：`lua` 把 SV 的 `runs` 轉 JSON 再用 python 算（`fr`／`fa` 逐幀、`ad` 每秒、`slow` 帳單對 `fb` 0.25 秒格）。
+  當晚結論：插件合計只佔幀時間 13～16%（40fps 基準是引擎）；頓點是每 20～27 秒一輪 GC（一輪 100～320MB、連續數幀 40～110ms，誰產生的沒錄）、
+  MCDM 每場十來次 21ms＋盤蛇祭壇固定時間點 72～89ms（函式級對不到＝在掛勾／計時器裡，**來源未抓到**）、Platynator 一幀建 28 個名條 529ms（`Display/Initialize.lua:15`）。
+- **探針 `MiliUITraceProbe`（2026-12-05）**：`AddRoot(名字, ns)` 把插件私有命名空間交進函式名冊（三層）、`AddFunc(fn, 標籤)` 單顆、`Site(level)` 取呼叫點、`Wanted()`。
+  只登記不包裝。MCDM 已接：登入時交 ns、`ns.Guard` 的包裝逐顆登記（標籤 `MCDM.Guard@檔:行`，上限 4000）、`FlushDefer`。要在記錄器開著且函式級生效的狀態下 /reload 才會登記。
+  別的插件要查同類盲區照抄那三行。計時器的匿名 callback 仍看不到（只看得到它呼叫的模組函式）。
+- **慢幀門檻 2026-12-05 改成 50ms／插件 15ms／回收 8MB**（原 33／8：團本兩成幀都算慢幀，500 筆額度三分鐘用完、後半場沒錄到）；另加 `gc` 時間線（`t:MB:幀ms`，不管幀慢不慢都記）。

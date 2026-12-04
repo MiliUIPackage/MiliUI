@@ -52,10 +52,26 @@ end)
 --
 -- 回傳值照 xpcall：ok, ...。掛勾不看回傳值，要用的地方自己接。
 ------------------------------------------------------------
+--
+-- 探針（MiliUI 本體的首領戰記錄器，函式級開著才有）：掛勾沒有進入點可查，包裝函式
+-- 逐顆交進記錄器的名冊，標籤是「誰包的」那一行。只登記，包裝本身不變。
+------------------------------------------------------------
+local traceProbe = _G.MiliUITraceProbe
+if type(traceProbe) ~= "table" or type(traceProbe.Wanted) ~= "function" or not traceProbe.Wanted() then
+    traceProbe = nil
+end
+
+local guardSeen = 0
+
 function ns.Guard(fn)
-    return function(...)
+    local wrapped = function(...)
         return xpcall(fn, geterrorhandler(), ...)
     end
+    if traceProbe and guardSeen < 4000 then           -- 名冊留著強參照：有上限，免得誰在熱路徑上包
+        guardSeen = guardSeen + 1
+        pcall(traceProbe.AddFunc, wrapped, "MCDM.Guard@" .. traceProbe.Site(2))
+    end
+    return wrapped
 end
 
 ------------------------------------------------------------
@@ -76,6 +92,8 @@ local function FlushDefer()
         xpcall(job.fn, ns.ReportError, unpack(job, 1, job.n))
     end
 end
+
+if traceProbe then pcall(traceProbe.AddFunc, FlushDefer, "MCDM.FlushDefer") end
 
 function ns.Defer(fn, ...)
     deferQueue[#deferQueue + 1] = { fn = fn, n = select("#", ...), ... }
@@ -563,6 +581,8 @@ local loader = CreateFrame("Frame")
 loader:RegisterEvent("PLAYER_LOGIN")
 loader:SetScript("OnEvent", function(self)
     self:UnregisterEvent("PLAYER_LOGIN")
+    -- 首領戰記錄器的函式級掃描：全域表掃不到我們的私有命名空間，登入時交出去（只登記）
+    if traceProbe and traceProbe.AddRoot then pcall(traceProbe.AddRoot, "MCDM", ns) end
     ns.conflict = ns.conflict or ConflictLoaded()
     -- PLAYER_LOGIN 時每支插件都載完了，不必靠 OptionalDeps 排順序
     ns.falconLoaded = FalconLoaded()
