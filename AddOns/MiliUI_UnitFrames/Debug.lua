@@ -951,6 +951,16 @@ local function DebugAuras(p)
                     tostring(st.dirty),
                     ({ enrage = "可攻擊→只看激怒", debuff = "可協助→只看減益", none = "兩者皆非→都不亮" })[st.side or ""] or "—",
                     cstate(st.entries.debuff), cstate(st.entries.enrage)))
+                -- 分流靠 holder 的 alpha（0／1）、呼吸靠外層 pulse 的 alpha。「分流說不亮、畫面卻亮」時看這行：
+                -- holder 讀到的不是預期的 0／1 ⇒ 有人改了它；是 0 卻還亮 ⇒ 按鈕子樹沒吃到父層的 alpha
+                local function alpha(f)
+                    if not f then return "—" end
+                    local ok, a = pcall(f.GetAlpha, f)
+                    local ok2, ea = pcall(f.GetEffectiveAlpha, f)
+                    return SafeStr(ok and a or nil) .. "/" .. SafeStr(ok2 and ea or nil)
+                end
+                p(("              alpha（自己/實際）：減益 %s　激怒 %s　呼吸層 %s"):format(
+                    alpha(st.debuff), alpha(st.enrage), alpha(st.pulse)))
             end
         end
         if ns.DispelHighlight and ns.DispelHighlight.lastError then
