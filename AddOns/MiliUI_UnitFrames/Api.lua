@@ -298,6 +298,14 @@ local function Debug()
         .. "  DB schema=" .. tostring(MiliUI_UnitFrames_DB and MiliUI_UnitFrames_DB.schemaVersion)
         .. "/" .. ns.DB_VERSION .. "  設定檔=" .. tostring(ns.profileName))
 
+    do
+        -- 這次啟用設定檔時，樣式基準帶著改了幾格（Core/Styles/Rebase.lua；沒有＝樣式沒改、或那幾格玩家都調過）
+        local parts = {}
+        for key, n in pairs(ns.Styles and ns.Styles.lastRebase or {}) do parts[#parts + 1] = key .. "×" .. n end
+        table.sort(parts)
+        p("  樣式跟上的格數：" .. (#parts > 0 and table.concat(parts, "  ") or "無"))
+    end
+
     if #ns.errors == 0 then
         p("  錯誤：無（隔離器沒吃到任何錯）")
     else

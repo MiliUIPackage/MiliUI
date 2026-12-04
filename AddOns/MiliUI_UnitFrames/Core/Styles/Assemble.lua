@@ -1198,6 +1198,8 @@ function Styles.ApplyMany(unitKeys, styleId, opts)
         u.castbarForce = nil       -- Compose 的暫時旗標（開關已經照它寫好了），不進存檔
         u.style = styleId          -- 不進預設值：舊玩家是 nil ＝ 沒有哪一張卡是「目前」
         u.styleOpts = stored and DeepCopy(stored) or nil   -- 同上，不進預設值
+        -- 基準（Core/Styles/Rebase.lua）：照**存進去的**選項算，跟之後啟用設定檔時重算的是同一個式子
+        u.styleBase = Styles.Base and Styles.Base(key, styleId, stored) or nil
         Replace(ns.GetUnitDB(key), u)
     end
     undo = { profile = ns.profileName, units = snap, keys = keys }

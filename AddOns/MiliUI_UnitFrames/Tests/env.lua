@@ -11,7 +11,8 @@
 local Env = {}
 
 -- Core 的載入順序直接讀 TOC：樣式檔拆檔、改名之後這裡不用跟著改。只收資料層需要的那幾支。
-local WANT = { Media = true, DB = true, Tags = true }
+-- UnitFrame／Ink／Shapes：樣式的 builder 執行時要用它們的純運算（斜率、墨跡幾何、框體範圍），跟 muf_dump.lua 載的是同一批
+local WANT = { Media = true, DB = true, Tags = true, UnitFrame = true, Ink = true, Shapes = true }
 local function CoreFiles(root)
     local out = {}
     local f = io.open(root .. "/MiliUI_UnitFrames.toc")
@@ -75,7 +76,8 @@ function Env.Load(root)
     setmetatable(ns, { __index = function() return any end })
     for _, path in ipairs(CoreFiles(root)) do Run(path) end
     setmetatable(ns, nil)
-    return ns
+    -- 第二個回傳值＝插件看到的全域環境（要模擬登入就先在這裡放 MiliUI_UnitFrames_DB：沒放的話它是假物件）
+    return ns, G
 end
 
 function Env.DeepCopy(t)

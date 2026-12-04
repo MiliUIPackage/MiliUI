@@ -2892,6 +2892,9 @@ function DB.Activate(name)
     local db = MiliUI_UnitFrames_DB
     local p = db.profiles and db.profiles[name]
     if not p then return nil end
+    -- 樣式改過數字的話，套用過那款樣式、沒動過那格的單位在這裡跟上（Core/Styles/Rebase.lua）。
+    -- ⚠ 要在 MergeDefaults 之前（理由見那支檔頭）。Styles 比這支檔晚載入，執行期才拿
+    if ns.Styles and ns.Styles.Rebase then ns.Styles.Rebase(p.units) end
     local defaults = DB.BuildDefaults()
     MergeDefaults(p, { global = defaults.global, units = defaults.units })
     ns.db = { global = p.global, units = p.units,
