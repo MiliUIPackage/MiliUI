@@ -22,6 +22,9 @@
 --     scriptProfile 本身有成本（每次函式呼叫都計時），所以是另外開的。
 --     看不到的：檔案區域函式（local function）只會算在呼叫它的處理函式裡，
 --     C_Timer 的 callback 與 hooksecurefunc 的掛勾沒有進入點可查。
+--     補洞：插件把自己的私有命名空間交給 MiliUITraceProbe.AddRoot(名字, ns)，裡面的函式
+--     就進名冊；掛勾的包裝函式逐顆交給 MiliUITraceProbe.AddFunc(fn, 標籤)。計時器的匿名
+--     callback 仍然看不到，但它呼叫的模組函式看得到（耗時含子呼叫）。
 --
 -- 成本紀律：
 --   沒在錄的時候只聽 ENCOUNTER_START／END，零成本。
@@ -37,9 +40,12 @@ local _, ns = ...
 local T = {}
 ns.BossTrace = T
 
-local SLOW_FRAME_MS  = 33       -- 低於 30fps 的幀
-local SLOW_ADDON_MS  = 8        -- 或插件合計吃掉半幀（60fps）以上
-local MAX_SLOW       = 500      -- 一場最多留幾筆慢幀；超過之後只收更嚴重的
+-- 慢幀門檻。原本是 33 毫秒／8 毫秒，但團本的基準就是 40fps 上下：兩成的幀都算慢幀，
+-- 五百筆的額度三分鐘用完，後半場的尖峰全沒錄到（2026-12-04 六場實測）。
+local SLOW_FRAME_MS  = 50       -- 低於 20fps 的幀
+local SLOW_ADDON_MS  = 15       -- 或插件合計吃掉一整幀（60fps）
+local SLOW_GC_KB     = 8192     -- 或這一幀回收掉 8MB 以上（回收幀一律留帳單）
+local MAX_SLOW       = 800      -- 一場最多留幾筆慢幀；超過之後只收更嚴重的
 local MAX_SLOW_HARD  = 1500
 local MAX_RUNS       = 6
 local MAX_SECONDS    = 1200     -- 二十分鐘還沒結束就自己收（忘了 stop 的手動場次）
@@ -173,42 +179,97 @@ end
 
 -- 插件放在全域的表（Cell、各種 Mixin…）裡的函式。issecurevariable 為假＝插件建的全域。
 -- 帶 [0]＝userdata 的是框，框的 script 走另一條路。
-local function CrawlGlobals()
-    local seen, nodes = {}, 0
-    local function Crawl(tbl, path, depth)
-        for k, v in pairs(tbl) do
-            nodes = nodes + 1
-            if nodes > MAX_NODES or deep.n >= MAX_FUNCS then return end
-            if type(k) == "string" then
-                local tv = type(v)
-                if tv == "function" then
-                    AddFunc(v, path .. k)
-                elseif tv == "table" and depth < 3 and not seen[v]
-                        and type(rawget(v, 0)) ~= "userdata" then
-                    seen[v] = true
-                    Crawl(v, path .. k .. ".", depth + 1)
-                end
+local crawlSeen, crawlNodes = setmetatable({}, { __mode = "k" }), 0
+
+local function Crawl(tbl, path, depth, maxDepth)
+    for k, v in pairs(tbl) do
+        crawlNodes = crawlNodes + 1
+        if crawlNodes > MAX_NODES or deep.n >= MAX_FUNCS then return end
+        if type(k) == "string" then
+            local tv = type(v)
+            if tv == "function" then
+                AddFunc(v, path .. k)
+            elseif tv == "table" and depth < maxDepth and not crawlSeen[v]
+                    and type(rawget(v, 0)) ~= "userdata" then
+                crawlSeen[v] = true
+                Crawl(v, path .. k .. ".", depth + 1, maxDepth)
             end
         end
     end
+end
+
+local function CrawlGlobals()
     for k, v in pairs(_G) do
         if type(k) == "string" and k ~= "_G" and not issecurevariable(k) then
             local tv = type(v)
             if tv == "function" then
                 AddFunc(v, k)
-            elseif tv == "table" and not seen[v] and type(rawget(v, 0)) ~= "userdata" then
-                seen[v] = true
-                pcall(Crawl, v, k .. ".", 1)
+            elseif tv == "table" and not crawlSeen[v] and type(rawget(v, 0)) ~= "userdata" then
+                crawlSeen[v] = true
+                pcall(Crawl, v, k .. ".", 1, 3)
             end
         end
     end
 end
+
+------------------------------------------------------------
+-- 探針：給別的插件把「全域表掃不到」的函式交進名冊
+--
+--   MiliUITraceProbe.Wanted()            記錄器開著而且函式級生效中（沒有就別花力氣取標籤）
+--   MiliUITraceProbe.AddRoot(name, tbl)  私有命名空間：裡面（三層以內）的函式都進名冊
+--   MiliUITraceProbe.AddFunc(fn, label)  單一函式（掛勾的包裝、延後佇列的出口…）
+--   MiliUITraceProbe.Site(level)         呼叫點「檔案:行號」，給包裝函式當標籤
+--
+-- 只做登記、不包裝也不替換任何函式：量測仍然是 GetFunctionCPUUsage，被登記的插件
+-- 行為完全不變。根表排隊到戰鬥外才掃（跟框一樣）；重複交同一張表是空操作。
+------------------------------------------------------------
+local rootQueue, rootSeen = {}, setmetatable({}, { __mode = "k" })
+local Probe = {}
+
+function Probe.Wanted()
+    if dead then return false end
+    local ok, on = pcall(function() return DB().on and DeepAvailable() end)
+    return ok and on or false
+end
+
+function Probe.AddRoot(name, tbl)
+    if dead or type(tbl) ~= "table" or type(name) ~= "string" or rootSeen[tbl] then return end
+    rootSeen[tbl] = true
+    rootQueue[#rootQueue + 1] = { name, tbl }
+    if Probe.Wanted() then builder:Show() end
+end
+
+function Probe.AddFunc(fn, label)
+    if dead or type(fn) ~= "function" then return end
+    AddFunc(fn, type(label) == "string" and label or "?")
+end
+
+function Probe.Site(level)
+    local s = debugstack((tonumber(level) or 1) + 1, 1, 0)
+    if type(s) ~= "string" then return "?" end
+    local file, line = s:match("[Aa]dd[Oo]ns[/\\](.-%.lua)%]?:(%d+)")
+    return file and (file .. ":" .. line) or "?"
+end
+
+local function DrainRoots()
+    for i = 1, #rootQueue do
+        local r = rootQueue[i]
+        rootQueue[i] = nil
+        if not crawlSeen[r[2]] then
+            crawlSeen[r[2]] = true
+            pcall(Crawl, r[2], r[1] .. ".", 1, 3)
+        end
+    end
+end
+
+_G.MiliUITraceProbe = Probe
 
 -- 框分批掃：每幀一百個，掃完一輪休息一分鐘再掃（之後才建的框要補進來）
 local buildCur, buildRest, buildFirst = nil, 0, true
 builder:SetScript("OnUpdate", function(_, elapsed)
     if dead then builder:Hide() return end
     if run or InCombatLockdown() then return end
+    if rootQueue[1] and not buildFirst then DrainRoots() end      -- 插件交進來的根表不等那一分鐘
     if buildRest > 0 then buildRest = buildRest - elapsed return end
     if buildFirst then
         buildFirst = false
@@ -216,6 +277,7 @@ builder:SetScript("OnUpdate", function(_, elapsed)
         local ok, err = pcall(CrawlGlobals)
         if not ok then Fail("crawl", err) return end
     end
+    if rootQueue[1] then DrainRoots() end
     for _ = 1, 100 do
         local ok, nxt = pcall(EnumerateFrames, buildCur)
         if not ok then Fail("enum", nxt) return end
@@ -415,7 +477,7 @@ local function CaptureSlow(now, ms, overall, gcDelta)
     local slow = run.slow
     local n = #slow
     if n >= MAX_SLOW_HARD then return end
-    if n >= MAX_SLOW and ms < 100 and overall < 30 then
+    if n >= MAX_SLOW and ms < 100 and overall < 30 and gcDelta > -SLOW_GC_KB then
         run.slowSkipped = (run.slowSkipped or 0) + 1
         return
     end
@@ -461,7 +523,12 @@ local function Tick(elapsed)
     frameMs[n] = format("%.0f", ms)
     frameAddon[n] = format("%.1f", overall)
 
-    if ms >= SLOW_FRAME_MS or overall >= SLOW_ADDON_MS then
+    -- 回收時間線：不管那一幀慢不慢都記（一筆一小段字，整場幾十筆）
+    if gcDelta <= -SLOW_GC_KB then
+        run.gc[#run.gc + 1] = format("%.2f:%.0f:%.0f", now - runStart, -gcDelta / 1024, ms)
+    end
+
+    if ms >= SLOW_FRAME_MS or overall >= SLOW_ADDON_MS or gcDelta <= -SLOW_GC_KB then
         CaptureSlow(now, ms, overall, gcDelta)
     end
 
@@ -556,7 +623,9 @@ function T.Start(info)
         build = (select(2, GetBuildInfo())),
         folders = names,
         st = {}, fr = {}, fa = {}, ad = {}, es = {},
-        slow = {}, warn = {}, blocked = {}, perfMsg = {}, evTotal = {},
+        slow = {}, gc = {}, warn = {}, blocked = {}, perfMsg = {}, evTotal = {},
+        gcKeys = "t:MB:frameMs",
+        slowRule = format("ms>=%d|addon>=%d|gc>=%dMB", SLOW_FRAME_MS, SLOW_ADDON_MS, SLOW_GC_KB / 1024),
         deep = useDeep or nil,
         deepWanted = DeepAvailable() or nil,
         deepBuilt = deep.built or nil,
