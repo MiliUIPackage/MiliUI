@@ -5,7 +5,7 @@ metadata:
   node_type: memory
   type: project
   originSessionId: d478c9c5-c99f-40df-ab6d-045c854c4b4a
-  modified: 2026-12-04T11:43:51.172Z
+  modified: 2026-12-04T12:49:43.376Z
 ---
 
 2026-10-09 開的插件（現 v1.0.1；奇樂另有單獨下載頁 addons.miliui.com/wow/miliui-bosstimeline，留言區是 JS 畫的，要用瀏覽器面板讀），`AddOns/MiliUI_BossTimeline`，
@@ -247,7 +247,12 @@ Title-zhTW `|cffFF7F00[副本]|r 米利的首領時間軸`，指令 `/mbt`（別
   第一版短暫存在的 `sources.dbm` 等四鍵不讀、不遷移。raid 欄也管野外／探究；場景只看 `IsInInstance` 是不是 `party`，進世界／換區時算好存著。
   小怪＝轉接器標 `rec.trash`（DBM `GetModByName(modId).isTrashMod`、BigWigs `module:IsTrashModule()`／沒 `engageId`、EXBoss `source=="trash"`），
   查不到就看收進來那一刻有沒有在打首領；開怪倒數不算小怪。外部來源**不走** `Screen.Filter`（它只管三種原生來源）。
-- **藏原條**：`display.hideNative.dbm／bigwigs`，選項開＋時間軸啟用＋該來源在目前場景有勾才藏，否則還原。
+- **改成每場景下拉單選＋自動**（同日第三版，使用者定：一次一種、比照露露的權重退讓）：`display.sourcePick[raid／dungeon／trash]`
+  ＝ `auto`（預設）／`none`／來源名；`display.external` 勾選表作廢、不讀不遷移。`SRC.Resolve(cell)`：auto 照 `SRC.AUTO_ORDER`
+  （raid：BigWigs>DBM>EXBoss；dungeon：EXBoss>BigWigs>DBM；trash：EXBoss>DBM>BigWigs）挑第一個有安裝的，指定的沒裝照同序退；
+  MRT 不進自動。轉接器只在目前場景解析到它時啟動（`UsedHere`），換場景會停掉清空。暴雪仍是獨立全域開關、照常合併
+  （DBM 不替鏡射暴雪事件的條發回呼，不能拿外部來源取代暴雪）。`hideNative` 預設改 true（不遷移）。
+- **藏原條**：`display.hideNative.dbm／bigwigs`，選項開＋時間軸啟用＋該來源是目前場景實際在用的才藏，否則還原。
   ⚠ DBM 自己的 `HideDBMBars` 一開，`Timer:Start` 提早 return、**連 `DBM_TimerBegin` 都不發**，所以不能叫玩家用它，要我們藏：
   DBM 是把 `DBT_Bar_<n>` 的 parent（整組容器）透明度設 0＋逐條關滑鼠，`hooksecurefunc(DBT,"CreateBar")` 補做；
   BigWigs 聽 `BigWigs_BarCreated／BarEmphasized`（原始碼標已棄用）只藏會收的那幾種（`Classify` 與收記錄共用），LibCandyBar 重用條時自己把 alpha 設回 1。

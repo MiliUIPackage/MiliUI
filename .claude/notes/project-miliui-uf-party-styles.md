@@ -25,7 +25,7 @@ metadata:
   舊基準≠新基準、而存檔那格還等於舊基準 ⇒ 換新值；玩家調過的不動；文字清單整串沒動才整串換、條數三邊一樣才逐欄併。
   沒基準的舊存檔第一次只建基準不改值；匯出字串帶著基準。**不會自動跟的**：PRESERVE 裡的路徑（含樣式自己帶的 anchor／STYLE_FORCE／frame.x）、
   沒套過樣式（style 為 nil）的舊玩家——這兩種改了仍要手寫遷移。⚠ 以後改樣式數字＝所有沒動過那格的人都會變，沒有「故意不跟」的開關。
-  `/muf debug` 印「樣式跟上的格數」。測試 `Tests/Rebase_test.lua`。存檔每份設定檔約多 37KB。**未實機**。
+  **版本簽章**：設定檔記 `p.styleSig`（插件版本＋DB 版本），沒變而且每個套過樣式的單位都有基準就整段跳過（啟用設定檔離線量 9ms→0.6ms）；版本號沒 bump 期間改樣式要等 bump 那次登入才跟，開發時用 `/muf rebase` 強制。`Styles.Fresh` 自帶基準。`/muf debug` 印「樣式跟上的格數」。測試 `Tests/Rebase_test.lua`。存檔每份設定檔約多 37KB。**未實機**。
 - 樣式＝一包設定值，不是活的底層。（**2026-12-04 拆檔**：`Core/Styles.lua` 只留檔頭／PRESERVE／小工具／精簡條／頭像卡／共用收尾；各款 builder 在 `Core/Styles/`（Basic／Layout／Ink／Shape／Craft／Ow），選項、小號版、首領收尾、施法條排法、`BUILDERS`、`Build`／`Compose`／`ApplyMany` 在 `Core/Styles/Assemble.lua`。跨檔共用的原 file-local 掛在內部表 `Styles.Kit`，各檔開頭 `local X = Kit.X`。每支 main chunk local ≤ 97，200 上限不再是問題；新樣式開新檔或加進同家族那支，再到 Assemble 的 BUILDERS 接線。）原 `Core/Styles.lua`：`Build`（classic 就是 BuildDefaults）、`PRESERVE` 保留清單（唯一一張表）、`Compose`、`ApplyMany`／`Undo`（快照一層、只在記憶體）。支援 player／target／focus／pet／party（寵物 2026-11-30 加入，使用者要求；精簡條 120×27 同專注目標那一級、施法條蓋在框上，頭像卡 160×36 頭像在左——尺寸是我定的、未實機；永恆版快樂度表情的開關與 showWhen 進 PRESERVE）。**樣式可以自帶 `frame.anchor`**（`STYLE_ANCHOR[單位][樣式]`，2026-11-30）：頭像卡的寵物框貼玩家框左側（`LEFT`、x -10、y -4；寵物卡寬 160 照經典座標會蓋到玩家頭像，使用者回報）。anchor 在 PRESERVE 裡，但存檔的 anchor 還等於它目前樣式帶的那份（沒拖過、沒關）時不保留、換成新樣式自己的——`CopyPreserved(dst, src, unitKey, dstStyle)` 後兩個參數就是為這個。沒遷移：已套頭像卡的舊存檔要重套一次才會貼上去；試穿中拖寵物孿生寫的是存檔 frame.x/y，孿生不會動（套用後才拖得動）。同日 DB v28：寵物增益列離框底 1 → 4（層數頂緣高出圖示 4；值閘 `y == -(框高+1)`，三種樣式通吃）。
 - 試穿：`Preview.SetOverride(unitKey, tbl, tag)` 讓孿生的 `uf.db` 指到臨時表；重指 uf.db 一律走 `TwinDB`。試穿中拖曳寫回存檔。
 - 套用後寫 `udb.style`（不進預設值）。`BuildElements` 多一條：設定表裡沒有、框上卻建過的元件要收掉（專注目標的頭像卡借了頭像元件）。

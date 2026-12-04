@@ -23,7 +23,9 @@ local strfind = string.find
 -- ⚠ 要宣告在 SECRET_TAGS 之前：那些 closure 用到它，宣告在後面會抓到 nil 全域而靜默失效
 local _CSU = C_StringUtil
 
-local specialchars = { nl = "\n", ["%"] = "%%", lp = "%(", rp = "%)" }
+-- 字面值，不是 pattern 跳脫：結果是照順序串接後直接 SetText，不再過 gsub。
+-- （2026-12-04 以前這三個還是舊 gsub 管線的跳脫寫法 "%%"／"%("／"%)"，[%] 會印出兩個百分號）
+local specialchars = { nl = "\n", ["%"] = "%", lp = "(", rp = ")" }
 
 ------------------------------------------------------------
 -- 註冊表
@@ -182,10 +184,17 @@ local CONDITION_BUCKETS = {
     unhappy = "info", content = "info", happy = "info",
 }
 
+-- ⚠ 每個會隨單位狀態變的色彩方法都要登記，**暗色變體也要**（Core/Colors.lua 的 methods；
+--   hpgreen／hpred／gray／solid 是固定色，不必）。漏登記的症狀：那條字只在別的桶重畫時才換色
+--   （陣營翻轉、換型態之後顏色停在舊的）。2026-12-04 以前暗色與 classfirst／reactionnpc／petspec 全漏。
 local COLOR_BUCKETS = {
     class = "reaction", reaction = "reaction", classreaction = "reaction",
-    difficulty = "info",          -- 難度色讀的是等級
-    power = "powertype",
+    classdark = "reaction", reactiondark = "reaction", classreactiondark = "reaction",
+    classfirst = "reaction", classfirstdark = "reaction",
+    reactionnpc = "reaction", reactionnpcdark = "reaction",
+    petspec = "reaction", petspecdark = "reaction",       -- 寵物專精變了推的是 reaction 桶
+    difficulty = "info", difficultydark = "info",         -- 難度色讀的是等級
+    power = "powertype", powerdark = "powertype",
     happiness = "info",
 }
 
