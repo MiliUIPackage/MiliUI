@@ -14,6 +14,19 @@ local function SafeStr(v)
     return tostring(v)
 end
 
+-- 整扇可以用左鍵拖著走（除錯用的小視窗共用）。拖過就記 userMoved，之後不再自動擺位置
+local function MakeMovable(f)
+    f:SetMovable(true)
+    f:SetClampedToScreen(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        self.userMoved = true
+    end)
+end
+
 ------------------------------------------------------------
 -- 秘密值讀出板
 --
@@ -40,6 +53,11 @@ local function ShowSecretReadout()
         ns.Media.NoSnapBackdrop(f)
         f:SetBackdropColor(0, 0, 0, 0.9)
         f:SetBackdropBorderColor(0.3, 0.8, 1, 1)
+        -- 可以拖開、右上角關掉（以前是 30 秒後自己消失：還在抄數字就不見，想早點收又收不掉）
+        MakeMovable(f)
+        local close = ns.W.CreateButton(f, "關閉", "normal", 44, 18)
+        close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -6, -6)
+        close:SetScript("OnClick", function() f:Hide() end)
         f.lines = {}
         for i = 1, READOUT_LINES do
             local fs = f:CreateFontString(nil, "OVERLAY")
@@ -111,8 +129,17 @@ local function ShowSecretReadout()
     else
         line("|cff888888目標：沒有目標，或目標框沒生成／沒開血條|r")
     end
+    -- 跟 /muf debug 的輸出視窗一起開時靠在它右邊，兩扇不互相蓋住（玩家拖過就不再動它）
+    local out = ns.debugWindow
+    if not f.userMoved then
+        f:ClearAllPoints()
+        if out and out:IsShown() then
+            f:SetPoint("TOPLEFT", out, "TOPRIGHT", 8, 0)
+        else
+            f:SetPoint("CENTER", UIParent, "CENTER", 0, 160)
+        end
+    end
     f:Show()
-    C_Timer.After(30, function() f:Hide() end)
 end
 ns.ShowSecretReadout = ShowSecretReadout
 
@@ -1064,21 +1091,97 @@ local function DebugEncounter(p)
 end
 
 -- /muf debug 主體：照原本的順序一段一段印
+------------------------------------------------------------
+-- /muf debug 的輸出視窗
+--
+-- 以前幾百行直接印到聊天視窗：要回報得從聊天記錄一段一段選，還會被別的訊息插隊。
+-- 現在收成一段文字放進可捲動的輸入框，「全選」之後 Ctrl+C 就能整份貼走。
+--   * 文字是唯讀的：被輸入就還原（停用的輸入框連選取都做不到，寫法同共用層的複製框）
+--   * 色碼拿掉：複製出去的是純文字，貼到別處不會夾一堆 |cff…
+--   * 收集時逐個參數過 SafeStr：各段都已經自己消毒，這裡是最後一道——秘密值進了字串，
+--     整段文字就變成秘密值，輸入框裡什麼都複製不了
+------------------------------------------------------------
+local OUT_W, OUT_H = 700, 520
+
+local function ShowDebugWindow(text)
+    local f = ns.debugWindow
+    if not f then
+        local W = ns.W
+        f = W.CreateFrame(nil, UIParent, OUT_W, OUT_H)
+        f:SetFrameStrata("DIALOG")
+        f:SetPoint("CENTER", UIParent, "CENTER", -200, 0)
+        MakeMovable(f)
+
+        local title = f:CreateFontString(nil, "OVERLAY")
+        title:SetFontObject(W.fontNormal)
+        title:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -9)
+        title:SetText("|cff4DD2FF米利頭像 debug|r　全選後 Ctrl+C 複製；拖曳空白處可移動")
+
+        local close = W.CreateButton(f, "關閉", "normal", 60, 20)
+        close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -8, -6)
+        close:SetScript("OnClick", function() f:Hide() end)
+
+        local box = W.CreateScrollEditBox(f, OUT_W - 16, OUT_H - 44)
+        box:SetPoint("TOPLEFT", f, "TOPLEFT", 8, -34)
+        local eb = box.editBox
+        eb:SetScript("OnTextChanged", function(self, userInput)
+            if userInput then
+                self:SetText(f.text or "")
+                self:SetCursorPosition(0)
+            end
+        end)
+        eb:SetScript("OnEscapePressed", function() f:Hide() end)
+
+        local all = W.CreateButton(f, "全選", "primary", 60, 20)
+        all:SetPoint("RIGHT", close, "LEFT", -6, 0)
+        all:SetScript("OnClick", function()
+            eb:SetFocus()
+            eb:HighlightText()
+        end)
+        f.editBox, f.scroll = eb, box.scroll
+        ns.debugWindow = f
+    end
+    f.text = text
+    f.editBox:SetText(text)
+    f.editBox:SetCursorPosition(0)
+    if f.scroll.SetVerticalScroll then f.scroll:SetVerticalScroll(0) end
+    f:Show()
+    f:Raise()
+end
+
 local function Debug()
-    local p = print
-    DebugHeader(p)
-    DebugUnits(p)
-    DebugElements(p)
-    DebugTarget(p)
-    MaxHPState(p)
-    DebugRefresh(p)
-    DebugPolling(p)
-    DebugHealthBar(p)
-    DebugCastAndAbsorb(p)
-    DebugMisc(p)
-    DebugAuras(p)
-    DebugResources(p)
-    DebugEncounter(p)
+    local lines = {}
+    local function p(...)
+        local n = select("#", ...)
+        if n == 1 then
+            lines[#lines + 1] = SafeStr((...))
+        else
+            local parts = {}
+            for i = 1, n do parts[i] = SafeStr((select(i, ...))) end
+            lines[#lines + 1] = table.concat(parts, " ")
+        end
+    end
+    -- 一段炸掉不能讓整份出不來：記一行、接著跑下一段
+    local function run(fn)
+        local ok, err = pcall(fn, p)
+        if not ok then lines[#lines + 1] = "  （這一段輸出失敗：" .. SafeStr(err) .. "）" end
+    end
+    run(DebugHeader)
+    run(DebugUnits)
+    run(DebugElements)
+    run(DebugTarget)
+    run(MaxHPState)
+    run(DebugRefresh)
+    run(DebugPolling)
+    run(DebugHealthBar)
+    run(DebugCastAndAbsorb)
+    run(DebugMisc)
+    run(DebugAuras)
+    run(DebugResources)
+    run(DebugEncounter)
+    local text = table.concat(lines, "\n")
+    text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+    ShowDebugWindow(text)
 end
 
 ns.Debug = {
