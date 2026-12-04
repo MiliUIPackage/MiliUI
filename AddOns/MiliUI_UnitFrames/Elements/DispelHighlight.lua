@@ -22,7 +22,7 @@
 --   * 同時中好幾種時，五個 slot 的按鈕疊在同一個層級，誰畫在上面不保證。
 --   * 按鈕子樹裡的 OnUpdate 不跑（onUpdateMode 被關掉並往下傳）。動畫群組只能在 initializeFrame 裡建，
 --     戰鬥中連 IsPlaying 都讀不到（forbidden）——戰鬥中停不了，換速度也只能整顆容器重建。
---     「會呼吸的光暈」因此掛在子樹**外面**：holder 外再包一層我們自己的 frame（st.pulse），
+--     「會呼吸的光暈」因此掛在子樹**外面**：holder 外再包一層我們自己的 frame（st.wraps[側]，每側一層），
 --     動畫群組跑在那一層的 alpha 上，子樹照常吃父層 alpha。2026-12-01 探針實測（_MiliGlowProbe 的 C）：
 --     戰鬥中照樣在跑、沒有封鎖；設定一改就能 Play／Stop，不必換容器。
 --   * 顏色與寬度在初始化時烘進按鈕，之後整棵子樹碰不得 ⇒ 改了只能換一顆新容器，
@@ -32,7 +32,8 @@
 -- 敵我分流：友方看減益類型、敵方看激怒。
 --   * 敵人身上的中毒／流血多半是自己上的（毒藥、流血技能），不分流的話目標框會一直亮。
 --   * 友方的激怒是自己人的增益（狂怒戰士的激怒），玩家框會一直亮。
--- 兩組各一顆容器、各掛一個 holder，用 holder 的 alpha 切換。
+--   * 既不可攻擊也不可協助的單位（暫時打不了的首領、中立 NPC）兩邊都不亮。
+-- 兩組各一顆容器、各掛一個 holder，holder 外各包一層 wrap，用 wrap 上的動畫切換（DH.Update、NewHold）。
 -- ⚠ 不用 Hide：holder 底下有受保護的 intrinsic 容器，戰鬥中藏它會跳封鎖視窗；
 --   alpha 不是受保護的操作。判斷依據是 cache.attackable（UnitCanAttack 是明文）。
 ------------------------------------------------------------
@@ -106,6 +107,36 @@ end
 
 local function PulseOn()
     return ns.db.global.dispelGlowPulse ~= false
+end
+
+-- 「藏」用的動畫：alpha 0 → 0 一直重播，把這一側壓在全透明。
+--
+-- 為什麼不直接 SetAlpha(0)：2026-12-05 實機（副本、戰鬥中）`/muf debug` 讀到目標框分流＝只看激怒，
+-- 減益那一側的 holder GetAlpha 卻還是 1、藍色光暈照亮——holder 上的 SetAlpha(0) 沒有留下來
+-- （holder 底下是受保護的 intrinsic 容器；是引擎把它寫回去還是根本沒收，沒查到，Lua 這邊沒有別人動它）。
+-- 而呼吸（外層框的 Alpha 動畫）在同一個畫面上是有效的 ⇒ 顯示與否也改由**外層框的動畫**決定，
+-- 不再依賴 holder 自己的 alpha。SetAlpha 照樣下（兩邊講的是同一個值），哪一條生效都對。
+local function NewHold(frame)
+    local ag = frame:CreateAnimationGroup()
+    local a = ag:CreateAnimation("Alpha")
+    a:SetFromAlpha(0)
+    a:SetToAlpha(0)
+    a:SetDuration(1)
+    ag:SetLooping("REPEAT")
+    return ag
+end
+
+-- 一側（減益／激怒）亮不亮。wrap ＝ 那一側 holder 外面那層我們自己的 frame
+local function SetSideShown(wrap, shown)
+    if shown then
+        SetPulse(wrap.hold, false)
+        wrap:SetAlpha(1)
+        SetPulse(wrap.breath, PulseOn())
+    else
+        SetPulse(wrap.breath, false)
+        wrap:SetAlpha(0)
+        SetPulse(wrap.hold, true)
+    end
 end
 
 local function ColorOf(key)
@@ -223,15 +254,18 @@ local function EnsureState(uf)
     local st = uf.dispelHL
     if st then return st end
     st = { entries = {}, builds = 0 }
-    -- 呼吸層：holder 的父層。holder 自己的 alpha 留給敵我分流（DH.Update），兩個 alpha 相乘
-    local pulse = CreateFrame("Frame", nil, uf)
-    pulse:SetAllPoints(uf)
-    pulse:SetFrameLevel(LEVEL - 1)
-    pulse:EnableMouse(false)
-    st.pulse = pulse
-    st.pulseAG = NewPulse(pulse)
+    -- 每一側各一層 wrap（我們自己的普通 frame，不在 AuraButton 子樹裡）：呼吸與「藏」的動畫都掛在它上面，
+    -- holder 是它的子框。以前是兩個 holder 共用一層呼吸、各自用 SetAlpha 分流——分流那半實機無效（見 NewHold）
+    st.wraps = {}
     for _, kind in ipairs(KINDS) do
-        local h = CreateFrame("Frame", nil, pulse)
+        local wrap = CreateFrame("Frame", nil, uf)
+        wrap:SetAllPoints(uf)
+        wrap:SetFrameLevel(LEVEL - 1)
+        wrap:EnableMouse(false)
+        wrap.breath = NewPulse(wrap)
+        wrap.hold = NewHold(wrap)
+        st.wraps[kind] = wrap
+        local h = CreateFrame("Frame", nil, wrap)
         -- holder 與容器本身什麼都不畫；畫東西的按鈕在 LEVEL（框外光暈，壓在最底）
         h:SetFrameLevel(LEVEL - 1)
         h:EnableMouse(false)
@@ -292,7 +326,10 @@ function DH.Apply(uf)
             for _, e in pairs(st.entries) do kit.Quiet(e.container) end
             st.debuff:Hide()
             st.enrage:Hide()
-            SetPulse(st.pulseAG, false)
+            for _, wrap in pairs(st.wraps) do
+                SetPulse(wrap.breath, false)
+                SetPulse(wrap.hold, false)
+            end
         end
         return
     end
@@ -306,7 +343,7 @@ function DH.Apply(uf)
     TryBuild(uf)
     st.debuff:Show()
     st.enrage:Show()
-    SetPulse(st.pulseAG, PulseOn())
+    st.side = nil           -- 呼吸開關可能剛改過：強制照現況重下一次
     DH.Update(uf)
 end
 
@@ -315,11 +352,17 @@ function DH.Update(uf)
     local st = uf.dispelHL
     if not st or not IsOn(uf) then return end
     if st.dirty then TryBuild(uf) end
-    local hostile = uf.cache and uf.cache.attackable and true or false
-    if st.hostile ~= hostile then
-        st.hostile = hostile
-        st.debuff:SetAlpha(hostile and 0 or 1)
-        st.enrage:SetAlpha(hostile and 1 or 0)
+    -- 三種情況，不是兩種：可攻擊 ⇒ 看激怒；**可協助**而且不可攻擊 ⇒ 看減益類型；兩個都不是 ⇒ 都不亮。
+    -- 2026-12-04 以前只看「可不可攻擊」，不可攻擊就當友方 ⇒ 首領暫時打不了的那幾秒（轉階段、無敵、
+    -- 開戰前）目標框亮起玩家上在它身上的魔法減益的藍色光暈（團本實機回報）。
+    local c = uf.cache
+    local attack = c and c.attackable and true or false
+    local assist = c and c.assist and not attack and true or false
+    local side = attack and "enrage" or (assist and "debuff" or "none")
+    if st.side ~= side then
+        st.side = side
+        SetSideShown(st.wraps.debuff, side == "debuff")
+        SetSideShown(st.wraps.enrage, side == "enrage")
     end
 end
 

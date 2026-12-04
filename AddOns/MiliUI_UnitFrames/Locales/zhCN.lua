@@ -690,7 +690,7 @@ L["Always"] = "始终显示"
 L["Content or unhappy"] = "满足或不高兴时"
 L["Unhappy only"] = "仅不高兴时"
 
--- 樣式快速選擇（Core/Styles.lua、Options/StylePicker.lua）
+-- 樣式快速選擇（Core/Styles.lua、Core/Styles/*.lua、Options/StylePicker.lua）
 L["Classic portrait"] = "经典头像"
 L["Slim bars"] = "精简条"
 L["Portrait card"] = "头像卡"
@@ -732,7 +732,7 @@ L["Choose a style"] = "选择样式"
 L["Click a style to try it on the preview frames; nothing is saved until you press Apply. A style sets sizes, element positions, texts and icons. It keeps your frame position, scale, visibility rules, colours and aura filters."] = "点击一个样式会先在预览框上试看，点击“应用样式”后才会保存。样式会设置尺寸、元件位置、文字与小图标；框架的位置、缩放、显示条件、颜色与光环过滤保持不变。"
 L["This unit frame is turned off, so the preview has nothing to show. You can still pick a style and apply it."] = "此单位框目前已停用，预览上看不到试穿效果；样式仍然可以选择和应用。"
 
--- 水墨樣式（Core/Styles.lua、Core/Ink.lua、Elements/Portrait.lua、Options/Tab_Unit.lua）
+-- 水墨樣式（Core/Styles/Ink.lua、Core/Ink.lua、Elements/Portrait.lua、Options/Tab_Unit.lua）
 L["Ink splash"] = "泼墨"
 L["Ink wash"] = "水墨"
 L["Vermilion ink"] = "朱墨"
@@ -758,7 +758,7 @@ L["White ring"] = "白圈"
 L["Box style"] = "底板样式"
 L["Plain"] = "一般"
 
--- 形狀第二批：像素、新粗獷（Core/Styles.lua、Core/Shapes.lua、Options/Tab_Unit.lua）
+-- 形狀第二批：像素、新粗獷（Core/Styles/Shape.lua、Core/Shapes.lua、Options/Tab_Unit.lua）
 L["Pixel"] = "像素"
 L["Neo-brutal"] = "新粗犷"
 L["Segmented"] = "分格"
@@ -772,7 +772,7 @@ L["Bold (dark)"] = "粗框（深）"
 L["Backdrop style"] = "底板样式"
 L["HUD"] = "一般"
 
--- 形狀第三批：霓虹、紋章（Core/Styles.lua、Core/Shapes.lua、Options/Tab_Unit.lua）
+-- 形狀第三批：霓虹、紋章（Core/Styles/Shape.lua、Core/Shapes.lua、Options/Tab_Unit.lua）
 L["Neon"] = "霓虹"
 L["Heraldry"] = "纹章"
 L["Fill spark"] = "尾端亮点"
@@ -780,7 +780,7 @@ L["Shield"] = "盾形"
 L["Hexagon"] = "六角形"
 L["Ribbon"] = "缎带"
 
--- 形狀第四批：朱印、水彩（Core/Styles.lua、Core/Shapes.lua、Core/Ink.lua、Options/Tab_Unit.lua）
+-- 形狀第四批：朱印、水彩（Core/Styles/Craft.lua、Core/Shapes.lua、Core/Ink.lua、Options/Tab_Unit.lua）
 L["Vermilion seal"] = "朱印"
 L["Watercolor"] = "水彩"
 L["Brush stroke"] = "毛笔"
@@ -795,7 +795,7 @@ L["Slanted segments"] = "斜格"
 L["Seal"] = "印章"
 L["Rice paper"] = "宣纸"
 
--- 每款共用的施法条选项（Core/Styles.lua 的 CASTBAR_OPTION、Options/StylePicker.lua 的套用弹窗）
+-- 每款共用的施法条选项（Core/Styles/Assemble.lua 的 CASTBAR_OPTION、Options/StylePicker.lua 的套用弹窗）
 L["Separate"] = "不重叠"
 L["Overlap"] = "重叠"
 L["Not shown"] = "不显示"

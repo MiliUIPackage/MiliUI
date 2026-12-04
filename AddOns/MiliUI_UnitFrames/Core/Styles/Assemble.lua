@@ -103,21 +103,105 @@ Styles.CASTBAR_OPTION = { key = "castbar", label = L["Cast bar"],
 Styles.CASTBAR_DEFAULT = "separate"
 function Styles.DefaultChoices() return { castbar = Styles.CASTBAR_DEFAULT } end
 
+-- 全新設定檔用哪一款（2026-12-05 使用者定案：鬥陣特攻（六角頭像）＋施法條不重疊；之前是經典）。
+-- 選項走 Styles.DefaultChoices（施法條不重疊），樣式自己的選項沒給 ⇒ ResolveChoices 補預設（浮空）
+Styles.FRESH_STYLE = "ow2"
+
+-- 把一個單位換成 styleId（照 ApplyMany 寫進存檔的樣子：樣式＋保留清單＋style／styleOpts／styleBase）。
+-- old ＝ 目前的單位表（保留清單從它抄；nil ＝ 純樣式）。回傳新表，不動 old
+local function Dress(key, styleId, ch, stored, old)
+    local u = Styles.Build(key, styleId, ch)
+    if not u then return nil end
+    u.styleOpts = stored and DeepCopy(stored) or nil
+    if old then Styles.CopyPreserved(u, old, key, styleId, ch) end
+    u.style = styleId
+    -- 基準（Core/Styles/Rebase.lua 比這支晚載入，執行期才拿）：單位恢復預設也走這裡，
+    -- 不帶的話要等下次版本號變了才補得到基準
+    u.styleBase = Styles.Base and Styles.Base(key, styleId, stored) or nil
+    return u
+end
+
 -- 全新設定檔的單位表（units ＝ DB.BuildDefaults().units，原地改、回傳同一張）：每個樣式管的單位換成
--- 「經典＋沒挑過時的選擇」那一份，等於第一次安裝就套用過一次（style／styleOpts 照 ApplyMany 寫）。
--- 預設值本身（BuildDefaults）不動：它是每款樣式的底、也是 MergeDefaults 補鍵的來源，動了舊存檔會跟著變
+-- 「Styles.FRESH_STYLE ＋沒挑過時的選擇」那一份，等於第一次安裝就套用過一次（style／styleOpts 照 ApplyMany 寫）。
+-- 預設值本身（BuildDefaults）不動：它是每款樣式的底（經典版面）、也是 MergeDefaults 補鍵的來源，動了舊存檔會跟著變
 function Styles.Fresh(units)
-    local ch = Styles.DefaultChoices()
-    local stored = Styles.StoredChoices("classic", Styles.ResolveChoices("classic", ch))
+    local id = Styles.FRESH_STYLE
+    local ch = Styles.ResolveChoices(id, Styles.DefaultChoices())
+    local stored = Styles.StoredChoices(id, ch)
     for _, key in ipairs(Styles.UNITS) do
-        local u = units[key] and Styles.Build(key, "classic", ch)
-        if u then
-            u.style = "classic"
-            u.styleOpts = stored and DeepCopy(stored) or nil
-            units[key] = u
-        end
+        local u = units[key] and Dress(key, id, ch, stored, nil)
+        if u then units[key] = u end
     end
     return units
+end
+
+------------------------------------------------------------
+-- 還在用「原廠經典」的舊設定檔換成現在的全新預設（Core/DB.lua 的 v41 遷移叫的）
+--
+-- 2026-12-05 使用者定案：全新預設從經典改成 Styles.FRESH_STYLE，「之前沒自己改過的」舊存檔也一起換。
+-- 「沒改過」只看長相（使用者選的標準）：每個樣式管的單位，去掉保留清單的路徑（位置、顏色、開關、過濾——
+-- 那些是對這個框的選擇，換樣式時本來就原樣帶著走）之後，存檔裡有的每一格都還等於經典的原樣。
+--   * 經典的原樣有兩份都算：預設值本身（沒有 style 的老存檔）、經典＋施法條不重疊（12-04 之後全新安裝的）；
+--     存檔自己記的 styleOpts 再算一份。
+--   * 存檔缺的鍵不算改過（比較晚才加進預設值的鍵，還沒補）；多出來、或值不一樣的鍵就算改過。
+--   * **整份設定檔一起判**：有任何一個單位改過、或套著別款樣式 ⇒ 整份不動（半套經典半套六角比不換更糟）。
+-- 換的時候跟手動「套用到全部單位」同一條路（Build ＋ CopyPreserved）：位置、顏色、開關、光環過濾照留。
+-- 回傳 true ＝ 換了
+------------------------------------------------------------
+local function Subset(saved, ref)
+    if type(saved) ~= "table" then
+        return Styles.SameValue(saved, ref)
+    end
+    if type(ref) ~= "table" then return false end
+    for k, v in pairs(saved) do
+        if not Subset(v, ref[k]) then return false end
+    end
+    return true
+end
+
+local function StockClassic(key, u)
+    if type(u) ~= "table" then return false end
+    if u.style ~= nil and u.style ~= "classic" then return false end
+    -- 存檔去掉保留清單與樣式自己的記帳欄位
+    local saved = DeepCopy(u)
+    saved.style, saved.styleOpts, saved.styleBase, saved.castbarForce = nil, nil, nil, nil
+    for _, path in ipairs(Styles.PRESERVE) do
+        local t = saved
+        for i = 1, #path - 1 do t = type(t) == "table" and t[path[i]] or nil end
+        if type(t) == "table" then t[path[#path]] = nil end
+    end
+    local tries = { false, Styles.DefaultChoices() }
+    if type(u.styleOpts) == "table" then tries[#tries + 1] = u.styleOpts end
+    for _, ch in ipairs(tries) do
+        local ref = Styles.Base(key, "classic", ch or nil)
+        if ref and Subset(saved, ref) then return true end
+    end
+    return false
+end
+
+function Styles.AdoptFresh(units)
+    if type(units) ~= "table" or not Styles.Base then return false end
+    local id = Styles.FRESH_STYLE
+    if id == "classic" then return false end
+    local any = false
+    for _, key in ipairs(Styles.UNITS) do
+        if units[key] ~= nil then
+            if not StockClassic(key, units[key]) then return false end
+            any = true
+        end
+    end
+    if not any then return false end
+    local ch = Styles.ResolveChoices(id, Styles.DefaultChoices())
+    local stored = Styles.StoredChoices(id, ch)
+    -- 存檔裡還沒有的單位（比這份存檔晚才加進來的：隊伍框、某某的目標…）也一起給新樣式的原樣。
+    -- 不給的話之後 MergeDefaults 補進來的是預設值＝經典，整份就變成半套
+    local built = {}
+    for _, key in ipairs(Styles.UNITS) do
+        built[key] = Dress(key, id, ch, stored, units[key])
+        if not built[key] then return false end           -- 有一個建不出來就整份不換
+    end
+    for key, u in pairs(built) do units[key] = u end
+    return true
 end
 
 -- 這個單位能用哪幾個選擇（{ separate, overlap, hidden } ＝ true／false）。沒有施法條的單位（「某某的目標」）三個都不行。

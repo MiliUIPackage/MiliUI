@@ -692,7 +692,7 @@ L["Always"] = "Всегда"
 L["Content or unhappy"] = "Доволен или недоволен"
 L["Unhappy only"] = "Только недоволен"
 
--- 樣式快速選擇（Core/Styles.lua、Options/StylePicker.lua）
+-- 樣式快速選擇（Core/Styles.lua、Core/Styles/*.lua、Options/StylePicker.lua）
 L["Classic portrait"] = "Классический портрет"
 L["Slim bars"] = "Тонкие полосы"
 L["Portrait card"] = "Карточка с портретом"
@@ -734,7 +734,7 @@ L["Choose a style"] = "Выберите стиль"
 L["Click a style to try it on the preview frames; nothing is saved until you press Apply. A style sets sizes, element positions, texts and icons. It keeps your frame position, scale, visibility rules, colours and aura filters."] = "Нажмите на стиль, чтобы примерить его на портретах предпросмотра; ничего не сохраняется, пока вы не нажмёте «Применить». Стиль задаёт размеры, положение элементов, тексты и значки. Положение портрета, масштаб, условия показа, цвета и фильтры аур остаются прежними."
 L["This unit frame is turned off, so the preview has nothing to show. You can still pick a style and apply it."] = "Этот портрет отключён, поэтому в предпросмотре нечего показать. Стиль всё равно можно выбрать и применить."
 
--- 水墨樣式（Core/Styles.lua、Core/Ink.lua、Elements/Portrait.lua、Options/Tab_Unit.lua）
+-- 水墨樣式（Core/Styles/Ink.lua、Core/Ink.lua、Elements/Portrait.lua、Options/Tab_Unit.lua）
 L["Ink splash"] = "Брызги туши"
 L["Ink wash"] = "Размывка тушью"
 L["Vermilion ink"] = "Киноварная тушь"
@@ -760,7 +760,7 @@ L["White ring"] = "Белое кольцо"
 L["Box style"] = "Стиль подложки"
 L["Plain"] = "Обычный"
 
--- 形狀第二批：像素、新粗獷（Core/Styles.lua、Core/Shapes.lua、Options/Tab_Unit.lua）
+-- 形狀第二批：像素、新粗獷（Core/Styles/Shape.lua、Core/Shapes.lua、Options/Tab_Unit.lua）
 L["Pixel"] = "Пиксельный"
 L["Neo-brutal"] = "Необрутализм"
 L["Segmented"] = "Сегментированный"
@@ -774,7 +774,7 @@ L["Bold (dark)"] = "Жирный (тёмный)"
 L["Backdrop style"] = "Стиль подложки рамки"
 L["HUD"] = "HUD"
 
--- 形狀第三批：霓虹、紋章（Core/Styles.lua、Core/Shapes.lua、Options/Tab_Unit.lua）
+-- 形狀第三批：霓虹、紋章（Core/Styles/Shape.lua、Core/Shapes.lua、Options/Tab_Unit.lua）
 L["Neon"] = "Неон"
 L["Heraldry"] = "Геральдика"
 L["Fill spark"] = "Искра на краю заливки"
@@ -782,7 +782,7 @@ L["Shield"] = "Щит"
 L["Hexagon"] = "Шестиугольник"
 L["Ribbon"] = "Лента"
 
--- 形狀第四批：朱印、水彩（Core/Styles.lua、Core/Shapes.lua、Core/Ink.lua、Options/Tab_Unit.lua）
+-- 形狀第四批：朱印、水彩（Core/Styles/Craft.lua、Core/Shapes.lua、Core/Ink.lua、Options/Tab_Unit.lua）
 L["Vermilion seal"] = "Киноварная печать"
 L["Watercolor"] = "Акварель"
 L["Brush stroke"] = "Мазок кисти"
@@ -797,7 +797,7 @@ L["Slanted segments"] = "Косые сегменты"
 L["Seal"] = "Печать"
 L["Rice paper"] = "Рисовая бумага"
 
--- Shared cast bar option (Core/Styles.lua CASTBAR_OPTION, Options/StylePicker.lua apply popup)
+-- Shared cast bar option (Core/Styles/Assemble.lua CASTBAR_OPTION, Options/StylePicker.lua apply popup)
 L["Separate"] = "Отдельно"
 L["Overlap"] = "Поверх"
 L["Not shown"] = "Скрыта"

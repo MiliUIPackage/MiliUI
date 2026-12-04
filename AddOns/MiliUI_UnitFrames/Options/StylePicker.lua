@@ -53,7 +53,7 @@ ns.Options.StylePicker = Picker
 -- 套用範圍（只活在這次登入：每次開設定頁預設「只套用這個單位」比較不會手滑）
 local scope = "unit"
 
--- 套用時的選項（Core/Styles.lua 的 Styles.OPTIONS）：[樣式 id] = 這次登入在彈窗裡挑過的（只活在記憶體）。
+-- 套用時的選項（Core/Styles/Assemble.lua 的 Styles.OPTIONS）：[樣式 id] = 這次登入在彈窗裡挑過的（只活在記憶體）。
 -- 試穿與彈窗的預選依序看：這次挑過的 → 這個單位存檔裡套用中的（udb.styleOpts，樣式要對得上）→ 預設。
 -- 施法條的「不顯示」不記（Styles.StoredChoices 的 noStore）：事實是開關本身，預選另外看開關（Styles.CastbarPreselect）
 local lastChoices = {}
@@ -654,7 +654,7 @@ end
 ------------------------------------------------------------
 -- 套用選項的彈窗（2026-12-01 使用者要求；取代對戰原本「搬過去／留在原位」那個兩鈕彈窗）
 --
--- 樣式有要玩家挑的東西（Core/Styles.lua 的 Styles.OptionList：對戰搬不搬位置、一個入口底下的幾種變體、每款共用的施法條…）
+-- 樣式有要玩家挑的東西（Core/Styles/Assemble.lua 的 Styles.OptionList：對戰搬不搬位置、一個入口底下的幾種變體、每款共用的施法條…）
 -- 時，樣式庫的「套用樣式」先跳這個，挑完按彈窗裡的「套用樣式」才真的套；沒有選項的樣式照舊直接套。
 --   版面由上往下：標題＝樣式名（區段標題）→ 每個選項一節：白字小標、一排選項按鈕（選中的 primary、其餘 normal——
 --   開關型的「開」＝ primary，.claude/notes/project-miliui-button-variants.md；放不下換排）、底下灰字（選項的說明，

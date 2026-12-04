@@ -130,7 +130,7 @@ function M.PaintGlow(list, w, r, g, b, a)
 end
 
 ------------------------------------------------------------
--- 水墨樣式的貼圖（潑墨／水墨／朱墨／一筆，Core/Ink.lua 與 Core/Styles.lua）
+-- 水墨樣式的貼圖（潑墨／水墨／朱墨／一筆，Core/Ink.lua 與 Core/Styles/Ink.lua）
 --
 -- 白色剪影＋alpha，遊戲裡 SetVertexColor 上色（墨色、朱色都是設定值，不在圖裡）。
 -- 貼圖與下面的數字都由技能 miliui-ink-textures 的腳本產生，不要手改。
@@ -159,7 +159,7 @@ M.INK = {
 M.INK_ENSO = { file = MEDIA_PATH .. "ink-enso.png", inner = 0.7000, outer = 0.9701 }
 
 ------------------------------------------------------------
--- 朱印、水彩樣式的貼圖（Core/Styles.lua 的 Craft 那一節）
+-- 朱印、水彩樣式的貼圖（Core/Styles/Craft.lua）
 --
 -- 貼圖與下面這一段由技能 miliui-uf-craft-textures 的腳本產生，不要手改。⚠ 不要併進上面的 M.INK 那段：
 -- 那段是 miliui-ink-textures 的 build.py「整段照貼」的，水彩這一筆寫在那裡會在下次重產時被洗掉。

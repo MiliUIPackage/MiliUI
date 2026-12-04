@@ -130,7 +130,12 @@ end
 do
     local CONVERTS = {
         [26] = true,    -- 玩家框底下那一疊的 Y 改成從對齊的那條的底邊起算
+        [41] = true,    -- 還是原廠經典的設定檔整份換成全新預設的樣式（裸預設值正是「原廠經典」）
     }
+    -- 全新安裝的設定檔從 v41 起是鬥陣特攻（六角頭像），不是經典。41 以前的步驟是寫給當時的版面的，
+    -- 拿它們去跑現在的全新設定檔沒有意義（實際上也跑不到：全新設定檔一建立就是目前版本），
+    -- 還會因為數字剛好相同而誤中（v6 的寵物增益 y、v37／v39 的相對位移）。所以只查它之後加的步驟
+    local FRESH_SINCE = 41
     for v = 1, ns.DB_VERSION do
         if STEPS[v] then
             local p = Fresh()
@@ -148,7 +153,7 @@ do
     -- 樣式層的種子（全新安裝實際拿到的那份）也一樣
     if DB.BuildFresh then
         for v = 1, ns.DB_VERSION do
-            if STEPS[v] and not CONVERTS[v] then
+            if STEPS[v] and not CONVERTS[v] and v > FRESH_SINCE then
                 local f = DB.BuildFresh()
                 local p = { global = f.global, units = f.units }
                 local before = DeepCopy(p)
@@ -236,6 +241,133 @@ do
     check("步驟拋錯不往外丟", okCall)
     check("步驟拋錯記進 ns.errors", #ns.errors == n + 1 and tostring(ns.errors[#ns.errors]):find("boom") ~= nil)
     check("拋錯之後的步驟照跑", ranAfter)
+end
+
+------------------------------------------------------------
+-- 6. v40：隊伍框增益列的新預設
+------------------------------------------------------------
+do
+    local function Party(buffs) return { units = { party = { elements = { buffs = buffs } } } } end
+    local p = Party({ enabled = false, filterMode = "bigdef", w = 20 })
+    STEPS[40](p, 40)
+    local b = p.units.party.elements.buffs
+    check("v40 沒動過的：開、全部、只看自己的", b.enabled == true and b.filterMode == "all" and b.onlyMine == true and b.w == 20)
+
+    for name, old in pairs({
+        ["自己打開過"]   = { enabled = true,  filterMode = "bigdef" },
+        ["換過過濾模式"] = { enabled = false, filterMode = "extdef" },
+    }) do
+        p = Party(DeepCopy(old))
+        STEPS[40](p, 40)
+        b = p.units.party.elements.buffs
+        check("v40 " .. name .. "：開關與過濾不動", b.enabled == old.enabled and b.filterMode == old.filterMode)
+        check("v40 " .. name .. "：只看自己的明寫成關（不讓補預設值打開）", b.onlyMine == false)
+    end
+    p = Party({ enabled = false, filterMode = "bigdef", onlyMine = false })
+    STEPS[40](p, 40)
+    check("v40 只看自己的已經有值：整組不動", p.units.party.elements.buffs.enabled == false
+        and p.units.party.elements.buffs.onlyMine == false)
+
+    -- 舊版樣本走整條鏈＋補預設值之後，隊伍增益列等於現在的預設
+    local fx = loadfile(here .. "/fixtures/defaults_v24.lua")()
+    Chain(fx.profile, fx.version)
+    local d = DB.BuildDefaults()
+    DB.MergeDefaults(fx.profile, { global = d.global, units = d.units })
+    b = fx.profile.units.party.elements.buffs
+    local nb = d.units.party.elements.buffs
+    check("v24 樣本補到現在：隊伍增益列跟新預設一樣", b.enabled == nb.enabled and b.filterMode == nb.filterMode and b.onlyMine == nb.onlyMine)
+end
+
+------------------------------------------------------------
+-- 7. v41：還是原廠經典的設定檔換成全新預設的樣式
+------------------------------------------------------------
+do
+    local Styles = ns.Styles
+    local FRESH = Styles.FRESH_STYLE
+    local function Classic()               -- 沒有 style 的老存檔
+        local d = DB.BuildDefaults()
+        return { global = d.global, units = d.units }
+    end
+    local function AllStyle(p, want)
+        for _, key in ipairs(Styles.UNITS) do
+            if p.units[key] and p.units[key].style ~= want then return false, key end
+        end
+        return true
+    end
+
+    check("全新設定檔就是新樣式", AllStyle({ units = DB.BuildFresh().units }, FRESH))
+
+    local p = Classic()
+    STEPS[41](p, 41)
+    check("v41 裸預設值：整份換成新樣式", AllStyle(p, FRESH))
+    check("v41 換完帶著基準與選項", type(p.units.player.styleBase) == "table"
+        and type(p.units.player.styleOpts) == "table" and p.units.player.styleOpts.castbar == "separate")
+    local f = DB.BuildFresh()
+    check("v41 裸預設值換完＝全新安裝", #Diff(p.units, f.units) == 0, head(Diff(p.units, f.units)))
+
+    -- 12-04 的全新安裝（經典＋施法條不重疊）也算原廠
+    p = Classic()
+    for _, key in ipairs(Styles.UNITS) do
+        local u = Styles.Build(key, "classic", { castbar = "separate" })
+        u.style, u.styleOpts = "classic", { castbar = "separate" }
+        p.units[key] = u
+    end
+    STEPS[41](p, 41)
+    check("v41 經典＋不重疊：整份換", AllStyle(p, FRESH))
+
+    -- 位置、顏色、開關、光環過濾改過不算「改過」，而且換完照留
+    p = Classic()
+    p.units.player.frame.x, p.units.player.frame.y = 123, -45
+    p.units.target.elements.hpbar.barColor = { r = 0.1, g = 0.2, b = 0.3, a = 1 }
+    p.units.target.elements.debuffs.filterMode = "all"
+    p.units.focus.enabled = false
+    p.units.player.elements.castbar.enabled = false
+    STEPS[41](p, 41)
+    check("v41 只動過保留清單的：照換", AllStyle(p, FRESH))
+    check("v41 位置照留", p.units.player.frame.x == 123 and p.units.player.frame.y == -45)
+    check("v41 顏色與過濾照留", p.units.target.elements.hpbar.barColor.g == 0.2 and p.units.target.elements.debuffs.filterMode == "all")
+    check("v41 開關照留", p.units.focus.enabled == false and p.units.player.elements.castbar.enabled == false)
+
+    -- 版面改過任何一格 ⇒ 整份不動
+    for name, touch in pairs({
+        ["改過血條高度"] = function(q) q.units.player.elements.hpbar.h = q.units.player.elements.hpbar.h + 3 end,
+        ["改過框寬"]     = function(q) q.units.target.frame.w = q.units.target.frame.w + 10 end,
+        ["加過一條文字"] = function(q) local t = q.units.player.elements.texts t[#t + 1] = { pattern = "[name]", x = 0, y = 0 } end,
+        ["套著別款樣式"] = function(q) q.units.pet.style = "slim" end,
+    }) do
+        p = Classic()
+        touch(p)
+        local before = DeepCopy(p)
+        STEPS[41](p, 41)
+        check("v41 " .. name .. "：整份不動", #Diff(before, p) == 0, head(Diff(before, p)))
+    end
+
+    -- 已經是新樣式的不再動；存檔缺單位（比它晚才有的框）一起補成新樣式
+    p = { units = DB.BuildFresh().units }
+    local before = DeepCopy(p)
+    STEPS[41](p, 41)
+    check("v41 已經是新樣式：不動", #Diff(before, p) == 0)
+    p = Classic()
+    p.units.party, p.units.partytarget = nil, nil
+    STEPS[41](p, 41)
+    check("v41 存檔缺的單位補成新樣式", p.units.party and p.units.party.style == FRESH and AllStyle(p, FRESH))
+
+    -- 三份舊版樣本（原廠預設存檔）走整條鏈＋補預設值 ⇒ 每個單位都是新樣式。
+    -- v24 要跟全新安裝一模一樣（基準也一樣）；v17／v19 只差保留清單裡當年的舊預設
+    -- （資源條的 showText：後來改了預設值、沒寫遷移，那是玩家存檔裡的值，換樣式時照留）
+    for _, v in ipairs({ 17, 19, 24 }) do
+        local fx = loadfile(here .. "/fixtures/defaults_v" .. v .. ".lua")()
+        local errs = Chain(fx.profile, fx.version)
+        local d = DB.BuildDefaults()
+        DB.MergeDefaults(fx.profile, { global = d.global, units = d.units })
+        check(("v%d 原廠存檔補到現在：每個單位都是新樣式"):format(v), #errs == 0 and AllStyle(fx.profile, FRESH), head(errs))
+        local diff = Diff(fx.profile.units, DB.BuildFresh().units)
+        if v == 24 then
+            check("v24 原廠存檔補到現在＝全新安裝", #diff == 0, head(diff))
+        else
+            check(("v%d 跟全新安裝只差保留清單裡的舊預設"):format(v), #diff <= 2, head(diff))
+        end
+    end
 end
 
 print(("Migration_test: %d passed, %d failed"):format(passed, failed))
