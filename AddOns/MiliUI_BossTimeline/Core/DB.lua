@@ -38,20 +38,18 @@ local function BuildDefaults()
             visibility = "always",
             oocAlpha   = 1,          -- 戰鬥外的透明度（戰鬥中一律 1）
             -- 誰放上去的才畫：暴雪的首領技能／自己的自訂時間軸／其他插件（全域，不分場景）
-            -- ⚠ 2026-12-04 曾短暫有 dbm／bigwigs／exboss／mrt 四個鍵（全域勾選），已改成下面的 external；
-            --   舊存檔殘留的那四個鍵不讀、不遷移
+            -- ⚠ 2026-12-04 曾短暫有 dbm／bigwigs／exboss／mrt 四個鍵（全域勾選），之後又有過 external[場景][來源] 的勾選表；
+            --   舊存檔殘留的都不讀、不遷移
             sources = { blizzard = true, mine = true, other = true },
-            -- 外部來源（Timeline/Sources.lua）：DBM／BigWigs／EXBoss 自己的計時、MRT 統計的預測，依場景分開勾，預設全關
+            -- 外部來源（Timeline/Sources.lua）：每個場景一次只用一個，DBM／BigWigs／EXBoss 自己的計時或 MRT 統計的預測
+            --   值：auto（照 Sources.AUTO_ORDER 挑第一個有安裝的）／none／dbm／bigwigs／exboss／mrt（trash 沒有 mrt），認不得的當 auto
             --   raid     團隊副本，以及五人副本以外的所有地方（野外、探究、事件）
             --   dungeon  五人副本的首領
-            --   trash    五人副本的小怪計時（MRT 只有首領戰資料，沒有這一格）
-            external = {
-                raid    = { dbm = false, bigwigs = false, exboss = false, mrt = false },
-                dungeon = { dbm = false, bigwigs = false, exboss = false, mrt = false },
-                trash   = { dbm = false, bigwigs = false, exboss = false },
-            },
-            -- 藏 DBM／BigWigs 原本的計時條：選項開著、時間軸啟用、而且那個來源在目前場景有勾才藏
-            hideNative = { dbm = false, bigwigs = false },
+            --   trash    五人副本的小怪計時
+            sourcePick = { raid = "auto", dungeon = "auto", trash = "auto" },
+            -- 藏 DBM／BigWigs 原本的計時條：選項開著、時間軸啟用、而且那個來源是目前場景實際在用的才藏
+            -- （預設開；已經存成 false 的舊存檔維持 false）
+            hideNative = { dbm = true, bigwigs = true },
 
             -- 版面：直式／橫式／計時條各一份（見檔頭）
             --   length    軸長（px）
@@ -272,7 +270,7 @@ function DB.ResetStyle()
     fresh.x, fresh.y = keep.x, keep.y
     fresh.orientation = keep.orientation
     ns.db.display = fresh
-    -- 整張 display 換掉了（外部來源的勾選、藏原條也回到預設）：轉接器與藏原條跟著重新判斷
+    -- 整張 display 換掉了（外部來源的選擇、藏原條也回到預設）：轉接器與藏原條跟著重新判斷
     if ns.Sources then ns.Sources.Refresh() end
 end
 

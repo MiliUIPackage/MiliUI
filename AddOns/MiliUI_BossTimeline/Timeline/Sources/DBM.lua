@@ -11,8 +11,8 @@
 -- （對應某條暴雪事件，但回呼裡沒有事件 ID）與小怪／其他計時。對應哪條暴雪事件靠
 -- Identify 的「同一幀＋時長」配對（I.OfferDBM），配到就記成 nativeID。
 --
--- ⚠ DBM_TimerBegin 在這支**只掛一次**、DBM 在就掛（不管來源有沒有勾）：
---   「戰鬥中辨識」的 DBM 名稱也靠它。來源有勾才收成記錄、才掛其餘的回呼。
+-- ⚠ DBM_TimerBegin 在這支**只掛一次**、DBM 在就掛（不管目前場景有沒有用 DBM）：
+--   「戰鬥中辨識」的 DBM 名稱也靠它。轉接器啟動（目前場景用到 DBM）才收成記錄、才掛其餘的回呼。
 --
 -- 不收：沒建條也不是純文字倒數的（isBarEnabled == false 且不是 textOnly）、
 --       排隊邀請／戰場／重生（extratimer）、自訂計時（pizzatimer）、休息（break）、
@@ -45,7 +45,7 @@ local SKIP_SIMPTYPE = {
 }
 
 local hooked = false      -- DBM_TimerBegin 掛上了沒
-local active = false      -- 其餘回呼掛上了沒（來源有勾）
+local active = false      -- 其餘回呼掛上了沒（轉接器啟動）
 local scratch = {}
 
 local function DBMObject()
@@ -120,7 +120,7 @@ local function OnBegin(_, id, msg, timer, icon, simpType, spellId, _, modId, kee
 end
 
 ------------------------------------------------------------
--- 其餘回呼：來源有勾才掛
+-- 其餘回呼：轉接器啟動才掛
 ------------------------------------------------------------
 local function ID(id) return S.PlainText(id) end
 

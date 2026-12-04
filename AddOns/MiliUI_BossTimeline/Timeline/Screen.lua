@@ -32,7 +32,7 @@ local function PreviewWanted()
 end
 
 -- 只管暴雪時間軸上的三種（blizzard／mine／other）。外部來源（DBM／BigWigs／EXBoss／MRT）不走這裡：
--- 它們畫不畫看「這筆在目前場景所屬的那一格有沒有勾」（Sources.lua 的 RecordCell），
+-- 它們畫不畫看「這筆所屬的那一格解析出來是不是它的來源」（Sources.lua 的 RecordCell／Resolve），
 -- 而且舊存檔的 sources 可能還留著 dbm 之類的鍵，拿來問會誤判
 local function Filter(kind)
     local src = DB().sources

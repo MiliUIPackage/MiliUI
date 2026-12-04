@@ -2,7 +2,7 @@
 -- 外部來源：EXBoss 的計時
 --
 -- EXBoss 沒有公開的回呼，只有 ExBoss.Timeline.Scheduler:GetActiveTimers() 回傳它內部的活動計時表
--- （[timerID] = timer）。所以來源有勾時每 POLL 秒讀一次，沒勾就整個不跑。
+-- （[timerID] = timer）。所以目前場景用到 EXBoss 時每 POLL 秒讀一次，用不到就整個不跑。
 -- **只讀**：不包裝、不改寫它的任何函式，也不寫它的存檔。
 --
 -- 用到的欄位（任何一個都可能是秘密值或型別不對，先洗過再比；洗不出來就當沒有）：

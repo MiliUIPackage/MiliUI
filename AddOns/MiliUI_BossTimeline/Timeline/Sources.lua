@@ -4,7 +4,7 @@
 -- 暴雪時間軸上的事件在 Events.lua；這裡收的是「不在暴雪時間軸上、但玩家想一起看」的計時。
 -- 一個來源一支轉接器（Timeline/Sources/*.lua），轉接器只做兩件事：
 --   * 把對方的計時翻成記錄丟進來（Upsert／Remove／RemoveAll）
---   * 來源被取消勾選時停掉自己的監聽或輪詢（Stop），這裡順手清空那個來源的記錄
+--   * 目前場景用不到這個來源時停掉自己的監聽或輪詢（Stop），這裡順手清空那個來源的記錄
 --
 -- 記錄欄位：
 --   key       "<來源>:<id>"（字串，不會跟暴雪的數字事件 ID 撞）
@@ -18,14 +18,16 @@
 --   trash     是不是小怪計時（轉接器給 data.trash；給 nil 就看「收進來那一刻有沒有在打首領」，
 --             開怪倒數一律不算）：只在五人副本裡有差，決定這筆看「地城首領」還是「地城小怪」那一格
 --
--- 依場景分開勾（db.display.external[場景][來源]）：
+-- 每個場景一次只用一個外部來源（db.display.sourcePick[格] ＝ auto／none／dbm／bigwigs／exboss／mrt）：
 --   raid     團隊副本，以及五人副本以外的所有地方（野外、探究、事件）
 --   dungeon  五人副本裡、不是小怪計時的
 --   trash    五人副本裡的小怪計時（MRT 只有首領戰資料，沒有這一格）
--- 轉接器在「任何一格有勾」時就啟動；每筆畫不畫看「目前場景＋這筆是不是小怪」對到的那一格。
--- 目前場景在進世界／換區域時算好存起來（不每幀問 IsInInstance），變了就重算合併、通知畫面。
+-- 每一格「實際用哪個」看 Resolve（自動照 AUTO_ORDER 挑第一個有安裝的；指定的沒安裝就照同一條順序退）。
+-- 轉接器只在「目前場景的格子解析出來是它」時啟動（地城看首領、小怪兩格）；
+-- 每筆畫不畫看「這筆所屬的那一格（RecordCell）解析出來是不是它的來源」。
+-- 目前場景在進世界／換區域時算好存起來（不每幀問 IsInInstance），變了就重新判斷轉接器、重算合併、通知畫面。
 --
--- 合併（勾了好幾個來源時一個技能只畫一條）：見 Evaluate。
+-- 合併（暴雪對外部；地城首領與小怪用了不同來源時的外部對外部）：見 Evaluate。
 -- ⚠ HasAny 與 Collect 共用 Evaluate 的結果：顯示與否跟畫什麼一定要同一套條件
 --   （以前分成兩套，脫戰時畫面上留了一條空刻度）。
 ------------------------------------------------------------
@@ -231,13 +233,30 @@ function SRC.Register(source, adapter)
 end
 
 ------------------------------------------------------------
--- 場景與勾選
+-- 場景與每一格的來源
 ------------------------------------------------------------
 SRC.CELLS = { "raid", "dungeon", "trash" }
+
+-- 自動時的順序（也是指定的來源沒安裝時往下退的順序）。MRT 是預測，不進自動，只有玩家明確選了才用
+SRC.AUTO_ORDER = {
+    raid    = { "bigwigs", "dbm", "exboss" },
+    dungeon = { "exboss", "bigwigs", "dbm" },
+    trash   = { "exboss", "dbm", "bigwigs" },
+}
 
 -- 這一格有沒有這個來源（MRT 只有首領戰資料，沒有小怪那一格）
 function SRC.HasCell(cell, source)
     return not (cell == "trash" and source == "mrt")
+end
+
+-- 下拉的選項值（依序）：自動、各來源、不使用
+function SRC.PickValues(cell)
+    local list = { "auto" }
+    for _, src in ipairs(SRC.ORDER) do
+        if SRC.HasCell(cell, src) then list[#list + 1] = src end
+    end
+    list[#list + 1] = "none"
+    return list
 end
 
 local scene = "raid"      -- raid／dungeon：進世界、換區域時算好存著
@@ -251,9 +270,31 @@ function SRC.Scene()
     return scene
 end
 
+-- 目前場景用得到的格子
+local SCENE_CELLS = { raid = { "raid" }, dungeon = { "dungeon", "trash" } }
+function SRC.SceneCells()
+    return SCENE_CELLS[scene]
+end
+
 function SRC.SceneLabel()
     local L = ns.L
     return scene == "dungeon" and L["Dungeon"] or L["Raid or outside dungeons"]
+end
+
+function SRC.CellLabel(cell)
+    local L = ns.L
+    if cell == "dungeon" then return L["Dungeon bosses"] end
+    if cell == "trash" then return L["Dungeon trash"] end
+    return L["Raids"]
+end
+
+-- 下拉值的顯示名稱（插件名不翻）
+function SRC.PickLabel(pick)
+    local L = ns.L
+    if pick == "auto" then return L["Automatic"] end
+    if pick == "none" then return L["Don't use"] end
+    if pick == "mrt" then return L["MRT timeline (prediction)"] end
+    return SRC.LABEL[pick] or tostring(pick)
 end
 
 function SRC.HideStateLabel(state)
@@ -263,31 +304,77 @@ function SRC.HideStateLabel(state)
     return L["no"]
 end
 
--- 這一格勾了沒（存檔沒有那一格就當沒勾）
-function SRC.Allowed(cell, source)
-    if not SRC.HasCell(cell, source) then return false end
-    local ext = ns.db and ns.db.display and ns.db.display.external
-    local row = type(ext) == "table" and ext[cell]
-    return type(row) == "table" and row[source] == true or false
+local function Installed(source)
+    local a = adapters[source]
+    return a and a.Installed and a.Installed() or false
+end
+SRC.Installed = Installed
+
+-- 存檔裡的下拉值；認不得的（或這一格沒有的來源）當 auto
+function SRC.Pick(cell)
+    local d = ns.db and ns.db.display
+    local t = d and d.sourcePick
+    local v = type(t) == "table" and t[cell] or nil
+    if v == "auto" or v == "none" then return v end
+    if type(v) == "string" and SRC.LABEL[v] and SRC.HasCell(cell, v) then return v end
+    return "auto"
 end
 
--- 任何一格有勾：轉接器要不要啟動
-function SRC.EnabledAnywhere(source)
-    for _, cell in ipairs(SRC.CELLS) do
-        if SRC.Allowed(cell, source) then return true end
+-- 解析快取：[格] = { 來源或 false, 是不是退下來的 }。
+-- 下拉值、安裝狀態只會在 Refresh（設定改了、插件載入）時變，所以在那裡清掉
+local resolved = {}
+
+local function Compute(cell)
+    local pick = SRC.Pick(cell)
+    if pick == "none" then return nil, false end
+    if pick ~= "auto" then
+        if Installed(pick) then return pick, false end
+    end
+    for _, src in ipairs(SRC.AUTO_ORDER[cell]) do
+        if src ~= pick and Installed(src) then return src, pick ~= "auto" end
+    end
+    return nil, pick ~= "auto"
+end
+
+-- 這一格實際用哪個來源（nil＝不用外部來源），以及是不是「指定的沒安裝、照順序退下來的」
+function SRC.Resolve(cell)
+    local r = resolved[cell]
+    if not r then
+        if not ns.db then return nil, false end
+        local src, fell = Compute(cell)
+        r = { src or false, fell }
+        resolved[cell] = r
+    end
+    return r[1] or nil, r[2]
+end
+
+-- 這個來源在目前場景有沒有被用到（地城首領、小怪任一格都算）：轉接器啟動、藏原條、清單標示用
+function SRC.UsedHere(source)
+    for _, cell in ipairs(SCENE_CELLS[scene]) do
+        if SRC.Resolve(cell) == source then return true end
     end
     return false
 end
 
--- 目前場景有沒有勾（五人副本裡首領、小怪任一格都算）：藏原條、清單標示用
-function SRC.EnabledHere(source)
-    if scene == "dungeon" then
-        return SRC.Allowed("dungeon", source) or SRC.Allowed("trash", source)
+-- 設定頁與 /mbt check 的「目前實際使用」那一句
+function SRC.Describe(cell)
+    local L = ns.L
+    local pick = SRC.Pick(cell)
+    local src, fell = SRC.Resolve(cell)
+    if pick == "none" then return L["Not using one here: only Blizzard's entries show."] end
+    if src then
+        if fell then
+            return L["%s isn't installed, so %s is used instead."]:format(SRC.PickLabel(pick), SRC.PickLabel(src))
+        end
+        return L["Currently using: %s"]:format(SRC.PickLabel(src))
     end
-    return SRC.Allowed("raid", source)
+    if fell then
+        return L["%s isn't installed, and no other external source is available: only Blizzard's entries show."]:format(SRC.PickLabel(pick))
+    end
+    return L["No external source available: only Blizzard's entries show."]
 end
 
--- 這筆記錄在它所屬的那一格有沒有勾
+-- 這筆記錄屬於哪一格
 local function RecordCell(rec)
     if scene == "dungeon" then return rec.trash and "trash" or "dungeon" end
     return "raid"
@@ -295,18 +382,12 @@ end
 SRC.RecordCell = RecordCell
 
 local function RecordEnabled(rec)
-    return SRC.Allowed(RecordCell(rec), rec.source)
+    return SRC.Resolve(RecordCell(rec)) == rec.source
 end
-
-local function Installed(source)
-    local a = adapters[source]
-    return a and a.Installed and a.Installed() or false
-end
-SRC.Installed = Installed
 
 ------------------------------------------------------------
 -- 藏對方原本的計時條（db.display.hideNative[來源]）
--- 選項開著、時間軸本身啟用、而且那個來源在目前場景有勾，三個都成立才藏；任何一個不成立就還原。
+-- 選項開著、時間軸本身啟用、而且那個來源是目前場景實際在用的，三個都成立才藏；任何一個不成立就還原。
 -- 怎麼藏是轉接器的事（adapter.SetHidden(want)、adapter.HideState() → 有沒有藏住）
 ------------------------------------------------------------
 function SRC.HideWanted(source)
@@ -314,7 +395,7 @@ function SRC.HideWanted(source)
     if not d or not d.enabled then return false end
     local h = d.hideNative
     if type(h) ~= "table" or h[source] ~= true then return false end
-    return SRC.EnabledHere(source) and Installed(source)
+    return SRC.UsedHere(source)      -- 解析出來的一定有安裝
 end
 
 function SRC.RefreshHide()
@@ -333,13 +414,10 @@ function SRC.HideStatus(source)
     return on, state
 end
 
--- 勾選狀態、目標插件載入與否改變時叫：該開的開、該關的關（關掉時清空那個來源的記錄）
-function SRC.Refresh()
-    if not ns.db then return end
-    dirty = true        -- 勾選改了：合併結果要重算（filter 是同一支函式，快取認不出來）
-    scene = ComputeScene()
+-- 目前場景用得到的轉接器開著、用不到的停掉（停掉時清空那個來源的記錄）
+local function ApplyAdapters()
     for source, a in pairs(adapters) do
-        local want = SRC.EnabledAnywhere(source) and Installed(source)
+        local want = SRC.UsedHere(source)
         if want and not running[source] then
             local ok = xpcall(a.Start, ns.ReportError)
             running[source] = ok or nil
@@ -349,17 +427,36 @@ function SRC.Refresh()
             SRC.RemoveAll(source)
         end
     end
+end
+
+-- 下拉改了、目標插件載入與否改變時叫：重新解析每一格，該開的開、該關的關
+function SRC.Refresh()
+    if not ns.db then return end
+    dirty = true        -- 選擇改了：合併結果要重算（filter 是同一支函式，快取認不出來）
+    wipe(resolved)
+    scene = ComputeScene()
+    ApplyAdapters()
     SRC.RefreshHide()
 end
 
--- 進世界、換區域：場景變了就重算合併並通知畫面；藏原條每次都重新判斷（對方的條可能剛建好）
+local function Signature()
+    local a, b, c = SRC.Resolve("raid"), SRC.Resolve("dungeon"), SRC.Resolve("trash")
+    return tostring(a) .. "/" .. tostring(b) .. "/" .. tostring(c)
+end
+
+-- 進世界、換區域：場景變了就重新判斷轉接器、重算合併並通知畫面；藏原條每次都重新判斷（對方的條可能剛建好）。
+-- 解析也順手重算一次：有的插件是登入後才把對外的物件建好（Installed 從 false 變 true 不一定有事件）
 function SRC.UpdateScene()
     if not ns.db then return end
+    local before = Signature()
+    wipe(resolved)
     local now = ComputeScene()
-    if now ~= scene then
-        scene = now
+    local sceneChanged = now ~= scene
+    scene = now
+    if sceneChanged or Signature() ~= before then
+        ApplyAdapters()
         Changed()
-        ns.Fire("SourceSceneChanged", scene)
+        if sceneChanged then ns.Fire("SourceSceneChanged", scene) end
     end
     SRC.RefreshHide()
 end
@@ -368,25 +465,25 @@ function SRC.Running(source)
     return running[source] == true
 end
 
--- /mbt check 與一般分頁用：任一格有勾、已安裝、轉接器有沒有掛上、目前場景有沒有勾
+-- /mbt check 與一般分頁用：已安裝、轉接器有沒有掛上、目前場景有沒有用到
 function SRC.Status(source)
     local a = adapters[source]
     local active = running[source] == true
     if active and a and a.Active then active = a.Active() and true or false end
-    return SRC.EnabledAnywhere(source), Installed(source), active, SRC.EnabledHere(source)
+    return Installed(source), active, SRC.UsedHere(source)
 end
 
 ------------------------------------------------------------
 -- 合併
 --
 -- 每筆外部記錄依序判斷：
---   0. 自身：這筆在目前場景所屬的那一格有勾（RecordCell）、還沒過期（排隊中的最多 HOLD_MAX 秒）、玩家沒設「在時間軸上隱藏」這個法術
+--   0. 自身：這筆所屬的那一格（RecordCell）解析出來就是它的來源、還沒過期（排隊中的最多 HOLD_MAX 秒）、玩家沒設「在時間軸上隱藏」這個法術
 --   1. 同一個暴雪事件：nativeID 指到的暴雪記錄畫得出來 → 不畫（暴雪那條就是它）；
 --      編輯模式的示範事件、玩家藏掉的技能一律不畫；暴雪沒勾就畫外部這筆
 --   2. 外部對外部：nativeID 相同，或法術相同而且到期時間差 MERGE_WINDOW 內 → 只畫優先順序高的
 --   3. 外部對已認出的暴雪事件：法術等於 rec.ident.spell、到期時間差 MERGE_WINDOW 內 → 不畫
 --   4. MRT 的預測：上面 2、3 的時間差放寬到 MRT_WINDOW
--- 比的對象只看「自身條件成立」的那筆（所以在目前場景沒勾、畫不出來的記錄不會讓別人讓位），不看它自己有沒有被併掉：被併掉代表有更高順位的在畫，
+-- 比的對象只看「自身條件成立」的那筆（所以那一格沒選它、畫不出來的記錄不會讓別人讓位），不看它自己有沒有被併掉：被併掉代表有更高順位的在畫，
 -- 一路往上總會停在某一條畫出來的（暴雪或最高順位的外部記錄）。
 --
 -- 同一幀（GetTime 不變）、同一個 filter、資料沒變就沿用上次結果：

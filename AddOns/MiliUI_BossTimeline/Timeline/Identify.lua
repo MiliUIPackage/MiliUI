@@ -18,7 +18,7 @@
 -- 用到的地方：上一場紀錄記得住名稱、一般分頁列得出名稱、「在時間軸上隱藏」某個技能。
 --
 -- 外部來源（Sources.lua）也靠這裡的配對：DBM 的計時配到哪一條暴雪事件、MRT 的哪一次施放已經
--- 有暴雪的那條了。配對只要「辨識」或「來源」任一邊開著就跑；辨識設定（db.identify）只管
+-- 有暴雪的那條了。配對只要「辨識」開著、或目前場景用的就是那個來源就跑；辨識設定（db.identify）只管
 -- 要不要把名稱補到暴雪事件上。DBM 的回呼只在 Sources/DBM.lua 掛一次，配對交給 I.OfferDBM。
 ------------------------------------------------------------
 local _, ns = ...
@@ -80,7 +80,7 @@ end
 
 -- Sources/DBM.lua 收到 DBM_TimerBegin 時叫
 --   p = { t = GetTime(), timer = 明文時長, ident = { name, spell, icon, source = "dbm" } 或 nil,
---         dbmID = 外部記錄的 id（DBM 來源有勾、而且收了這筆才有）}
+--         dbmID = 外部記錄的 id（DBM 轉接器在跑、而且收了這筆才有）}
 function I.OfferDBM(p)
     local s = Settings()
     if not p.dbmID and not (p.ident and s and s.dbm) then return end
@@ -148,7 +148,7 @@ ns.RegisterCallback("TimelineEventAdded", "identify", function(rec)
         end
     end
     local s = Settings()
-    if (s and s.mrt) or (ns.Sources and ns.Sources.EnabledAnywhere("mrt")) then MatchMRT(rec) end
+    if (s and s.mrt) or (ns.Sources and ns.Sources.UsedHere("mrt")) then MatchMRT(rec) end
 end)
 
 -- 這一場（MRT 來源要拿 events／claimed／start）

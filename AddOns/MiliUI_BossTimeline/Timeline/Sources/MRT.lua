@@ -65,7 +65,7 @@ SRC.Register(SOURCE, {
     Installed = function() return MD.Available() end,
     Start = function()
         active = true
-        Build()        -- 首領戰中才勾也接得上
+        Build()        -- 首領戰中才啟動也接得上
     end,
     Stop = function()
         active = false

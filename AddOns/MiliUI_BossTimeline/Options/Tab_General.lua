@@ -35,7 +35,7 @@ local function RefreshAll()
 end
 
 local function Apply()
-    -- 外部來源勾選改了：轉接器即時開關（關掉的那個來源清空）
+    -- 外部來源的下拉改了：重新解析、轉接器即時開關（用不到的那個來源清空）
     ns.Sources.Refresh()
     ns.Screen.Apply()
     if ns.Minimap then ns.Minimap.Apply() end
@@ -71,7 +71,7 @@ local function LiveLines()
             end
         end
     end
-    -- 外部來源：勾了的才列；被合併掉的（同一個技能已經有一條在畫）標灰字
+    -- 外部來源：收進來的都列；被合併掉的（同一個技能已經有一條在畫）標灰字
     local SRC = ns.Sources
     local now = GetTime()
     local extCounts = {}
@@ -102,13 +102,12 @@ local function LiveLines()
     end
     lines[#lines + 1] = head
 
-    -- 目前場景：哪些外部來源在這裡有勾、藏原條的狀態
-    local here = {}
-    for _, src in ipairs(SRC.ORDER) do
-        if SRC.EnabledHere(src) then here[#here + 1] = SRC.LABEL[src] end
+    -- 目前場景：這裡每一格的設定與實際使用的來源、藏原條的狀態
+    lines[#lines + 1] = L["Where you are: %s"]:format(SRC.SceneLabel())
+    for _, cell in ipairs(SRC.SceneCells()) do
+        lines[#lines + 1] = "|cff9d9d9d" .. L["%s — setting: %s. %s"]:format(SRC.CellLabel(cell),
+            SRC.PickLabel(SRC.Pick(cell)), SRC.Describe(cell)) .. "|r"
     end
-    lines[#lines + 1] = L["Where you are: %s"]:format(SRC.SceneLabel()) .. "   |cff9d9d9d"
-        .. L["Ticked here:"] .. " " .. (#here > 0 and table.concat(here, "、") or L["none"]) .. "|r"
     local hides = {}
     for _, src in ipairs(SRC.HIDE_ORDER) do
         local on, state = SRC.HideStatus(src)
@@ -245,8 +244,8 @@ local ADVANCED = {
 }
 
 ------------------------------------------------------------
--- 外部來源：依場景分開勾的一張表（列＝來源、欄＝團隊副本／地城首領／地城小怪）＋藏原條的兩個開關
--- 標籤後面標「未安裝」，所以每次建頁時才產生（插件可能比我們晚載入）
+-- 外部來源：每個場景一個下拉（一次只用一個）＋底下一列「目前實際使用」＋藏原條的兩個開關
+-- 選項文字後面標「未安裝」，所以每次建頁時才產生（插件可能比我們晚載入）
 ------------------------------------------------------------
 local EXTERNAL_NOTES = {
     dbm     = L["DBM's own timers: boss abilities its modules know, trash abilities and the pull countdown."],
@@ -254,113 +253,79 @@ local EXTERNAL_NOTES = {
     exboss  = L["EXBoss's own timers, including trash abilities. An ability that is due but not cast yet stays as queued."],
     mrt     = L["A prediction from MRT's fight statistics for the same difficulty: each upcoming cast is placed at its usual time after the pull. Phase changes differ from pull to pull, so it drifts the further the fight goes."],
 }
--- 插件名不翻
-local EXTERNAL_LABELS = {
-    dbm = "DBM", bigwigs = "BigWigs", exboss = "EXBoss", mrt = L["MRT timeline (prediction)"],
-}
-local CELL_LABELS = {
-    raid    = L["Raids"],
-    dungeon = L["Dungeon bosses"],
-    trash   = L["Dungeon trash"],
-}
+
+local function NotInstalledTag()
+    return "(" .. L["not installed"] .. ")"
+end
 
 local function WithInstalled(src, label)
     if not ns.Sources.Installed(src) then
-        label = label .. " |cff9d9d9d(" .. L["not installed"] .. ")|r"
+        label = label .. " |cff9d9d9d" .. NotInstalledTag() .. "|r"
     end
     return label
 end
 
-local TABLE_ROW_H  = 26
-local TABLE_HEAD_H = 22
-local CELL_MIN_W   = 96      -- 欄寬下限：zhCN／zhTW 的欄標題比英文寬，實際照字寬再撐
-local NAME_PAD     = 20
-
--- 表格（custom spec）：欄標題置中對齊各欄的勾選框；每格一個勾選，讀寫 display.external[場景][來源]
-local function BuildSourceTable(parent, x, y, width, ctx)
+-- 下拉選項：自動、DBM、BigWigs、EXBoss、MRT、不使用（小怪那格沒有 MRT）
+local function PickItems(cell)
     local SRC = ns.Sources
-    local refresh = {}
+    local items = {}
+    for _, v in ipairs(SRC.PickValues(cell)) do
+        local text = SRC.PickLabel(v)
+        if SRC.LABEL[v] then text = WithInstalled(v, text) end
+        items[#items + 1] = { text = text, value = v }
+    end
+    return items
+end
 
-    -- 先量字寬：第一欄放得下最長的來源名，其餘三欄放得下欄標題
-    local function NewText(font)
+-- 下拉底下那列灰字（custom spec）：下拉改了之後 Apply → RefreshAll 會重寫
+local function ResolvedLine(cell)
+    return function(parent, x, y, width)
         local fs = parent:CreateFontString(nil, "OVERLAY")
-        fs:SetFontObject(font)
-        return fs
-    end
-    local names, nameW = {}, 0
-    for _, src in ipairs(SRC.ORDER) do
-        local fs = NewText(W.fontNormal)
-        fs:SetText(WithInstalled(src, EXTERNAL_LABELS[src]))
-        names[src] = fs
-        nameW = math.max(nameW, fs:GetStringWidth() or 0)
-    end
-    nameW = math.ceil(nameW) + NAME_PAD
-    local heads, cellW = {}, CELL_MIN_W
-    for _, cell in ipairs(SRC.CELLS) do
-        local fs = NewText(W.fontNormal)
-        fs:SetText(CELL_LABELS[cell])
-        heads[cell] = fs
-        cellW = math.max(cellW, math.ceil(fs:GetStringWidth() or 0) + 16)
-    end
-    -- 寬度不夠就壓第一欄（名稱會換行），欄寬維持一樣、勾選框才對得齊
-    local cells = #SRC.CELLS
-    if nameW + cellW * cells > width then
-        nameW = math.max(120, width - cellW * cells)
-    end
-
-    -- 欄標題：置中在各欄（＝勾選框的中心）
-    for i, cell in ipairs(SRC.CELLS) do
-        local fs = heads[cell]
-        local cx = x + nameW + (i - 0.5) * cellW
-        fs:SetWidth(cellW)
-        fs:SetJustifyH("CENTER")
-        fs:SetPoint("CENTER", parent, "TOPLEFT", cx, y - TABLE_HEAD_H / 2)
-    end
-
-    local rowY = y - TABLE_HEAD_H
-    for _, src in ipairs(SRC.ORDER) do
-        local mid = rowY - TABLE_ROW_H / 2
-        local fs = names[src]
-        fs:SetWidth(nameW - 8)
+        fs:SetFontObject(W.fontSmall)
+        fs:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y - 4)
+        fs:SetWidth(width)
         fs:SetJustifyH("LEFT")
-        fs:SetWordWrap(true)
-        fs:SetPoint("LEFT", parent, "TOPLEFT", x, mid)
-        for i, cell in ipairs(SRC.CELLS) do
-            if SRC.HasCell(cell, src) then
-                local spec = { sub = "display", sub2 = "external", index = cell, key = src }
-                local cb = W.CreateCheckButton(parent, nil, function(checked)
-                    ctx.set(spec, checked)
-                    ctx.apply()
-                end)
-                cb:SetPoint("CENTER", parent, "TOPLEFT", x + nameW + (i - 0.5) * cellW, mid)
-                refresh[#refresh + 1] = function()
-                    cb:SetChecked(ctx.get(spec) and true or false)
-                end
-            end
-        end
-        rowY = rowY - TABLE_ROW_H
-    end
-
-    return TABLE_HEAD_H + TABLE_ROW_H * #SRC.ORDER + 4, function()
-        for _, fn in ipairs(refresh) do fn() end
+        -- 列高照最長的那一句量（譯文換行時才不會壓到下一列）
+        fs:SetText(L["%s isn't installed, and no other external source is available: only Blizzard's entries show."]:format("BigWigs"))
+        local h = math.max(26, math.ceil(fs:GetStringHeight() or 0) + 10)
+        return h, function() fs:SetText(ns.Sources.Describe(cell)) end
     end
 end
 
+-- 自動的順序（照 Sources.AUTO_ORDER 產生，改順序不用改字）
+local function AutoOrderText(cell)
+    local names = {}
+    for _, src in ipairs(ns.Sources.AUTO_ORDER[cell]) do names[#names + 1] = ns.Sources.LABEL[src] end
+    return table.concat(names, " → ")
+end
+
 local function ExternalControls(list)
-    list[#list + 1] = { type = "text", label = L["Timers from other addons: tick where each one shows. The Raids column also covers everywhere outside dungeons: the open world, delves and events."] }
-    list[#list + 1] = { type = "custom", build = BuildSourceTable }
-    for _, src in ipairs(ns.Sources.ORDER) do
+    local SRC = ns.Sources
+    list[#list + 1] = { type = "text", label = L["Timers from other addons: each place uses one at a time. Blizzard's boss abilities still show and are merged with it. Raids also covers everywhere outside dungeons: the open world, delves and events."] }
+    list[#list + 1] = { type = "text", label = L["Automatic picks the first one installed. Raids: %s. Dungeon bosses: %s. Dungeon trash: %s."]:format(
+        AutoOrderText("raid"), AutoOrderText("dungeon"), AutoOrderText("trash")) }
+    for _, cell in ipairs(SRC.CELLS) do
+        list[#list + 1] = { type = "dropdown", sub = "display", sub2 = "sourcePick", key = cell,
+            label = SRC.CellLabel(cell), items = PickItems(cell) }
+        list[#list + 1] = { type = "custom", build = ResolvedLine(cell) }
+    end
+    for _, src in ipairs(SRC.ORDER) do
         list[#list + 1] = { type = "text", label = EXTERNAL_NOTES[src] }
     end
-    list[#list + 1] = { type = "text", label = L["With several sources on, the same ability is merged into one entry, timed by the first of: Blizzard, BigWigs, DBM, EXBoss, MRT. A source whose addon isn't installed does nothing."] }
+    list[#list + 1] = { type = "text", label = L["The same ability is merged into one entry, timed by the first of: Blizzard, BigWigs, DBM, EXBoss, MRT. In dungeons this also applies between the boss and trash sources when they differ."] }
 
-    -- 藏對方原本的計時條（EXBoss 不代藏，只給說明）
+    -- 藏對方原本的計時條（EXBoss 不代藏，只給說明）。
+    -- 「未安裝」不接在標籤上（標籤欄固定寬，長了會換行），放在底下灰字的開頭
+    local function Note(src, text)
+        if not SRC.Installed(src) then text = NotInstalledTag() .. " " .. text end
+        return text
+    end
     list[#list + 1] = { type = "toggle", sub = "display", sub2 = "hideNative", key = "dbm",
-        label = WithInstalled("dbm", L["Hide DBM's timer bars"]), requires = { sub = "display", key = "enabled" } }
-    list[#list + 1] = { type = "text", label = L["Only while DBM is ticked above for where you are. Hides DBM's whole bar group, break and queue timers included. Don't use DBM's own \"hide bars\" option instead: then this timeline gets nothing from DBM either."] }
+        label = L["Hide DBM's timer bars"], requires = { sub = "display", key = "enabled" } }
+    list[#list + 1] = { type = "text", label = Note("dbm", L["Only while DBM is the source actually in use where you are. Hides DBM's whole bar group, break and queue timers included. Don't use DBM's own \"hide bars\" option instead: then this timeline gets nothing from DBM either."]) }
     list[#list + 1] = { type = "toggle", sub = "display", sub2 = "hideNative", key = "bigwigs",
-        label = WithInstalled("bigwigs", L["Hide BigWigs' timer bars"]), requires = { sub = "display", key = "enabled" } }
-    list[#list + 1] = { type = "text", label = L["Only while BigWigs is ticked above for where you are. Only the bars this timeline also shows are hidden (boss abilities, the pull countdown, the Blizzard timeline entries it mirrors); break and custom bars stay."] }
+        label = L["Hide BigWigs' timer bars"], requires = { sub = "display", key = "enabled" } }
+    list[#list + 1] = { type = "text", label = Note("bigwigs", L["Only while BigWigs is the source actually in use where you are. Only the bars this timeline also shows are hidden (boss abilities, the pull countdown, the Blizzard timeline entries it mirrors); break and custom bars stay."]) }
     list[#list + 1] = { type = "text", label = L["%s: its bars aren't hidden from here. Turn its timer bar display off in EXBoss's own settings."]:format(WithInstalled("exboss", "EXBoss")) }
 end
 
@@ -432,6 +397,8 @@ ns.RegisterCallback("ShowOptionsTab", "generalTab", function(id)
         return
     end
     Init()
+    -- 解析結果可能過期（對方插件登入後才建好對外物件）：開頁時重算一次，「目前實際使用」才準
+    ns.Sources.UpdateScene()
     RefreshAll()
     tab:Show()
     -- 剩餘秒數每秒更新一次就夠（這只是清單，不是時間軸本身）
