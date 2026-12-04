@@ -6,11 +6,11 @@
 -- 更新依賴不用 strmatch 猜，改由 GetBuckets() 解析
 -- pattern 中的每個 token 查註冊表得出依賴桶集合。
 --
--- 秘密值處理（四階段，12.1 實戰驗證過的寫法）：
---   Phase 1: 秘密數字 tag（curhp 等）換成 \001N 佔位符，原始值收進 rawArgs
---   Phase 2: 其餘 tag 走一般 gsub 展開（cache 全明文）
---   Phase 3: 掃 \001N，用 C 端格式化函式（吃秘密值）產字串後串接
---   Phase 4: SetText(result)（串接秘密字串合法、SetText 吃秘密值）
+-- 渲染（Tags.Render）：
+--   pattern 編譯一次（Compile）成片段陣列、快取在 patternCache；每次重畫只走陣列（EmitToken），不再 gsub。
+--   秘密值不消毒、不佔位：秘密數字交給 C 端格式化函式（吃秘密值）產字串，秘密字串原樣，
+--   兩種都**直接串接**進結果再 SetText（串接秘密字串合法、SetText 吃秘密值）。
+--   cache 裡的明文版只給比較與查表用。
 ------------------------------------------------------------
 local _, ns = ...
 

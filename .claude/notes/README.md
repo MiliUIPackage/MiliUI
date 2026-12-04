@@ -443,7 +443,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-miliui-uf-shape-styles.md](project-miliui-uf-shape-styles.md) | MUF 形狀樣式（2026-12-01 使用者從八款草稿裡全選）：分三批做；1a 共用地基 Core/Shapes.lua（端蓋遮罩、襯底、三段陰影、frame.decor、斜切底板）＋斜切 slant、膠囊 pill；後續批次與未實機的地方 |
 | [project-miliui-uf-visibility-gate.md](project-miliui-uf-visibility-gate.md) | MiliUI_UnitFrames 的顯示條件走「兩層閘框」（外層 RegisterStateDriver 巨集條件、內層 Lua 只剩副本類型，DB v19 顯示時機 OR＋限制優先）；整框透明度單一出口與脫戰淡出的兩個例外（有目標／血量不滿走曲線，秘密 alpha 模型不繼承） |
 | [project-miliui-uf-visual-bounds.md](project-miliui-uf-visual-bounds.md) | MiliUI_UnitFrames 的「視覺框體」不等於框架矩形——魔力條露出去的那截才是對齊基準；露出框外的元件各自要有自己的 ping 接收器與暗色遮罩 |
-| [project-miliui-unit-frame.md](project-miliui-unit-frame.md) | MiliUI_UnitFrames（v1.4.8）— 架構、十個單位框、DB 遷移兩道閘、血條疊加層／頭像／施法條／光環／資源條的定案與陷阱、各功能的待驗證清單 |
+| [project-miliui-unit-frame.md](project-miliui-unit-frame.md) | MiliUI_UnitFrames — 架構、十個單位框、DB 遷移兩道閘、血條疊加層／頭像／施法條／光環／資源條的定案與陷阱、各功能的待驗證清單 |
 | [project-miliui-vault-tracking.md](project-miliui-vault-tracking.md) | 分身寶庫記錄的判準（MiliUI_InfoBar）——解鎖只看 progress/threshold，M0 的 keystone level 是 0；資料在 MiliUI_InfoBar_DB.warband.characters |
 | [project-miliui-voidcore-currency.md](project-miliui-voidcore-currency.md) | MiliUI 分身列表的虛無之核欄位改成從貨幣面板動態解析代碼，S3 只要補一個 ID |
 | [project-miliui-widgets-vendor.md](project-miliui-widgets-vendor.md) | MiliUI 自製插件的共用基礎設施（MiliUIWidgets）—— 走 vendor 複製而非 LibStub，唯一 source 在 MiliUI 本體；Env 契約、各元件的地雷、設定視窗 Panel.lua 的三條層級規矩（關閉鈕／toplevel／換面板叫回）、選色器與 1px 的修正模型 |

@@ -1,0 +1,242 @@
+------------------------------------------------------------
+-- 設定檔遷移鏈（Core/DB.lua 的 PROFILE_MIGRATIONS）的離線測試（不進 TOC，遊戲不會載入）
+--
+--   lua AddOns/MiliUI_UnitFrames/Tests/Migration_test.lua
+--   （.claude/scripts/run_tests.sh 會一起跑）
+--
+-- 遊戲裡遷移只跑一次、錯了不報錯，壞掉的症狀是「某些玩家的設定怪怪的」。這裡守的是：
+--   1. 版本號與遷移表對得上（加了步驟忘記 bump、bump 了沒寫步驟、用到作廢的 12 號）
+--   2. 每一步在各種殘缺的存檔上都不拋錯（缺表、型別不對、空的）
+--   3. 每一步都不會動到**現在的**預設值（值閘寫錯、或改了遷移忘了改 BuildDefaults）
+--   4. 舊版本的真實預設存檔（fixtures/，make_fixture.sh 產的）補到現在：不拋錯、補完之後跟現在的預設值型別相容
+--   5. 匯入與登入兩條路（MigrateProfile／Migrate）版本閘的行為
+------------------------------------------------------------
+local here = (arg and arg[0] or ""):match("^(.*)[/\\][^/\\]*$") or "."
+local Env = dofile(here .. "/env.lua")
+local ns = Env.Load(here .. "/..")
+local DB, MiliUIDB = ns.DB, ns.MiliUIDB
+local DeepCopy, Diff = Env.DeepCopy, Env.Diff
+
+local passed, failed = 0, 0
+local function check(name, cond, detail)
+    if cond then passed = passed + 1
+    else
+        failed = failed + 1
+        print("FAIL  " .. name .. (detail and ("  (" .. tostring(detail) .. ")") or ""))
+    end
+end
+local function head(list, n)
+    local out = {}
+    for i = 1, math.min(#list, n or 5) do out[#out + 1] = list[i] end
+    return table.concat(out, "；") .. (#list > (n or 5) and ("…共 " .. #list .. " 筆") or "")
+end
+
+-- 遷移表是 DB.lua 的 local，不為了測試多開一個出口：攔共用層的 Migrate 拿它收到的 steps
+local STEPS
+do
+    local real = MiliUIDB.Migrate
+    MiliUIDB.Migrate = function(target, steps, ...) STEPS = steps return real(target, steps, ...) end
+    DB.MigrateProfile({}, ns.DB_VERSION)
+    MiliUIDB.Migrate = real
+end
+check("拿得到遷移表", type(STEPS) == "table")
+
+-- 跑整條鏈，回傳這次新增的錯誤
+local function Chain(profile, from)
+    local before = #ns.errors
+    DB.MigrateProfile(profile, from)
+    local errs = {}
+    for i = before + 1, #ns.errors do errs[#errs + 1] = ns.errors[i] end
+    return errs
+end
+local function Fresh()
+    local d = DB.BuildDefaults()
+    return { global = d.global, units = d.units }
+end
+
+------------------------------------------------------------
+-- 1. 版本號
+------------------------------------------------------------
+do
+    local max = 0
+    for v, fn in pairs(STEPS) do
+        check("步驟 " .. tostring(v) .. " 是函式", type(v) == "number" and type(fn) == "function")
+        if type(v) == "number" and v > max then max = v end
+    end
+    check("最高的步驟＝ns.DB_VERSION", max == ns.DB_VERSION, "步驟到 " .. max .. "，DB_VERSION＝" .. tostring(ns.DB_VERSION))
+    -- 12 是作廢的號碼（開發期推上去又丟掉，本機 SV 的 schemaVersionSeen 記過），見 DB.lua v13 的註解
+    check("12 號沒有被拿來用", STEPS[12] == nil)
+    -- 13 之後不該再有空號：空號＝bump 了版本卻沒寫步驟（或步驟寫錯鍵）
+    for v = 13, ns.DB_VERSION do check("步驟 " .. v .. " 存在", STEPS[v] ~= nil) end
+end
+
+------------------------------------------------------------
+-- 2. 殘缺的存檔：每一步單獨跑都不拋錯
+------------------------------------------------------------
+do
+    local function Broken()
+        local list = {
+            { "空表", {} },
+            { "units 是空表", { global = {}, units = {} } },
+            -- 「units 不是表」不測：登入與匯入（Share.Import）都先驗過 units 是表才會走到遷移
+        }
+        -- 每個單位只留外殼／元件全空／元件不是表／文字清單型別不對
+        local shell, hollow, wrong, texts = { units = {} }, { units = {} }, { units = {} }, Fresh()
+        for key, u in pairs(Fresh().units) do
+            shell.units[key] = {}
+            hollow.units[key] = { frame = {}, elements = {} }
+            wrong.units[key] = { frame = "x", elements = {}, style = 5 }
+            for name in pairs(type(u.elements) == "table" and u.elements or {}) do
+                hollow.units[key].elements[name] = {}
+                wrong.units[key].elements[name] = false
+            end
+        end
+        for _, u in pairs(texts.units) do
+            if type(u.elements) == "table" then
+                for _, e in pairs(u.elements) do
+                    if type(e) == "table" and e.texts ~= nil then e.texts = { false, 3, {}, { pattern = 9, x = "a" } } end
+                end
+                u.elements.texts = { {}, { pattern = "[name]" }, "x" }
+            end
+        end
+        list[#list + 1] = { "單位只有外殼", shell }
+        list[#list + 1] = { "元件全是空表", hollow }
+        list[#list + 1] = { "元件不是表", wrong }
+        list[#list + 1] = { "文字清單裡有怪東西", texts }
+        return list
+    end
+    for v = 1, ns.DB_VERSION do
+        if STEPS[v] then
+            for _, case in ipairs(Broken()) do
+                local ok, err = pcall(STEPS[v], case[2], v)
+                check(("v%d 不拋錯：%s"):format(v, case[1]), ok, err)
+            end
+        end
+    end
+    for _, case in ipairs(Broken()) do
+        local errs = Chain(case[2], 1)
+        check("整條鏈不拋錯：" .. case[1], #errs == 0, head(errs))
+    end
+end
+
+------------------------------------------------------------
+-- 3. 每一步都不動現在的預設值
+--
+-- 值閘只認「還等於舊預設」，現在的預設值是新的那個 ⇒ 任何一步單獨跑在全新設定檔上都該是空操作。
+-- 動到了通常是：改了遷移卻忘了一起改 BuildDefaults、或值閘比的是新值。
+-- 例外登記在 CONVERTS：那一步是**座標換算**（對不等於舊預設的值一律換算），不是值閘型，
+-- 餵它新座標系的值本來就會被再換一次——實際上版本閘保證它只會看到舊座標系的存檔。
+------------------------------------------------------------
+do
+    local CONVERTS = {
+        [26] = true,    -- 玩家框底下那一疊的 Y 改成從對齊的那條的底邊起算
+    }
+    for v = 1, ns.DB_VERSION do
+        if STEPS[v] then
+            local p = Fresh()
+            local before = DeepCopy(p)
+            local ok, err = pcall(STEPS[v], p, v)
+            check(("v%d 在全新設定檔上不拋錯"):format(v), ok, err)
+            local d = Diff(before, p)
+            if CONVERTS[v] then
+                check(("v%d 登記為換算型，確實有換算（沒有的話把它從 CONVERTS 拿掉）"):format(v), #d > 0)
+            else
+                check(("v%d 不動現在的預設值"):format(v), #d == 0, head(d))
+            end
+        end
+    end
+    -- 樣式層的種子（全新安裝實際拿到的那份）也一樣
+    if DB.BuildFresh then
+        for v = 1, ns.DB_VERSION do
+            if STEPS[v] and not CONVERTS[v] then
+                local f = DB.BuildFresh()
+                local p = { global = f.global, units = f.units }
+                local before = DeepCopy(p)
+                pcall(STEPS[v], p, v)
+                local d = Diff(before, p)
+                check(("v%d 不動全新安裝的設定檔"):format(v), #d == 0, head(d))
+            end
+        end
+    end
+end
+
+------------------------------------------------------------
+-- 4. 舊版本的預設存檔補到現在
+------------------------------------------------------------
+do
+    -- 補完預設值之後，跟現在的預設值逐鍵比型別。false 對上表／值是合法的（「玩家刪掉的預設條目」記成 false）
+    local function TypeMismatch(cur, def, path, out)
+        if type(def) ~= "table" then
+            if cur ~= nil and cur ~= false and type(cur) ~= type(def) then
+                out[#out + 1] = ("%s: %s，預設是 %s"):format(path, type(cur), type(def))
+            end
+            return
+        end
+        if type(cur) ~= "table" then
+            if cur ~= false then out[#out + 1] = ("%s: %s，預設是 table"):format(path, type(cur)) end
+            return
+        end
+        if path:find("%.texts$") then return end      -- 使用者自訂長度的清單，條目數不跟預設走
+        for k, dv in pairs(def) do
+            if cur[k] == nil then out[#out + 1] = path .. "." .. tostring(k) .. ": 缺鍵"
+            else TypeMismatch(cur[k], dv, path .. "." .. tostring(k), out) end
+        end
+    end
+
+    local FIXTURES = { 17, 19, 24 }
+    for _, v in ipairs(FIXTURES) do
+        local chunk = loadfile(here .. "/fixtures/defaults_v" .. v .. ".lua")
+        check("樣本 v" .. v .. " 讀得到", chunk ~= nil)
+        if chunk then
+            local fx = chunk()
+            local p = fx.profile
+            local errs = Chain(p, fx.version)
+            check(("v%d → v%d 不拋錯"):format(v, ns.DB_VERSION), #errs == 0, head(errs))
+            local defaults = DB.BuildDefaults()
+            DB.MergeDefaults(p, { global = defaults.global, units = defaults.units })
+            local bad = {}
+            TypeMismatch(p, { global = defaults.global, units = defaults.units }, "", bad)
+            check(("v%d 補完跟現在的預設值型別相容"):format(v), #bad == 0, head(bad))
+            -- 再跑一次整條鏈（等於匯入一份自稱是舊版、內容其實是新版的字串）也不能拋錯
+            errs = Chain(p, fx.version)
+            check(("v%d 補完再跑一次不拋錯"):format(v), #errs == 0, head(errs))
+        end
+    end
+end
+
+------------------------------------------------------------
+-- 5. 版本閘
+------------------------------------------------------------
+do
+    local p = Fresh()
+    local before = DeepCopy(p)
+    DB.MigrateProfile(p, ns.DB_VERSION)
+    check("已經是最新版：什麼都不做", #Diff(before, p) == 0)
+    DB.MigrateProfile(p, ns.DB_VERSION + 5)
+    check("比現在還新：什麼都不做", #Diff(before, p) == 0)
+    check("不是表：不拋錯", pcall(DB.MigrateProfile, nil, 1) and pcall(DB.MigrateProfile, "x", 1))
+
+    -- 帳號層：每一份設定檔都從 seen 起跑；v2 以前的單一設定搬進具名設定檔
+    local db = { global = { a = 1 }, units = {} }
+    local ok, err = pcall(DB.Migrate, db, 1, 1)
+    check("帳號層 v1 → 現在不拋錯", ok, err)
+    check("v1 的單一設定搬進預設設定檔", type(db.profiles) == "table" and type(db.profiles[DB.DEFAULT_PROFILE]) == "table"
+        and db.global == nil and db.units == nil)
+
+    -- 遷移步驟拋錯：記進 ns.errors、不往外丟、後面的步驟照跑
+    local real = MiliUIDB.Migrate
+    local ranAfter = false
+    MiliUIDB.Migrate = function(target, _, from, to, onError)
+        return real(target, { [from + 1] = function() error("boom") end, [from + 2] = function() ranAfter = true end },
+                    from, from + 2, onError)
+    end
+    local n = #ns.errors
+    local okCall = pcall(DB.MigrateProfile, {}, 1)
+    MiliUIDB.Migrate = real
+    check("步驟拋錯不往外丟", okCall)
+    check("步驟拋錯記進 ns.errors", #ns.errors == n + 1 and tostring(ns.errors[#ns.errors]):find("boom") ~= nil)
+    check("拋錯之後的步驟照跑", ranAfter)
+end
+
+print(("Migration_test: %d passed, %d failed"):format(passed, failed))
+os.exit(failed == 0 and 0 or 1)

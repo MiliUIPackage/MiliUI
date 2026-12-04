@@ -603,7 +603,7 @@ local function Debug()
     --   lastUC 的 guid ≠ 現在的 guid  ⇒ 換人之後那次全量重畫沒跑（看時間線找哪道閘）
     --   lastUC 的 guid ＝ 現在的 guid  ⇒ 重畫跑了但畫錯，問題在元件本身
     ------------------------------------------------------------
-    p("  換單位的帳（unitchanged）：")
+    p("  換單位的帳（unitchanged）：　看門狗" .. (ns.WatchdogOn and ns.WatchdogOn() and "開" or "關（/muf watch 切換；關著時「看門狗抓到」永遠是 0）"))
     for _, key in ipairs({ "target", "focus", "targettarget", "targettargettarget", "focustarget", "pettarget" }) do
         local xf = ns.frames[key]
         if xf then
@@ -1059,6 +1059,10 @@ SlashCmdList.MILIUIUF = function(msg)
         ShowSecretReadout()
     elseif msg == "bench" then
         Bench()
+    elseif msg == "watch" then
+        -- 換目標漏畫的看門狗（Units.lua 的 WatchDirect）：預設關，要抓的時候才開
+        local on = ns.ToggleWatchdog()
+        print("|cff4DD2FFMiliUI UnitFrames|r 看門狗：" .. (on and "開（目標／專注框每 0.5 秒比一次 GUID，結果在 /muf debug 的時間線）" or "關"))
     elseif msg == "maxhp" then
         MaxHPReport()
     elseif msg == "maxhp clear" then
