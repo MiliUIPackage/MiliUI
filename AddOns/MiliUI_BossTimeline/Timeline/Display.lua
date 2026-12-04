@@ -369,12 +369,20 @@ local function FormatRemaining(rem, decimals)
     return tostring(math.ceil(rem))
 end
 
--- 顯示名稱：其他插件加的條前面標出插件名（只有明文名稱才串得起來）
+-- 顯示名稱：其他插件加的條、外部來源（DBM／BigWigs／EXBoss／MRT）的條前面標出插件名
+-- （只有明文名稱才串得起來）
 local function DisplayName(it, showOwner)
-    if showOwner and it.kind == "other" and it.owner then
+    if not showOwner then return it.name end
+    local label
+    if it.kind == "other" and it.owner then
+        label = O.Label(it.owner)
+    else
+        label = ns.Sources and ns.Sources.LABEL[it.kind]
+    end
+    if label then
         local plain = S.PlainText(it.name)
         if plain then
-            return "|cff9d9d9d" .. O.Label(it.owner) .. "|r " .. plain
+            return "|cff9d9d9d" .. label .. "|r " .. plain
         end
     end
     return it.name

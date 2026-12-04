@@ -14,6 +14,7 @@
 ## X-Website: https://github.com/MiliUIPackage/MiliUI
 ## IconTexture: Interface\Icons\Spell_Holy_BorrowedTime
 ## SavedVariables: MiliUI_BossTimeline_DB
+## OptionalDeps: DBM-Core, BigWigs, EXBoss, MRT
 ## AddonCompartmentFunc: MiliUIBossTimeline_OnAddonCompartmentClick
 
 # 無相依的共用層排最前面：Core／Timeline 在檔案層就會用到 ns.P / ns.Secret / ns.Errors / ns.Metro
@@ -41,6 +42,12 @@ Plans\MRTData.lua
 Timeline\Owners.lua
 Timeline\Events.lua
 Timeline\Identify.lua
+# 外部來源：倉在 Events／Identify 之後（合併要問暴雪那條畫不畫、配對走 Identify），轉接器在倉之後
+Timeline\Sources.lua
+Timeline\Sources\DBM.lua
+Timeline\Sources\BigWigs.lua
+Timeline\Sources\EXBoss.lua
+Timeline\Sources\MRT.lua
 Timeline\Mock.lua
 Timeline\Display.lua
 Timeline\Bars.lua

@@ -21,6 +21,13 @@ local KIND_COLOR = {
     mine     = "|cff55ff55",
     other    = "|cff66ccff",
 }
+local EXTERNAL_COLOR = "|cffc8a0ff"     -- 外部來源（DBM／BigWigs／EXBoss／MRT）
+
+-- 辨識結果是誰給的（rec.ident.source）
+local function IdentLabel(source)
+    if source == "mrt" then return L["MRT guess"] end
+    return ns.Sources.LABEL[source] or source
+end
 
 local function RefreshAll()
     if not refreshers then return end
@@ -28,6 +35,8 @@ local function RefreshAll()
 end
 
 local function Apply()
+    -- 外部來源勾選改了：轉接器即時開關（關掉的那個來源清空）
+    ns.Sources.Refresh()
     ns.Screen.Apply()
     if ns.Minimap then ns.Minimap.Apply() end
     RefreshAll()
@@ -46,7 +55,7 @@ local function LiveLines()
             -- 暴雪的只有認得出來（DBM／MRT）的才有明文名稱可列
             local name
             if kind == "blizzard" then
-                name = rec.ident and (rec.ident.name .. "  |cff9d9d9d" .. (rec.ident.source == "dbm" and "DBM" or L["MRT guess"]) .. "|r")
+                name = rec.ident and (rec.ident.name .. "  |cff9d9d9d" .. IdentLabel(rec.ident.source) .. "|r")
             else
                 name = S.PlainText(rec.name) or "?"
             end
@@ -62,13 +71,36 @@ local function LiveLines()
             end
         end
     end
+    -- 外部來源：勾了的才列；被合併掉的（同一個技能已經有一條在畫）標灰字
+    local SRC = ns.Sources
+    local now = GetTime()
+    local extCounts = {}
+    SRC.Evaluate(ns.Screen.Filter)
+    for _, rec in SRC.Iterate() do
+        local src = rec.source
+        extCounts[src] = (extCounts[src] or 0) + 1
+        local rem = SRC.Remaining(rec, now)
+        local merged = rec.alive and not rec.drawn
+        rows[#rows + 1] = {
+            rem = rem,
+            text = ("%s%s|r  %s  |cff9d9d9d%s%s|r"):format(EXTERNAL_COLOR, SRC.LABEL[src] or src,
+                S.PlainText(rec.name) or "?", ("%.0fs"):format(math.max(0, rem)),
+                merged and ("  " .. L["merged"]) or ""),
+        }
+    end
     table.sort(rows, function(a, b) return a.rem < b.rem end)
 
     local lines = {}
-    lines[#lines + 1] = ("%s%s|r %d   %s%s|r %d   %s%s|r %d"):format(
+    local head = ("%s%s|r %d   %s%s|r %d   %s%s|r %d"):format(
         KIND_COLOR.blizzard, L["Blizzard"], counts.blizzard,
         KIND_COLOR.mine, L["Mine"], counts.mine,
         KIND_COLOR.other, L["Other addons"], counts.other)
+    for _, src in ipairs(SRC.ORDER) do
+        if SRC.Enabled(src) then
+            head = head .. ("   %s%s|r %d"):format(EXTERNAL_COLOR, SRC.LABEL[src], extCounts[src] or 0)
+        end
+    end
+    lines[#lines + 1] = head
     if #rows == 0 then
         lines[#lines + 1] = "|cff9d9d9d" .. L["Nothing named on the timeline right now."] .. "|r"
     else
@@ -179,6 +211,7 @@ local BASIC = {
     { type = "toggle", sub = "display", sub2 = "sources", key = "mine",     label = L["My custom timelines"] },
     { type = "toggle", sub = "display", sub2 = "sources", key = "other",    label = L["Other addons"] },
     { type = "text", label = L["Other addons: anything written into Blizzard's timeline by an addon, such as DiGua Voice. DBM and BigWigs only read the timeline, so they don't show up here."] },
+    { type = "externalSources" },     -- DBM／BigWigs／EXBoss／MRT：標籤要看裝了沒，開分頁時才產生（見 Controls）
 
     { type = "header", label = L["On the timeline right now"] },
     { type = "custom", label = "", build = BuildLive },
@@ -194,6 +227,32 @@ local ADVANCED = {
     { type = "text", label = L["Matches the time into the fight against MRT's statistics for the same difficulty. Skipped when two abilities are too close to tell apart. DBM's answer wins when both are available."] },
     { type = "text", label = L["Recognized abilities are what make \"Hide\" (Bosses → Abilities) work, and let your last pull remember their names."] },
 }
+
+------------------------------------------------------------
+-- 外部來源的四個開關：標籤後面標「未安裝」，所以每次建頁時才產生（插件可能比我們晚載入）
+------------------------------------------------------------
+local EXTERNAL_NOTES = {
+    dbm     = L["DBM's own timers: boss abilities its modules know, trash abilities and the pull countdown."],
+    bigwigs = L["BigWigs' own bars: boss abilities, the Blizzard timeline entries it mirrors, and the pull countdown."],
+    exboss  = L["EXBoss's own timers, including trash abilities. An ability that is due but not cast yet stays as queued."],
+    mrt     = L["A prediction from MRT's fight statistics for the same difficulty: each upcoming cast is placed at its usual time after the pull. Phase changes differ from pull to pull, so it drifts the further the fight goes."],
+}
+-- 插件名不翻
+local EXTERNAL_LABELS = {
+    dbm = "DBM", bigwigs = "BigWigs", exboss = "EXBoss", mrt = L["MRT timeline (prediction)"],
+}
+
+local function ExternalControls(list)
+    for _, src in ipairs(ns.Sources.ORDER) do
+        local label = EXTERNAL_LABELS[src]
+        if not ns.Sources.Installed(src) then
+            label = label .. " |cff9d9d9d(" .. L["not installed"] .. ")|r"
+        end
+        list[#list + 1] = { type = "toggle", sub = "display", sub2 = "sources", key = src, label = label }
+        list[#list + 1] = { type = "text", label = EXTERNAL_NOTES[src] }
+    end
+    list[#list + 1] = { type = "text", label = L["With several sources on, the same ability is merged into one entry, timed by the first of: Blizzard, BigWigs, DBM, EXBoss, MRT. A source whose addon isn't installed does nothing."] }
+end
 
 local content
 local Build
@@ -212,7 +271,13 @@ end
 
 local function Controls()
     local list = {}
-    for _, c in ipairs(BASIC) do list[#list + 1] = c end
+    for _, c in ipairs(BASIC) do
+        if c.type == "externalSources" then
+            ExternalControls(list)
+        else
+            list[#list + 1] = c
+        end
+    end
     list[#list + 1] = { type = "space", h = 6 }
     list[#list + 1] = { type = "custom", label = "", build = BuildAdvancedToggle, h = 28 }
     if ns.db.showAdvanced then

@@ -35,6 +35,8 @@ local function Filter(kind)
     local src = DB().sources
     return src[kind] ~= false
 end
+-- 一般分頁的清單要問「合併後畫不畫」，跟畫面用同一個 filter
+Screen.Filter = Filter
 
 -- 每幀決定資料來源：有真的就畫真的
 local function Collect(out, filter)

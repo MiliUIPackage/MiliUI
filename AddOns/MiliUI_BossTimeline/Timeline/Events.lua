@@ -112,13 +112,16 @@ local function Drawable(rec, filter)
     if rec.ident and ns.Abilities and ns.Abilities.IsHiddenSpell(rec.ident.spell) then return false end
     return not filter or filter(rec.kind)
 end
+-- 外部計時倉（Sources.lua）合併時要問「暴雪那一條畫不畫得出來」，用同一支判斷
+E.Drawable = Drawable
 
--- 有沒有要畫的事件（filter 同 Collect）
+-- 有沒有要畫的事件（filter 同 Collect）。外部來源（DBM／BigWigs／EXBoss／MRT）一起算，
+-- 被合併掉的不算（Sources.HasAny 與 Sources.Collect 共用同一份合併結果）
 function E.HasAny(filter)
     for _, rec in pairs(records) do
         if Drawable(rec, filter) then return true end
     end
-    return false
+    return ns.Sources ~= nil and ns.Sources.HasAny(filter)
 end
 
 ------------------------------------------------------------
@@ -127,6 +130,7 @@ end
 -- out 是呼叫端重複使用的陣列（每幀一次，不要每幀建新表）。每一項：
 --   key, id, kind, owner, name, icon, rem, duration, paused, queued, color
 -- filter(kind) 回傳 false 的那一類不收。
+-- 暴雪時間軸上的收完，再接外部來源合併後還要畫的（kind＝來源名，key 是字串）。
 ------------------------------------------------------------
 local itemPool = {}
 
@@ -153,6 +157,7 @@ function E.Collect(out, filter)
             end
         end
     end
+    if ns.Sources then n = ns.Sources.Collect(out, n, filter) end
     for i = n + 1, #out do out[i] = nil end
     return n
 end
