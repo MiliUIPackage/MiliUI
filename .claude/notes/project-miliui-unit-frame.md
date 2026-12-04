@@ -417,8 +417,9 @@ y=323 spacing 80）——⚠ 首領那組座標是照使用者的寬螢幕調的
   `dispelHighlightSize` v31 刪掉。設定頁「測試」走同一支 BuildOuterGlow＋同一支呼吸。
 - 顏色：五種減益＝經典減益類型色，激怒＝名條那邊用的暴雪預設；`DEBUFF_TYPE_*_COLOR` 是引擎表
   GlobalColor 定義的，查 `https://wago.tools/db2/GlobalColor/csv`。
-- **敵我分流切 alpha 不切 Hide**（holder 底下有受保護的 intrinsic，戰鬥中藏它會跳封鎖），依
-  `cache.attackable`。
+- **敵我分流切 alpha 不切 Hide**（holder 底下有受保護的 intrinsic，戰鬥中藏它會跳封鎖）。**三態**（2026-12-04）：
+  `cache.attackable` ⇒ 看激怒；`cache.assist` 且不可攻擊 ⇒ 看減益類型；兩者皆非 ⇒ 都不亮。以前只看 attackable、不可攻擊就當友方，
+  團本首領暫時打不了時目標框亮起玩家上的魔法減益藍光（實機回報；觸發條件是我推的，未在實機確認 UnitCanAttack 當下的值）。
 - 顏色與光暈寬度烘進按鈕，簽章變了只能換容器 ⇒ `Preview.IsOpen()` 時只標 dirty 不建；戰鬥中延到 REGEN。
 - 五個 slot 同層 ⇒ 多種類型同時在身上時誰在上面不保證。
 **尚未驗證**：首領戰中是否照亮、激怒在敵方目標上的 dispelName 是否真是 "Enrage"、

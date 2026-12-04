@@ -32,7 +32,8 @@
 -- 敵我分流：友方看減益類型、敵方看激怒。
 --   * 敵人身上的中毒／流血多半是自己上的（毒藥、流血技能），不分流的話目標框會一直亮。
 --   * 友方的激怒是自己人的增益（狂怒戰士的激怒），玩家框會一直亮。
--- 兩組各一顆容器、各掛一個 holder，用 holder 的 alpha 切換。
+--   * 既不可攻擊也不可協助的單位（暫時打不了的首領、中立 NPC）兩邊都不亮。
+-- 兩組各一顆容器、各掛一個 holder，用 holder 的 alpha 切換（DH.Update）。
 -- ⚠ 不用 Hide：holder 底下有受保護的 intrinsic 容器，戰鬥中藏它會跳封鎖視窗；
 --   alpha 不是受保護的操作。判斷依據是 cache.attackable（UnitCanAttack 是明文）。
 ------------------------------------------------------------
@@ -315,11 +316,17 @@ function DH.Update(uf)
     local st = uf.dispelHL
     if not st or not IsOn(uf) then return end
     if st.dirty then TryBuild(uf) end
-    local hostile = uf.cache and uf.cache.attackable and true or false
-    if st.hostile ~= hostile then
-        st.hostile = hostile
-        st.debuff:SetAlpha(hostile and 0 or 1)
-        st.enrage:SetAlpha(hostile and 1 or 0)
+    -- 三種情況，不是兩種：可攻擊 ⇒ 看激怒；**可協助**而且不可攻擊 ⇒ 看減益類型；兩個都不是 ⇒ 都不亮。
+    -- 2026-12-04 以前只看「可不可攻擊」，不可攻擊就當友方 ⇒ 首領暫時打不了的那幾秒（轉階段、無敵、
+    -- 開戰前）目標框亮起玩家上在它身上的魔法減益的藍色光暈（團本實機回報）。
+    local c = uf.cache
+    local attack = c and c.attackable and true or false
+    local assist = c and c.assist and not attack and true or false
+    local side = attack and "enrage" or (assist and "debuff" or "none")
+    if st.side ~= side then
+        st.side = side
+        st.debuff:SetAlpha(side == "debuff" and 1 or 0)
+        st.enrage:SetAlpha(side == "enrage" and 1 or 0)
     end
 end
 

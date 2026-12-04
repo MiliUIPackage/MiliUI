@@ -949,7 +949,7 @@ local function DebugAuras(p)
                 p(("   %-10s 開=%s 建過%d次 待建=%s 分流=%s ｜ 減益 %s ｜ 激怒 %s"):format(
                     unitKey, tostring(uf.db.frame.dispelHighlight ~= false), st.builds or 0,
                     tostring(st.dirty),
-                    st.hostile == nil and "—" or (st.hostile and "敵方→只看激怒" or "友方→只看減益"),
+                    ({ enrage = "可攻擊→只看激怒", debuff = "可協助→只看減益", none = "兩者皆非→都不亮" })[st.side or ""] or "—",
                     cstate(st.entries.debuff), cstate(st.entries.enrage)))
             end
         end
