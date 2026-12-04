@@ -98,4 +98,5 @@ Libs\MiliUIWidgets\BlizzOptions.lua
 Options\Blizzard.lua
 Options\Minimap.lua
 EditMode.lua
+Debug.lua
 Api.lua

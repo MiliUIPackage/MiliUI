@@ -463,1173 +463,1218 @@ local function ResourceColors()
     return out
 end
 
+-- DB.BuildDefaults 的各塊：每次呼叫都建一份全新的表（呼叫端會原地改回傳值，不能快取、不能共用子表）
+local function GlobalDefaults()
+    return {
+        -- 整套框架的縮放（百分比）。跟每個框自己的 frame.scale **相乘**，
+        -- 不改寫它們的值 —— 全域＝整套放大多少，個別＝這個框相對其他框的修正。
+        scale       = 100,
+        barTexture  = "satin",       -- 套組自製的 MiliUI Satin（Core/Media.lua）
+        font        = "DEFAULT",
+        borderSize  = 1,
+        borderColor = black(1),
+        numberFormat = "auto",       -- auto | wan | km | raw（見 Tags.NumberMode）
+        percentDecimals = 0,
+        -- 永恆版：[name] 要不要帶姓氏（預設帶；正式服沒有姓氏，這個鍵沒有作用）
+        showSurname = true,
+        -- 光環倒數的時間格式（Elements/Auras.lua）："mmss" 兩分鐘以內印 1:59、以上 3m｜"minutes" 2m → 90。
+        -- 新鍵由 MergeDefaults 補，不必遷移
+        auraTimeFormat = "mmss",
+        previewBossDisplayID = 131474,   -- 預覽敵對單位的示範模型（薩拉塔斯 12.x 形態；117121 = TWW 形態）
+        -- 超出距離的表現方式：
+        --   dim   疊一層暗色（預設）。alpha 保持 1 ⇒ 背景不會透出來，顏色可預測，
+        --         而且遮罩層級 9 夾在「非文字元件最高 8」與「文字最低 10」之間，
+        --         條變暗、數字保持清晰。
+        --   fade  整個框降 alpha（舊行為）。缺點是血條會跟背景混色 ——
+        --         紅條疊在草地上變濁褐，亮背景上甚至會顯得更亮，語意剛好相反。
+        oorStyle    = "dim",
+        oorDim      = 0.35,          -- dim：暗色層的不透明度（0.55 太深，v8 調淺）
+        oorAlpha    = 0.45,          -- fade：超出距離時整個框的透明度
+        oocAlpha    = 0.5,           -- 脫戰時整個框的透明度（哪些框要淡出是每單位設的）
+        -- 滑鼠移過的高亮邊框（開關在每單位的 frame.highlight）
+        highlightColor = white(0.7),
+        highlightSize  = 1,
+        -- 選中目標的邊框（開關在每單位的 frame.targetHighlight）。比滑鼠高亮亮一階、
+        -- 粗一格：兩個同時出現時要分得出哪一個是「選中」
+        targetHighlightColor = white(1),
+        targetHighlightSize  = 2,
+        -- 驅散類型高亮（開關在每單位的 frame.dispelHighlight）：框外一圈光暈的寬度（版面單位）。
+        -- v31 以前是框內 2px 邊框（dispelHighlightSize，v31 遷移刪掉）。
+        dispelGlowSize = 6,
+        -- 光暈一明一暗（使用者要的「會呼吸的發光」，2026-12-01）。動畫掛在光環容器外面那層
+        dispelGlowPulse = true,
+        -- 五種減益是團隊框常見的那組經典減益類型色（流血另補一個洋紅）；
+        -- 激怒跟名條沿用暴雪預設的那個紅：暴雪的 DEBUFF_DISPLAY_INFO 沒有 Enrage
+        -- 那一格，退到 None ＝ DEBUFF_TYPE_NONE_COLOR（#CC0000，wago.tools GlobalColor 查的）。
+        -- ⚠ key 就是引擎的 dispelName，Elements/DispelHighlight.lua 直接拿去當
+        --   includeDispelTypes，不要翻譯或改大小寫。
+        dispelColors = {
+            Magic   = { r = 0.2, g = 0.6, b = 1,   a = 1 },
+            Curse   = { r = 0.6, g = 0,   b = 1,   a = 1 },
+            Disease = { r = 0.6, g = 0.4, b = 0,   a = 1 },
+            Poison  = { r = 0,   g = 0.6, b = 0,   a = 1 },
+            Bleed   = { r = 1,   g = 0.2, b = 0.6, a = 1 },
+            Enrage  = { r = 0.8, g = 0,   b = 0,   a = 1 },
+        },
+        -- 編輯模式拖曳時吸附到格線。預設關：沒開過設定的人不該看到框自己跳格
+        snapToGrid  = false,
+        strata      = "LOW",
+        smoothBars  = true,
+        pingFlash = true,            -- 隊友被 ping 時在框上閃 ping 標記（鏡射暴雪團隊框，Core/PingMark.lua）
+        pingFlashSeconds = 3,        -- 閃幾秒（使用者指定預設 3，一般分頁可調 1～10；只看這個秒數，不跟暴雪的清除）
+        showTooltip = true,          -- 滑鼠移到單位框顯示提示
+        tooltipHideInCombat = false, -- 戰鬥中不顯示提示
+        colors = {
+            reaction = {
+                [1] = { r = 1, g = 0, b = 0 },     [2] = { r = 0.8, g = 0, b = 0 },
+                [3] = { r = 1, g = 0.3, b = 0 },   [4] = { r = 1, g = 1, b = 0 },
+                [5] = { r = 0.4, g = 0.8, b = 0.2 },[6] = { r = 0, g = 0.9, b = 0 },
+                [7] = { r = 0, g = 0.7, b = 0 },   [8] = { r = 0, g = 0.5, b = 0 },
+                [9] = { r = 0.8, g = 1, b = 0.8 }, [10] = { r = 1, g = 0.8, b = 0.8 },
+            },
+            power = {
+                [0] = { r = 0.2, g = 0.5, b = 1 },     -- 法力藍（其餘讀 PowerBarColor）
+            },
+            hpGreen = { r = 0, g = 0.5, b = 0, a = 1 },
+            hpRed   = { r = 0.5, g = 0, b = 0, a = 1 },
+            gray    = { r = 0.4, g = 0.4, b = 0.4, a = 0.8 },
+            -- 寵物專精色（methods.petspec）。暴雪沒有官方配色（獸欄介面只換背景圖），
+            -- 照職責挑：狂野＝輸出／嗜血紅、堅韌＝坦藍、狡詐＝機動紫。
+            -- ⚠ 刻意避開綠：獵人職業色是綠的，而「沒有專精」會退回主人職業色 ——
+            --   狡詐也用綠的話，「專精色生效」和「退回職業色」在獵人身上分不出來。
+            petFerocity = { r = 0.85, g = 0.25, b = 0.2 },
+            petTenacity = { r = 0.25, g = 0.5,  b = 0.9 },
+            petCunning  = { r = 0.65, g = 0.35, b = 0.9 },
+            bg      = black(0.4),
+            shadow  = black(0.9),
+            ------------------------------------------------------------
+            -- 施法條配色：直接對齊 Platynator 名條的 autoColors
+            -- （MiliUI/Config/Luxthos_Platynator.lua，也是玩家實際在跑的那組）。
+            -- 名條與頭像框同時出現在畫面上，兩邊同一個狀態卻不同色最難讀。
+            --
+            -- Platynator 的優先序（上蓋下）也跟這裡一致：
+            --   不可打斷 > 斷法就緒 > 重要法術 > 一般施法
+            --
+            -- 「重要法術」不需要自己維護法術清單 —— Platynator 也沒有。
+            -- 它問的是 `C_Spell.IsSpellImportant(spellID)`，暴雪自己的 API。
+            -- 詳見 Elements/Castbar.lua 的 ImportantTint。
+            --
+            -- ⚠ 一般施法**不能**用琥珀色：Platynator 的「斷法就緒」就是琥珀
+            --   （1/0.741/0），舊的 cast 值 1/0.7/0 幾乎一模一樣，兩個狀態會分不出來。
+            --   一般施法要留在橘色，琥珀讓給就緒。
+            ------------------------------------------------------------
+            important = { r = 0.761, g = 0.380, b = 1 },    -- Platy importantCast 紫
+            cast    = { r = 0.906, g = 0.424, b = 0.2 },    -- Platy cast 橘
+            channel = { r = 0.906, g = 0.424, b = 0.2 },    -- Platy 引導同色
+            empowered = { r = 0.020, g = 0.776, b = 0.4 },  -- Platy empowered 綠
+            fail    = { r = 1, g = 0.204, b = 0.145 },      -- Platy interrupted 紅
+            notInterruptible = { r = 0.529, g = 0.529, b = 0.529 },  -- Platy uninterruptable 灰
+            -- 斷法就緒（C8）：你的打斷技能好了，敵方施法條換這個色
+            interruptReady = { r = 1, g = 0.741, b = 0 },   -- Platy interruptReady 琥珀
+            -- ⚠ 完成色是 MiliUI 自己的（施法結束閃一下），Platynator 沒有對應項。
+            -- 不想要就把每單位的「完成時著色」關掉，行為就跟 Platynator 一樣只淡出。
+            complete = { r = 1, g = 1, b = 0 },
+        },
+        classification = {
+            worldboss = L[" Boss"], rareelite = L[" Rare Elite"],
+            elite = L[" Elite"], rare = L[" Rare"], normal = "", unknown = "??",
+        },
+    }
+end
+
+------------------------------------------------------------
+local function UnitPlayerDefaults()
+    return {
+        enabled = true,
+        frame = frameDef{ x = -300, y = -225, w = 200, h = 50, fadeOutOfRange = false },
+        elements = {
+            -- 層級嚴格遞增：mp 條 0 / mp 框 1 / 血條背景 2 / 3D 頭像 3（去背）/ 血條前景 4
+            -- （背景若跟 mp 框同層，mp 的黑框會浮上來透過半透明前景露出）
+            portrait = { enabled = true, x = 0, y = 0, w = 200, h = 50, mode = "3d",
+                         bg = { r = 0.165, g = 0.165, b = 0.165, a = 0 }, level = 3,
+                         modelAlpha = 1, zoom = 1, rotation = 0,       -- 正面朝鏡頭（度）
+                         modelOffsetX = 0, modelOffsetY = 0,      -- 設定面板顯示 ×100
+                         fallback2D = true,
+                         -- 形狀與外框（水墨樣式：圓形＋圓相，Elements/Portrait.lua）；新鍵由 MergeDefaults 補
+                         shape = "square", ring = "none" },
+            hpbar = { enabled = true, x = 0, y = 0, w = 200, h = 50, level = 4, bgLevel = 2, lossAlpha = 0.9,
+                      texts = {   -- 座標相對血條 TOPLEFT（血條在 0,0）
+                          textDef{ pattern = "[curhp] || ", x = -42, y = -2, w = 200, h = 50, size = 10,
+                                   justifyH = "RIGHT", justifyV = "MIDDLE",
+                                   color = { r = 0.851, g = 0.851, b = 0.851, a = 1 } },
+                          textDef{ pattern = "[perchp]%", x = -2, y = -2, w = 200, h = 50, size = 13,
+                                   justifyH = "RIGHT", justifyV = "MIDDLE" },
+                      },
+                      colorMethod = "class", bgColorMethod = "solid", bgColor = { r = 0.12, g = 0.12, b = 0.12, a = 1 },
+                      barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
+                      barAlpha = 0.5, bgAlpha = 1, border = true,
+                      showHealPrediction = true, showAbsorb = true,
+                      healPredictionAlpha = 0.35,   -- 沒有預設值時滑桿顯示 min(0.1)，實際卻是 0.35
+                      -- 疊加層顏色／方向沿用團隊框慣用的預設
+                      healPredictionFollowBar = false, healPredictionColor = { r = 1, g = 1, b = 1, a = 0.4 },
+                      absorbColor = { r = 1, g = 1, b = 1, a = 0.4 },
+                      absorbReverseFill = true,          -- 從右端往左長，讀起來像額外的血
+                      showOvershield = true, overshieldGlowReverse = false,
+                      -- 吸收盾獨立細條（C6）：預設關，開了就是血條外多一條
+                      absorbBarPosition = "none", absorbBarHeight = 4, absorbBarGap = 1,
+                      absorbBarColor = { r = 0.6, g = 0.85, b = 1, a = 1 },
+                      overshieldColor = { r = 1, g = 1, b = 1, a = 1 },
+                      showHealAbsorb = true, healAbsorbColor = { r = 1, g = 0.1, b = 0.1, a = 1 },
+                      -- 最大生命值被 debuff 壓低的那一截（Elements/Health.lua）：血條內容縮短、
+                      -- 空出來那段畫這個色。新鍵由 MergeDefaults 補，不必遷移。
+                      showMaxHealthLoss = true, maxHealthLossColor = { r = 0.4, g = 0.05, b = 0.05, a = 1 },
+                      -- 仇恨提醒（Elements/HealthThreat.lua）：怪在打你 → 血條變紅閃爍。
+                      -- 只有玩家框有這組鍵；新鍵由 MergeDefaults 補，不必遷移。
+                      -- 何時提醒是三個勾選、符合任一個就亮：預設副本中＋隊伍中，單人在野外不亮
+                      -- （被打是常態）；坦克專精也不亮（被打是本分）
+                      threatWarn = true, threatInInstance = true, threatInGroup = true, threatSolo = false,
+                      threatSkipTank = true,
+                      threatFlash = true, threatColor = { r = 1, g = 0.1, b = 0.1, a = 0.8 } },
+            mpbar = { enabled = true, x = 8, y = -8, w = 200, h = 50, level = 0,
+                      texts = {   -- 座標相對能量條 TOPLEFT（能量條在 8,-8）
+                          textDef{ pattern = "[curmp]/[maxmp]", x = 0, y = -3, w = 200, h = 50, size = 10,
+                                   justifyH = "CENTER", justifyV = "BOTTOM", level = 11 },
+                          textDef{ pattern = "[percmp]%", x = 2, y = -43, w = 200, h = 10, size = 10,
+                                   justifyH = "RIGHT", justifyV = "BOTTOM", level = 11 },
+                      },
+                      colorMethod = "power", bgColorMethod = "powerdark",
+                      barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
+                      barAlpha = 1, bgAlpha = 1, border = true },
+            -- follow：左緣、寬度與 Y 的起算點跟著哪條走（Core/UnitFrame.lua 的 ns.FollowSpan）。預設能量條：
+            -- 經典樣式算出來就是 x = 8、寬 200；x／totalw 留著給「不對齊」時用。
+            -- y 從對齊的那條的**底邊**往下算（v26）：經典的能量條凸出框底 8，所以 -6 ＝ 以前的框底 -14
+            classpower = { enabled = true, follow = "mpbar", x = 8, y = -6, totalw = 200, h = 6,
+                           spacing = 1, rowSpacing = 2, level = 5,
+                           barAlpha = 1, showText = true,
+                           runeText = "countdown",  -- 死騎符文列的數字：countdown／count，showText 開著才有（見 ClassPower.lua 的 RuneText）
+                           runeQueued = true,       -- 排隊中（還沒開始轉）的符文也算：印總等待秒數、填充照整段等待時間走（見 ClassPower.lua 的 RuneProgress）
+                           resources = {},   -- [資源key] = false 表示關掉
+                           -- 條件規則（見 Elements/ClassPower.lua 的「條件規則」）：
+                           -- [資源key] = { rule, rule, ... }，由上而下第一條成立的就用它。
+                           -- 跟 resources 一樣是**開放式鍵值表**、預設空的 ⇒ MergeDefaults
+                           -- 走進來時沒有任何子鍵可補，不會替玩家生出規則；
+                           -- 匯入（Options/Tab_Share.lua）只過濾頂層單位鍵，這張表原樣帶過去
+                           conditions = {},
+                           -- 每一種資源自己的顏色（見上面的 RESOURCE_COLORS）。
+                           -- 每個 key 都寫進來，設定面板的色票才有一張**自己的**
+                           -- table 可以原地改；新鍵由 MergeDefaults 補給老玩家。
+                           -- ⚠ followAyije ＝「跟隨冷卻管理器（MiliUI_CooldownManager 或舊來源）」
+                           -- 的顏色與條件。鍵名是存檔相容留下來的，**不要改名**。**刻意沒有預設值**：
+                           -- nil 是有意義的第三態「玩家還沒碰過 ⇒ 冷卻管理器有載入就跟隨」，
+                           -- 給了 true/false 就等於替玩家做了決定。
+                           colors = ResourceColors() },
+            -- 小魔力條：設定完全獨立，但錨點語意與外觀比照資源條
+            -- （TOPLEFT 對框架 BOTTOMLEFT、底色＋1px 黑邊）。
+            -- 版面（y 從能量條底邊起算，v26）：魔力條 y = 2（壓著能量條最下面 2px，＝以前的框底 -6）
+            -- →2px→ 資源條（y = -6，6 高）不重疊
+            manabar = { enabled = true, follow = "mpbar", x = 8, y = 2, w = 200, h = 6, level = 6,
+                        color = { r = 0.2, g = 0.5, b = 1, a = 1 },   -- 法力藍
+                        barAlpha = 1, bgAlpha = 0.8, border = true },
+            -- 框層文字（名字／等級／狀態）。血量、能量數字在各自的條底下（hpbar.texts／mpbar.texts）
+            texts = {
+                textDef{ pattern = "[name]",   x = 3,   y = -3,  w = 200, h = 50, size = 15 },
+                textDef{ pattern = "[level]",  x = 3,   y = -21, w = 140, h = 12 },
+                textDef{ pattern = L["[gray_if_dead:Dead][gray_if_ghost:Ghost]"],
+                         x = 0, y = 3, w = 200, h = 50, size = 14,
+                         justifyH = "CENTER", justifyV = "BOTTOM" },
+            },
+            castbar = bigCastbar(true),
+            -- 版面比照目標框（見那邊的說明），差別只在左右相反：玩家的魔力條
+            -- 往**右**露 8，框體是 0~208。兩排都是 8 顆 × 24 ＋ 7 間距 = 199 寬：
+            --   增益：x = 8 靠齊魔力條／資源條的左緣（不是血條左緣），右緣落在 207，
+            --         y = -77 讓開框下那疊（魔力條露出的一截到 -58、資源條到 -20）
+            --   減益：x = 0 對血條左緣、右緣落在 199，在框上 y = 4 往上長
+            -- 舊預設兩排都是 y = -52，同時開的話會完全疊在一起。
+            buffs  = { enabled = false, x = 8, y = -77, w = 24, h = 24,
+                       maxCount = 16, perRow = 8, growth = "LRTB", spacing = 1,
+                       showStack = true, stackSize = 10,
+                       stackAnchor = "TOP", stackX = 0, stackY = 4,
+                       durationText = true, durationThreshold = 60, filterMode = "all",
+                       -- 只有玩家框有這個鍵；新鍵由 MergeDefaults 補，不必遷移
+                       rightClickCancel = true },
+            debuffs = { enabled = false, x = 0, y = 4, w = 24, h = 24,
+                        maxCount = 16, perRow = 8, growth = "LRBT", spacing = 1,
+                        showStack = true, stackSize = 10,
+                        stackAnchor = "TOP", stackX = 0, stackY = 4,
+                        durationText = true, durationThreshold = 60, filterMode = "all",
+                        blacklist = satedBlacklist() },
+            icons = { enabled = true,
+                      raidtarget = { enabled = true,  x = 84,  y = 10, w = 20, h = 20, level = ICON_LEVEL },
+                      -- 只有玩家框吃得到這兩個：
+                      --   restAnimated   休息 zzZ 用暴雪內建的 flipbook 動畫
+                      --   combatBlizzard 戰鬥改用內建 AttackIcon（原尺寸 16×16，不吃寬高設定）
+                      status     = { enabled = true,  x = -8,  y = 10, w = 14, h = 14, level = ICON_LEVEL,
+                                     restAnimated = true, combatBlizzard = false },
+                      leader     = { enabled = true,  x = 7,   y = 10, w = 12, h = 12, level = ICON_LEVEL },
+                      pvp        = { enabled = false, x = -15, y = -12, w = 28, h = 28, level = ICON_LEVEL },
+                      -- 小隊編號（只在團隊裡顯示）：框右上角外側，右緣對齊框體 200。
+                      -- 新鍵由 MergeDefaults 補、預設關，不必遷移
+                      group      = { enabled = false, x = 156, y = 22, w = 44, h = 18, size = 11, level = ICON_LEVEL } },
+        },
+    }
+end
+
+------------------------------------------------------------
+local function UnitTargetDefaults()
+    return {
+        enabled = true,
+        frame = frameDef{ x = 300, y = -225, w = 200, h = 50, fadeOutOfRange = true },
+        elements = {
+            -- 層級嚴格遞增：mp 條 0 / mp 框 1 / 血條背景 2 / 3D 頭像 3（去背）/ 血條前景 4
+            -- （背景若跟 mp 框同層，mp 的黑框會浮上來透過半透明前景露出）
+            portrait = { enabled = true, x = 0, y = 0, w = 200, h = 50, mode = "3d",
+                         bg = { r = 0.165, g = 0.165, b = 0.165, a = 0 }, level = 3,
+                         modelAlpha = 1, zoom = 1, rotation = 0,       -- 正面朝鏡頭（度）
+                         modelOffsetX = 0, modelOffsetY = 0,      -- 設定面板顯示 ×100
+                         fallback2D = true,    -- 副本小怪 3D 取不到時退 2D（2026-12-02 使用者改成預設勾選：用到 3D 頭像的樣式都要）
+                         -- 形狀與外框（水墨樣式：圓形＋圓相，Elements/Portrait.lua）；新鍵由 MergeDefaults 補
+                         shape = "square", ring = "none" },
+            hpbar = { enabled = true, x = 0, y = 0, w = 200, h = 50, level = 4, bgLevel = 2, lossAlpha = 0.9,
+                      texts = {   -- 座標相對血條 TOPLEFT（血條在 0,0）
+                          textDef{ pattern = "[curhp] || ", x = -42, y = -2, w = 200, h = 50, size = 10,
+                                   justifyH = "RIGHT", justifyV = "MIDDLE",
+                                   color = { r = 0.851, g = 0.851, b = 0.851, a = 1 } },
+                          textDef{ pattern = "[perchp]%", x = -2, y = -2, w = 200, h = 50, size = 13,
+                                   justifyH = "RIGHT", justifyV = "MIDDLE" },
+                      },
+                      colorMethod = "classreaction", bgColorMethod = "solid", bgColor = { r = 0.12, g = 0.12, b = 0.12, a = 1 },
+                      barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
+                      barAlpha = 0.5, bgAlpha = 1, border = true,
+                      showHealPrediction = true, showAbsorb = true,
+                      healPredictionAlpha = 0.35,   -- 沒有預設值時滑桿顯示 min(0.1)，實際卻是 0.35
+                      -- 疊加層顏色／方向沿用團隊框慣用的預設
+                      healPredictionFollowBar = false, healPredictionColor = { r = 1, g = 1, b = 1, a = 0.4 },
+                      absorbColor = { r = 1, g = 1, b = 1, a = 0.4 },
+                      absorbReverseFill = true,          -- 從右端往左長，讀起來像額外的血
+                      showOvershield = true, overshieldGlowReverse = false,
+                      -- 吸收盾獨立細條（C6）：預設關，開了就是血條外多一條
+                      absorbBarPosition = "none", absorbBarHeight = 4, absorbBarGap = 1,
+                      absorbBarColor = { r = 0.6, g = 0.85, b = 1, a = 1 },
+                      overshieldColor = { r = 1, g = 1, b = 1, a = 1 },
+                      showHealAbsorb = true, healAbsorbColor = { r = 1, g = 0.1, b = 0.1, a = 1 },
+                      showMaxHealthLoss = true, maxHealthLossColor = { r = 0.4, g = 0.05, b = 0.05, a = 1 } },
+            mpbar = { enabled = true, x = -8, y = -8, w = 200, h = 50, level = 0,
+                      texts = {   -- 座標相對能量條 TOPLEFT（能量條在 -8,-8）
+                          textDef{ pattern = "[curmp]/[maxmp]", x = 0, y = -3, w = 200, h = 50, size = 10,
+                                   justifyH = "CENTER", justifyV = "BOTTOM", level = 11 },
+                          textDef{ pattern = "[percmp]%", x = 8, y = -43, w = 200, h = 10, size = 10,
+                                   justifyH = "RIGHT", justifyV = "BOTTOM", level = 11 },
+                      },
+                      colorMethod = "power", bgColorMethod = "powerdark",
+                      barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
+                      barAlpha = 1, bgAlpha = 1, border = true },
+            -- 框層文字（名字／等級／狀態／種族職業）。血量、能量數字在各自的條底下
+            texts = {
+                textDef{ pattern = "[name]",   x = 3, y = -3,  w = 200, h = 50, size = 15 },
+                textDef{ pattern = "[difficulty:level][difficulty:classification]",
+                         x = 3, y = -21, w = 200, h = 14 },
+                textDef{ pattern = L["[gray_if_oor:Out of Range ][gray_if_tapped:Tapped ][gray_if_offline:Offline ][gray_if_dead:Dead ][gray_if_ghost:Ghost ]"],
+                         x = 0, y = 3, w = 200, h = 50, size = 14,
+                         justifyH = "CENTER", justifyV = "BOTTOM", level = 10 },
+                textDef{ pattern = "[class_if_pc:race][class_if_pc:class][class_if_npc:creaturetype]",
+                         x = 3, y = -16, w = 195, h = 50, size = 10, justifyV = "MIDDLE",
+                         color = { r = 0.984, g = 1, b = 0.953, a = 0.861 } },
+            },
+            castbar = bigCastbar(),
+            -- 上下兩排的右緣都落在 199（框體 200 減 1px 邊框）：
+            --   增益 8×25 ＋ 7 間距 = 207，所以 x 要退到 -8
+            --   減益 8×24 ＋ 7 間距 = 199，從 0 起算剛好
+            -- 兩排尺寸不同是為了對齊右緣，不是打錯。
+            buffs  = { enabled = true, x = -8, y = -62, w = 25, h = 25,
+                       maxCount = 16, perRow = 8, growth = "LRTB", spacing = 1,
+                       showStack = true, stackSize = 10,
+                       stackAnchor = "TOP", stackX = 0, stackY = 4,
+                       durationText = true, durationThreshold = 60, filterMode = "all",
+                       -- 目標是自己時可右鍵取消；新鍵由 MergeDefaults 補，不必遷移
+                       rightClickCancel = true },
+            debuffs = { enabled = true, x = 0, y = 4, w = 24, h = 24,
+                        maxCount = 16, perRow = 8, growth = "LRBT", spacing = 1,
+                        showStack = true, stackSize = 10,
+                        stackAnchor = "TOP", stackX = 0, stackY = 4,
+                        durationText = true, durationThreshold = 60, filterMode = "all",
+                        blacklist = satedBlacklist() },
+            icons = { enabled = true,
+                      raidtarget = { enabled = true,  x = 84, y = 10, w = 20, h = 20, level = ICON_LEVEL },
+                      status     = { enabled = true,  x = -8, y = 10, w = 14, h = 14, level = ICON_LEVEL },
+                      leader     = { enabled = true,  x = 7,  y = 10, w = 12, h = 12, level = ICON_LEVEL },
+                      pvp        = { enabled = false, x = 176, y = -12, w = 28, h = 28, level = ICON_LEVEL },
+                      -- 小隊編號：目標是團員時顯示**他的**小隊。位置同玩家框；
+                      -- 下緣在 +4，跟觀察按鈕（上緣 +5）重疊 1 單位，小框層級較高會蓋在上面。
+                      -- 減益列超過 6 顆會被蓋住
+                      group      = { enabled = false, x = 156, y = 22, w = 44, h = 18, size = 11, level = ICON_LEVEL } },
+            -- 觀察按鈕：點下去開觀察視窗。座標是使用者在遊戲裡調定的
+            -- （框右上角外側，往上凸出 5）。
+            -- 預設是「圖示直接浮在框上」——不畫邊框也不畫底色（使用者定案）；
+            -- 圖本身帶描邊與投影，亮背景上也撐得住
+            -- ⚠ 層級要在施法條**之上**：施法條本體 12，內部子框（條／圖示／文字／盾）
+            -- 疊到 12+4=16，按鈕壓不過去的話唱法時就點不到。17 剛好在它上面、
+            -- 又在小圖示（ICON_LEVEL 21）下面。整層再經 ns.OverlayLevel 墊到邊框之上。
+            inspect = { enabled = true, x = 180, y = 5, w = 25, h = 25, level = 17, alpha = 1,
+                        style = "glass", border = false, bgColor = black(0),
+                        iconPadding = 0,
+                        -- 戰鬥中不顯示（使用者定案）：打架時那顆按鈕沒用，還會擋到框的角落
+                        hideInCombat = true },
+        },
+    }
+end
+
+------------------------------------------------------------
+local function UnitTargetTargetDefaults()
+    return {
+        enabled = true,
+        frame = frameDef{ x = 470, y = -214, w = 120, h = 28, fadeOutOfRange = true },
+        elements = {
+            -- 條寬 119 不是 120：底下那排光環 6 顆 × 19 ＋ 5 個 1px 間距 = 119，
+            -- 條跟光環整排等寬（使用者定案，見 v6 遷移）
+            hpbar = { enabled = true, x = 0, y = 0, w = 119, h = 20, level = 4,
+                      texts = {   -- 座標相對血條 TOPLEFT（血條在 0,0）
+                          textDef{ pattern = "[perchp]%", x = 122, y = -2, w = 60, h = 10,
+                                   justifyH = "LEFT", justifyV = "TOP" },
+                      },
+                      colorMethod = "classreaction", bgColorMethod = "solid", bgColor = { r = 0.12, g = 0.12, b = 0.12, a = 1 },
+                      barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
+                      barAlpha = 0.4, bgAlpha = 1, border = true,
+                      -- 治療預估仍然關著（跟護盾是不同的勾選）
+                      showHealPrediction = false,
+                      healPredictionAlpha = 0.35,   -- 沒有預設值時滑桿顯示 min(0.1)，實際卻是 0.35
+                      -- 護盾：全部單位一致（疊加層只對 cache.assist 的單位畫，
+                      -- 敵人身上本來就不會出現，開著不會多花什麼）
+                      showAbsorb = true, absorbColor = { r = 1, g = 1, b = 1, a = 0.4 },
+                      absorbReverseFill = true,
+                      showOvershield = true, overshieldGlowReverse = false,
+                      -- 吸收盾獨立細條（C6）：預設關，開了就是血條外多一條
+                      absorbBarPosition = "none", absorbBarHeight = 4, absorbBarGap = 1,
+                      absorbBarColor = { r = 0.6, g = 0.85, b = 1, a = 1 },
+                      overshieldColor = { r = 1, g = 1, b = 1, a = 1 },
+                      showHealAbsorb = true, healAbsorbColor = { r = 1, g = 0.1, b = 0.1, a = 1 },
+                      showMaxHealthLoss = true, maxHealthLossColor = { r = 0.4, g = 0.05, b = 0.05, a = 1 } },
+            mpbar = { enabled = true, x = 0, y = -20, w = 119, h = 10, level = 0,
+                      texts = {},
+                      colorMethod = "power", bgColorMethod = "powerdark",
+                      barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
+                      barAlpha = 0.4, bgAlpha = 0.6, border = true },
+            texts = {
+                textDef{ pattern = "[name]", x = 0, y = 1, w = 120, h = 20,
+                         justifyH = "CENTER", justifyV = "MIDDLE" },
+            },
+            -- 光環 19×19、上下各離框體 1（框體底緣 = 血條 20 ＋ 魔力條 10 = -30）
+            buffs  = { enabled = true, x = 0, y = -31, w = 19, h = 19,
+                       maxCount = 12, perRow = 6, growth = "LRTB", spacing = 1,
+                       showStack = true, stackSize = 10,
+                       stackAnchor = "TOP", stackX = 0, stackY = 4,
+                       durationText = false, durationThreshold = 60, filterMode = "all" },
+            -- 減益走 bossrole 而不是 all：目標的目標通常是坦或補的目標，這麼小的
+            -- 一排位置有限，只有首領技能和職責相關的減益值得占位，其餘都是雜訊。
+            debuffs = { enabled = true, x = 0, y = 1, w = 19, h = 19,
+                        maxCount = 12, perRow = 6, growth = "LRBT", spacing = 1,
+                        onlyMine = false, filterMode = "bossrole",
+                        showStack = true, stackSize = 10,
+                        stackAnchor = "TOP", stackX = 0, stackY = 4,
+                        durationText = false, durationThreshold = 60,
+                        blacklist = satedBlacklist() },
+            icons = { enabled = true,
+                      raidtarget = { enabled = true, x = 54, y = 10, w = 15, h = 15, level = ICON_LEVEL } },
+        },
+    }
+end
+
+------------------------------------------------------------
+-- 目標的目標的目標（targettargettarget）
+--
+-- 「目標的目標在看誰」——打首領時通常是：目標＝首領、目標的目標＝坦、
+-- 這一格＝坦在打的那隻（看得出坦有沒有被拉走）。
+-- **元件整組照抄 targettarget**（使用者指定）：尺寸、顏色、文字、光環過濾都一樣，
+-- 疊在它正上方看起來就是同一疊。只有 frame 的 y 跟 enabled 不同。
+--
+-- 預設位置：兩個框的光環方向相同（減益從上緣往上長、增益從下緣往下長），
+-- 各最多 12 顆／每排 6 ⇒ 兩排 = 19 × 2 ＋ 1 間距 = 39 高。
+--   目標的目標：中心 y = -214、高 28 ⇒ 上緣 -200
+--     它的減益列：底 -199，兩排滿載時頂到 -160
+--   這個框的增益列：底放 -158（跟上面那排留 2px）⇒ 頂 = -158 + 39 = -119
+--   增益列在框頂往下 31 ⇒ 框頂 = -119 + 31 = -88，中心 = -88 - 14 = -102
+--     它自己的減益列：底 -87，兩排滿載時頂到 -48
+-- ⇒ 兩個框中間夾著「目標的目標的減益」與「這個框的增益」各兩排，滿載也不重疊。
+-- ⚠ 改了這裡或 targettarget 的 maxCount／perRow／光環尺寸／框的 y，這個 y 要重算。
+--
+-- 預設不啟用（使用者指定）。
+local function UnitTargetTargetTargetDefaults()
+    return {
+        enabled = false,
+        frame = frameDef{ x = 470, y = -102, w = 120, h = 28, fadeOutOfRange = true },
+        elements = {
+            hpbar = { enabled = true, x = 0, y = 0, w = 119, h = 20, level = 4,
+                      texts = {   -- 座標相對血條 TOPLEFT（血條在 0,0）
+                          textDef{ pattern = "[perchp]%", x = 122, y = -2, w = 60, h = 10,
+                                   justifyH = "LEFT", justifyV = "TOP" },
+                      },
+                      colorMethod = "classreaction", bgColorMethod = "solid", bgColor = { r = 0.12, g = 0.12, b = 0.12, a = 1 },
+                      barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
+                      barAlpha = 0.4, bgAlpha = 1, border = true,
+                      showHealPrediction = false,
+                      healPredictionAlpha = 0.35,   -- 沒有預設值時滑桿顯示 min(0.1)，實際卻是 0.35
+                      showAbsorb = true, absorbColor = { r = 1, g = 1, b = 1, a = 0.4 },
+                      absorbReverseFill = true,
+                      showOvershield = true, overshieldGlowReverse = false,
+                      absorbBarPosition = "none", absorbBarHeight = 4, absorbBarGap = 1,
+                      absorbBarColor = { r = 0.6, g = 0.85, b = 1, a = 1 },
+                      overshieldColor = { r = 1, g = 1, b = 1, a = 1 },
+                      showHealAbsorb = true, healAbsorbColor = { r = 1, g = 0.1, b = 0.1, a = 1 },
+                      showMaxHealthLoss = true, maxHealthLossColor = { r = 0.4, g = 0.05, b = 0.05, a = 1 } },
+            mpbar = { enabled = true, x = 0, y = -20, w = 119, h = 10, level = 0,
+                      texts = {},
+                      colorMethod = "power", bgColorMethod = "powerdark",
+                      barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
+                      barAlpha = 0.4, bgAlpha = 0.6, border = true },
+            texts = {
+                textDef{ pattern = "[name]", x = 0, y = 1, w = 120, h = 20,
+                         justifyH = "CENTER", justifyV = "MIDDLE" },
+            },
+            buffs  = { enabled = true, x = 0, y = -31, w = 19, h = 19,
+                       maxCount = 12, perRow = 6, growth = "LRTB", spacing = 1,
+                       showStack = true, stackSize = 10,
+                       stackAnchor = "TOP", stackX = 0, stackY = 4,
+                       durationText = false, durationThreshold = 60, filterMode = "all" },
+            debuffs = { enabled = true, x = 0, y = 1, w = 19, h = 19,
+                        maxCount = 12, perRow = 6, growth = "LRBT", spacing = 1,
+                        onlyMine = false, filterMode = "bossrole",
+                        showStack = true, stackSize = 10,
+                        stackAnchor = "TOP", stackX = 0, stackY = 4,
+                        durationText = false, durationThreshold = 60,
+                        blacklist = satedBlacklist() },
+            icons = { enabled = true,
+                      raidtarget = { enabled = true, x = 54, y = 10, w = 15, h = 15, level = ICON_LEVEL } },
+        },
+    }
+end
+
+------------------------------------------------------------
+local function UnitFocusDefaults()
+    return {
+        enabled = true,
+        frame = frameDef{ x = 260, y = -115, w = 120, h = 30, fadeOutOfRange = true },
+        elements = {
+            hpbar = { enabled = true, x = 0, y = 0, w = 120, h = 20, level = 5,
+                      texts = {   -- 座標相對血條 TOPLEFT（血條在 0,0）
+                          textDef{ pattern = "[perchp]%", x = 44, y = 6, w = 120, h = 10, size = 11,
+                                   justifyH = "CENTER", justifyV = "MIDDLE", level = 10 },
+                      },
+                      colorMethod = "classreaction", bgColorMethod = "solid", bgColor = { r = 0.12, g = 0.12, b = 0.12, a = 1 },
+                      barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
+                      barAlpha = 0.4, bgAlpha = 1, border = true,      -- 跟目標框同款（0.4）
+                      -- 治療預估仍然關著（跟護盾是不同的勾選）
+                      showHealPrediction = false,
+                      healPredictionAlpha = 0.35,   -- 沒有預設值時滑桿顯示 min(0.1)，實際卻是 0.35
+                      -- 護盾：全部單位一致（疊加層只對 cache.assist 的單位畫，
+                      -- 敵人身上本來就不會出現，開著不會多花什麼）
+                      showAbsorb = true, absorbColor = { r = 1, g = 1, b = 1, a = 0.4 },
+                      absorbReverseFill = true,
+                      showOvershield = true, overshieldGlowReverse = false,
+                      -- 吸收盾獨立細條（C6）：預設關，開了就是血條外多一條
+                      absorbBarPosition = "none", absorbBarHeight = 4, absorbBarGap = 1,
+                      absorbBarColor = { r = 0.6, g = 0.85, b = 1, a = 1 },
+                      overshieldColor = { r = 1, g = 1, b = 1, a = 1 },
+                      showHealAbsorb = true, healAbsorbColor = { r = 1, g = 0.1, b = 0.1, a = 1 },
+                      showMaxHealthLoss = true, maxHealthLossColor = { r = 0.4, g = 0.05, b = 0.05, a = 1 } },
+            mpbar = { enabled = true, x = 0, y = -20, w = 120, h = 10, level = 5,
+                      texts = {   -- 座標相對能量條 TOPLEFT（能量條在 0,-20）
+                          textDef{ pattern = "[curmp]/[maxmp]", x = 0, y = -1, w = 120, h = 10,
+                                   size = 10, justifyH = "CENTER", justifyV = "MIDDLE", level = 10 },
+                      },
+                      colorMethod = "power", bgColorMethod = "powerdark",
+                      barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
+                      barAlpha = 1, bgAlpha = 1, border = true },
+            texts = {
+                textDef{ pattern = "[name]", x = 0, y = -4, w = 120, h = 12,
+                         justifyH = "CENTER", justifyV = "TOP" },
+            },
+            castbar = {
+                enabled = true, x = -20, y = 20, w = 160, h = 10, level = 12, timeFormat = "remainTotal", showInterruptState = true, showCompleteFlash = true, fadeTime = 0.5, interruptHold = 0.4, showSpark = false, barAlpha = 1, showInterruptReady = true, showImportantCast = true,
+                showCastTarget = false,
+                castTarget = { x = 0, y = 18, w = 160, h = 10, size = 9, flags = "OUTLINE",
+                              justifyH = "RIGHT", justifyV = "TOP",
+                              color = { r = 1, g = 0.82, b = 0.4, a = 1 } },
+                showShield = true, shieldStyle = "blizzard", shieldScale = 1.2, shieldOffsetX = 0, shieldOffsetY = 0,
+                bg = black(1), border = true,
+                spell = { x = 12, y = 7, w = 160, h = 10, size = 10, flags = "OUTLINE",
+                          justifyH = "LEFT", justifyV = "TOP", color = white(1) },
+                time  = { x = 0, y = 5, w = 160, h = 10, size = 8, flags = "OUTLINE",
+                          justifyH = "RIGHT", justifyV = "TOP", color = white(1) },
+                icon  = { x = 0, y = 0, w = 10, h = 10 },
+            },
+            -- 光環預設關。框體上方是施法條（y 10~20）與團隊標記，所以兩排都放下面：
+            -- 減益緊貼框底（底緣 = 血條 20 ＋ 魔力條 10 = -30），增益接在它下面。
+            -- 減益限一排（6 顆 × 20 = 框寬），換行就會壓到增益那排。
+            debuffs = { enabled = false, x = 0, y = -31, w = 19, h = 19,
+                        maxCount = 6, perRow = 6, growth = "LRTB", spacing = 1,
+                        onlyMine = false, filterMode = "all",
+                        showStack = true, stackSize = 10,
+                        stackAnchor = "TOP", stackX = 0, stackY = 4,
+                        durationText = false, durationThreshold = 60,
+                        blacklist = satedBlacklist() },
+            buffs  = { enabled = false, x = 0, y = -51, w = 19, h = 19,
+                       maxCount = 12, perRow = 6, growth = "LRTB", spacing = 1,
+                       showStack = true, stackSize = 10,
+                       stackAnchor = "TOP", stackX = 0, stackY = 4,
+                       durationText = false, durationThreshold = 60, filterMode = "all" },
+            icons = { enabled = true,
+                      raidtarget = { enabled = true, x = 52, y = 12, w = 16, h = 16, level = ICON_LEVEL } },
+        },
+    }
+end
+
+------------------------------------------------------------
+local function UnitFocusTargetDefaults()
+    return {
+        enabled = true,
+        frame = frameDef{ x = 360, y = -115, w = 70, h = 30, fadeOutOfRange = true },
+        elements = {
+            hpbar = { enabled = true, x = 0, y = 0, w = 70, h = 20, level = 4,
+                      texts = {   -- 座標相對血條 TOPLEFT（血條在 0,0）
+                          textDef{ pattern = "[perchp]%", x = 17, y = 14, w = 70, h = 50, size = 8,
+                                   justifyH = "RIGHT", justifyV = "MIDDLE" },
+                      },
+                      colorMethod = "classreaction", bgColorMethod = "solid", bgColor = { r = 0.12, g = 0.12, b = 0.12, a = 1 },
+                      barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
+                      barAlpha = 0.4, bgAlpha = 1, border = true,
+                      -- 治療預估仍然關著（跟護盾是不同的勾選）
+                      showHealPrediction = false,
+                      healPredictionAlpha = 0.35,   -- 沒有預設值時滑桿顯示 min(0.1)，實際卻是 0.35
+                      -- 護盾：全部單位一致（疊加層只對 cache.assist 的單位畫，
+                      -- 敵人身上本來就不會出現，開著不會多花什麼）
+                      showAbsorb = true, absorbColor = { r = 1, g = 1, b = 1, a = 0.4 },
+                      absorbReverseFill = true,
+                      showOvershield = true, overshieldGlowReverse = false,
+                      -- 吸收盾獨立細條（C6）：預設關，開了就是血條外多一條
+                      absorbBarPosition = "none", absorbBarHeight = 4, absorbBarGap = 1,
+                      absorbBarColor = { r = 0.6, g = 0.85, b = 1, a = 1 },
+                      overshieldColor = { r = 1, g = 1, b = 1, a = 1 },
+                      showHealAbsorb = true, healAbsorbColor = { r = 1, g = 0.1, b = 0.1, a = 1 },
+                      showMaxHealthLoss = true, maxHealthLossColor = { r = 0.4, g = 0.05, b = 0.05, a = 1 } },
+            mpbar = { enabled = true, x = 0, y = -20, w = 70, h = 10, level = 0,
+                      texts = {   -- 座標相對能量條 TOPLEFT（能量條在 0,-20）
+                          textDef{ pattern = "[curmp]/[maxmp]", x = 0, y = -1, w = 70, h = 10,
+                                   size = 8, justifyH = "CENTER", justifyV = "MIDDLE", level = 10 },
+                      },
+                      colorMethod = "power", bgColorMethod = "powerdark",
+                      barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
+                      barAlpha = 1, bgAlpha = 0.6, border = true },
+            texts = {
+                textDef{ pattern = "[name]", x = 0, y = 14, w = 70, h = 50, size = 10,
+                         justifyH = "CENTER", justifyV = "MIDDLE" },
+            },
+            -- 光環預設關。排法跟旁邊的專注目標一樣（兩排都在框下方），兩個框的光環才會對齊；
+            -- 框寬 70 ⇒ 一排 3 顆，減益限一排免得壓到增益。
+            -- 減益走 bossrole：理由同目標的目標（這個位置通常是坦或補的目標）。
+            debuffs = { enabled = false, x = 0, y = -31, w = 19, h = 19,
+                        maxCount = 3, perRow = 3, growth = "LRTB", spacing = 1,
+                        onlyMine = false, filterMode = "bossrole",
+                        showStack = true, stackSize = 10,
+                        stackAnchor = "TOP", stackX = 0, stackY = 4,
+                        durationText = false, durationThreshold = 60,
+                        blacklist = satedBlacklist() },
+            buffs  = { enabled = false, x = 0, y = -51, w = 19, h = 19,
+                       maxCount = 6, perRow = 3, growth = "LRTB", spacing = 1,
+                       showStack = true, stackSize = 10,
+                       stackAnchor = "TOP", stackX = 0, stackY = 4,
+                       durationText = false, durationThreshold = 60, filterMode = "all" },
+            icons = { enabled = true,
+                      raidtarget = { enabled = true, x = 27, y = 10, w = 16, h = 16, level = ICON_LEVEL } },
+        },
+    }
+end
+
+------------------------------------------------------------
+local function UnitPetDefaults()
+    return {
+        enabled = true,
+        frame = frameDef{ x = -470, y = -225, w = 120, h = 50, fadeOutOfRange = false },
+        elements = {
+            -- 3D 頭像：層級照玩家框那套三明治（mp 0 / hp 背景 2 / 頭像 3 / hp 前景 4），
+            -- 底色 alpha 0 去背、血條前景半透明，模型才透得出來。
+            -- 尺寸與座標是寵物框自己的（120 寬），不是跟玩家共用設定。
+            -- 條寬 119 不是 120：跟目標的目標框同一個理由——底下那排光環
+            -- 6 顆 × 19 ＋ 5 個 1px 間距 = 119，條跟光環整排等寬（使用者定案，見 v6 遷移）。
+            -- 頭像夾在血條裡，寬度跟著條走。
+            portrait = { enabled = true, x = 0, y = 0, w = 119, h = 40, mode = "3d",
+                         bg = { r = 0.165, g = 0.165, b = 0.165, a = 0 }, level = 3,
+                         modelAlpha = 1, zoom = 1, rotation = 0,
+                         modelOffsetX = 0, modelOffsetY = 0,
+                         fallback2D = true,
+                         -- 形狀與外框（水墨樣式：圓形＋圓相，Elements/Portrait.lua）；新鍵由 MergeDefaults 補
+                         shape = "square", ring = "none" },
+            hpbar = { enabled = true, x = 0, y = 0, w = 119, h = 40, level = 4, bgLevel = 2, lossAlpha = 0.9,
+                      texts = {   -- 座標相對血條 TOPLEFT（血條在 0,0）
+                          textDef{ pattern = "[perchp]%", x = 0, y = 15, w = 120, h = 40,
+                                   justifyH = "RIGHT", justifyV = "BOTTOM" },
+                          textDef{ pattern = "[curhp]/[maxhp]", x = -1, y = 2, w = 120, h = 40, size = 10,
+                                   justifyH = "RIGHT", justifyV = "BOTTOM",
+                                   color = { r = 0.851, g = 0.851, b = 0.851, a = 1 } },
+                      },
+                      colorMethod = "classreaction", bgColorMethod = "solid", bgColor = { r = 0.12, g = 0.12, b = 0.12, a = 1 },
+                      barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
+                      barAlpha = 0.5, bgAlpha = 1, border = true,
+                      -- 治療預估仍然關著（跟護盾是不同的勾選，要的話在單位→血條打開）
+                      showHealPrediction = false,
+                      healPredictionAlpha = 0.35,   -- 沒有預設值時滑桿顯示 min(0.1)，實際卻是 0.35
+                      -- 護盾：目標框有、Cell 也有，寵物沒理由沒有。
+                      -- 自己的寵物 cache.assist 為真，過得了疊加層的 assist 閘門
+                      showAbsorb = true, absorbColor = { r = 1, g = 1, b = 1, a = 0.4 },
+                      absorbReverseFill = true,
+                      showOvershield = true, overshieldGlowReverse = false,
+                      -- 吸收盾獨立細條（C6）：預設關，開了就是血條外多一條
+                      absorbBarPosition = "none", absorbBarHeight = 4, absorbBarGap = 1,
+                      absorbBarColor = { r = 0.6, g = 0.85, b = 1, a = 1 },
+                      overshieldColor = { r = 1, g = 1, b = 1, a = 1 },
+                      showHealAbsorb = true, healAbsorbColor = { r = 1, g = 0.1, b = 0.1, a = 1 },
+                      showMaxHealthLoss = true, maxHealthLossColor = { r = 0.4, g = 0.05, b = 0.05, a = 1 } },
+            mpbar = { enabled = true, x = 0, y = -40, w = 119, h = 10, level = 0,
+                      texts = {   -- 座標相對能量條 TOPLEFT（能量條在 0,-40）
+                          textDef{ pattern = "[curmp]/[maxmp]", x = 0, y = 40, w = 120, h = 50, size = 10,
+                                   justifyH = "CENTER", justifyV = "BOTTOM", level = 11 },
+                      },
+                      colorMethod = "class", bgColorMethod = "classreactiondark",
+                      barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
+                      barAlpha = 1, bgAlpha = 1, border = true },
+            texts = {
+                textDef{ pattern = "[name]", x = 3, y = -3, w = 120, h = 12, size = 13 },
+                textDef{ pattern = "[level] [class:creaturetype]", x = 3, y = -18, w = 108, h = 10, size = 10 },
+                textDef{ pattern = L["[gray_if_dead:Dead]"], x = 0, y = -2, w = 120, h = 40, size = 10,
+                         justifyH = "CENTER", justifyV = "BOTTOM" },
+            },
+            castbar = {
+                enabled = true, x = 0, y = 0, w = 119, h = 40, level = 12, timeFormat = "remainTotal",
+                showInterruptState = false, showCompleteFlash = true, fadeTime = 0.5, interruptHold = 0.4, showSpark = false, barAlpha = 1, showInterruptReady = false, showImportantCast = false,
+                showCastTarget = false,
+                castTarget = { x = 0, y = -2, w = 116, h = 40, size = 9, flags = "OUTLINE",
+                              justifyH = "RIGHT", justifyV = "MIDDLE",
+                              color = { r = 1, g = 0.82, b = 0.4, a = 1 } },
+                showShield = false, shieldStyle = "blizzard", shieldScale = 1.2, shieldOffsetX = 0, shieldOffsetY = 0,
+                bg = black(0.5),
+                spell = { x = 34, y = 5, w = 120, h = 50, size = 12, flags = "OUTLINE",
+                          justifyH = "LEFT", justifyV = "MIDDLE",
+                          color = { r = 1, g = 0.5, b = 0.2, a = 1 } },
+                time  = { x = 0, y = -26, w = 120, h = 12, size = 12, flags = "OUTLINE",
+                          justifyH = "CENTER", justifyV = "MIDDLE", color = white(1) },
+                icon  = { x = 10, y = -11, w = 20, h = 20 },
+            },
+            -- 光環 19×19。減益在框上方離框體 1；增益在框底（血條 40 ＋ 魔力條 10 = -50）往下留 4：
+            -- 層數的頂緣高出圖示 4（stackY = 4），留 1 的話數字會壓在框體上（v28；同目標框的留法）
+            buffs  = { enabled = true, x = 0, y = -54, w = 19, h = 19,
+                       maxCount = 12, perRow = 6, growth = "LRTB", spacing = 1,
+                       showStack = true, stackSize = 10,
+                       stackAnchor = "TOP", stackX = 0, stackY = 4,
+                       durationText = false, durationThreshold = 60, filterMode = "all" },
+            debuffs = { enabled = true, x = 0, y = 1, w = 19, h = 19,
+                        maxCount = 12, perRow = 6, growth = "LRBT", spacing = 1,
+                        showStack = true, stackSize = 10,
+                        stackAnchor = "TOP", stackX = 0, stackY = 4,
+                        durationText = false, durationThreshold = 60, filterMode = "all",
+                        blacklist = satedBlacklist() },
+            -- 小圖示：寵物框原本沒有這個元件，永恆版才為了快樂度表情加上（獵人寵物，
+            -- 不高興會掉傷害 ⇒ 預設開）。正式服整個不建，設定頁也不會多一顆「圖示」。
+            -- 位置在框內右上角：名字靠左、血量數字靠右下，這一角是空的。
+            icons = ns.IS_FOREVER and {
+                enabled = true,
+                -- showWhen：always 一律顯示／content 滿足以下才顯示／unhappy 不高興才顯示
+                happiness = { enabled = true, x = 102, y = 0, w = 15, h = 15, level = ICON_LEVEL,
+                              showWhen = "content" },
+            } or nil,
+        },
+    }
+end
+
+------------------------------------------------------------
+-- 寵物的目標（pettarget）
+--
+-- 「我的寵物在打誰／在扛誰」。跟 targettarget／focustarget 同一種角色，
+-- 但**樣式跟著寵物框走**（使用者指定）：同樣 120 寬、條寬 119、同一組
+-- 底色與 alpha，擺在寵物框正上方時看起來就是同一組東西的上下兩截。
+--
+-- 幾個跟寵物框不一樣的地方，都是「這個單位不是我們的」造成的：
+--   * 魔力條走 power 不走 class：寵物框的 class 上色是「主人的職業色」，
+--     套到一隻隨便的怪身上沒有意義（見 Core/Cache.lua 的 pet 分支）。
+--   * 沒有 3D 頭像與施法條：跟另外兩個 <unit>target 框對齊，那兩個也沒有。
+--   * 高度 30（血條 20 ＋ 魔力條 10），不是寵物框的 50。
+--
+-- 預設位置：寵物框正上方。寵物框中心 y = -225、高 50 ⇒ 上緣在 -200，
+-- 而**寵物自己的減益列從上緣往上長**（elements.debuffs y = 1，19 高）
+-- ⇒ 那一排佔到 -180。所以這個框的下緣放 -178（留 2px），
+-- 中心 = -178 + 15 = -163。x 跟寵物框同一欄。
+--
+-- 預設不啟用（使用者指定）：需要的人自己去「單位 → 寵物的目標」打開。
+local function UnitPetTargetDefaults()
+    return {
+        enabled = false,
+        frame = frameDef{ x = -470, y = -163, w = 120, h = 30, fadeOutOfRange = false },
+        elements = {
+            -- 條寬 119 不是 120：跟寵物框同一個理由——底下那排光環
+            -- 6 顆 × 19 ＋ 5 個 1px 間距 = 119，條跟光環整排等寬
+            hpbar = { enabled = true, x = 0, y = 0, w = 119, h = 20, level = 4, lossAlpha = 0.9,
+                      texts = {   -- 座標相對血條 TOPLEFT（血條在 0,0）
+                          textDef{ pattern = "[perchp]%", x = 0, y = 0, w = 116, h = 20, size = 11,
+                                   justifyH = "RIGHT", justifyV = "MIDDLE" },
+                      },
+                      colorMethod = "classreaction", bgColorMethod = "solid", bgColor = { r = 0.12, g = 0.12, b = 0.12, a = 1 },
+                      barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
+                      barAlpha = 0.5, bgAlpha = 1, border = true,
+                      showHealPrediction = false,
+                      healPredictionAlpha = 0.35,   -- 沒有預設值時滑桿顯示 min(0.1)，實際卻是 0.35
+                      -- 護盾：全部單位一致（疊加層只對 cache.assist 的單位畫，
+                      -- 敵人身上本來就不會出現，開著不會多花什麼）
+                      showAbsorb = true, absorbColor = { r = 1, g = 1, b = 1, a = 0.4 },
+                      absorbReverseFill = true,
+                      showOvershield = true, overshieldGlowReverse = false,
+                      absorbBarPosition = "none", absorbBarHeight = 4, absorbBarGap = 1,
+                      absorbBarColor = { r = 0.6, g = 0.85, b = 1, a = 1 },
+                      overshieldColor = { r = 1, g = 1, b = 1, a = 1 },
+                      showHealAbsorb = true, healAbsorbColor = { r = 1, g = 0.1, b = 0.1, a = 1 },
+                      showMaxHealthLoss = true, maxHealthLossColor = { r = 0.4, g = 0.05, b = 0.05, a = 1 } },
+            mpbar = { enabled = true, x = 0, y = -20, w = 119, h = 10, level = 0,
+                      texts = {},
+                      colorMethod = "power", bgColorMethod = "powerdark",
+                      barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
+                      barAlpha = 1, bgAlpha = 1, border = true },
+            texts = {
+                textDef{ pattern = "[name]", x = 3, y = 0, w = 90, h = 20, size = 11,
+                         justifyH = "LEFT", justifyV = "MIDDLE" },
+            },
+            -- 光環預設關（列表在這裡是為了讓設定面板長出那兩個切換鈕）。
+            -- ⚠ 增益列往下長（y = -31），開起來會跟**寵物框自己的減益列**
+            --   疊在一起——兩排都在這兩個框中間那段空白。要開的話把其中一邊
+            --   的 y 挪開，或把這個框往上搬。
+            buffs  = { enabled = false, x = 0, y = -31, w = 19, h = 19,
+                       maxCount = 12, perRow = 6, growth = "LRTB", spacing = 1,
+                       showStack = true, stackSize = 10,
+                       stackAnchor = "TOP", stackX = 0, stackY = 4,
+                       durationText = false, durationThreshold = 60, filterMode = "all" },
+            debuffs = { enabled = false, x = 0, y = 1, w = 19, h = 19,
+                        maxCount = 12, perRow = 6, growth = "LRBT", spacing = 1,
+                        onlyMine = false, filterMode = "all",
+                        showStack = true, stackSize = 10,
+                        stackAnchor = "TOP", stackX = 0, stackY = 4,
+                        durationText = false, durationThreshold = 60,
+                        blacklist = satedBlacklist() },
+            icons = { enabled = true,
+                      raidtarget = { enabled = true, x = 54, y = 10, w = 15, h = 15, level = ICON_LEVEL } },
+        },
+    }
+end
+
+------------------------------------------------------------
+-- 隊伍（party1-4 共用一份設定，同 boss；不含自己，團隊交給團隊框）
+--
+-- 外觀是目標框同一套語言的縮小版（使用者選定）：3D 頭像鋪滿整框當底、半透明
+-- 職業色血條疊在上面、能量條往左下錯開露一截。數字照目標框的比例縮：
+-- 目標框 200×50、能量條錯 8 ⇒ 這裡 168×36、錯 5。
+--
+-- 預設不啟用（使用者指定）。啟用之後才建框、才藏暴雪隊伍框（Core/HideBlizzard.lua），
+-- 所以新鍵由 MergeDefaults 補就好，不必遷移：舊設定檔補進來的也是 enabled = false。
+--
+-- 顯示條件預設「只在小隊」：進團隊 party1-4 依然存在（unit watch 照樣顯示），
+-- 要靠這層閘藏起來，團隊交給團隊框。
+--
+-- 位置：畫面左側、玩家框（-300, -225）的左上方，第一格中心 (-560, 180)（使用者指定），
+-- 往下長，整組跟玩家框（-300, -225）不重疊。
+-- 格距**自動算**（autoSpacing，使用者指定；算法見 Core/UnitFrame.lua 的 ns.AutoStackStep）：
+--   這一格往下占到哪（框高 36、能量條露到 41、增益開著就到 65）
+--   ＋ 下一格往上占到哪（減益開著就是框頂上方 24）
+--   ＋ stackGap（設定頁的「間距」＝剩下的空隙，預設 4）
+--   預設（減益開、增益關）＝ 41 ＋ 24 ＋ 4 ＝ 69；兩排都開 93；兩排都關 45。
+-- spacing = 93 只是 autoSpacing 關掉時的備用值（目前沒有開關可以關）。
+local function UnitPartyDefaults()
+    return {
+        enabled = false,
+        frame = frameDef{ x = -560, y = 180, w = 168, h = 36, growth = "DOWN", spacing = 93,
+                          autoSpacing = true, stackGap = 4,
+                          hSpacing = 10, fadeOutOfRange = true, visGroup = "party" },
+        elements = {
+            -- 層級嚴格遞增（同目標框）：mp 條 0 / mp 框 1 / 血條背景 2 / 3D 頭像 3（去背）/ 血條前景 4
+            -- （背景若跟 mp 框同層，mp 的黑框會浮上來透過半透明前景露出）
+            portrait = { enabled = true, x = 0, y = 0, w = 168, h = 36, mode = "3d",
+                         bg = { r = 0.165, g = 0.165, b = 0.165, a = 0 }, level = 3,
+                         modelAlpha = 1, zoom = 1, rotation = 0,
+                         modelOffsetX = 0, modelOffsetY = 0,
+                         fallback2D = true,
+                         -- 形狀與外框（水墨樣式：圓形＋圓相，Elements/Portrait.lua）；新鍵由 MergeDefaults 補
+                         shape = "square", ring = "none" },
+            hpbar = { enabled = true, x = 0, y = 0, w = 168, h = 36, level = 4, bgLevel = 2, lossAlpha = 0.9,
+                      texts = {   -- 座標相對血條 TOPLEFT（血條在 0,0）：右側、垂直置中
+                          textDef{ pattern = "[perchp]%", x = -2, y = 0, w = 168, h = 36, size = 13,
+                                   justifyH = "RIGHT", justifyV = "MIDDLE" },
+                      },
+                      colorMethod = "classreaction", bgColorMethod = "solid", bgColor = { r = 0.12, g = 0.12, b = 0.12, a = 1 },
+                      barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
+                      barAlpha = 0.5, bgAlpha = 1, border = true,
+                      showHealPrediction = true, showAbsorb = true,
+                      healPredictionAlpha = 0.35,
+                      healPredictionFollowBar = false, healPredictionColor = { r = 1, g = 1, b = 1, a = 0.4 },
+                      absorbColor = { r = 1, g = 1, b = 1, a = 0.4 },
+                      absorbReverseFill = true,
+                      showOvershield = true, overshieldGlowReverse = false,
+                      absorbBarPosition = "none", absorbBarHeight = 4, absorbBarGap = 1,
+                      absorbBarColor = { r = 0.6, g = 0.85, b = 1, a = 1 },
+                      overshieldColor = { r = 1, g = 1, b = 1, a = 1 },
+                      showHealAbsorb = true, healAbsorbColor = { r = 1, g = 0.1, b = 0.1, a = 1 },
+                      showMaxHealthLoss = true, maxHealthLossColor = { r = 0.4, g = 0.05, b = 0.05, a = 1 } },
+            -- 能量條：跟血條同尺寸、往左下錯開 5（目標框是 8），只露出左緣與下緣一截
+            mpbar = { enabled = true, x = -5, y = -5, w = 168, h = 36, level = 0,
+                      texts = {},   -- 小框不放能量數字（空表＝玩家的選擇，MergeDefaults 不補）
+                      colorMethod = "power", bgColorMethod = "powerdark",
+                      barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
+                      barAlpha = 1, bgAlpha = 1, border = true },
+            -- 框層文字：名字（靠左、**上下置中**，使用者指定；讓出左邊的職責圖示）、狀態（底部置中）。
+            -- 不放等級與種族職業：隊友等級一樣、職業看血條顏色就知道
+            texts = {
+                textDef{ pattern = "[name]", x = 19, y = 0, w = 110, h = 36, size = 13, justifyV = "MIDDLE" },
+                -- 狀態（超出距離／離線／死亡／鬼魂…）：跟目標框同一條 key，九個語系早就有翻譯
+                textDef{ pattern = L["[gray_if_oor:Out of Range ][gray_if_tapped:Tapped ][gray_if_offline:Offline ][gray_if_dead:Dead ][gray_if_ghost:Ghost ]"],
+                         x = 0, y = 2, w = 168, h = 36, size = 11,
+                         justifyH = "CENTER", justifyV = "BOTTOM", level = 10 },
+            },
+            -- 施法條預設關。打開的話跟目標框一樣蓋在血條／頭像那塊（填充半透明＋前緣亮點），
+            -- 不往框外長 —— 往下長會壓到下一格（格距只有 50）。
+            -- 隊友是友方：不畫「不可打斷」灰、不換斷法就緒色、不標重要法術（那些是給敵方看的）
+            castbar = {
+                enabled = false, x = 0, y = 0, w = 168, h = 36, level = 12,
+                bg = black(0.8), timeFormat = "remainTotal",
+                showInterruptState = false, showCompleteFlash = true, fadeTime = 0.5, interruptHold = 0.4,
+                showSpark = true, barAlpha = 0.3,
+                showInterruptReady = false, showImportantCast = false, classColorBar = false,
+                showCastTarget = false,
+                castTarget = { x = 0, y = -2, w = 164, h = 36, size = 10, flags = "OUTLINE",
+                               justifyH = "RIGHT", justifyV = "MIDDLE",
+                               color = { r = 1, g = 0.82, b = 0.4, a = 1 } },
+                showShield = false, shieldStyle = "blizzard", shieldScale = 1.2, shieldOffsetX = 0, shieldOffsetY = 0,
+                spell = { x = 24, y = -2, w = 140, h = 36, size = 11, flags = "OUTLINE",
+                          justifyH = "LEFT", justifyV = "MIDDLE", color = white(1) },
+                time  = { x = -2, y = -24, w = 168, h = 12, size = 10, flags = "OUTLINE",
+                          justifyH = "RIGHT", justifyV = "MIDDLE", color = white(1) },
+                icon  = { x = 4, y = -10, w = 16, h = 16 },
+            },
+            -- 光環跟目標框同一套（使用者指定）：減益在框**上方**往上長（預設開）、增益在框**下方**（預設關）。
+            -- 對齊照目標框的規則：減益排對血條（框）、增益排對往左下錯開的能量條。
+            -- 兩排都是 8 × 20 ＋ 7 間距 ＝ 167，剛好是條寬 168 減 1px 邊框：
+            --   減益 x = 0、y = 4：離框頂 4，右緣 167（血條 0..168）
+            --   增益 x = -5、y = -45：跟能量條同一個左緣（使用者指定），右緣 162（能量條 -5..163）；
+            --                       框底 -36、能量條往下露到 -41，再留 4（同目標框 58 → 62）
+            -- 減益 bossrole（isBossOrRoleAura）：首領技能與職責相關的減益——「這個隊友現在中了什麼該注意的」。
+            buffs  = { enabled = false, x = -5, y = -45, w = 20, h = 20,
+                       maxCount = 8, perRow = 8, growth = "LRTB", spacing = 1,
+                       showStack = true, stackSize = 10,
+                       stackAnchor = "TOP", stackX = 0, stackY = 4,
+                       durationText = false, durationThreshold = 60, filterMode = "bigdef" },
+            debuffs = { enabled = true, x = 0, y = 4, w = 20, h = 20,
+                        maxCount = 8, perRow = 8, growth = "LRBT", spacing = 1,
+                        onlyMine = false, filterMode = "bossrole",
+                        showStack = true, stackSize = 10,
+                        stackAnchor = "TOP", stackX = 0, stackY = 4,
+                        durationText = true, durationThreshold = 60,
+                        blacklist = satedBlacklist() },
+            -- 小圖示比照目標框縮小：團標在框上緣正中、隊長在左上角外緣。
+            -- 職責圖示（坦／補／輸出）只有隊伍框有這個鍵，在名字左邊（名字的 x 已經讓出來）
+            icons = { enabled = true,
+                      raidtarget = { enabled = true, x = 76, y = 8,  w = 16, h = 16, level = ICON_LEVEL },
+                      leader     = { enabled = true, x = 5,  y = 8,  w = 10, h = 10, level = ICON_LEVEL },
+                      -- 職責圖示跟名字同一條中線：(36 − 14) / 2 = 11
+                      role       = { enabled = true, x = 3,  y = -11, w = 14, h = 14, level = ICON_LEVEL } },
+        },
+    }
+end
+
+------------------------------------------------------------
+-- 隊伍的目標（party1-4target 共用一份設定；預設不啟用，使用者指定）
+--
+-- 樣式比照目標的目標，但更短：一條 90×22 的小長方形（血條 16 ＋ 能量條 7，共用 1px）。
+-- 沒有頭像、沒有光環 —— 它回答的只有「這個隊友現在在打誰／補誰」。
+--
+-- 位置：**錨定在對應的那一格隊伍框上**（frame.anchor，見 Core/UnitFrame.lua）：第 n 格貼隊伍第 n 格的
+-- 右側、頂緣對齊、留 4。隊伍框搬家、改格距、換樣式，這一排都自己跟著走（使用者指定）。
+-- frame.x/y／growth／spacing 只在「不錨定」或隊伍框沒啟用時才用得到，值是照隊伍框預設位置
+-- 算出來的同一個地方：隊伍框中心 (-560, 180)、168×36 ⇒ 右緣 -476、頂 198；留 4 ⇒ 左緣 -472、
+-- 中心 x = -472 + 45 = -427；頂對齊 ⇒ 中心 y = 198 − 11 = 187；格距同隊伍框 93。
+local function UnitPartyTargetDefaults()
+    return {
+        enabled = false,
+        frame = frameDef{ x = -427, y = 187, w = 90, h = 22, growth = "DOWN", spacing = 93,
+                          hSpacing = 10, fadeOutOfRange = true, visGroup = "party",
+                          anchor = { on = true, to = "party", point = "TOPLEFT", relPoint = "TOPRIGHT", x = 4, y = 0 } },
+        elements = {
+            hpbar = { enabled = true, x = 0, y = 0, w = 90, h = 16, level = 4,
+                      texts = {   -- 座標相對血條 TOPLEFT
+                          textDef{ pattern = "[perchp]%", x = -3, y = 0, w = 90, h = 16, size = 10,
+                                   justifyH = "RIGHT", justifyV = "MIDDLE" },
+                      },
+                      colorMethod = "classreaction", bgColorMethod = "solid",
+                      bgColor = { r = 0.12, g = 0.12, b = 0.12, a = 1 },
+                      barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
+                      barAlpha = 0.4, bgAlpha = 1, border = true,
+                      showHealPrediction = false,
+                      healPredictionAlpha = 0.35,
+                      showAbsorb = true, absorbColor = { r = 1, g = 1, b = 1, a = 0.4 },
+                      absorbReverseFill = true,
+                      showOvershield = true, overshieldGlowReverse = false,
+                      absorbBarPosition = "none", absorbBarHeight = 4, absorbBarGap = 1,
+                      absorbBarColor = { r = 0.6, g = 0.85, b = 1, a = 1 },
+                      overshieldColor = { r = 1, g = 1, b = 1, a = 1 },
+                      showHealAbsorb = true, healAbsorbColor = { r = 1, g = 0.1, b = 0.1, a = 1 },
+                      showMaxHealthLoss = true, maxHealthLossColor = { r = 0.4, g = 0.05, b = 0.05, a = 1 } },
+            -- 能量條 y = -15：疊在血條最下面那 1px 上，底 -22 ＝ 框底
+            mpbar = { enabled = true, x = 0, y = -15, w = 90, h = 7, level = 0,
+                      texts = {},
+                      colorMethod = "power", bgColorMethod = "powerdark",
+                      barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
+                      barAlpha = 1, bgAlpha = 1, border = true },
+            -- 名字寬 52：90 − 3 − 35（留給「100%」）
+            texts = {
+                textDef{ pattern = "[name]", x = 3, y = 0, w = 52, h = 16, size = 10,
+                         justifyH = "LEFT", justifyV = "MIDDLE" },
+            },
+            icons = { enabled = true,
+                      raidtarget = { enabled = true, x = 38, y = 7, w = 14, h = 14, level = ICON_LEVEL } },
+        },
+    }
+end
+
+------------------------------------------------------------
+local function UnitBossDefaults()
+    return {   -- boss1-5 共用；boss1 在 frame.x/y，其餘依 growth/spacing 排
+        -- 使用者實地調好的版面（2026-08-16 從 SavedVariables 原樣收進來，含位置）。
+        -- 我們自己畫首領框、暴雪的已隱藏，所以位置與暴雪首領框無關。
+        enabled = true,
+        frame = frameDef{ x = 499, y = 319, w = 220, h = 32, growth = "DOWN", spacing = 80,
+                         hSpacing = 10, fadeOutOfRange = true, targetHighlight = true },
+        elements = {
+            portrait = { enabled = true, x = 37, y = 50, w = 66, h = 66, mode = "3d",
+                         bg = { r = 0, g = 0, b = 0, a = 0 },
+                         modelAlpha = 1, zoom = 1, rotation = 0, level = 0, fallback2D = true,
+                         -- 形狀與外框（水墨樣式：圓形＋圓相，Elements/Portrait.lua）；新鍵由 MergeDefaults 補
+                         shape = "square", ring = "none" },
+            hpbar = { enabled = true, x = 36, y = 0, w = 184, h = 14, level = 4,
+                      texts = {   -- 座標相對血條 TOPLEFT（血條在 36,0）
+                          textDef{ pattern = "[perchp]%", x = 0, y = 10, w = 184, h = 22, size = 16,
+                                   justifyH = "RIGHT", justifyV = "MIDDLE" },
+                      },
+                      colorMethod = "classreaction", bgColorMethod = "solid",
+                      barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
+                      bgColor = { r = 0.12, g = 0.12, b = 0.12, a = 1 },
+                      barAlpha = 0.4, bgAlpha = 1, border = true,
+                      showHealPrediction = false, healPredictionFollowBar = false,
+                      healPredictionAlpha = 0.35,   -- 沒有預設值時滑桿顯示 min(0.1)，實際卻是 0.35
+                      healPredictionColor = { r = 1, g = 1, b = 1, a = 0.4 },
+                      showAbsorb = true, absorbColor = { r = 1, g = 1, b = 1, a = 0.4 },
+                      absorbReverseFill = true,
+                      showOvershield = true, overshieldGlowReverse = false,
+                      -- 吸收盾獨立細條（C6）：預設關，開了就是血條外多一條
+                      absorbBarPosition = "none", absorbBarHeight = 4, absorbBarGap = 1,
+                      absorbBarColor = { r = 0.6, g = 0.85, b = 1, a = 1 },
+                      overshieldColor = { r = 1, g = 1, b = 1, a = 1 },
+                      showHealAbsorb = true, healAbsorbColor = { r = 1, g = 0.1, b = 0.1, a = 1 },
+                      showMaxHealthLoss = true, maxHealthLossColor = { r = 0.4, g = 0.05, b = 0.05, a = 1 } },
+            -- 自己掛在首領身上的減益（DoT／減速／破甲…）。
+            --
+            -- 版面：右緣對齊框架（x = 220 就是三條 bar 的右緣），往左長。
+            -- 首領框的版面已經很滿 —— 頭像佔左上 x 37..103、名字在 y 13 附近、
+            -- 血量% 靠右、三條 bar 佔 y 0..-36 —— 唯一連續的空白是
+            -- 「頭像右邊、名字上面」那條，所以放在 y = 20、往左往上長。
+            -- ⚠ growth 用 RLBT 不是 LRTB：從右緣往左長，圖示變多時往左延伸，
+            -- 右緣永遠貼齊框架；用 LR 的話右緣會隨數量浮動，看起來就沒對齊。
+            -- perRow 6 × 18px = 113 寬，左端落在 107，離頭像右緣（103）還有 4。
+            --
+            -- onlyMine 是這個元件的重點：首領身上別人的減益幾十個，
+            -- 只有自己掛的才是「我該不該補」的資訊。
+            debuffs = { enabled = true, x = 220, y = 10, w = 18, h = 18,
+                        maxCount = 12, perRow = 6, growth = "RLBT", spacing = 1,
+                        onlyMine = true, filterMode = "all",
+                        showStack = true, stackSize = 10,
+                        stackAnchor = "TOP", stackX = 0, stackY = 4,
+                        durationText = true, durationThreshold = 60 },
+            -- 增益（預設關，使用者指定）：框**左側外面**一排，從右往左長（RLTB：x 釘的是整排右緣）。
+            --   大小 23 見方 ＝ 血條＋能量條的高度（血條 0..-14、能量條 -13..-23，共用 1px ⇒ 23），
+            --   y = 0 跟血條頂對齊、底落在能量條底。
+            --   x = 12：團隊標記在 14..38（24 寬），再往左讓 2 才不會壓到標記。
+            -- 顯示全部：首領身上的增益本來就少，而且多半就是要注意的那個（狂暴、護盾、易傷免疫）。
+            buffs  = { enabled = false, x = 12, y = 0, w = 23, h = 23,
+                       maxCount = 6, perRow = 6, growth = "RLTB", spacing = 1,
+                       onlyMine = false, filterMode = "all",
+                       showStack = true, stackSize = 10,
+                       stackAnchor = "TOP", stackX = 0, stackY = 4,
+                       durationText = true, durationThreshold = 60 },
+            mpbar = { enabled = true, x = 36, y = -13, w = 184, h = 10, level = 4,
+                      texts = {   -- 座標相對能量條 TOPLEFT（能量條在 36,-13）
+                          textDef{ pattern = "[percmp]%", x = 0, y = -1, w = 184, h = 10, size = 10,
+                                   justifyH = "RIGHT", justifyV = "MIDDLE" },
+                      },
+                      colorMethod = "power", bgColorMethod = "powerdark",
+                      barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
+                      barAlpha = 1, bgAlpha = 1, border = true },
+            texts = {
+                textDef{ pattern = "[name]", x = 40, y = 13, w = 160, h = 14, size = 18,
+                         justifyH = "LEFT", justifyV = "MIDDLE", level = 10 },
+                -- 狀態（超出距離／已標記／離線／死亡／靈魂）。置中壓在血條上，
+                -- 跟目標框同一套寫法 —— key 也是同一條，9 個語系早就有翻譯了
+                textDef{ pattern = L["[gray_if_oor:Out of Range ][gray_if_tapped:Tapped ][gray_if_offline:Offline ][gray_if_dead:Dead ][gray_if_ghost:Ghost ]"],
+                         x = 36, y = 0, w = 184, h = 14, size = 13,
+                         justifyH = "CENTER", justifyV = "MIDDLE", level = 10 },
+            },
+            -- y = -25：能量條底在 -23，施法條**不跟它共用邊線**、留 2px 縫。
+            -- 血條／能量條互疊 1px 是故意的（共用邊線），但施法條不能跟進：
+            -- 選取邊框／滑鼠高亮是從血條＋能量條的外緣往外長的細線（見 Core/UnitFrame.lua
+            -- 的 PlaceOutsideBody），2px 的白框要整條落在縫裡；施法條在覆蓋層、比細線高，
+            -- 縫不夠就會在唱法時把白框底線吃掉一截。（v21 從 -22 挪到 -24：那時邊框畫在框體內、
+            -- 層級高於施法條，-22 會從施法條上邊線劃過；v31 隨邊框外移再挪到 -25。）
+            castbar = {
+                enabled = true, x = 36, y = -25, w = 184, h = 14, level = 12,
+                timeFormat = "remainTotal", showInterruptState = true,
+                showCompleteFlash = true, fadeTime = 0.5, interruptHold = 0.4,
+                showSpark = false, barAlpha = 1, showInterruptReady = true, showImportantCast = true,
+                -- 首領對誰施法：條只有 14 高，字放在條**下方**才不會跟時間撞
+                showCastTarget = false,
+                castTarget = { x = 0, y = -16, w = 184, h = 12, size = 11, flags = "OUTLINE",
+                               justifyH = "RIGHT", justifyV = "TOP",
+                               color = { r = 1, g = 0.82, b = 0.4, a = 1 } },
+                showShield = true, shieldStyle = "blizzard", shieldScale = 1.4,
+                shieldOffsetX = 0, shieldOffsetY = 0,
+                bg = black(0.7), border = true,
+                spell = { x = 18, y = 0, w = 130, h = 14, size = 14, flags = "OUTLINE",
+                          justifyH = "LEFT", justifyV = "MIDDLE", color = white(1) },
+                time  = { x = 0, y = 0, w = 180, h = 14, size = 12, flags = "OUTLINE",
+                          justifyH = "RIGHT", justifyV = "MIDDLE", color = white(1) },
+                icon  = { x = 0, y = 0, w = 14, h = 14 },
+            },
+            icons = { enabled = true,
+                      raidtarget = { enabled = true, x = 14, y = 10, w = 24, h = 24, level = 10 } },
+        },
+    }
+end
+
+------------------------------------------------------------
+-- 首領的目標（boss1-5target 共用一份設定，同 boss）
+--
+-- 「這隻首領正在打誰」——實戰上就是「坦有沒有接住」。跟 boss 一樣一份設定
+-- 帶五個框，第 2 格起依 growth/spacing 排（見 ns.MULTI_UNIT_KEYS）。
+--
+-- **樣式參考首領框，但沒有 3D 頭像**（使用者指定）。另一個跟著來的差別：
+-- 首領框的版面是「左邊 36 讓給頭像、名字擺在血條**上方**的表頭」，那整套
+-- 排法存在的理由就是那顆頭像；頭像拿掉之後照抄只會留下一片空白，所以這裡
+-- 改用其他 <unit>target 框那種「名字與血量都壓在條上」的緊湊版。
+-- 留下來的是首領框的**數值**：血條 14 高、能量條 10 高、同一組顏色與 alpha。
+--
+-- 位置：首領框右手邊（使用者指定）。首領框中心 x = 499、寬 220 ⇒ 右緣 609，
+-- 留 2px ⇒ 這個框左緣 611、中心 x = 671。垂直對齊上緣：首領框中心 y = 319、
+-- 高 32 ⇒ 上緣 335，本框高 24 ⇒ 中心 y = 323。spacing 跟首領框同樣是 80，
+-- 兩排才會一列對一列。
+-- ⚠ 首領框那組座標本來就是照 16:9 ＋ 較低 UI 縮放的畫面調的（右緣 609 已經
+--   很靠邊），再往右擺 120 寬在「UI 縮放 1.0 的 16:9」上會出畫面。預設關著，
+--   而且設定頁與編輯模式都拖得動，需要的人自己挪。
+--
+-- 預設不啟用（使用者指定）。
+local function UnitBossTargetDefaults()
+    return {
+        enabled = false,
+        frame = frameDef{ x = 671, y = 323, w = 120, h = 24, growth = "DOWN", spacing = 80,
+                          hSpacing = 10, fadeOutOfRange = true },
+        elements = {
+            -- 條寬 119 不是 120：底下那排光環 6 顆 × 19 ＋ 5 個 1px 間距 = 119
+            hpbar = { enabled = true, x = 0, y = 0, w = 119, h = 14, level = 4,
+                      texts = {   -- 座標相對血條 TOPLEFT（血條在 0,0）
+                          textDef{ pattern = "[perchp]%", x = 0, y = 0, w = 116, h = 14, size = 11,
+                                   justifyH = "RIGHT", justifyV = "MIDDLE" },
+                      },
+                      colorMethod = "classreaction", bgColorMethod = "solid",
+                      bgColor = { r = 0.12, g = 0.12, b = 0.12, a = 1 },
+                      barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
+                      barAlpha = 0.4, bgAlpha = 1, border = true,
+                      showHealPrediction = false,
+                      healPredictionAlpha = 0.35,   -- 沒有預設值時滑桿顯示 min(0.1)，實際卻是 0.35
+                      -- 護盾：全部單位一致（疊加層只對 cache.assist 的單位畫）。
+                      -- 首領的目標多半是自己人，這條特別有用。
+                      showAbsorb = true, absorbColor = { r = 1, g = 1, b = 1, a = 0.4 },
+                      absorbReverseFill = true,
+                      showOvershield = true, overshieldGlowReverse = false,
+                      absorbBarPosition = "none", absorbBarHeight = 4, absorbBarGap = 1,
+                      absorbBarColor = { r = 0.6, g = 0.85, b = 1, a = 1 },
+                      overshieldColor = { r = 1, g = 1, b = 1, a = 1 },
+                      showHealAbsorb = true, healAbsorbColor = { r = 1, g = 0.1, b = 0.1, a = 1 },
+                      showMaxHealthLoss = true, maxHealthLossColor = { r = 0.4, g = 0.05, b = 0.05, a = 1 } },
+            mpbar = { enabled = true, x = 0, y = -14, w = 119, h = 10, level = 0,
+                      texts = {   -- 座標相對能量條 TOPLEFT（能量條在 0,-14）
+                          textDef{ pattern = "[percmp]%", x = 0, y = 0, w = 116, h = 10, size = 9,
+                                   justifyH = "RIGHT", justifyV = "MIDDLE" },
+                      },
+                      colorMethod = "power", bgColorMethod = "powerdark",
+                      barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
+                      barAlpha = 1, bgAlpha = 1, border = true },
+            texts = {
+                textDef{ pattern = "[name]", x = 3, y = 0, w = 80, h = 14, size = 11,
+                         justifyH = "LEFT", justifyV = "MIDDLE" },
+                -- 狀態（超出距離／已標記／離線／死亡／靈魂）。跟首領框同一條 key，
+                -- 九個語系早就有翻譯了
+                textDef{ pattern = L["[gray_if_oor:Out of Range ][gray_if_tapped:Tapped ][gray_if_offline:Offline ][gray_if_dead:Dead ][gray_if_ghost:Ghost ]"],
+                         x = 0, y = 0, w = 119, h = 14, size = 10,
+                         justifyH = "CENTER", justifyV = "MIDDLE", level = 11 },
+            },
+            -- 光環：上下各一排，**預設都關**（使用者指定）。
+            -- 打開之後預設只顯示「副本裡重大的那些」，不是全部（使用者指定）：
+            --   增益 bigdef  ＝ BIG_DEFENSIVE，坦身上的大型防禦技能
+            --   減益 bossrole＝ isBossOrRoleAura，首領技能與職責相關的減益
+            -- 12.1 的過濾一律交給引擎，插件讀不到光環內容（見 Elements/Auras.lua）。
+            -- ⚠ 這兩排連同框體一共占 24 ＋ 19 ＋ 19 ＝ 62 高，比 spacing 80 小，
+            --   所以五格排下來不會互相壓到。改 spacing 時要一起看。
+            buffs  = { enabled = false, x = 0, y = -25, w = 19, h = 19,
+                       maxCount = 12, perRow = 6, growth = "LRTB", spacing = 1,
+                       showStack = true, stackSize = 10,
+                       stackAnchor = "TOP", stackX = 0, stackY = 4,
+                       durationText = false, durationThreshold = 60, filterMode = "bigdef" },
+            debuffs = { enabled = false, x = 0, y = 1, w = 19, h = 19,
+                        maxCount = 12, perRow = 6, growth = "LRBT", spacing = 1,
+                        onlyMine = false, filterMode = "bossrole",
+                        showStack = true, stackSize = 10,
+                        stackAnchor = "TOP", stackX = 0, stackY = 4,
+                        durationText = false, durationThreshold = 60,
+                        blacklist = satedBlacklist() },
+            icons = { enabled = true,
+                      raidtarget = { enabled = true, x = 54, y = 8, w = 16, h = 16, level = ICON_LEVEL } },
+        },
+    }
+end
+
+------------------------------------------------------------
+local function UnitTotemDefaults()
+    return {   -- 樣式 A 圖示膠囊列（使用者定案）
+        enabled = true,
+        style = "capsule",
+        -- 座標語意與資源條同一組：TOPLEFT 對玩家框 BOTTOMLEFT（往下是負的），
+        -- 玩家框搬家就自己跟著走。
+        -- 版面：框底 →6→ 魔力條(y=-6, 6 高) →2→ 資源條(y=-14, 6 高) →5→ 召喚物(y=-25)
+        -- follow：左緣與 Y 的起算點跟著哪條走（同資源條；圖示大小不跟），資源條不在就往上遞補。
+        -- y = -17 從能量條底邊起算（v26），＝以前的框底 -25
+        frame = { follow = "mpbar", x = 8, y = -17, iconSize = 28, spacing = 4, growth = "RIGHT", scale = 100 },
+        colors = "accent",       -- "accent" | "element"
+        swapEarthFire = true,
+        showTimeText = true,     -- 圖示上的剩餘秒數
+    }
+end
+
 function DB.BuildDefaults()
     local defaults = {
         schemaVersion = ns.DB_VERSION,
 
-        global = {
-            -- 整套框架的縮放（百分比）。跟每個框自己的 frame.scale **相乘**，
-            -- 不改寫它們的值 —— 全域＝整套放大多少，個別＝這個框相對其他框的修正。
-            scale       = 100,
-            barTexture  = "satin",       -- 套組自製的 MiliUI Satin（Core/Media.lua）
-            font        = "DEFAULT",
-            borderSize  = 1,
-            borderColor = black(1),
-            numberFormat = "auto",       -- auto | wan | km | raw（見 Tags.NumberMode）
-            percentDecimals = 0,
-            -- 永恆版：[name] 要不要帶姓氏（預設帶；正式服沒有姓氏，這個鍵沒有作用）
-            showSurname = true,
-            -- 光環倒數的時間格式（Elements/Auras.lua）："mmss" 兩分鐘以內印 1:59、以上 3m｜"minutes" 2m → 90。
-            -- 新鍵由 MergeDefaults 補，不必遷移
-            auraTimeFormat = "mmss",
-            previewBossDisplayID = 131474,   -- 預覽敵對單位的示範模型（薩拉塔斯 12.x 形態；117121 = TWW 形態）
-            -- 超出距離的表現方式：
-            --   dim   疊一層暗色（預設）。alpha 保持 1 ⇒ 背景不會透出來，顏色可預測，
-            --         而且遮罩層級 9 夾在「非文字元件最高 8」與「文字最低 10」之間，
-            --         條變暗、數字保持清晰。
-            --   fade  整個框降 alpha（舊行為）。缺點是血條會跟背景混色 ——
-            --         紅條疊在草地上變濁褐，亮背景上甚至會顯得更亮，語意剛好相反。
-            oorStyle    = "dim",
-            oorDim      = 0.35,          -- dim：暗色層的不透明度（0.55 太深，v8 調淺）
-            oorAlpha    = 0.45,          -- fade：超出距離時整個框的透明度
-            oocAlpha    = 0.5,           -- 脫戰時整個框的透明度（哪些框要淡出是每單位設的）
-            -- 滑鼠移過的高亮邊框（開關在每單位的 frame.highlight）
-            highlightColor = white(0.7),
-            highlightSize  = 1,
-            -- 選中目標的邊框（開關在每單位的 frame.targetHighlight）。比滑鼠高亮亮一階、
-            -- 粗一格：兩個同時出現時要分得出哪一個是「選中」
-            targetHighlightColor = white(1),
-            targetHighlightSize  = 2,
-            -- 驅散類型高亮（開關在每單位的 frame.dispelHighlight）：框外一圈光暈的寬度（版面單位）。
-            -- v31 以前是框內 2px 邊框（dispelHighlightSize，v31 遷移刪掉）。
-            dispelGlowSize = 6,
-            -- 光暈一明一暗（使用者要的「會呼吸的發光」，2026-12-01）。動畫掛在光環容器外面那層
-            dispelGlowPulse = true,
-            -- 五種減益是團隊框常見的那組經典減益類型色（流血另補一個洋紅）；
-            -- 激怒跟名條沿用暴雪預設的那個紅：暴雪的 DEBUFF_DISPLAY_INFO 沒有 Enrage
-            -- 那一格，退到 None ＝ DEBUFF_TYPE_NONE_COLOR（#CC0000，wago.tools GlobalColor 查的）。
-            -- ⚠ key 就是引擎的 dispelName，Elements/DispelHighlight.lua 直接拿去當
-            --   includeDispelTypes，不要翻譯或改大小寫。
-            dispelColors = {
-                Magic   = { r = 0.2, g = 0.6, b = 1,   a = 1 },
-                Curse   = { r = 0.6, g = 0,   b = 1,   a = 1 },
-                Disease = { r = 0.6, g = 0.4, b = 0,   a = 1 },
-                Poison  = { r = 0,   g = 0.6, b = 0,   a = 1 },
-                Bleed   = { r = 1,   g = 0.2, b = 0.6, a = 1 },
-                Enrage  = { r = 0.8, g = 0,   b = 0,   a = 1 },
-            },
-            -- 編輯模式拖曳時吸附到格線。預設關：沒開過設定的人不該看到框自己跳格
-            snapToGrid  = false,
-            strata      = "LOW",
-            smoothBars  = true,
-            pingFlash = true,            -- 隊友被 ping 時在框上閃 ping 標記（鏡射暴雪團隊框，Core/PingMark.lua）
-            pingFlashSeconds = 3,        -- 閃幾秒（使用者指定預設 3，一般分頁可調 1～10；只看這個秒數，不跟暴雪的清除）
-            showTooltip = true,          -- 滑鼠移到單位框顯示提示
-            tooltipHideInCombat = false, -- 戰鬥中不顯示提示
-            colors = {
-                reaction = {
-                    [1] = { r = 1, g = 0, b = 0 },     [2] = { r = 0.8, g = 0, b = 0 },
-                    [3] = { r = 1, g = 0.3, b = 0 },   [4] = { r = 1, g = 1, b = 0 },
-                    [5] = { r = 0.4, g = 0.8, b = 0.2 },[6] = { r = 0, g = 0.9, b = 0 },
-                    [7] = { r = 0, g = 0.7, b = 0 },   [8] = { r = 0, g = 0.5, b = 0 },
-                    [9] = { r = 0.8, g = 1, b = 0.8 }, [10] = { r = 1, g = 0.8, b = 0.8 },
-                },
-                power = {
-                    [0] = { r = 0.2, g = 0.5, b = 1 },     -- 法力藍（其餘讀 PowerBarColor）
-                },
-                hpGreen = { r = 0, g = 0.5, b = 0, a = 1 },
-                hpRed   = { r = 0.5, g = 0, b = 0, a = 1 },
-                gray    = { r = 0.4, g = 0.4, b = 0.4, a = 0.8 },
-                -- 寵物專精色（methods.petspec）。暴雪沒有官方配色（獸欄介面只換背景圖），
-                -- 照職責挑：狂野＝輸出／嗜血紅、堅韌＝坦藍、狡詐＝機動紫。
-                -- ⚠ 刻意避開綠：獵人職業色是綠的，而「沒有專精」會退回主人職業色 ——
-                --   狡詐也用綠的話，「專精色生效」和「退回職業色」在獵人身上分不出來。
-                petFerocity = { r = 0.85, g = 0.25, b = 0.2 },
-                petTenacity = { r = 0.25, g = 0.5,  b = 0.9 },
-                petCunning  = { r = 0.65, g = 0.35, b = 0.9 },
-                bg      = black(0.4),
-                shadow  = black(0.9),
-                ------------------------------------------------------------
-                -- 施法條配色：直接對齊 Platynator 名條的 autoColors
-                -- （MiliUI/Config/Luxthos_Platynator.lua，也是玩家實際在跑的那組）。
-                -- 名條與頭像框同時出現在畫面上，兩邊同一個狀態卻不同色最難讀。
-                --
-                -- Platynator 的優先序（上蓋下）也跟這裡一致：
-                --   不可打斷 > 斷法就緒 > 重要法術 > 一般施法
-                --
-                -- 「重要法術」不需要自己維護法術清單 —— Platynator 也沒有。
-                -- 它問的是 `C_Spell.IsSpellImportant(spellID)`，暴雪自己的 API。
-                -- 詳見 Elements/Castbar.lua 的 ImportantTint。
-                --
-                -- ⚠ 一般施法**不能**用琥珀色：Platynator 的「斷法就緒」就是琥珀
-                --   （1/0.741/0），舊的 cast 值 1/0.7/0 幾乎一模一樣，兩個狀態會分不出來。
-                --   一般施法要留在橘色，琥珀讓給就緒。
-                ------------------------------------------------------------
-                important = { r = 0.761, g = 0.380, b = 1 },    -- Platy importantCast 紫
-                cast    = { r = 0.906, g = 0.424, b = 0.2 },    -- Platy cast 橘
-                channel = { r = 0.906, g = 0.424, b = 0.2 },    -- Platy 引導同色
-                empowered = { r = 0.020, g = 0.776, b = 0.4 },  -- Platy empowered 綠
-                fail    = { r = 1, g = 0.204, b = 0.145 },      -- Platy interrupted 紅
-                notInterruptible = { r = 0.529, g = 0.529, b = 0.529 },  -- Platy uninterruptable 灰
-                -- 斷法就緒（C8）：你的打斷技能好了，敵方施法條換這個色
-                interruptReady = { r = 1, g = 0.741, b = 0 },   -- Platy interruptReady 琥珀
-                -- ⚠ 完成色是 MiliUI 自己的（施法結束閃一下），Platynator 沒有對應項。
-                -- 不想要就把每單位的「完成時著色」關掉，行為就跟 Platynator 一樣只淡出。
-                complete = { r = 1, g = 1, b = 0 },
-            },
-            classification = {
-                worldboss = L[" Boss"], rareelite = L[" Rare Elite"],
-                elite = L[" Elite"], rare = L[" Rare"], normal = "", unknown = "??",
-            },
-        },
+        global = GlobalDefaults(),
 
         units = {
-            ------------------------------------------------------------
-            player = {
-                enabled = true,
-                frame = frameDef{ x = -300, y = -225, w = 200, h = 50, fadeOutOfRange = false },
-                elements = {
-                    -- 層級嚴格遞增：mp 條 0 / mp 框 1 / 血條背景 2 / 3D 頭像 3（去背）/ 血條前景 4
-                    -- （背景若跟 mp 框同層，mp 的黑框會浮上來透過半透明前景露出）
-                    portrait = { enabled = true, x = 0, y = 0, w = 200, h = 50, mode = "3d",
-                                 bg = { r = 0.165, g = 0.165, b = 0.165, a = 0 }, level = 3,
-                                 modelAlpha = 1, zoom = 1, rotation = 0,       -- 正面朝鏡頭（度）
-                                 modelOffsetX = 0, modelOffsetY = 0,      -- 設定面板顯示 ×100
-                                 fallback2D = true,
-                                 -- 形狀與外框（水墨樣式：圓形＋圓相，Elements/Portrait.lua）；新鍵由 MergeDefaults 補
-                                 shape = "square", ring = "none" },
-                    hpbar = { enabled = true, x = 0, y = 0, w = 200, h = 50, level = 4, bgLevel = 2, lossAlpha = 0.9,
-                              texts = {   -- 座標相對血條 TOPLEFT（血條在 0,0）
-                                  textDef{ pattern = "[curhp] || ", x = -42, y = -2, w = 200, h = 50, size = 10,
-                                           justifyH = "RIGHT", justifyV = "MIDDLE",
-                                           color = { r = 0.851, g = 0.851, b = 0.851, a = 1 } },
-                                  textDef{ pattern = "[perchp]%", x = -2, y = -2, w = 200, h = 50, size = 13,
-                                           justifyH = "RIGHT", justifyV = "MIDDLE" },
-                              },
-                              colorMethod = "class", bgColorMethod = "solid", bgColor = { r = 0.12, g = 0.12, b = 0.12, a = 1 },
-                              barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
-                              barAlpha = 0.5, bgAlpha = 1, border = true,
-                              showHealPrediction = true, showAbsorb = true,
-                              healPredictionAlpha = 0.35,   -- 沒有預設值時滑桿顯示 min(0.1)，實際卻是 0.35
-                              -- 疊加層顏色／方向沿用團隊框慣用的預設
-                              healPredictionFollowBar = false, healPredictionColor = { r = 1, g = 1, b = 1, a = 0.4 },
-                              absorbColor = { r = 1, g = 1, b = 1, a = 0.4 },
-                              absorbReverseFill = true,          -- 從右端往左長，讀起來像額外的血
-                              showOvershield = true, overshieldGlowReverse = false,
-                              -- 吸收盾獨立細條（C6）：預設關，開了就是血條外多一條
-                              absorbBarPosition = "none", absorbBarHeight = 4, absorbBarGap = 1,
-                              absorbBarColor = { r = 0.6, g = 0.85, b = 1, a = 1 },
-                              overshieldColor = { r = 1, g = 1, b = 1, a = 1 },
-                              showHealAbsorb = true, healAbsorbColor = { r = 1, g = 0.1, b = 0.1, a = 1 },
-                              -- 最大生命值被 debuff 壓低的那一截（Elements/Health.lua）：血條內容縮短、
-                              -- 空出來那段畫這個色。新鍵由 MergeDefaults 補，不必遷移。
-                              showMaxHealthLoss = true, maxHealthLossColor = { r = 0.4, g = 0.05, b = 0.05, a = 1 },
-                              -- 仇恨提醒（Elements/HealthThreat.lua）：怪在打你 → 血條變紅閃爍。
-                              -- 只有玩家框有這組鍵；新鍵由 MergeDefaults 補，不必遷移。
-                              -- 何時提醒是三個勾選、符合任一個就亮：預設副本中＋隊伍中，單人在野外不亮
-                              -- （被打是常態）；坦克專精也不亮（被打是本分）
-                              threatWarn = true, threatInInstance = true, threatInGroup = true, threatSolo = false,
-                              threatSkipTank = true,
-                              threatFlash = true, threatColor = { r = 1, g = 0.1, b = 0.1, a = 0.8 } },
-                    mpbar = { enabled = true, x = 8, y = -8, w = 200, h = 50, level = 0,
-                              texts = {   -- 座標相對能量條 TOPLEFT（能量條在 8,-8）
-                                  textDef{ pattern = "[curmp]/[maxmp]", x = 0, y = -3, w = 200, h = 50, size = 10,
-                                           justifyH = "CENTER", justifyV = "BOTTOM", level = 11 },
-                                  textDef{ pattern = "[percmp]%", x = 2, y = -43, w = 200, h = 10, size = 10,
-                                           justifyH = "RIGHT", justifyV = "BOTTOM", level = 11 },
-                              },
-                              colorMethod = "power", bgColorMethod = "powerdark",
-                              barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
-                              barAlpha = 1, bgAlpha = 1, border = true },
-                    -- follow：左緣、寬度與 Y 的起算點跟著哪條走（Core/UnitFrame.lua 的 ns.FollowSpan）。預設能量條：
-                    -- 經典樣式算出來就是 x = 8、寬 200；x／totalw 留著給「不對齊」時用。
-                    -- y 從對齊的那條的**底邊**往下算（v26）：經典的能量條凸出框底 8，所以 -6 ＝ 以前的框底 -14
-                    classpower = { enabled = true, follow = "mpbar", x = 8, y = -6, totalw = 200, h = 6,
-                                   spacing = 1, rowSpacing = 2, level = 5,
-                                   barAlpha = 1, showText = true,
-                                   runeText = "countdown",  -- 死騎符文列的數字：countdown／count，showText 開著才有（見 ClassPower.lua 的 RuneText）
-                                   runeQueued = true,       -- 排隊中（還沒開始轉）的符文也算：印總等待秒數、填充照整段等待時間走（見 ClassPower.lua 的 RuneProgress）
-                                   resources = {},   -- [資源key] = false 表示關掉
-                                   -- 條件規則（見 Elements/ClassPower.lua 的「條件規則」）：
-                                   -- [資源key] = { rule, rule, ... }，由上而下第一條成立的就用它。
-                                   -- 跟 resources 一樣是**開放式鍵值表**、預設空的 ⇒ MergeDefaults
-                                   -- 走進來時沒有任何子鍵可補，不會替玩家生出規則；
-                                   -- 匯入（Options/Tab_Share.lua）只過濾頂層單位鍵，這張表原樣帶過去
-                                   conditions = {},
-                                   -- 每一種資源自己的顏色（見上面的 RESOURCE_COLORS）。
-                                   -- 每個 key 都寫進來，設定面板的色票才有一張**自己的**
-                                   -- table 可以原地改；新鍵由 MergeDefaults 補給老玩家。
-                                   -- ⚠ followAyije ＝「跟隨冷卻管理器（MiliUI_CooldownManager 或舊來源）」
-                                   -- 的顏色與條件。鍵名是存檔相容留下來的，**不要改名**。**刻意沒有預設值**：
-                                   -- nil 是有意義的第三態「玩家還沒碰過 ⇒ 冷卻管理器有載入就跟隨」，
-                                   -- 給了 true/false 就等於替玩家做了決定。
-                                   colors = ResourceColors() },
-                    -- 小魔力條：設定完全獨立，但錨點語意與外觀比照資源條
-                    -- （TOPLEFT 對框架 BOTTOMLEFT、底色＋1px 黑邊）。
-                    -- 版面（y 從能量條底邊起算，v26）：魔力條 y = 2（壓著能量條最下面 2px，＝以前的框底 -6）
-                    -- →2px→ 資源條（y = -6，6 高）不重疊
-                    manabar = { enabled = true, follow = "mpbar", x = 8, y = 2, w = 200, h = 6, level = 6,
-                                color = { r = 0.2, g = 0.5, b = 1, a = 1 },   -- 法力藍
-                                barAlpha = 1, bgAlpha = 0.8, border = true },
-                    -- 框層文字（名字／等級／狀態）。血量、能量數字在各自的條底下（hpbar.texts／mpbar.texts）
-                    texts = {
-                        textDef{ pattern = "[name]",   x = 3,   y = -3,  w = 200, h = 50, size = 15 },
-                        textDef{ pattern = "[level]",  x = 3,   y = -21, w = 140, h = 12 },
-                        textDef{ pattern = L["[gray_if_dead:Dead][gray_if_ghost:Ghost]"],
-                                 x = 0, y = 3, w = 200, h = 50, size = 14,
-                                 justifyH = "CENTER", justifyV = "BOTTOM" },
-                    },
-                    castbar = bigCastbar(true),
-                    -- 版面比照目標框（見那邊的說明），差別只在左右相反：玩家的魔力條
-                    -- 往**右**露 8，框體是 0~208。兩排都是 8 顆 × 24 ＋ 7 間距 = 199 寬：
-                    --   增益：x = 8 靠齊魔力條／資源條的左緣（不是血條左緣），右緣落在 207，
-                    --         y = -77 讓開框下那疊（魔力條露出的一截到 -58、資源條到 -20）
-                    --   減益：x = 0 對血條左緣、右緣落在 199，在框上 y = 4 往上長
-                    -- 舊預設兩排都是 y = -52，同時開的話會完全疊在一起。
-                    buffs  = { enabled = false, x = 8, y = -77, w = 24, h = 24,
-                               maxCount = 16, perRow = 8, growth = "LRTB", spacing = 1,
-                               showStack = true, stackSize = 10,
-                               stackAnchor = "TOP", stackX = 0, stackY = 4,
-                               durationText = true, durationThreshold = 60, filterMode = "all",
-                               -- 只有玩家框有這個鍵；新鍵由 MergeDefaults 補，不必遷移
-                               rightClickCancel = true },
-                    debuffs = { enabled = false, x = 0, y = 4, w = 24, h = 24,
-                                maxCount = 16, perRow = 8, growth = "LRBT", spacing = 1,
-                                showStack = true, stackSize = 10,
-                                stackAnchor = "TOP", stackX = 0, stackY = 4,
-                                durationText = true, durationThreshold = 60, filterMode = "all",
-                                blacklist = satedBlacklist() },
-                    icons = { enabled = true,
-                              raidtarget = { enabled = true,  x = 84,  y = 10, w = 20, h = 20, level = ICON_LEVEL },
-                              -- 只有玩家框吃得到這兩個：
-                              --   restAnimated   休息 zzZ 用暴雪內建的 flipbook 動畫
-                              --   combatBlizzard 戰鬥改用內建 AttackIcon（原尺寸 16×16，不吃寬高設定）
-                              status     = { enabled = true,  x = -8,  y = 10, w = 14, h = 14, level = ICON_LEVEL,
-                                             restAnimated = true, combatBlizzard = false },
-                              leader     = { enabled = true,  x = 7,   y = 10, w = 12, h = 12, level = ICON_LEVEL },
-                              pvp        = { enabled = false, x = -15, y = -12, w = 28, h = 28, level = ICON_LEVEL },
-                              -- 小隊編號（只在團隊裡顯示）：框右上角外側，右緣對齊框體 200。
-                              -- 新鍵由 MergeDefaults 補、預設關，不必遷移
-                              group      = { enabled = false, x = 156, y = 22, w = 44, h = 18, size = 11, level = ICON_LEVEL } },
-                },
-            },
-
-            ------------------------------------------------------------
-            target = {
-                enabled = true,
-                frame = frameDef{ x = 300, y = -225, w = 200, h = 50, fadeOutOfRange = true },
-                elements = {
-                    -- 層級嚴格遞增：mp 條 0 / mp 框 1 / 血條背景 2 / 3D 頭像 3（去背）/ 血條前景 4
-                    -- （背景若跟 mp 框同層，mp 的黑框會浮上來透過半透明前景露出）
-                    portrait = { enabled = true, x = 0, y = 0, w = 200, h = 50, mode = "3d",
-                                 bg = { r = 0.165, g = 0.165, b = 0.165, a = 0 }, level = 3,
-                                 modelAlpha = 1, zoom = 1, rotation = 0,       -- 正面朝鏡頭（度）
-                                 modelOffsetX = 0, modelOffsetY = 0,      -- 設定面板顯示 ×100
-                                 fallback2D = true,    -- 副本小怪 3D 取不到時退 2D（2026-12-02 使用者改成預設勾選：用到 3D 頭像的樣式都要）
-                                 -- 形狀與外框（水墨樣式：圓形＋圓相，Elements/Portrait.lua）；新鍵由 MergeDefaults 補
-                                 shape = "square", ring = "none" },
-                    hpbar = { enabled = true, x = 0, y = 0, w = 200, h = 50, level = 4, bgLevel = 2, lossAlpha = 0.9,
-                              texts = {   -- 座標相對血條 TOPLEFT（血條在 0,0）
-                                  textDef{ pattern = "[curhp] || ", x = -42, y = -2, w = 200, h = 50, size = 10,
-                                           justifyH = "RIGHT", justifyV = "MIDDLE",
-                                           color = { r = 0.851, g = 0.851, b = 0.851, a = 1 } },
-                                  textDef{ pattern = "[perchp]%", x = -2, y = -2, w = 200, h = 50, size = 13,
-                                           justifyH = "RIGHT", justifyV = "MIDDLE" },
-                              },
-                              colorMethod = "classreaction", bgColorMethod = "solid", bgColor = { r = 0.12, g = 0.12, b = 0.12, a = 1 },
-                              barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
-                              barAlpha = 0.5, bgAlpha = 1, border = true,
-                              showHealPrediction = true, showAbsorb = true,
-                              healPredictionAlpha = 0.35,   -- 沒有預設值時滑桿顯示 min(0.1)，實際卻是 0.35
-                              -- 疊加層顏色／方向沿用團隊框慣用的預設
-                              healPredictionFollowBar = false, healPredictionColor = { r = 1, g = 1, b = 1, a = 0.4 },
-                              absorbColor = { r = 1, g = 1, b = 1, a = 0.4 },
-                              absorbReverseFill = true,          -- 從右端往左長，讀起來像額外的血
-                              showOvershield = true, overshieldGlowReverse = false,
-                              -- 吸收盾獨立細條（C6）：預設關，開了就是血條外多一條
-                              absorbBarPosition = "none", absorbBarHeight = 4, absorbBarGap = 1,
-                              absorbBarColor = { r = 0.6, g = 0.85, b = 1, a = 1 },
-                              overshieldColor = { r = 1, g = 1, b = 1, a = 1 },
-                              showHealAbsorb = true, healAbsorbColor = { r = 1, g = 0.1, b = 0.1, a = 1 },
-                              showMaxHealthLoss = true, maxHealthLossColor = { r = 0.4, g = 0.05, b = 0.05, a = 1 } },
-                    mpbar = { enabled = true, x = -8, y = -8, w = 200, h = 50, level = 0,
-                              texts = {   -- 座標相對能量條 TOPLEFT（能量條在 -8,-8）
-                                  textDef{ pattern = "[curmp]/[maxmp]", x = 0, y = -3, w = 200, h = 50, size = 10,
-                                           justifyH = "CENTER", justifyV = "BOTTOM", level = 11 },
-                                  textDef{ pattern = "[percmp]%", x = 8, y = -43, w = 200, h = 10, size = 10,
-                                           justifyH = "RIGHT", justifyV = "BOTTOM", level = 11 },
-                              },
-                              colorMethod = "power", bgColorMethod = "powerdark",
-                              barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
-                              barAlpha = 1, bgAlpha = 1, border = true },
-                    -- 框層文字（名字／等級／狀態／種族職業）。血量、能量數字在各自的條底下
-                    texts = {
-                        textDef{ pattern = "[name]",   x = 3, y = -3,  w = 200, h = 50, size = 15 },
-                        textDef{ pattern = "[difficulty:level][difficulty:classification]",
-                                 x = 3, y = -21, w = 200, h = 14 },
-                        textDef{ pattern = L["[gray_if_oor:Out of Range ][gray_if_tapped:Tapped ][gray_if_offline:Offline ][gray_if_dead:Dead ][gray_if_ghost:Ghost ]"],
-                                 x = 0, y = 3, w = 200, h = 50, size = 14,
-                                 justifyH = "CENTER", justifyV = "BOTTOM", level = 10 },
-                        textDef{ pattern = "[class_if_pc:race][class_if_pc:class][class_if_npc:creaturetype]",
-                                 x = 3, y = -16, w = 195, h = 50, size = 10, justifyV = "MIDDLE",
-                                 color = { r = 0.984, g = 1, b = 0.953, a = 0.861 } },
-                    },
-                    castbar = bigCastbar(),
-                    -- 上下兩排的右緣都落在 199（框體 200 減 1px 邊框）：
-                    --   增益 8×25 ＋ 7 間距 = 207，所以 x 要退到 -8
-                    --   減益 8×24 ＋ 7 間距 = 199，從 0 起算剛好
-                    -- 兩排尺寸不同是為了對齊右緣，不是打錯。
-                    buffs  = { enabled = true, x = -8, y = -62, w = 25, h = 25,
-                               maxCount = 16, perRow = 8, growth = "LRTB", spacing = 1,
-                               showStack = true, stackSize = 10,
-                               stackAnchor = "TOP", stackX = 0, stackY = 4,
-                               durationText = true, durationThreshold = 60, filterMode = "all",
-                               -- 目標是自己時可右鍵取消；新鍵由 MergeDefaults 補，不必遷移
-                               rightClickCancel = true },
-                    debuffs = { enabled = true, x = 0, y = 4, w = 24, h = 24,
-                                maxCount = 16, perRow = 8, growth = "LRBT", spacing = 1,
-                                showStack = true, stackSize = 10,
-                                stackAnchor = "TOP", stackX = 0, stackY = 4,
-                                durationText = true, durationThreshold = 60, filterMode = "all",
-                                blacklist = satedBlacklist() },
-                    icons = { enabled = true,
-                              raidtarget = { enabled = true,  x = 84, y = 10, w = 20, h = 20, level = ICON_LEVEL },
-                              status     = { enabled = true,  x = -8, y = 10, w = 14, h = 14, level = ICON_LEVEL },
-                              leader     = { enabled = true,  x = 7,  y = 10, w = 12, h = 12, level = ICON_LEVEL },
-                              pvp        = { enabled = false, x = 176, y = -12, w = 28, h = 28, level = ICON_LEVEL },
-                              -- 小隊編號：目標是團員時顯示**他的**小隊。位置同玩家框；
-                              -- 下緣在 +4，跟觀察按鈕（上緣 +5）重疊 1 單位，小框層級較高會蓋在上面。
-                              -- 減益列超過 6 顆會被蓋住
-                              group      = { enabled = false, x = 156, y = 22, w = 44, h = 18, size = 11, level = ICON_LEVEL } },
-                    -- 觀察按鈕：點下去開觀察視窗。座標是使用者在遊戲裡調定的
-                    -- （框右上角外側，往上凸出 5）。
-                    -- 預設是「圖示直接浮在框上」——不畫邊框也不畫底色（使用者定案）；
-                    -- 圖本身帶描邊與投影，亮背景上也撐得住
-                    -- ⚠ 層級要在施法條**之上**：施法條本體 12，內部子框（條／圖示／文字／盾）
-                    -- 疊到 12+4=16，按鈕壓不過去的話唱法時就點不到。17 剛好在它上面、
-                    -- 又在小圖示（ICON_LEVEL 21）下面。整層再經 ns.OverlayLevel 墊到邊框之上。
-                    inspect = { enabled = true, x = 180, y = 5, w = 25, h = 25, level = 17, alpha = 1,
-                                style = "glass", border = false, bgColor = black(0),
-                                iconPadding = 0,
-                                -- 戰鬥中不顯示（使用者定案）：打架時那顆按鈕沒用，還會擋到框的角落
-                                hideInCombat = true },
-                },
-            },
-
-            ------------------------------------------------------------
-            targettarget = {
-                enabled = true,
-                frame = frameDef{ x = 470, y = -214, w = 120, h = 28, fadeOutOfRange = true },
-                elements = {
-                    -- 條寬 119 不是 120：底下那排光環 6 顆 × 19 ＋ 5 個 1px 間距 = 119，
-                    -- 條跟光環整排等寬（使用者定案，見 v6 遷移）
-                    hpbar = { enabled = true, x = 0, y = 0, w = 119, h = 20, level = 4,
-                              texts = {   -- 座標相對血條 TOPLEFT（血條在 0,0）
-                                  textDef{ pattern = "[perchp]%", x = 122, y = -2, w = 60, h = 10,
-                                           justifyH = "LEFT", justifyV = "TOP" },
-                              },
-                              colorMethod = "classreaction", bgColorMethod = "solid", bgColor = { r = 0.12, g = 0.12, b = 0.12, a = 1 },
-                              barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
-                              barAlpha = 0.4, bgAlpha = 1, border = true,
-                              -- 治療預估仍然關著（跟護盾是不同的勾選）
-                              showHealPrediction = false,
-                              healPredictionAlpha = 0.35,   -- 沒有預設值時滑桿顯示 min(0.1)，實際卻是 0.35
-                              -- 護盾：全部單位一致（疊加層只對 cache.assist 的單位畫，
-                              -- 敵人身上本來就不會出現，開著不會多花什麼）
-                              showAbsorb = true, absorbColor = { r = 1, g = 1, b = 1, a = 0.4 },
-                              absorbReverseFill = true,
-                              showOvershield = true, overshieldGlowReverse = false,
-                              -- 吸收盾獨立細條（C6）：預設關，開了就是血條外多一條
-                              absorbBarPosition = "none", absorbBarHeight = 4, absorbBarGap = 1,
-                              absorbBarColor = { r = 0.6, g = 0.85, b = 1, a = 1 },
-                              overshieldColor = { r = 1, g = 1, b = 1, a = 1 },
-                              showHealAbsorb = true, healAbsorbColor = { r = 1, g = 0.1, b = 0.1, a = 1 },
-                              showMaxHealthLoss = true, maxHealthLossColor = { r = 0.4, g = 0.05, b = 0.05, a = 1 } },
-                    mpbar = { enabled = true, x = 0, y = -20, w = 119, h = 10, level = 0,
-                              texts = {},
-                              colorMethod = "power", bgColorMethod = "powerdark",
-                              barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
-                              barAlpha = 0.4, bgAlpha = 0.6, border = true },
-                    texts = {
-                        textDef{ pattern = "[name]", x = 0, y = 1, w = 120, h = 20,
-                                 justifyH = "CENTER", justifyV = "MIDDLE" },
-                    },
-                    -- 光環 19×19、上下各離框體 1（框體底緣 = 血條 20 ＋ 魔力條 10 = -30）
-                    buffs  = { enabled = true, x = 0, y = -31, w = 19, h = 19,
-                               maxCount = 12, perRow = 6, growth = "LRTB", spacing = 1,
-                               showStack = true, stackSize = 10,
-                               stackAnchor = "TOP", stackX = 0, stackY = 4,
-                               durationText = false, durationThreshold = 60, filterMode = "all" },
-                    -- 減益走 bossrole 而不是 all：目標的目標通常是坦或補的目標，這麼小的
-                    -- 一排位置有限，只有首領技能和職責相關的減益值得占位，其餘都是雜訊。
-                    debuffs = { enabled = true, x = 0, y = 1, w = 19, h = 19,
-                                maxCount = 12, perRow = 6, growth = "LRBT", spacing = 1,
-                                onlyMine = false, filterMode = "bossrole",
-                                showStack = true, stackSize = 10,
-                                stackAnchor = "TOP", stackX = 0, stackY = 4,
-                                durationText = false, durationThreshold = 60,
-                                blacklist = satedBlacklist() },
-                    icons = { enabled = true,
-                              raidtarget = { enabled = true, x = 54, y = 10, w = 15, h = 15, level = ICON_LEVEL } },
-                },
-            },
-
-            ------------------------------------------------------------
-            -- 目標的目標的目標（targettargettarget）
-            --
-            -- 「目標的目標在看誰」——打首領時通常是：目標＝首領、目標的目標＝坦、
-            -- 這一格＝坦在打的那隻（看得出坦有沒有被拉走）。
-            -- **元件整組照抄 targettarget**（使用者指定）：尺寸、顏色、文字、光環過濾都一樣，
-            -- 疊在它正上方看起來就是同一疊。只有 frame 的 y 跟 enabled 不同。
-            --
-            -- 預設位置：兩個框的光環方向相同（減益從上緣往上長、增益從下緣往下長），
-            -- 各最多 12 顆／每排 6 ⇒ 兩排 = 19 × 2 ＋ 1 間距 = 39 高。
-            --   目標的目標：中心 y = -214、高 28 ⇒ 上緣 -200
-            --     它的減益列：底 -199，兩排滿載時頂到 -160
-            --   這個框的增益列：底放 -158（跟上面那排留 2px）⇒ 頂 = -158 + 39 = -119
-            --   增益列在框頂往下 31 ⇒ 框頂 = -119 + 31 = -88，中心 = -88 - 14 = -102
-            --     它自己的減益列：底 -87，兩排滿載時頂到 -48
-            -- ⇒ 兩個框中間夾著「目標的目標的減益」與「這個框的增益」各兩排，滿載也不重疊。
-            -- ⚠ 改了這裡或 targettarget 的 maxCount／perRow／光環尺寸／框的 y，這個 y 要重算。
-            --
-            -- 預設不啟用（使用者指定）。
-            targettargettarget = {
-                enabled = false,
-                frame = frameDef{ x = 470, y = -102, w = 120, h = 28, fadeOutOfRange = true },
-                elements = {
-                    hpbar = { enabled = true, x = 0, y = 0, w = 119, h = 20, level = 4,
-                              texts = {   -- 座標相對血條 TOPLEFT（血條在 0,0）
-                                  textDef{ pattern = "[perchp]%", x = 122, y = -2, w = 60, h = 10,
-                                           justifyH = "LEFT", justifyV = "TOP" },
-                              },
-                              colorMethod = "classreaction", bgColorMethod = "solid", bgColor = { r = 0.12, g = 0.12, b = 0.12, a = 1 },
-                              barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
-                              barAlpha = 0.4, bgAlpha = 1, border = true,
-                              showHealPrediction = false,
-                              healPredictionAlpha = 0.35,   -- 沒有預設值時滑桿顯示 min(0.1)，實際卻是 0.35
-                              showAbsorb = true, absorbColor = { r = 1, g = 1, b = 1, a = 0.4 },
-                              absorbReverseFill = true,
-                              showOvershield = true, overshieldGlowReverse = false,
-                              absorbBarPosition = "none", absorbBarHeight = 4, absorbBarGap = 1,
-                              absorbBarColor = { r = 0.6, g = 0.85, b = 1, a = 1 },
-                              overshieldColor = { r = 1, g = 1, b = 1, a = 1 },
-                              showHealAbsorb = true, healAbsorbColor = { r = 1, g = 0.1, b = 0.1, a = 1 },
-                              showMaxHealthLoss = true, maxHealthLossColor = { r = 0.4, g = 0.05, b = 0.05, a = 1 } },
-                    mpbar = { enabled = true, x = 0, y = -20, w = 119, h = 10, level = 0,
-                              texts = {},
-                              colorMethod = "power", bgColorMethod = "powerdark",
-                              barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
-                              barAlpha = 0.4, bgAlpha = 0.6, border = true },
-                    texts = {
-                        textDef{ pattern = "[name]", x = 0, y = 1, w = 120, h = 20,
-                                 justifyH = "CENTER", justifyV = "MIDDLE" },
-                    },
-                    buffs  = { enabled = true, x = 0, y = -31, w = 19, h = 19,
-                               maxCount = 12, perRow = 6, growth = "LRTB", spacing = 1,
-                               showStack = true, stackSize = 10,
-                               stackAnchor = "TOP", stackX = 0, stackY = 4,
-                               durationText = false, durationThreshold = 60, filterMode = "all" },
-                    debuffs = { enabled = true, x = 0, y = 1, w = 19, h = 19,
-                                maxCount = 12, perRow = 6, growth = "LRBT", spacing = 1,
-                                onlyMine = false, filterMode = "bossrole",
-                                showStack = true, stackSize = 10,
-                                stackAnchor = "TOP", stackX = 0, stackY = 4,
-                                durationText = false, durationThreshold = 60,
-                                blacklist = satedBlacklist() },
-                    icons = { enabled = true,
-                              raidtarget = { enabled = true, x = 54, y = 10, w = 15, h = 15, level = ICON_LEVEL } },
-                },
-            },
-
-            ------------------------------------------------------------
-            focus = {
-                enabled = true,
-                frame = frameDef{ x = 260, y = -115, w = 120, h = 30, fadeOutOfRange = true },
-                elements = {
-                    hpbar = { enabled = true, x = 0, y = 0, w = 120, h = 20, level = 5,
-                              texts = {   -- 座標相對血條 TOPLEFT（血條在 0,0）
-                                  textDef{ pattern = "[perchp]%", x = 44, y = 6, w = 120, h = 10, size = 11,
-                                           justifyH = "CENTER", justifyV = "MIDDLE", level = 10 },
-                              },
-                              colorMethod = "classreaction", bgColorMethod = "solid", bgColor = { r = 0.12, g = 0.12, b = 0.12, a = 1 },
-                              barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
-                              barAlpha = 0.4, bgAlpha = 1, border = true,      -- 跟目標框同款（0.4）
-                              -- 治療預估仍然關著（跟護盾是不同的勾選）
-                              showHealPrediction = false,
-                              healPredictionAlpha = 0.35,   -- 沒有預設值時滑桿顯示 min(0.1)，實際卻是 0.35
-                              -- 護盾：全部單位一致（疊加層只對 cache.assist 的單位畫，
-                              -- 敵人身上本來就不會出現，開著不會多花什麼）
-                              showAbsorb = true, absorbColor = { r = 1, g = 1, b = 1, a = 0.4 },
-                              absorbReverseFill = true,
-                              showOvershield = true, overshieldGlowReverse = false,
-                              -- 吸收盾獨立細條（C6）：預設關，開了就是血條外多一條
-                              absorbBarPosition = "none", absorbBarHeight = 4, absorbBarGap = 1,
-                              absorbBarColor = { r = 0.6, g = 0.85, b = 1, a = 1 },
-                              overshieldColor = { r = 1, g = 1, b = 1, a = 1 },
-                              showHealAbsorb = true, healAbsorbColor = { r = 1, g = 0.1, b = 0.1, a = 1 },
-                              showMaxHealthLoss = true, maxHealthLossColor = { r = 0.4, g = 0.05, b = 0.05, a = 1 } },
-                    mpbar = { enabled = true, x = 0, y = -20, w = 120, h = 10, level = 5,
-                              texts = {   -- 座標相對能量條 TOPLEFT（能量條在 0,-20）
-                                  textDef{ pattern = "[curmp]/[maxmp]", x = 0, y = -1, w = 120, h = 10,
-                                           size = 10, justifyH = "CENTER", justifyV = "MIDDLE", level = 10 },
-                              },
-                              colorMethod = "power", bgColorMethod = "powerdark",
-                              barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
-                              barAlpha = 1, bgAlpha = 1, border = true },
-                    texts = {
-                        textDef{ pattern = "[name]", x = 0, y = -4, w = 120, h = 12,
-                                 justifyH = "CENTER", justifyV = "TOP" },
-                    },
-                    castbar = {
-                        enabled = true, x = -20, y = 20, w = 160, h = 10, level = 12, timeFormat = "remainTotal", showInterruptState = true, showCompleteFlash = true, fadeTime = 0.5, interruptHold = 0.4, showSpark = false, barAlpha = 1, showInterruptReady = true, showImportantCast = true,
-                        showCastTarget = false,
-                        castTarget = { x = 0, y = 18, w = 160, h = 10, size = 9, flags = "OUTLINE",
-                                      justifyH = "RIGHT", justifyV = "TOP",
-                                      color = { r = 1, g = 0.82, b = 0.4, a = 1 } },
-                        showShield = true, shieldStyle = "blizzard", shieldScale = 1.2, shieldOffsetX = 0, shieldOffsetY = 0,
-                        bg = black(1), border = true,
-                        spell = { x = 12, y = 7, w = 160, h = 10, size = 10, flags = "OUTLINE",
-                                  justifyH = "LEFT", justifyV = "TOP", color = white(1) },
-                        time  = { x = 0, y = 5, w = 160, h = 10, size = 8, flags = "OUTLINE",
-                                  justifyH = "RIGHT", justifyV = "TOP", color = white(1) },
-                        icon  = { x = 0, y = 0, w = 10, h = 10 },
-                    },
-                    -- 光環預設關。框體上方是施法條（y 10~20）與團隊標記，所以兩排都放下面：
-                    -- 減益緊貼框底（底緣 = 血條 20 ＋ 魔力條 10 = -30），增益接在它下面。
-                    -- 減益限一排（6 顆 × 20 = 框寬），換行就會壓到增益那排。
-                    debuffs = { enabled = false, x = 0, y = -31, w = 19, h = 19,
-                                maxCount = 6, perRow = 6, growth = "LRTB", spacing = 1,
-                                onlyMine = false, filterMode = "all",
-                                showStack = true, stackSize = 10,
-                                stackAnchor = "TOP", stackX = 0, stackY = 4,
-                                durationText = false, durationThreshold = 60,
-                                blacklist = satedBlacklist() },
-                    buffs  = { enabled = false, x = 0, y = -51, w = 19, h = 19,
-                               maxCount = 12, perRow = 6, growth = "LRTB", spacing = 1,
-                               showStack = true, stackSize = 10,
-                               stackAnchor = "TOP", stackX = 0, stackY = 4,
-                               durationText = false, durationThreshold = 60, filterMode = "all" },
-                    icons = { enabled = true,
-                              raidtarget = { enabled = true, x = 52, y = 12, w = 16, h = 16, level = ICON_LEVEL } },
-                },
-            },
-
-            ------------------------------------------------------------
-            focustarget = {
-                enabled = true,
-                frame = frameDef{ x = 360, y = -115, w = 70, h = 30, fadeOutOfRange = true },
-                elements = {
-                    hpbar = { enabled = true, x = 0, y = 0, w = 70, h = 20, level = 4,
-                              texts = {   -- 座標相對血條 TOPLEFT（血條在 0,0）
-                                  textDef{ pattern = "[perchp]%", x = 17, y = 14, w = 70, h = 50, size = 8,
-                                           justifyH = "RIGHT", justifyV = "MIDDLE" },
-                              },
-                              colorMethod = "classreaction", bgColorMethod = "solid", bgColor = { r = 0.12, g = 0.12, b = 0.12, a = 1 },
-                              barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
-                              barAlpha = 0.4, bgAlpha = 1, border = true,
-                              -- 治療預估仍然關著（跟護盾是不同的勾選）
-                              showHealPrediction = false,
-                              healPredictionAlpha = 0.35,   -- 沒有預設值時滑桿顯示 min(0.1)，實際卻是 0.35
-                              -- 護盾：全部單位一致（疊加層只對 cache.assist 的單位畫，
-                              -- 敵人身上本來就不會出現，開著不會多花什麼）
-                              showAbsorb = true, absorbColor = { r = 1, g = 1, b = 1, a = 0.4 },
-                              absorbReverseFill = true,
-                              showOvershield = true, overshieldGlowReverse = false,
-                              -- 吸收盾獨立細條（C6）：預設關，開了就是血條外多一條
-                              absorbBarPosition = "none", absorbBarHeight = 4, absorbBarGap = 1,
-                              absorbBarColor = { r = 0.6, g = 0.85, b = 1, a = 1 },
-                              overshieldColor = { r = 1, g = 1, b = 1, a = 1 },
-                              showHealAbsorb = true, healAbsorbColor = { r = 1, g = 0.1, b = 0.1, a = 1 },
-                              showMaxHealthLoss = true, maxHealthLossColor = { r = 0.4, g = 0.05, b = 0.05, a = 1 } },
-                    mpbar = { enabled = true, x = 0, y = -20, w = 70, h = 10, level = 0,
-                              texts = {   -- 座標相對能量條 TOPLEFT（能量條在 0,-20）
-                                  textDef{ pattern = "[curmp]/[maxmp]", x = 0, y = -1, w = 70, h = 10,
-                                           size = 8, justifyH = "CENTER", justifyV = "MIDDLE", level = 10 },
-                              },
-                              colorMethod = "power", bgColorMethod = "powerdark",
-                              barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
-                              barAlpha = 1, bgAlpha = 0.6, border = true },
-                    texts = {
-                        textDef{ pattern = "[name]", x = 0, y = 14, w = 70, h = 50, size = 10,
-                                 justifyH = "CENTER", justifyV = "MIDDLE" },
-                    },
-                    -- 光環預設關。排法跟旁邊的專注目標一樣（兩排都在框下方），兩個框的光環才會對齊；
-                    -- 框寬 70 ⇒ 一排 3 顆，減益限一排免得壓到增益。
-                    -- 減益走 bossrole：理由同目標的目標（這個位置通常是坦或補的目標）。
-                    debuffs = { enabled = false, x = 0, y = -31, w = 19, h = 19,
-                                maxCount = 3, perRow = 3, growth = "LRTB", spacing = 1,
-                                onlyMine = false, filterMode = "bossrole",
-                                showStack = true, stackSize = 10,
-                                stackAnchor = "TOP", stackX = 0, stackY = 4,
-                                durationText = false, durationThreshold = 60,
-                                blacklist = satedBlacklist() },
-                    buffs  = { enabled = false, x = 0, y = -51, w = 19, h = 19,
-                               maxCount = 6, perRow = 3, growth = "LRTB", spacing = 1,
-                               showStack = true, stackSize = 10,
-                               stackAnchor = "TOP", stackX = 0, stackY = 4,
-                               durationText = false, durationThreshold = 60, filterMode = "all" },
-                    icons = { enabled = true,
-                              raidtarget = { enabled = true, x = 27, y = 10, w = 16, h = 16, level = ICON_LEVEL } },
-                },
-            },
-
-            ------------------------------------------------------------
-            pet = {
-                enabled = true,
-                frame = frameDef{ x = -470, y = -225, w = 120, h = 50, fadeOutOfRange = false },
-                elements = {
-                    -- 3D 頭像：層級照玩家框那套三明治（mp 0 / hp 背景 2 / 頭像 3 / hp 前景 4），
-                    -- 底色 alpha 0 去背、血條前景半透明，模型才透得出來。
-                    -- 尺寸與座標是寵物框自己的（120 寬），不是跟玩家共用設定。
-                    -- 條寬 119 不是 120：跟目標的目標框同一個理由——底下那排光環
-                    -- 6 顆 × 19 ＋ 5 個 1px 間距 = 119，條跟光環整排等寬（使用者定案，見 v6 遷移）。
-                    -- 頭像夾在血條裡，寬度跟著條走。
-                    portrait = { enabled = true, x = 0, y = 0, w = 119, h = 40, mode = "3d",
-                                 bg = { r = 0.165, g = 0.165, b = 0.165, a = 0 }, level = 3,
-                                 modelAlpha = 1, zoom = 1, rotation = 0,
-                                 modelOffsetX = 0, modelOffsetY = 0,
-                                 fallback2D = true,
-                                 -- 形狀與外框（水墨樣式：圓形＋圓相，Elements/Portrait.lua）；新鍵由 MergeDefaults 補
-                                 shape = "square", ring = "none" },
-                    hpbar = { enabled = true, x = 0, y = 0, w = 119, h = 40, level = 4, bgLevel = 2, lossAlpha = 0.9,
-                              texts = {   -- 座標相對血條 TOPLEFT（血條在 0,0）
-                                  textDef{ pattern = "[perchp]%", x = 0, y = 15, w = 120, h = 40,
-                                           justifyH = "RIGHT", justifyV = "BOTTOM" },
-                                  textDef{ pattern = "[curhp]/[maxhp]", x = -1, y = 2, w = 120, h = 40, size = 10,
-                                           justifyH = "RIGHT", justifyV = "BOTTOM",
-                                           color = { r = 0.851, g = 0.851, b = 0.851, a = 1 } },
-                              },
-                              colorMethod = "classreaction", bgColorMethod = "solid", bgColor = { r = 0.12, g = 0.12, b = 0.12, a = 1 },
-                              barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
-                              barAlpha = 0.5, bgAlpha = 1, border = true,
-                              -- 治療預估仍然關著（跟護盾是不同的勾選，要的話在單位→血條打開）
-                              showHealPrediction = false,
-                              healPredictionAlpha = 0.35,   -- 沒有預設值時滑桿顯示 min(0.1)，實際卻是 0.35
-                              -- 護盾：目標框有、Cell 也有，寵物沒理由沒有。
-                              -- 自己的寵物 cache.assist 為真，過得了疊加層的 assist 閘門
-                              showAbsorb = true, absorbColor = { r = 1, g = 1, b = 1, a = 0.4 },
-                              absorbReverseFill = true,
-                              showOvershield = true, overshieldGlowReverse = false,
-                              -- 吸收盾獨立細條（C6）：預設關，開了就是血條外多一條
-                              absorbBarPosition = "none", absorbBarHeight = 4, absorbBarGap = 1,
-                              absorbBarColor = { r = 0.6, g = 0.85, b = 1, a = 1 },
-                              overshieldColor = { r = 1, g = 1, b = 1, a = 1 },
-                              showHealAbsorb = true, healAbsorbColor = { r = 1, g = 0.1, b = 0.1, a = 1 },
-                              showMaxHealthLoss = true, maxHealthLossColor = { r = 0.4, g = 0.05, b = 0.05, a = 1 } },
-                    mpbar = { enabled = true, x = 0, y = -40, w = 119, h = 10, level = 0,
-                              texts = {   -- 座標相對能量條 TOPLEFT（能量條在 0,-40）
-                                  textDef{ pattern = "[curmp]/[maxmp]", x = 0, y = 40, w = 120, h = 50, size = 10,
-                                           justifyH = "CENTER", justifyV = "BOTTOM", level = 11 },
-                              },
-                              colorMethod = "class", bgColorMethod = "classreactiondark",
-                              barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
-                              barAlpha = 1, bgAlpha = 1, border = true },
-                    texts = {
-                        textDef{ pattern = "[name]", x = 3, y = -3, w = 120, h = 12, size = 13 },
-                        textDef{ pattern = "[level] [class:creaturetype]", x = 3, y = -18, w = 108, h = 10, size = 10 },
-                        textDef{ pattern = L["[gray_if_dead:Dead]"], x = 0, y = -2, w = 120, h = 40, size = 10,
-                                 justifyH = "CENTER", justifyV = "BOTTOM" },
-                    },
-                    castbar = {
-                        enabled = true, x = 0, y = 0, w = 119, h = 40, level = 12, timeFormat = "remainTotal",
-                        showInterruptState = false, showCompleteFlash = true, fadeTime = 0.5, interruptHold = 0.4, showSpark = false, barAlpha = 1, showInterruptReady = false, showImportantCast = false,
-                        showCastTarget = false,
-                        castTarget = { x = 0, y = -2, w = 116, h = 40, size = 9, flags = "OUTLINE",
-                                      justifyH = "RIGHT", justifyV = "MIDDLE",
-                                      color = { r = 1, g = 0.82, b = 0.4, a = 1 } },
-                        showShield = false, shieldStyle = "blizzard", shieldScale = 1.2, shieldOffsetX = 0, shieldOffsetY = 0,
-                        bg = black(0.5),
-                        spell = { x = 34, y = 5, w = 120, h = 50, size = 12, flags = "OUTLINE",
-                                  justifyH = "LEFT", justifyV = "MIDDLE",
-                                  color = { r = 1, g = 0.5, b = 0.2, a = 1 } },
-                        time  = { x = 0, y = -26, w = 120, h = 12, size = 12, flags = "OUTLINE",
-                                  justifyH = "CENTER", justifyV = "MIDDLE", color = white(1) },
-                        icon  = { x = 10, y = -11, w = 20, h = 20 },
-                    },
-                    -- 光環 19×19。減益在框上方離框體 1；增益在框底（血條 40 ＋ 魔力條 10 = -50）往下留 4：
-                    -- 層數的頂緣高出圖示 4（stackY = 4），留 1 的話數字會壓在框體上（v28；同目標框的留法）
-                    buffs  = { enabled = true, x = 0, y = -54, w = 19, h = 19,
-                               maxCount = 12, perRow = 6, growth = "LRTB", spacing = 1,
-                               showStack = true, stackSize = 10,
-                               stackAnchor = "TOP", stackX = 0, stackY = 4,
-                               durationText = false, durationThreshold = 60, filterMode = "all" },
-                    debuffs = { enabled = true, x = 0, y = 1, w = 19, h = 19,
-                                maxCount = 12, perRow = 6, growth = "LRBT", spacing = 1,
-                                showStack = true, stackSize = 10,
-                                stackAnchor = "TOP", stackX = 0, stackY = 4,
-                                durationText = false, durationThreshold = 60, filterMode = "all",
-                                blacklist = satedBlacklist() },
-                    -- 小圖示：寵物框原本沒有這個元件，永恆版才為了快樂度表情加上（獵人寵物，
-                    -- 不高興會掉傷害 ⇒ 預設開）。正式服整個不建，設定頁也不會多一顆「圖示」。
-                    -- 位置在框內右上角：名字靠左、血量數字靠右下，這一角是空的。
-                    icons = ns.IS_FOREVER and {
-                        enabled = true,
-                        -- showWhen：always 一律顯示／content 滿足以下才顯示／unhappy 不高興才顯示
-                        happiness = { enabled = true, x = 102, y = 0, w = 15, h = 15, level = ICON_LEVEL,
-                                      showWhen = "content" },
-                    } or nil,
-                },
-            },
-
-            ------------------------------------------------------------
-            -- 寵物的目標（pettarget）
-            --
-            -- 「我的寵物在打誰／在扛誰」。跟 targettarget／focustarget 同一種角色，
-            -- 但**樣式跟著寵物框走**（使用者指定）：同樣 120 寬、條寬 119、同一組
-            -- 底色與 alpha，擺在寵物框正上方時看起來就是同一組東西的上下兩截。
-            --
-            -- 幾個跟寵物框不一樣的地方，都是「這個單位不是我們的」造成的：
-            --   * 魔力條走 power 不走 class：寵物框的 class 上色是「主人的職業色」，
-            --     套到一隻隨便的怪身上沒有意義（見 Core/Cache.lua 的 pet 分支）。
-            --   * 沒有 3D 頭像與施法條：跟另外兩個 <unit>target 框對齊，那兩個也沒有。
-            --   * 高度 30（血條 20 ＋ 魔力條 10），不是寵物框的 50。
-            --
-            -- 預設位置：寵物框正上方。寵物框中心 y = -225、高 50 ⇒ 上緣在 -200，
-            -- 而**寵物自己的減益列從上緣往上長**（elements.debuffs y = 1，19 高）
-            -- ⇒ 那一排佔到 -180。所以這個框的下緣放 -178（留 2px），
-            -- 中心 = -178 + 15 = -163。x 跟寵物框同一欄。
-            --
-            -- 預設不啟用（使用者指定）：需要的人自己去「單位 → 寵物的目標」打開。
-            pettarget = {
-                enabled = false,
-                frame = frameDef{ x = -470, y = -163, w = 120, h = 30, fadeOutOfRange = false },
-                elements = {
-                    -- 條寬 119 不是 120：跟寵物框同一個理由——底下那排光環
-                    -- 6 顆 × 19 ＋ 5 個 1px 間距 = 119，條跟光環整排等寬
-                    hpbar = { enabled = true, x = 0, y = 0, w = 119, h = 20, level = 4, lossAlpha = 0.9,
-                              texts = {   -- 座標相對血條 TOPLEFT（血條在 0,0）
-                                  textDef{ pattern = "[perchp]%", x = 0, y = 0, w = 116, h = 20, size = 11,
-                                           justifyH = "RIGHT", justifyV = "MIDDLE" },
-                              },
-                              colorMethod = "classreaction", bgColorMethod = "solid", bgColor = { r = 0.12, g = 0.12, b = 0.12, a = 1 },
-                              barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
-                              barAlpha = 0.5, bgAlpha = 1, border = true,
-                              showHealPrediction = false,
-                              healPredictionAlpha = 0.35,   -- 沒有預設值時滑桿顯示 min(0.1)，實際卻是 0.35
-                              -- 護盾：全部單位一致（疊加層只對 cache.assist 的單位畫，
-                              -- 敵人身上本來就不會出現，開著不會多花什麼）
-                              showAbsorb = true, absorbColor = { r = 1, g = 1, b = 1, a = 0.4 },
-                              absorbReverseFill = true,
-                              showOvershield = true, overshieldGlowReverse = false,
-                              absorbBarPosition = "none", absorbBarHeight = 4, absorbBarGap = 1,
-                              absorbBarColor = { r = 0.6, g = 0.85, b = 1, a = 1 },
-                              overshieldColor = { r = 1, g = 1, b = 1, a = 1 },
-                              showHealAbsorb = true, healAbsorbColor = { r = 1, g = 0.1, b = 0.1, a = 1 },
-                              showMaxHealthLoss = true, maxHealthLossColor = { r = 0.4, g = 0.05, b = 0.05, a = 1 } },
-                    mpbar = { enabled = true, x = 0, y = -20, w = 119, h = 10, level = 0,
-                              texts = {},
-                              colorMethod = "power", bgColorMethod = "powerdark",
-                              barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
-                              barAlpha = 1, bgAlpha = 1, border = true },
-                    texts = {
-                        textDef{ pattern = "[name]", x = 3, y = 0, w = 90, h = 20, size = 11,
-                                 justifyH = "LEFT", justifyV = "MIDDLE" },
-                    },
-                    -- 光環預設關（列表在這裡是為了讓設定面板長出那兩個切換鈕）。
-                    -- ⚠ 增益列往下長（y = -31），開起來會跟**寵物框自己的減益列**
-                    --   疊在一起——兩排都在這兩個框中間那段空白。要開的話把其中一邊
-                    --   的 y 挪開，或把這個框往上搬。
-                    buffs  = { enabled = false, x = 0, y = -31, w = 19, h = 19,
-                               maxCount = 12, perRow = 6, growth = "LRTB", spacing = 1,
-                               showStack = true, stackSize = 10,
-                               stackAnchor = "TOP", stackX = 0, stackY = 4,
-                               durationText = false, durationThreshold = 60, filterMode = "all" },
-                    debuffs = { enabled = false, x = 0, y = 1, w = 19, h = 19,
-                                maxCount = 12, perRow = 6, growth = "LRBT", spacing = 1,
-                                onlyMine = false, filterMode = "all",
-                                showStack = true, stackSize = 10,
-                                stackAnchor = "TOP", stackX = 0, stackY = 4,
-                                durationText = false, durationThreshold = 60,
-                                blacklist = satedBlacklist() },
-                    icons = { enabled = true,
-                              raidtarget = { enabled = true, x = 54, y = 10, w = 15, h = 15, level = ICON_LEVEL } },
-                },
-            },
-
-            ------------------------------------------------------------
-            -- 隊伍（party1-4 共用一份設定，同 boss；不含自己，團隊交給團隊框）
-            --
-            -- 外觀是目標框同一套語言的縮小版（使用者選定）：3D 頭像鋪滿整框當底、半透明
-            -- 職業色血條疊在上面、能量條往左下錯開露一截。數字照目標框的比例縮：
-            -- 目標框 200×50、能量條錯 8 ⇒ 這裡 168×36、錯 5。
-            --
-            -- 預設不啟用（使用者指定）。啟用之後才建框、才藏暴雪隊伍框（Core/HideBlizzard.lua），
-            -- 所以新鍵由 MergeDefaults 補就好，不必遷移：舊設定檔補進來的也是 enabled = false。
-            --
-            -- 顯示條件預設「只在小隊」：進團隊 party1-4 依然存在（unit watch 照樣顯示），
-            -- 要靠這層閘藏起來，團隊交給團隊框。
-            --
-            -- 位置：畫面左側、玩家框（-300, -225）的左上方，第一格中心 (-560, 180)（使用者指定），
-            -- 往下長，整組跟玩家框（-300, -225）不重疊。
-            -- 格距**自動算**（autoSpacing，使用者指定；算法見 Core/UnitFrame.lua 的 ns.AutoStackStep）：
-            --   這一格往下占到哪（框高 36、能量條露到 41、增益開著就到 65）
-            --   ＋ 下一格往上占到哪（減益開著就是框頂上方 24）
-            --   ＋ stackGap（設定頁的「間距」＝剩下的空隙，預設 4）
-            --   預設（減益開、增益關）＝ 41 ＋ 24 ＋ 4 ＝ 69；兩排都開 93；兩排都關 45。
-            -- spacing = 93 只是 autoSpacing 關掉時的備用值（目前沒有開關可以關）。
-            party = {
-                enabled = false,
-                frame = frameDef{ x = -560, y = 180, w = 168, h = 36, growth = "DOWN", spacing = 93,
-                                  autoSpacing = true, stackGap = 4,
-                                  hSpacing = 10, fadeOutOfRange = true, visGroup = "party" },
-                elements = {
-                    -- 層級嚴格遞增（同目標框）：mp 條 0 / mp 框 1 / 血條背景 2 / 3D 頭像 3（去背）/ 血條前景 4
-                    -- （背景若跟 mp 框同層，mp 的黑框會浮上來透過半透明前景露出）
-                    portrait = { enabled = true, x = 0, y = 0, w = 168, h = 36, mode = "3d",
-                                 bg = { r = 0.165, g = 0.165, b = 0.165, a = 0 }, level = 3,
-                                 modelAlpha = 1, zoom = 1, rotation = 0,
-                                 modelOffsetX = 0, modelOffsetY = 0,
-                                 fallback2D = true,
-                                 -- 形狀與外框（水墨樣式：圓形＋圓相，Elements/Portrait.lua）；新鍵由 MergeDefaults 補
-                                 shape = "square", ring = "none" },
-                    hpbar = { enabled = true, x = 0, y = 0, w = 168, h = 36, level = 4, bgLevel = 2, lossAlpha = 0.9,
-                              texts = {   -- 座標相對血條 TOPLEFT（血條在 0,0）：右側、垂直置中
-                                  textDef{ pattern = "[perchp]%", x = -2, y = 0, w = 168, h = 36, size = 13,
-                                           justifyH = "RIGHT", justifyV = "MIDDLE" },
-                              },
-                              colorMethod = "classreaction", bgColorMethod = "solid", bgColor = { r = 0.12, g = 0.12, b = 0.12, a = 1 },
-                              barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
-                              barAlpha = 0.5, bgAlpha = 1, border = true,
-                              showHealPrediction = true, showAbsorb = true,
-                              healPredictionAlpha = 0.35,
-                              healPredictionFollowBar = false, healPredictionColor = { r = 1, g = 1, b = 1, a = 0.4 },
-                              absorbColor = { r = 1, g = 1, b = 1, a = 0.4 },
-                              absorbReverseFill = true,
-                              showOvershield = true, overshieldGlowReverse = false,
-                              absorbBarPosition = "none", absorbBarHeight = 4, absorbBarGap = 1,
-                              absorbBarColor = { r = 0.6, g = 0.85, b = 1, a = 1 },
-                              overshieldColor = { r = 1, g = 1, b = 1, a = 1 },
-                              showHealAbsorb = true, healAbsorbColor = { r = 1, g = 0.1, b = 0.1, a = 1 },
-                              showMaxHealthLoss = true, maxHealthLossColor = { r = 0.4, g = 0.05, b = 0.05, a = 1 } },
-                    -- 能量條：跟血條同尺寸、往左下錯開 5（目標框是 8），只露出左緣與下緣一截
-                    mpbar = { enabled = true, x = -5, y = -5, w = 168, h = 36, level = 0,
-                              texts = {},   -- 小框不放能量數字（空表＝玩家的選擇，MergeDefaults 不補）
-                              colorMethod = "power", bgColorMethod = "powerdark",
-                              barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
-                              barAlpha = 1, bgAlpha = 1, border = true },
-                    -- 框層文字：名字（靠左、**上下置中**，使用者指定；讓出左邊的職責圖示）、狀態（底部置中）。
-                    -- 不放等級與種族職業：隊友等級一樣、職業看血條顏色就知道
-                    texts = {
-                        textDef{ pattern = "[name]", x = 19, y = 0, w = 110, h = 36, size = 13, justifyV = "MIDDLE" },
-                        -- 狀態（超出距離／離線／死亡／鬼魂…）：跟目標框同一條 key，九個語系早就有翻譯
-                        textDef{ pattern = L["[gray_if_oor:Out of Range ][gray_if_tapped:Tapped ][gray_if_offline:Offline ][gray_if_dead:Dead ][gray_if_ghost:Ghost ]"],
-                                 x = 0, y = 2, w = 168, h = 36, size = 11,
-                                 justifyH = "CENTER", justifyV = "BOTTOM", level = 10 },
-                    },
-                    -- 施法條預設關。打開的話跟目標框一樣蓋在血條／頭像那塊（填充半透明＋前緣亮點），
-                    -- 不往框外長 —— 往下長會壓到下一格（格距只有 50）。
-                    -- 隊友是友方：不畫「不可打斷」灰、不換斷法就緒色、不標重要法術（那些是給敵方看的）
-                    castbar = {
-                        enabled = false, x = 0, y = 0, w = 168, h = 36, level = 12,
-                        bg = black(0.8), timeFormat = "remainTotal",
-                        showInterruptState = false, showCompleteFlash = true, fadeTime = 0.5, interruptHold = 0.4,
-                        showSpark = true, barAlpha = 0.3,
-                        showInterruptReady = false, showImportantCast = false, classColorBar = false,
-                        showCastTarget = false,
-                        castTarget = { x = 0, y = -2, w = 164, h = 36, size = 10, flags = "OUTLINE",
-                                       justifyH = "RIGHT", justifyV = "MIDDLE",
-                                       color = { r = 1, g = 0.82, b = 0.4, a = 1 } },
-                        showShield = false, shieldStyle = "blizzard", shieldScale = 1.2, shieldOffsetX = 0, shieldOffsetY = 0,
-                        spell = { x = 24, y = -2, w = 140, h = 36, size = 11, flags = "OUTLINE",
-                                  justifyH = "LEFT", justifyV = "MIDDLE", color = white(1) },
-                        time  = { x = -2, y = -24, w = 168, h = 12, size = 10, flags = "OUTLINE",
-                                  justifyH = "RIGHT", justifyV = "MIDDLE", color = white(1) },
-                        icon  = { x = 4, y = -10, w = 16, h = 16 },
-                    },
-                    -- 光環跟目標框同一套（使用者指定）：減益在框**上方**往上長（預設開）、增益在框**下方**（預設關）。
-                    -- 對齊照目標框的規則：減益排對血條（框）、增益排對往左下錯開的能量條。
-                    -- 兩排都是 8 × 20 ＋ 7 間距 ＝ 167，剛好是條寬 168 減 1px 邊框：
-                    --   減益 x = 0、y = 4：離框頂 4，右緣 167（血條 0..168）
-                    --   增益 x = -5、y = -45：跟能量條同一個左緣（使用者指定），右緣 162（能量條 -5..163）；
-                    --                       框底 -36、能量條往下露到 -41，再留 4（同目標框 58 → 62）
-                    -- 減益 bossrole（isBossOrRoleAura）：首領技能與職責相關的減益——「這個隊友現在中了什麼該注意的」。
-                    buffs  = { enabled = false, x = -5, y = -45, w = 20, h = 20,
-                               maxCount = 8, perRow = 8, growth = "LRTB", spacing = 1,
-                               showStack = true, stackSize = 10,
-                               stackAnchor = "TOP", stackX = 0, stackY = 4,
-                               durationText = false, durationThreshold = 60, filterMode = "bigdef" },
-                    debuffs = { enabled = true, x = 0, y = 4, w = 20, h = 20,
-                                maxCount = 8, perRow = 8, growth = "LRBT", spacing = 1,
-                                onlyMine = false, filterMode = "bossrole",
-                                showStack = true, stackSize = 10,
-                                stackAnchor = "TOP", stackX = 0, stackY = 4,
-                                durationText = true, durationThreshold = 60,
-                                blacklist = satedBlacklist() },
-                    -- 小圖示比照目標框縮小：團標在框上緣正中、隊長在左上角外緣。
-                    -- 職責圖示（坦／補／輸出）只有隊伍框有這個鍵，在名字左邊（名字的 x 已經讓出來）
-                    icons = { enabled = true,
-                              raidtarget = { enabled = true, x = 76, y = 8,  w = 16, h = 16, level = ICON_LEVEL },
-                              leader     = { enabled = true, x = 5,  y = 8,  w = 10, h = 10, level = ICON_LEVEL },
-                              -- 職責圖示跟名字同一條中線：(36 − 14) / 2 = 11
-                              role       = { enabled = true, x = 3,  y = -11, w = 14, h = 14, level = ICON_LEVEL } },
-                },
-            },
-
-            ------------------------------------------------------------
-            -- 隊伍的目標（party1-4target 共用一份設定；預設不啟用，使用者指定）
-            --
-            -- 樣式比照目標的目標，但更短：一條 90×22 的小長方形（血條 16 ＋ 能量條 7，共用 1px）。
-            -- 沒有頭像、沒有光環 —— 它回答的只有「這個隊友現在在打誰／補誰」。
-            --
-            -- 位置：**錨定在對應的那一格隊伍框上**（frame.anchor，見 Core/UnitFrame.lua）：第 n 格貼隊伍第 n 格的
-            -- 右側、頂緣對齊、留 4。隊伍框搬家、改格距、換樣式，這一排都自己跟著走（使用者指定）。
-            -- frame.x/y／growth／spacing 只在「不錨定」或隊伍框沒啟用時才用得到，值是照隊伍框預設位置
-            -- 算出來的同一個地方：隊伍框中心 (-560, 180)、168×36 ⇒ 右緣 -476、頂 198；留 4 ⇒ 左緣 -472、
-            -- 中心 x = -472 + 45 = -427；頂對齊 ⇒ 中心 y = 198 − 11 = 187；格距同隊伍框 93。
-            partytarget = {
-                enabled = false,
-                frame = frameDef{ x = -427, y = 187, w = 90, h = 22, growth = "DOWN", spacing = 93,
-                                  hSpacing = 10, fadeOutOfRange = true, visGroup = "party",
-                                  anchor = { on = true, to = "party", point = "TOPLEFT", relPoint = "TOPRIGHT", x = 4, y = 0 } },
-                elements = {
-                    hpbar = { enabled = true, x = 0, y = 0, w = 90, h = 16, level = 4,
-                              texts = {   -- 座標相對血條 TOPLEFT
-                                  textDef{ pattern = "[perchp]%", x = -3, y = 0, w = 90, h = 16, size = 10,
-                                           justifyH = "RIGHT", justifyV = "MIDDLE" },
-                              },
-                              colorMethod = "classreaction", bgColorMethod = "solid",
-                              bgColor = { r = 0.12, g = 0.12, b = 0.12, a = 1 },
-                              barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
-                              barAlpha = 0.4, bgAlpha = 1, border = true,
-                              showHealPrediction = false,
-                              healPredictionAlpha = 0.35,
-                              showAbsorb = true, absorbColor = { r = 1, g = 1, b = 1, a = 0.4 },
-                              absorbReverseFill = true,
-                              showOvershield = true, overshieldGlowReverse = false,
-                              absorbBarPosition = "none", absorbBarHeight = 4, absorbBarGap = 1,
-                              absorbBarColor = { r = 0.6, g = 0.85, b = 1, a = 1 },
-                              overshieldColor = { r = 1, g = 1, b = 1, a = 1 },
-                              showHealAbsorb = true, healAbsorbColor = { r = 1, g = 0.1, b = 0.1, a = 1 },
-                              showMaxHealthLoss = true, maxHealthLossColor = { r = 0.4, g = 0.05, b = 0.05, a = 1 } },
-                    -- 能量條 y = -15：疊在血條最下面那 1px 上，底 -22 ＝ 框底
-                    mpbar = { enabled = true, x = 0, y = -15, w = 90, h = 7, level = 0,
-                              texts = {},
-                              colorMethod = "power", bgColorMethod = "powerdark",
-                              barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
-                              barAlpha = 1, bgAlpha = 1, border = true },
-                    -- 名字寬 52：90 − 3 − 35（留給「100%」）
-                    texts = {
-                        textDef{ pattern = "[name]", x = 3, y = 0, w = 52, h = 16, size = 10,
-                                 justifyH = "LEFT", justifyV = "MIDDLE" },
-                    },
-                    icons = { enabled = true,
-                              raidtarget = { enabled = true, x = 38, y = 7, w = 14, h = 14, level = ICON_LEVEL } },
-                },
-            },
-
-            ------------------------------------------------------------
-            boss = {   -- boss1-5 共用；boss1 在 frame.x/y，其餘依 growth/spacing 排
-                -- 使用者實地調好的版面（2026-08-16 從 SavedVariables 原樣收進來，含位置）。
-                -- 我們自己畫首領框、暴雪的已隱藏，所以位置與暴雪首領框無關。
-                enabled = true,
-                frame = frameDef{ x = 499, y = 319, w = 220, h = 32, growth = "DOWN", spacing = 80,
-                                 hSpacing = 10, fadeOutOfRange = true, targetHighlight = true },
-                elements = {
-                    portrait = { enabled = true, x = 37, y = 50, w = 66, h = 66, mode = "3d",
-                                 bg = { r = 0, g = 0, b = 0, a = 0 },
-                                 modelAlpha = 1, zoom = 1, rotation = 0, level = 0, fallback2D = true,
-                                 -- 形狀與外框（水墨樣式：圓形＋圓相，Elements/Portrait.lua）；新鍵由 MergeDefaults 補
-                                 shape = "square", ring = "none" },
-                    hpbar = { enabled = true, x = 36, y = 0, w = 184, h = 14, level = 4,
-                              texts = {   -- 座標相對血條 TOPLEFT（血條在 36,0）
-                                  textDef{ pattern = "[perchp]%", x = 0, y = 10, w = 184, h = 22, size = 16,
-                                           justifyH = "RIGHT", justifyV = "MIDDLE" },
-                              },
-                              colorMethod = "classreaction", bgColorMethod = "solid",
-                              barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
-                              bgColor = { r = 0.12, g = 0.12, b = 0.12, a = 1 },
-                              barAlpha = 0.4, bgAlpha = 1, border = true,
-                              showHealPrediction = false, healPredictionFollowBar = false,
-                              healPredictionAlpha = 0.35,   -- 沒有預設值時滑桿顯示 min(0.1)，實際卻是 0.35
-                              healPredictionColor = { r = 1, g = 1, b = 1, a = 0.4 },
-                              showAbsorb = true, absorbColor = { r = 1, g = 1, b = 1, a = 0.4 },
-                              absorbReverseFill = true,
-                              showOvershield = true, overshieldGlowReverse = false,
-                              -- 吸收盾獨立細條（C6）：預設關，開了就是血條外多一條
-                              absorbBarPosition = "none", absorbBarHeight = 4, absorbBarGap = 1,
-                              absorbBarColor = { r = 0.6, g = 0.85, b = 1, a = 1 },
-                              overshieldColor = { r = 1, g = 1, b = 1, a = 1 },
-                              showHealAbsorb = true, healAbsorbColor = { r = 1, g = 0.1, b = 0.1, a = 1 },
-                              showMaxHealthLoss = true, maxHealthLossColor = { r = 0.4, g = 0.05, b = 0.05, a = 1 } },
-                    -- 自己掛在首領身上的減益（DoT／減速／破甲…）。
-                    --
-                    -- 版面：右緣對齊框架（x = 220 就是三條 bar 的右緣），往左長。
-                    -- 首領框的版面已經很滿 —— 頭像佔左上 x 37..103、名字在 y 13 附近、
-                    -- 血量% 靠右、三條 bar 佔 y 0..-36 —— 唯一連續的空白是
-                    -- 「頭像右邊、名字上面」那條，所以放在 y = 20、往左往上長。
-                    -- ⚠ growth 用 RLBT 不是 LRTB：從右緣往左長，圖示變多時往左延伸，
-                    -- 右緣永遠貼齊框架；用 LR 的話右緣會隨數量浮動，看起來就沒對齊。
-                    -- perRow 6 × 18px = 113 寬，左端落在 107，離頭像右緣（103）還有 4。
-                    --
-                    -- onlyMine 是這個元件的重點：首領身上別人的減益幾十個，
-                    -- 只有自己掛的才是「我該不該補」的資訊。
-                    debuffs = { enabled = true, x = 220, y = 10, w = 18, h = 18,
-                                maxCount = 12, perRow = 6, growth = "RLBT", spacing = 1,
-                                onlyMine = true, filterMode = "all",
-                                showStack = true, stackSize = 10,
-                                stackAnchor = "TOP", stackX = 0, stackY = 4,
-                                durationText = true, durationThreshold = 60 },
-                    -- 增益（預設關，使用者指定）：框**左側外面**一排，從右往左長（RLTB：x 釘的是整排右緣）。
-                    --   大小 23 見方 ＝ 血條＋能量條的高度（血條 0..-14、能量條 -13..-23，共用 1px ⇒ 23），
-                    --   y = 0 跟血條頂對齊、底落在能量條底。
-                    --   x = 12：團隊標記在 14..38（24 寬），再往左讓 2 才不會壓到標記。
-                    -- 顯示全部：首領身上的增益本來就少，而且多半就是要注意的那個（狂暴、護盾、易傷免疫）。
-                    buffs  = { enabled = false, x = 12, y = 0, w = 23, h = 23,
-                               maxCount = 6, perRow = 6, growth = "RLTB", spacing = 1,
-                               onlyMine = false, filterMode = "all",
-                               showStack = true, stackSize = 10,
-                               stackAnchor = "TOP", stackX = 0, stackY = 4,
-                               durationText = true, durationThreshold = 60 },
-                    mpbar = { enabled = true, x = 36, y = -13, w = 184, h = 10, level = 4,
-                              texts = {   -- 座標相對能量條 TOPLEFT（能量條在 36,-13）
-                                  textDef{ pattern = "[percmp]%", x = 0, y = -1, w = 184, h = 10, size = 10,
-                                           justifyH = "RIGHT", justifyV = "MIDDLE" },
-                              },
-                              colorMethod = "power", bgColorMethod = "powerdark",
-                              barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
-                              barAlpha = 1, bgAlpha = 1, border = true },
-                    texts = {
-                        textDef{ pattern = "[name]", x = 40, y = 13, w = 160, h = 14, size = 18,
-                                 justifyH = "LEFT", justifyV = "MIDDLE", level = 10 },
-                        -- 狀態（超出距離／已標記／離線／死亡／靈魂）。置中壓在血條上，
-                        -- 跟目標框同一套寫法 —— key 也是同一條，9 個語系早就有翻譯了
-                        textDef{ pattern = L["[gray_if_oor:Out of Range ][gray_if_tapped:Tapped ][gray_if_offline:Offline ][gray_if_dead:Dead ][gray_if_ghost:Ghost ]"],
-                                 x = 36, y = 0, w = 184, h = 14, size = 13,
-                                 justifyH = "CENTER", justifyV = "MIDDLE", level = 10 },
-                    },
-                    -- y = -25：能量條底在 -23，施法條**不跟它共用邊線**、留 2px 縫。
-                    -- 血條／能量條互疊 1px 是故意的（共用邊線），但施法條不能跟進：
-                    -- 選取邊框／滑鼠高亮是從血條＋能量條的外緣往外長的細線（見 Core/UnitFrame.lua
-                    -- 的 PlaceOutsideBody），2px 的白框要整條落在縫裡；施法條在覆蓋層、比細線高，
-                    -- 縫不夠就會在唱法時把白框底線吃掉一截。（v21 從 -22 挪到 -24：那時邊框畫在框體內、
-                    -- 層級高於施法條，-22 會從施法條上邊線劃過；v31 隨邊框外移再挪到 -25。）
-                    castbar = {
-                        enabled = true, x = 36, y = -25, w = 184, h = 14, level = 12,
-                        timeFormat = "remainTotal", showInterruptState = true,
-                        showCompleteFlash = true, fadeTime = 0.5, interruptHold = 0.4,
-                        showSpark = false, barAlpha = 1, showInterruptReady = true, showImportantCast = true,
-                        -- 首領對誰施法：條只有 14 高，字放在條**下方**才不會跟時間撞
-                        showCastTarget = false,
-                        castTarget = { x = 0, y = -16, w = 184, h = 12, size = 11, flags = "OUTLINE",
-                                       justifyH = "RIGHT", justifyV = "TOP",
-                                       color = { r = 1, g = 0.82, b = 0.4, a = 1 } },
-                        showShield = true, shieldStyle = "blizzard", shieldScale = 1.4,
-                        shieldOffsetX = 0, shieldOffsetY = 0,
-                        bg = black(0.7), border = true,
-                        spell = { x = 18, y = 0, w = 130, h = 14, size = 14, flags = "OUTLINE",
-                                  justifyH = "LEFT", justifyV = "MIDDLE", color = white(1) },
-                        time  = { x = 0, y = 0, w = 180, h = 14, size = 12, flags = "OUTLINE",
-                                  justifyH = "RIGHT", justifyV = "MIDDLE", color = white(1) },
-                        icon  = { x = 0, y = 0, w = 14, h = 14 },
-                    },
-                    icons = { enabled = true,
-                              raidtarget = { enabled = true, x = 14, y = 10, w = 24, h = 24, level = 10 } },
-                },
-            },
-
-            ------------------------------------------------------------
-            -- 首領的目標（boss1-5target 共用一份設定，同 boss）
-            --
-            -- 「這隻首領正在打誰」——實戰上就是「坦有沒有接住」。跟 boss 一樣一份設定
-            -- 帶五個框，第 2 格起依 growth/spacing 排（見 ns.MULTI_UNIT_KEYS）。
-            --
-            -- **樣式參考首領框，但沒有 3D 頭像**（使用者指定）。另一個跟著來的差別：
-            -- 首領框的版面是「左邊 36 讓給頭像、名字擺在血條**上方**的表頭」，那整套
-            -- 排法存在的理由就是那顆頭像；頭像拿掉之後照抄只會留下一片空白，所以這裡
-            -- 改用其他 <unit>target 框那種「名字與血量都壓在條上」的緊湊版。
-            -- 留下來的是首領框的**數值**：血條 14 高、能量條 10 高、同一組顏色與 alpha。
-            --
-            -- 位置：首領框右手邊（使用者指定）。首領框中心 x = 499、寬 220 ⇒ 右緣 609，
-            -- 留 2px ⇒ 這個框左緣 611、中心 x = 671。垂直對齊上緣：首領框中心 y = 319、
-            -- 高 32 ⇒ 上緣 335，本框高 24 ⇒ 中心 y = 323。spacing 跟首領框同樣是 80，
-            -- 兩排才會一列對一列。
-            -- ⚠ 首領框那組座標本來就是照 16:9 ＋ 較低 UI 縮放的畫面調的（右緣 609 已經
-            --   很靠邊），再往右擺 120 寬在「UI 縮放 1.0 的 16:9」上會出畫面。預設關著，
-            --   而且設定頁與編輯模式都拖得動，需要的人自己挪。
-            --
-            -- 預設不啟用（使用者指定）。
-            bosstarget = {
-                enabled = false,
-                frame = frameDef{ x = 671, y = 323, w = 120, h = 24, growth = "DOWN", spacing = 80,
-                                  hSpacing = 10, fadeOutOfRange = true },
-                elements = {
-                    -- 條寬 119 不是 120：底下那排光環 6 顆 × 19 ＋ 5 個 1px 間距 = 119
-                    hpbar = { enabled = true, x = 0, y = 0, w = 119, h = 14, level = 4,
-                              texts = {   -- 座標相對血條 TOPLEFT（血條在 0,0）
-                                  textDef{ pattern = "[perchp]%", x = 0, y = 0, w = 116, h = 14, size = 11,
-                                           justifyH = "RIGHT", justifyV = "MIDDLE" },
-                              },
-                              colorMethod = "classreaction", bgColorMethod = "solid",
-                              bgColor = { r = 0.12, g = 0.12, b = 0.12, a = 1 },
-                              barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
-                              barAlpha = 0.4, bgAlpha = 1, border = true,
-                              showHealPrediction = false,
-                              healPredictionAlpha = 0.35,   -- 沒有預設值時滑桿顯示 min(0.1)，實際卻是 0.35
-                              -- 護盾：全部單位一致（疊加層只對 cache.assist 的單位畫）。
-                              -- 首領的目標多半是自己人，這條特別有用。
-                              showAbsorb = true, absorbColor = { r = 1, g = 1, b = 1, a = 0.4 },
-                              absorbReverseFill = true,
-                              showOvershield = true, overshieldGlowReverse = false,
-                              absorbBarPosition = "none", absorbBarHeight = 4, absorbBarGap = 1,
-                              absorbBarColor = { r = 0.6, g = 0.85, b = 1, a = 1 },
-                              overshieldColor = { r = 1, g = 1, b = 1, a = 1 },
-                              showHealAbsorb = true, healAbsorbColor = { r = 1, g = 0.1, b = 0.1, a = 1 },
-                              showMaxHealthLoss = true, maxHealthLossColor = { r = 0.4, g = 0.05, b = 0.05, a = 1 } },
-                    mpbar = { enabled = true, x = 0, y = -14, w = 119, h = 10, level = 0,
-                              texts = {   -- 座標相對能量條 TOPLEFT（能量條在 0,-14）
-                                  textDef{ pattern = "[percmp]%", x = 0, y = 0, w = 116, h = 10, size = 9,
-                                           justifyH = "RIGHT", justifyV = "MIDDLE" },
-                              },
-                              colorMethod = "power", bgColorMethod = "powerdark",
-                              barColor = { r = 0.8, g = 0.8, b = 0.8, a = 1 },
-                              barAlpha = 1, bgAlpha = 1, border = true },
-                    texts = {
-                        textDef{ pattern = "[name]", x = 3, y = 0, w = 80, h = 14, size = 11,
-                                 justifyH = "LEFT", justifyV = "MIDDLE" },
-                        -- 狀態（超出距離／已標記／離線／死亡／靈魂）。跟首領框同一條 key，
-                        -- 九個語系早就有翻譯了
-                        textDef{ pattern = L["[gray_if_oor:Out of Range ][gray_if_tapped:Tapped ][gray_if_offline:Offline ][gray_if_dead:Dead ][gray_if_ghost:Ghost ]"],
-                                 x = 0, y = 0, w = 119, h = 14, size = 10,
-                                 justifyH = "CENTER", justifyV = "MIDDLE", level = 11 },
-                    },
-                    -- 光環：上下各一排，**預設都關**（使用者指定）。
-                    -- 打開之後預設只顯示「副本裡重大的那些」，不是全部（使用者指定）：
-                    --   增益 bigdef  ＝ BIG_DEFENSIVE，坦身上的大型防禦技能
-                    --   減益 bossrole＝ isBossOrRoleAura，首領技能與職責相關的減益
-                    -- 12.1 的過濾一律交給引擎，插件讀不到光環內容（見 Elements/Auras.lua）。
-                    -- ⚠ 這兩排連同框體一共占 24 ＋ 19 ＋ 19 ＝ 62 高，比 spacing 80 小，
-                    --   所以五格排下來不會互相壓到。改 spacing 時要一起看。
-                    buffs  = { enabled = false, x = 0, y = -25, w = 19, h = 19,
-                               maxCount = 12, perRow = 6, growth = "LRTB", spacing = 1,
-                               showStack = true, stackSize = 10,
-                               stackAnchor = "TOP", stackX = 0, stackY = 4,
-                               durationText = false, durationThreshold = 60, filterMode = "bigdef" },
-                    debuffs = { enabled = false, x = 0, y = 1, w = 19, h = 19,
-                                maxCount = 12, perRow = 6, growth = "LRBT", spacing = 1,
-                                onlyMine = false, filterMode = "bossrole",
-                                showStack = true, stackSize = 10,
-                                stackAnchor = "TOP", stackX = 0, stackY = 4,
-                                durationText = false, durationThreshold = 60,
-                                blacklist = satedBlacklist() },
-                    icons = { enabled = true,
-                              raidtarget = { enabled = true, x = 54, y = 8, w = 16, h = 16, level = ICON_LEVEL } },
-                },
-            },
-
-            ------------------------------------------------------------
-            totem = {   -- 樣式 A 圖示膠囊列（使用者定案）
-                enabled = true,
-                style = "capsule",
-                -- 座標語意與資源條同一組：TOPLEFT 對玩家框 BOTTOMLEFT（往下是負的），
-                -- 玩家框搬家就自己跟著走。
-                -- 版面：框底 →6→ 魔力條(y=-6, 6 高) →2→ 資源條(y=-14, 6 高) →5→ 召喚物(y=-25)
-                -- follow：左緣與 Y 的起算點跟著哪條走（同資源條；圖示大小不跟），資源條不在就往上遞補。
-                -- y = -17 從能量條底邊起算（v26），＝以前的框底 -25
-                frame = { follow = "mpbar", x = 8, y = -17, iconSize = 28, spacing = 4, growth = "RIGHT", scale = 100 },
-                colors = "accent",       -- "accent" | "element"
-                swapEarthFire = true,
-                showTimeText = true,     -- 圖示上的剩餘秒數
-            },
+            player             = UnitPlayerDefaults(),
+            target             = UnitTargetDefaults(),
+            targettarget       = UnitTargetTargetDefaults(),
+            targettargettarget = UnitTargetTargetTargetDefaults(),
+            focus              = UnitFocusDefaults(),
+            focustarget        = UnitFocusTargetDefaults(),
+            pet                = UnitPetDefaults(),
+            pettarget          = UnitPetTargetDefaults(),
+            party              = UnitPartyDefaults(),
+            partytarget        = UnitPartyTargetDefaults(),
+            boss               = UnitBossDefaults(),
+            bosstarget         = UnitBossTargetDefaults(),
+            totem              = UnitTotemDefaults(),
         },
 
         minimap = { hide = false, angle = 200 },
@@ -2464,7 +2509,7 @@ local PROFILE_MIGRATIONS = {
     --   * global.dispelHighlightSize（框內邊框的粗細）不再使用 ⇒ 刪掉；新的 dispelGlowSize 交給 MergeDefaults 補。
     --     意義換了（粗細 1～4 → 光暈寬度），不換算，一律從新預設開始。
     --   * 首領施法條跟框體的縫 1 → 2：2px 的選取邊框往外長之後要放得下。
-    --     值閘：經典 y == -24（框高 32）、其餘樣式 y == -(框高 + 1)（Core/Styles.lua 的 BossFix），
+    --     值閘：經典 y == -24（框高 32）、其餘樣式 y == -(框高 + 1)（Core/Styles/Assemble.lua 的 BossFix），
     --     都只往下挪 1；自己調過 y 或框高的不碰。
     [31] = function(profile)
         if type(profile.global) == "table" then profile.global.dispelHighlightSize = nil end
@@ -2483,7 +2528,7 @@ local PROFILE_MIGRATIONS = {
 
     -- v32（2026-12-01）：掛牌樣式的名牌與「%」小籤層級 10 → 17，唱法時留在施法條上面
     --（使用者定案；施法條 v31 起回到覆蓋層 12、子框到 16，文字 10 會被它蓋住）。
-    -- 只動套用中的樣式是掛牌（udb.style，Core/Styles.lua 套用時寫的）的單位；值閘：有底板、
+    -- 只動套用中的樣式是掛牌（udb.style，Core/Styles/Assemble.lua 套用時寫的）的單位；值閘：有底板、
     -- pattern 是名字（框層文字）或百分比（血條文字）、層級還是 10。
     [32] = function(profile)
         local units = profile.units
