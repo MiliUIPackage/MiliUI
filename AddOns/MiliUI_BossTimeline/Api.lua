@@ -85,6 +85,8 @@ local function Report()
         print("  " .. L["Hide %s's bars: option %s, hidden now: %s"]:format(
             SRC.LABEL[src], on and L["on"] or L["off"], SRC.HideStateLabel(state)))
     end
+    print("  " .. L["Spell names for other addons: %s"]:format(
+        ns.db.display.originalNames == true and L["on"] or L["off"]))
 
     if ns.errors and #ns.errors > 0 then
         print("  " .. L["Errors:"])

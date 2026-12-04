@@ -50,6 +50,8 @@ local function BuildDefaults()
             -- 藏 DBM／BigWigs 原本的計時條：選項開著、時間軸啟用、而且那個來源是目前場景實際在用的才藏
             -- （預設開；已經存成 false 的舊存檔維持 false）
             hideNative = { dbm = true, bigwigs = true },
+            -- 外部來源的列改顯示遊戲的法術名稱（有明文法術 ID 且查得到才換；計數接在後面「法術名 (N)」）
+            originalNames = false,
 
             -- 版面：直式／橫式／計時條各一份（見檔頭）
             --   length    軸長（px）

@@ -283,3 +283,5 @@ Title-zhTW `|cffFF7F00[副本]|r 米利的首領時間軸`，指令 `/mbt`（別
 平滑的軸壓縮（遠端壓短）、時間軸編輯器 → 技能設定的反向連結、DBM 回呼補名稱的範圍擴大。
 
 相關：[[wow-121-secret-values]]、[[wow-12x-addon-restrictions]]、[[project-miliui-widgets-vendor]]、[[wow-121-duration-objects]]
+
+**法術原名開關（2026-12-05，`display.originalNames`，預設關）**：玩家要求外部來源別顯示作者自取的提示名（「坦克尖刺」「注意地板」）。開了之後 `Sources.Collect` 對有明文法術 ID 的列改給 `法術名 (N)`（`OrigName` 快取在 rec 上，spell／count 變了才作廢）。計數 `rec.count`：DBM 用回呼第 14 個參數 timerCount，EXBoss 用 `occurrenceCount`，都沒有就 `SRC.TrailingCount` 解析明文尾端的 `(N)`／`（N）`（BigWigs 只有這條路）。`rec.keepName`＝不換名：DBM 的 stage*／intermission*／roleplay／combat（法術 ID 是轉階段那招，文字才有用）。`rec.spell` 仍是合併鍵，不要為了名稱去改它。實機未驗證。

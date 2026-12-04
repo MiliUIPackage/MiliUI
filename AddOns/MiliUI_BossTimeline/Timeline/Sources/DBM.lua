@@ -83,7 +83,7 @@ end
 local OnTimerSeen   -- 藏原條（下面定義）
 
 local function OnBegin(_, id, msg, timer, icon, simpType, spellId, _, modId, keep, _, name,
-                       _, _, _, ttype, _, maxTimer, isBarEnabled, textOnly)
+                       _, timerCount, _, ttype, _, maxTimer, isBarEnabled, textOnly)
     if OnTimerSeen then OnTimerSeen() end
     local now = GetTime()
     timer = S.PlainNumber(timer)
@@ -99,6 +99,12 @@ local function OnBegin(_, id, msg, timer, icon, simpType, spellId, _, modId, kee
         scratch.name = msg
         scratch.icon = Icon(icon)
         scratch.spell = spell
+        -- 第幾次：計數型計時器才有 timerCount，其他從明文文字尾端解析
+        scratch.count = S.PlainNumber(timerCount) or SRC.TrailingCount(msg)
+        -- 階段／過場／劇情／開戰計時：帶的法術 ID 是轉階段那一招，文字才是重點，不換成法術原名
+        local tt = S.PlainText(ttype)
+        scratch.keepName = (tt and (tt:find("^stage") or tt:find("^intermission")
+            or tt == "roleplay" or tt == "combat")) and true or nil
         scratch.duration = S.PlainNumber(maxTimer) or timer
         scratch.expires = now + timer
         scratch.hold = S.ToBool(keep) == true
@@ -150,7 +156,8 @@ local handlers = {
     end,
     DBM_TimerUpdateName = function(_, id, name)
         local rec = ID(id) and SRC.Get(SOURCE, ID(id))
-        if rec then rec.name = name end
+        -- 新文字尾端沒有計數（或是秘密值）就沿用原本的
+        if rec then SRC.Rename(rec, name, SRC.TrailingCount(name) or rec.count) end
     end,
     DBM_TimerUpdateIcon = function(_, id, icon)
         local rec = ID(id) and SRC.Get(SOURCE, ID(id))

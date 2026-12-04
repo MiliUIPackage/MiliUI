@@ -314,6 +314,10 @@ local function ExternalControls(list)
     end
     list[#list + 1] = { type = "text", label = L["The same ability is merged into one entry, timed by the first of: Blizzard, BigWigs, DBM, EXBoss, MRT. In dungeons this also applies between the boss and trash sources when they differ."] }
 
+    list[#list + 1] = { type = "toggle", sub = "display", key = "originalNames",
+        label = L["Show spell names for other addons"], requires = { sub = "display", key = "enabled" } }
+    list[#list + 1] = { type = "text", label = L["DBM, BigWigs and EXBoss often label timers with their authors' own cues (like \"tank spike\" or \"watch the floor\"). With this on, timers that map to a spell show the in-game spell name instead, with the cast count still after it. Timers without a spell, like the pull countdown, phases or trash waves, keep their original text."] }
+
     -- 藏對方原本的計時條（EXBoss 不代藏，只給說明）。
     -- 「未安裝」不接在標籤上（標籤欄固定寬，長了會換行），放在底下灰字的開頭
     local function Note(src, text)

@@ -123,6 +123,8 @@ local function OnStart(_, module, key, text, time, icon, _, maxTime, eventId, in
     scratch.name = text
     scratch.icon = icon
     scratch.spell = spell
+    -- 第幾次：BigWigs 沒有計數欄位，寫在文字尾端（"%s (%d)"，中文語系可能是全形括號）
+    scratch.count = SRC.TrailingCount(text)
     scratch.duration = S.PlainNumber(maxTime) or time
     scratch.expires = GetTime() + time
     scratch.nativeID = native

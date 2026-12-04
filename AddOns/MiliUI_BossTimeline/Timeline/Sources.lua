@@ -11,6 +11,9 @@
 --   source    dbm／bigwigs／exboss／mrt（＝畫面項目的 kind）
 --   name／icon  可能是秘密值：只存、只往下傳給 SetText／SetTexture
 --   spell     明文法術 ID、"pull"（開怪倒數，各家互相合併用）或 nil
+--   count     第幾次（明文正整數）或 nil：轉接器給的計數欄位，沒有就從明文文字尾端的「(N)」解析（TrailingCount）。
+--             只給「外部來源顯示法術原名」用（origName＝法術名 (N)，見 OrigName）
+--   keepName  true＝就算有法術 ID 也不換成法術原名（DBM 的階段／過場計時：ID 是轉階段的法術，文字「第二階段」才有用）
 --   duration  總長（明文）
 --   expires   GetTime 基準的到期時間；暫停時看 pausedRem
 --   nativeID  對應的暴雪時間軸事件 ID（明文數字）或 nil
@@ -87,7 +90,58 @@ end
 ------------------------------------------------------------
 -- 記錄
 ------------------------------------------------------------
-local FIELDS = { "name", "icon", "spell", "duration", "expires", "paused", "pausedRem", "nativeID", "hold", "module" }
+local FIELDS = { "name", "icon", "spell", "count", "keepName", "duration", "expires", "paused", "pausedRem", "nativeID", "hold", "module" }
+
+------------------------------------------------------------
+-- 法術原名（db.display.originalNames）
+-- 外部來源的文字常是作者自取的提示名；開關開著時，有明文法術 ID 且查得到法術名的改顯示「法術名 (N)」。
+-- 組好的字串快取在 rec.origName（origDone＝算過了），spell／count 改了才作廢；開關關著完全不算。
+------------------------------------------------------------
+local spellNames = {}   -- [法術 ID] = 名稱，或 false（查不到：nil、空字串、秘密值）
+
+local function SpellName(id)
+    local v = spellNames[id]
+    if v == nil then
+        local name = C_Spell and S.PlainText(S.SafeCall(C_Spell.GetSpellName, id))
+        v = (name and name ~= "") and name or false
+        spellNames[id] = v
+    end
+    return v or nil
+end
+
+-- 明文文字尾端的計數：「(2)」或全形「（2）」（只認純數字；(1/3)、(左) 不算）。秘密值、非字串回 nil
+-- ⚠ 全形括號是多位元組，只能當字面序列比對，不能放進 []
+function SRC.TrailingCount(text)
+    text = S.PlainText(text)
+    if not text then return end
+    local n = text:match("%((%d+)%)%s*$") or text:match("（(%d+)）%s*$")
+    return n and tonumber(n) or nil
+end
+
+-- 計數只收明文正整數
+local function NormCount(c)
+    c = S.PlainNumber(c)
+    if c and c > 0 and c == math.floor(c) then return c end
+end
+
+local function OrigName(rec)
+    if not rec.origDone then
+        rec.origDone = true
+        local spell = rec.spell
+        -- keepName：轉接器說這條的文字比法術名有用（階段、過場這類），不換
+        local name = not rec.keepName and type(spell) == "number" and SpellName(spell) or nil
+        if name and rec.count then name = ("%s (%d)"):format(name, rec.count) end
+        rec.origName = name
+    end
+    return rec.origName
+end
+
+-- 名稱改了（DBM_TimerUpdateName）：計數跟著換，原名快取作廢
+function SRC.Rename(rec, name, cnt)
+    rec.name = name
+    rec.count = NormCount(cnt)
+    rec.origDone, rec.origName = nil, nil
+end
 
 -- 現在是不是在打首領（判斷「查不到是不是小怪」的計時用）
 function SRC.InEncounter()
@@ -133,7 +187,12 @@ function SRC.Upsert(source, id, data)
         count = count + 1
     end
     local wasPaused, wasNative, wasTrash = rec.paused, rec.nativeID, rec.trash
+    local wasSpell, wasCount = rec.spell, rec.count
     for _, f in ipairs(FIELDS) do rec[f] = data[f] end
+    rec.count = NormCount(rec.count)
+    if isNew or rec.spell ~= wasSpell or rec.count ~= wasCount then
+        rec.origDone, rec.origName = nil, nil
+    end
     -- ⚠ 不能寫成 `data.trash ~= nil and data.trash or rec.outside`：false 會被吃掉
     if rec.spell == "pull" then
         rec.trash = false
@@ -610,6 +669,8 @@ local itemPool = {}
 function SRC.Collect(out, n, filter)
     if count == 0 then return n end
     SRC.Evaluate(filter)
+    local d = ns.db and ns.db.display
+    local orig = d and d.originalNames == true
     local m = 0
     for _, rec in pairs(records) do
         if rec.drawn then
@@ -622,7 +683,7 @@ function SRC.Collect(out, n, filter)
             local rem = rec.rem
             -- id 只給確定是暴雪事件的（Display 拿它貼職責／致命小圖示）
             it.key, it.id, it.kind, it.owner = rec.key, rec.nativeID, rec.source, nil
-            it.name, it.icon, it.color = rec.name, rec.icon, nil
+            it.name, it.icon, it.color = orig and OrigName(rec) or rec.name, rec.icon, nil
             it.rem, it.duration = rem, rec.duration
             it.paused = rec.paused and true or false
             it.queued = rem <= 0 and not it.paused

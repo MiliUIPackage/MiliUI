@@ -10,6 +10,7 @@
 --   castTime         GetTime 基準的發生時間
 --   displayName／baseDisplayName、iconFileID    名稱與圖示：洗不出明文就原樣往下傳、不比較
 --   spellID／spellIdentifier                     法術
+--   occurrenceCount  第幾次（可能沒有）
 --   timelineEventID  對應的暴雪時間軸事件（nativeID）
 --   castFired        已經放了 ⇒ 不畫
 --   trashReadyAt     有值＝時間到了、等它真的施放 ⇒ 留著當排隊中
@@ -78,6 +79,8 @@ local function ReadTimer(id, timer, now)
     else
         scratch.spell = S.PlainNumber(timer.spellID) or S.PlainNumber(timer.spellIdentifier)
     end
+    -- 第幾次：occurrenceCount 沒有就從明文文字尾端解析
+    scratch.count = S.PlainNumber(timer.occurrenceCount) or SRC.TrailingCount(scratch.name)
     scratch.nativeID = S.PlainNumber(timer.timelineEventID)
     scratch.trash = IsTrash(source, timer)
     scratch.duration = S.PlainNumber(timer.duration)
