@@ -37,6 +37,7 @@ local SCROLLBAR  = 20
 
 -- 配方區最多長到幾列才開始捲動。再高就把採購區擠掉了，而採購區才是要動手的地方。
 local MAX_RECIPE_ROWS = 5
+local MAX_TIERS = 3         -- 品質最多三種（跟 UI/Rows.lua 的品質籤同一個上限）
 
 local frame, recipeList, shopList, shopHeader, confirmBar, bottomBar
 local recipeSection, shopSection
@@ -365,6 +366,50 @@ function Layout()
 end
 
 ------------------------------------------------------------
+-- 一鍵切換品質那排分段鈕（採購區標題列右邊）
+--
+-- 有哪幾顆由清單決定：清單上的材料最多幾星就出幾顆，沒有可挑品質的材料就整排收掉。
+-- 亮著的那顆＝「現在全部都是這個」；各列混著挑的時候一顆都不亮。
+------------------------------------------------------------
+local function UpdateQualityBar()
+    local qb = shopSection.quality
+    local info = ns.List.QualityOverview()
+    qb.auto:SetShown(info ~= nil)
+    qb.label:SetShown(info ~= nil)
+
+    -- 由右往左排：最高品質貼右緣，「最便宜」在最左
+    local prev
+    for tier = MAX_TIERS, 1, -1 do
+        local b = qb.tiers[tier]
+        local id = info and info.sample[tier]
+        b:SetShown(id ~= nil)
+        if id then
+            b:SetText(ns.List.QualityMarkup(id))
+            W.SetButtonVariant(b, info.current == tier and "primary" or "normal")
+            b:ClearAllPoints()
+            if prev then
+                b:SetPoint("RIGHT", prev, "LEFT", -2, 0)
+            else
+                b:SetPoint("BOTTOMRIGHT", shopSection, "BOTTOMRIGHT", 0, 3)
+            end
+            prev = b
+        end
+    end
+    if not info then return end
+
+    W.SetButtonVariant(qb.auto, info.current == "auto" and "primary" or "normal")
+    qb.auto:ClearAllPoints()
+    qb.auto:SetPoint("RIGHT", prev, "LEFT", -2, 0)
+
+    -- 左邊三個勾選框的字是翻譯過的，長的語言會一路排到這裡：擠的時候先讓「品質」兩個字退場
+    local left = qb.auto:GetLeft()
+    local edge = shopSection.hiddenCheck.label:GetRight()
+    if left and edge then
+        qb.label:SetShown(left - qb.label:GetStringWidth() - 6 > edge + 12)
+    end
+end
+
+------------------------------------------------------------
 -- 重畫
 ------------------------------------------------------------
 function Refresh()
@@ -383,6 +428,7 @@ function Refresh()
     shopSection.bankCheck:SetChecked(ns.db.settings.includeBank)
     shopSection.missingCheck:SetChecked(ns.db.settings.onlyMissing)
     shopSection.hiddenCheck:SetChecked(ns.db.settings.showHidden)
+    UpdateQualityBar()
 
     -- 標題固定是「採購」：一定有一個配方被選著（高亮那列就是），
     -- 再寫「只看選取的」等於廢話，而且字一長就把旁邊的按鈕推走。
@@ -577,6 +623,34 @@ local function Build()
     hiddenCheck:SetPoint("LEFT", missingCheck, "RIGHT",
         math.ceil(missingCheck.label:GetStringWidth()) + 22, 0)
     shopSection.hiddenCheck = hiddenCheck
+
+    -- 一鍵切換所有材料的品質。跟列上的品質籤是同一件事的「整張清單版」，
+    -- 所以圖示用同一套；亮滅與排位在 UpdateQualityBar。
+    local quality = { tiers = {} }
+    quality.auto = W.CreateButton(shopSection, L["Cheapest"], "normal", 56, TOOL_H - 4)
+    W.FitButton(quality.auto, 56, TOOL_H - 4)
+    quality.auto:SetScript("OnClick", function() ns.List.SetAllTiers(nil) end)
+    ns.AttachTooltip(quality.auto, function(_, tip)
+        tip:SetText(L["Cheapest"])
+        tip:AddLine(L["Every reagent goes back to whichever quality is cheapest at the auction house."],
+            0.8, 0.8, 0.8, true)
+    end)
+    for tier = 1, MAX_TIERS do
+        local b = W.CreateButton(shopSection, "", "normal", 26, TOOL_H - 4)
+        b:SetScript("OnClick", function() ns.List.SetAllTiers(tier) end)
+        ns.AttachTooltip(b, function(_, tip)
+            tip:SetText(L["Quality %d"]:format(tier))
+            tip:AddLine(L["Switch every reagent on the list to this quality."], 0.8, 0.8, 0.8, true)
+        end)
+        b:Hide()
+        quality.tiers[tier] = b
+    end
+    quality.label = shopSection:CreateFontString(nil, "OVERLAY")
+    quality.label:SetFontObject(W.fontNormal)
+    quality.label:SetTextColor(0.6, 0.6, 0.6)
+    quality.label:SetText(L["Quality"])
+    quality.label:SetPoint("RIGHT", quality.auto, "LEFT", -6, 0)
+    shopSection.quality = quality
 
     ---- 底部工具列：動作與總價 ----
     -- 動作放最下面：整個流程（全部購買 → 一筆一筆按購買）都在這一帶發生，
