@@ -133,7 +133,8 @@ end
 -- 配方成品的標題：小圖示＋名字（品質色）＋一行灰字
 local function CreatedHeader(created)
     local section = { kind = "custom" }
-    local sub = Panel.BadgeText(Badges({ created.armorType }, { created.slot },
+    local sub = Panel.BadgeText(Badges({ created.armorType, created.armorTypeUnmet and LOOK.UNUSABLE or nil },
+        { created.slot, created.slotUnmet and LOOK.UNUSABLE or nil },
         created.levelReq and { created.levelReq.text, created.levelReq.unmet and LOOK.UNUSABLE or nil }))
     section.measure = function(_, ctx)
         local icon = created.icon and (ctx.m.sc(LOOK.CREATED_ICON) + ctx.m.iconGap) or 0
@@ -351,7 +352,8 @@ function Panel.ViewItem(model)
         sections = {},
         tag = model.tag,
     }
-    local line1 = Badges({ model.armorType }, { model.slot }, { model.quality },
+    local line1 = Badges({ model.armorType, model.armorTypeUnmet and LOOK.UNUSABLE or nil },
+        { model.slot, model.slotUnmet and LOOK.UNUSABLE or nil }, { model.quality },
         (not view.badge and ilvl) and { ilvl.text, LOOK.ITEM_LEVEL } or nil)
     if #line1 > 0 then view.header[#view.header + 1] = { badges = line1, style = "small" } end
     local unique = model.unique[1]

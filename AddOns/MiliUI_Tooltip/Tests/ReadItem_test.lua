@@ -460,6 +460,18 @@ do
     check("整份畫：耐久條是 satin、職業色", bar and bar.color[1] == 0.25)
     check("整份畫：耐久條長度照比例", bar and math.abs(bar.w - 54 * 120 / 165) <= 1)
 
+    -- 不會用的護甲類：暴雪把部位行右邊那個字標紅 ⇒ 徽章那個字畫未達成紅，部位照舊
+    local plate = P.ReadItemRows({
+        Row(1, "山嶽之拳", nil, { type = LT.ItemName }),
+        Row(2, "手", "鎧甲", { type = LT.EquipSlot, rightColor = RED }),
+        Row(3, F("ARMOR_TEMPLATE", "306")),
+    }, GAME, { id = 2 })
+    eq("部位行：護甲類紅字＝未達成", plate.armorTypeUnmet, true)
+    eq("部位行：部位白字", plate.slotUnmet, nil)
+    eq("部位行：會用的護甲類不標", armor.armorTypeUnmet, nil)
+    check("部位行：畫成功", P.RenderView(panel, tip, P.ViewItem(plate), state))
+    check("部位行：徽章只有護甲類上紅", texts()["|cffff5747鎧甲|r · 手"] ~= nil)
+
     local recipe = P.ReadItemRows({
         Row(1, "圖樣：絲質長袍", nil, { type = LT.ItemName }),
         Row(2, F("ITEM_MIN_SKILL", "裁縫", 75)),
