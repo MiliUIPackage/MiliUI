@@ -368,7 +368,7 @@ end
 ------------------------------------------------------------
 -- 一鍵切換品質那排分段鈕（採購區標題列右邊）
 --
--- 有哪幾顆由清單決定：清單上的材料最多幾星就出幾顆，沒有可挑品質的材料就整排收掉。
+-- 範圍是現在選著的那個配方。有哪幾顆由它的材料決定：最多幾星就出幾顆，沒有可挑品質的材料就整排收掉。
 -- 亮著的那顆＝「現在全部都是這個」；各列混著挑的時候一顆都不亮。
 ------------------------------------------------------------
 local function UpdateQualityBar()
@@ -624,7 +624,7 @@ local function Build()
         math.ceil(missingCheck.label:GetStringWidth()) + 22, 0)
     shopSection.hiddenCheck = hiddenCheck
 
-    -- 一鍵切換所有材料的品質。跟列上的品質籤是同一件事的「整張清單版」，
+    -- 一鍵切換所有材料的品質。跟列上的品質籤是同一件事的「整張表一起換」版，
     -- 所以圖示用同一套；亮滅與排位在 UpdateQualityBar。
     local quality = { tiers = {} }
     quality.auto = W.CreateButton(shopSection, L["Cheapest"], "normal", 56, TOOL_H - 4)
@@ -632,7 +632,7 @@ local function Build()
     quality.auto:SetScript("OnClick", function() ns.List.SetAllTiers(nil) end)
     ns.AttachTooltip(quality.auto, function(_, tip)
         tip:SetText(L["Cheapest"])
-        tip:AddLine(L["Every reagent goes back to whichever quality is cheapest at the auction house."],
+        tip:AddLine(L["Every reagent of this recipe goes back to whichever quality is cheapest at the auction house."],
             0.8, 0.8, 0.8, true)
     end)
     for tier = 1, MAX_TIERS do
@@ -640,7 +640,7 @@ local function Build()
         b:SetScript("OnClick", function() ns.List.SetAllTiers(tier) end)
         ns.AttachTooltip(b, function(_, tip)
             tip:SetText(L["Quality %d"]:format(tier))
-            tip:AddLine(L["Switch every reagent on the list to this quality."], 0.8, 0.8, 0.8, true)
+            tip:AddLine(L["Switch every reagent of this recipe to this quality."], 0.8, 0.8, 0.8, true)
         end)
         b:Hide()
         quality.tiers[tier] = b
