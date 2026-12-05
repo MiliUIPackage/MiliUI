@@ -89,7 +89,7 @@ local function BuildDefaults()
             name = {
                 font = "default", size = 12, outline = "OUTLINE", shadow = false,
                 color = Color(1, 1, 1, 1),
-                showOwner = true,                   -- 非暴雪的條在名稱前標出是哪個插件加的
+                showOwner = false,                  -- 非暴雪的條在名稱前標出是哪個插件加的（預設關）
             },
             countdown = {
                 show = true,
