@@ -407,7 +407,7 @@ function SRC.Resolve(cell)
     return r[1] or nil, r[2]
 end
 
--- 這個來源在目前場景有沒有被用到（地城首領、小怪任一格都算）：轉接器啟動、藏原條、清單標示用
+-- 這個來源在目前場景有沒有被用到（地城首領、小怪任一格都算）：轉接器啟動、清單標示用（藏原條看 AnyUsedHere）
 function SRC.UsedHere(source)
     for _, cell in ipairs(SCENE_CELLS[scene]) do
         if SRC.Resolve(cell) == source then return true end
@@ -444,17 +444,28 @@ local function RecordEnabled(rec)
     return SRC.Resolve(RecordCell(rec)) == rec.source
 end
 
+-- 目前場景有沒有任何一格解析出外部來源（不管是哪一個；MRT 也算）：藏原條用
+function SRC.AnyUsedHere()
+    for _, cell in ipairs(SCENE_CELLS[scene]) do
+        if SRC.Resolve(cell) then return true end
+    end
+    return false
+end
+
 ------------------------------------------------------------
--- 藏對方原本的計時條（db.display.hideNative[來源]）
--- 選項開著、時間軸本身啟用、而且那個來源是目前場景實際在用的，三個都成立才藏；任何一個不成立就還原。
+-- 藏 DBM／BigWigs 原本的計時條（db.display.hideNativeBars，一個開關管兩家）
+-- 跟「資料由誰提供」脫鉤：時間軸本身啟用、開關開著、那個插件有裝、而且目前場景至少有一格
+-- 解析出外部來源（任何來源都算，不必是它自己）就藏；任何一個不成立就還原。
+-- 目前場景每一格都解析不出來源（選了「不使用」，或自動但什麼都沒裝）＝時間軸沒在接管外部計時，不動它們。
+-- 輸入變了要重新評估：Refresh（下拉、開關、時間軸啟用、ResetStyle、插件載入）與 UpdateScene（換場景）都會叫 RefreshHide。
+-- ⚠ 2026-12-05 以前是 hideNative = { dbm, bigwigs } 兩個開關、只藏「目前場景實際在用」的那家；舊存檔殘留的不讀、不遷移
 -- 怎麼藏是轉接器的事（adapter.SetHidden(want)、adapter.HideState() → 有沒有藏住）
 ------------------------------------------------------------
 function SRC.HideWanted(source)
     local d = ns.db and ns.db.display
-    if not d or not d.enabled then return false end
-    local h = d.hideNative
-    if type(h) ~= "table" or h[source] ~= true then return false end
-    return SRC.UsedHere(source)      -- 解析出來的一定有安裝
+    if not d or not d.enabled or d.hideNativeBars ~= true then return false end
+    if not Installed(source) then return false end
+    return SRC.AnyUsedHere()
 end
 
 function SRC.RefreshHide()
@@ -464,10 +475,10 @@ function SRC.RefreshHide()
     end
 end
 
--- /mbt check 與一般分頁用：選項開沒開、實際有沒有藏住（"yes"／"no"／"waiting"）
+-- /mbt check 與一般分頁用：開關開沒開、實際有沒有藏住（"yes"／"no"／"waiting"）
 function SRC.HideStatus(source)
     local d = ns.db and ns.db.display
-    local on = d and type(d.hideNative) == "table" and d.hideNative[source] == true or false
+    local on = d and d.hideNativeBars == true or false
     local a = adapters[source]
     local state = a and a.HideState and a.HideState() or "no"
     return on, state

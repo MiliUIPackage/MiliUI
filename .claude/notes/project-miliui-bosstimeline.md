@@ -285,3 +285,5 @@ Title-zhTW `|cffFF7F00[副本]|r 米利的首領時間軸`，指令 `/mbt`（別
 相關：[[wow-121-secret-values]]、[[wow-12x-addon-restrictions]]、[[project-miliui-widgets-vendor]]、[[wow-121-duration-objects]]
 
 **法術原名開關（2026-12-05，`display.originalNames`，預設關）**：玩家要求外部來源別顯示作者自取的提示名（「坦克尖刺」「注意地板」）。開了之後 `Sources.Collect` 對有明文法術 ID 的列改給 `法術名 (N)`（`OrigName` 快取在 rec 上，spell／count 變了才作廢）。計數 `rec.count`：DBM 用回呼第 14 個參數 timerCount，EXBoss 用 `occurrenceCount`，都沒有就 `SRC.TrailingCount` 解析明文尾端的 `(N)`／`（N）`（BigWigs 只有這條路）。`rec.keepName`＝不換名：DBM 的 stage*／intermission*／roleplay／combat（法術 ID 是轉階段那招，文字才有用）。`rec.spell` 仍是合併鍵，不要為了名稱去改它。實機未驗證。
+
+**藏條規則改版（2026-12-05 晚）**：玩家回報地城自動挑到 EXBoss 時 BigWigs 的開怪倒數沒藏。藏條與「誰供資料」脫鉤：`HideWanted(source)` ＝ 時間軸啟用＋`display.hideNativeBars`（一個開關管 DBM／BigWigs，預設開；舊的 `hideNative = {dbm, bigwigs}` 不讀不遷移）＋該插件有裝＋`SRC.AnyUsedHere()`（目前場景任一格解析出外部來源，MRT 也算）。只有選「不使用」的場景不藏。BigWigs 的訊息分三組 owner：收記錄（Start／Stop 掛拔）、藏條 `hideOwner`（BarCreated／BarEmphasized，SetHidden 掛拔）、`LibCandyBar_Stop`（掛了不拔）；`eligible` 只在 `SetHidden(false)` 清。已知限制：從不藏切到藏時，畫面上已有的 BigWigs 條要等新條才藏。同日 `name.showOwner`（名稱前的來源插件標籤）預設改關。設計原則（使用者同意）：不做逐條比對，玩家只需記「時間軸接管顯示，原本的條就收起來」。實機未驗證。

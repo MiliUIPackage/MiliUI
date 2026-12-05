@@ -244,7 +244,7 @@ local ADVANCED = {
 }
 
 ------------------------------------------------------------
--- 外部來源：每個場景一個下拉（一次只用一個）＋底下一列「目前實際使用」＋藏原條的兩個開關
+-- 外部來源：每個場景一個下拉（一次只用一個）＋底下一列「目前實際使用」＋藏原條的開關（一個管兩家）
 -- 選項文字後面標「未安裝」，所以每次建頁時才產生（插件可能比我們晚載入）
 ------------------------------------------------------------
 local EXTERNAL_NOTES = {
@@ -318,18 +318,15 @@ local function ExternalControls(list)
         label = L["Show spell names for other addons"], requires = { sub = "display", key = "enabled" } }
     list[#list + 1] = { type = "text", label = L["DBM, BigWigs and EXBoss often label timers with their authors' own cues (like \"tank spike\" or \"watch the floor\"). With this on, timers that map to a spell show the in-game spell name instead, with the cast count still after it. Timers without a spell, like the pull countdown, phases or trash waves, keep their original text."] }
 
-    -- 藏對方原本的計時條（EXBoss 不代藏，只給說明）。
-    -- 「未安裝」不接在標籤上（標籤欄固定寬，長了會換行），放在底下灰字的開頭
-    local function Note(src, text)
-        if not SRC.Installed(src) then text = NotInstalledTag() .. " " .. text end
-        return text
+    -- 藏 DBM／BigWigs 原本的計時條：一個開關管兩家（EXBoss 不代藏，只給說明）。
+    -- 「未安裝」不接在標籤上（標籤欄固定寬，長了會換行），兩家都沒裝時放在底下灰字的開頭
+    local hideNote = L["While this timeline uses an external source where you are, DBM's and BigWigs' own timer bars are put away, whichever source is picked. Places set to \"Don't use\" leave them alone. DBM is hidden as a whole group (break and queue timers too); BigWigs only hides boss abilities, the pull countdown and the Blizzard timeline entries it mirrors, so break and custom bars stay. When the picked source isn't that addon, timers only it has show in neither place: pick it as the source to see them. Don't use DBM's own \"hide bars\" option instead: then this timeline gets nothing from DBM either."]
+    if not SRC.Installed("dbm") and not SRC.Installed("bigwigs") then
+        hideNote = NotInstalledTag() .. " " .. hideNote
     end
-    list[#list + 1] = { type = "toggle", sub = "display", sub2 = "hideNative", key = "dbm",
-        label = L["Hide DBM's timer bars"], requires = { sub = "display", key = "enabled" } }
-    list[#list + 1] = { type = "text", label = Note("dbm", L["Only while DBM is the source actually in use where you are. Hides DBM's whole bar group, break and queue timers included. Don't use DBM's own \"hide bars\" option instead: then this timeline gets nothing from DBM either."]) }
-    list[#list + 1] = { type = "toggle", sub = "display", sub2 = "hideNative", key = "bigwigs",
-        label = L["Hide BigWigs' timer bars"], requires = { sub = "display", key = "enabled" } }
-    list[#list + 1] = { type = "text", label = Note("bigwigs", L["Only while BigWigs is the source actually in use where you are. Only the bars this timeline also shows are hidden (boss abilities, the pull countdown, the Blizzard timeline entries it mirrors); break and custom bars stay."]) }
+    list[#list + 1] = { type = "toggle", sub = "display", key = "hideNativeBars",
+        label = L["Hide DBM/BigWigs timer bars"], requires = { sub = "display", key = "enabled" } }
+    list[#list + 1] = { type = "text", label = hideNote }
     list[#list + 1] = { type = "text", label = L["%s: its bars aren't hidden from here. Turn its timer bar display off in EXBoss's own settings."]:format(WithInstalled("exboss", "EXBoss")) }
 end
 
