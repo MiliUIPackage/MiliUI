@@ -81,11 +81,11 @@ local function RaidParty(u)
         -- 條上方是重要減益，放不下一行字：施法目標收進條內右上角（同其他款的隊伍）
         Put(els.castbar.castTarget, { x = -4, y = 0, w = W, h = R.CB_H, justifyV = "TOP" })
     end
-    -- 增益：右上角往左長、只看自己放的（onlyMine 在保留清單，預設就是開）、收進框裡 ⇒ 不收滑鼠、不放倒數。
+    -- 增益：右上角往左長、只看自己放的（onlyMine 在保留清單，預設就是開）、收進框裡 ⇒ 不收滑鼠。倒數秒數照樣顯示（2026-12-07 使用者實機回報：補師要看持續恢復還剩幾秒；門檻沿用預設的 60 秒內才顯示）。
     -- 層數字縮成 8、貼圖示右下角（預設的「頂端往上 4」會凸到框頂外面）
     Aura(els, "buffs", { x = W - 2, y = R.BUFF_Y, w = R.BUFF, h = R.BUFF, spacing = R.BUFF_SP,
                          maxCount = R.BUFF_N, perRow = R.BUFF_N, growth = "RLTB", noMouse = true,
-                         durationText = false, stackSize = 8, stackAnchor = "BOTTOMRIGHT", stackX = 1, stackY = 0 })
+                         durationText = true, stackSize = 8, stackAnchor = "BOTTOMRIGHT", stackX = 1, stackY = 0 })
     -- 減益列：開關不動（保留清單），位置給框上方一個合理值（讓開框頂外面的團標）
     Aura(els, "debuffs", { x = 0, y = R.ICON_GAP + R.RT + R.ICON_GAP, w = R.DEB, h = R.DEB, spacing = R.DEB_SP,
                            maxCount = R.DEB_N, perRow = R.DEB_N, growth = "LRBT" })
