@@ -5,7 +5,7 @@ metadata:
   node_type: memory
   type: project
   originSessionId: dfa65026-3187-4bd0-b9ab-49fda072bfe9
-  modified: 2026-08-15T18:43:20.566Z
+  modified: 2026-12-06T12:26:13.910Z
 ---
 
 2026-08-16。`ItemLevel.lua:619` 反覆刷「attempt to compare a secret string value」（一次 325 筆），
@@ -33,5 +33,12 @@ metadata:
 OnEvent／OnShow 換成包 pcall 的函式）**2026-11-21 刪掉了**：當初的成因（舊單位框插件的 tooltip 路徑）已不在套組，
 而替換暴雪框的腳本等於讓暴雪的程式永遠在插件的執行環境下跑。先在檔頭 `return` 停用、使用者實機測過觀察視窗沒報錯才刪。
 日後觀察視窗又出秘密值錯誤，先查是誰污染了那條路，不要再把處理器包回去。
+
+**自己的專精變成「()」（2026-12-06，`MiliUI/Fix/TinyInspectRemake_InspectSpec.lua`，未實機）**：小隊裝等報告自己那行括號空著。
+`""` 只可能來自全域 `GetInspectSpec`（查不到回 `specName or ""`）。它**只認字面 `"player"` 是自己**，而 NotifyInspect 掛勾收的是
+全套組的觀察——MRT 用角色名排佇列（`inspectQuery[charName]`，連自己也排）、"mouseover"、"target"。這些 token 指到自己時改問
+`GetInspectSpecialization` 拿到 0 ⇒ `UNIT_INSPECT_READY` 把自己那筆蓋成 `""`。修法是換掉全域（TinyInspect 每次照名字叫、
+不改它的檔）：認 GUID 判斷自己、別人問不到沿用該 GUID 上次的、真沒有回 nil（呼叫端都接受 nil）。不是 12.1.7 的 API 變動
+（專精 API 文件 12.1.0→12.1.7 只有新增）。**通則：寫 NotifyInspect／INSPECT_READY 掛勾時，unit 可能是名字或任何 token，判斷自己認 GUID。**
 相關：[[wow-121-unit-api-secrets]]、[[wow-secret-key-table-lookup]]、[[project-local-addon-forks]]、
 [[project-tinyinspect-track-colors]]

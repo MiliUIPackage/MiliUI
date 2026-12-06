@@ -86,6 +86,7 @@ ALLOWED_GLOBAL_WRITES = {
     "SetDesaturation", "AnimateTexCoords", "GetItemInfo",   # Fix/DeprecatedGlobals.lua 的相容層
     "GetSpecialization", "GetSpecializationInfo", "GetActiveSpecGroup",            # 同上，永恆版沒載
     "GetNumSpecializationsForClassID", "GetSpecializationMasterySpells", "GetTalentInfo",  # Blizzard_DeprecatedSpecialization
+    "GetInspectSpec",                 # Fix/TinyInspectRemake_InspectSpec.lua：換掉 TinyInspect 的全域 API（認 GUID 判斷自己）
     "BugSackDB", "PLATYNATOR_CONFIG",   # 預設值匯入的目標
     # MiliUI_Merchant 刻意寫的**唯一**一個暴雪全域：商人視窗一頁幾格。暴雪的
     # MerchantFrame_Update 整條重畫迴圈都照這個數字跑，所以要讓它多畫幾格，
