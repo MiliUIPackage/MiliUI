@@ -328,6 +328,23 @@ do
         { left = "Humanoid", lineIndex = 3, type = LT.UnitType },
     }, { isPlayer = false }, true)
     eq("標了 UnitType 的類型行也丟", #typed.others, 0)
+    -- 12.1.7：玩家的等級行標 UnitLevel、「專精 職業」行標 UnitType（12.1.5 全是 None）⇒ 專精行不能跟著類型行丟
+    local typedPlayer = P.ReadUnitRows({
+        { left = "米利龍", lineIndex = 1, type = LT.UnitName },
+        { left = "<米利公會>", lineIndex = 2 },
+        { left = "等級90半龍人（玩家）", lineIndex = 3, type = LT.UnitLevel },
+        { left = "敏銳 盜賊", lineIndex = 4, type = LT.UnitType },
+        { left = "聯盟", lineIndex = 5 },
+    }, { isPlayer = true, guildLine = "米利公會", classLine = "盜賊" }, true)
+    eq("12.1.7 玩家：UnitType 的專精行照認", typedPlayer.specLine, "敏銳 盜賊")
+    eq("12.1.7 玩家：專精行不進其他", #typedPlayer.others, 0)
+    local typedOther = P.ReadUnitRows({
+        { left = "米利龍", lineIndex = 1, type = LT.UnitName },
+        { left = "等級90半龍人（玩家）", lineIndex = 2, type = LT.UnitLevel },
+        { left = "人型生物", lineIndex = 3, type = LT.UnitType },
+    }, { isPlayer = true, classLine = "盜賊" }, true)
+    eq("12.1.7 玩家：不含職業名的 UnitType 行照丟", #typedOther.others, 0)
+    eq("12.1.7 玩家：不含職業名的 UnitType 行不當專精", typedOther.specLine, nil)
     local pet = P.ReadUnitRows({
         { left = "BMWDRIVER", lineIndex = 1 }, { left = "Ariwa Ziva的寵物", lineIndex = 2, type = LT.UnitOwner },
         { left = "等級 11 野獸", lineIndex = 3 },

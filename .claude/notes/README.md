@@ -293,7 +293,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [wow-121-unit-api-secrets.md](wow-121-unit-api-secrets.md) | Exact list of Unit APIs that started returning secret values in WoW 12.1.0 PTR 7 (build 68914) |
 | [wow-121-unitpopup-menu.md](wow-121-unitpopup-menu.md) | 12.1 右鍵單位選單的完整地雷圖——togglemenu 誤判、tainted 重開的代價、ClickBindings 閘、CopyToClipboard 是保護函式 |
 | [wow-1215-api-changes.md](wow-1215-api-changes.md) | 12.1.5（120105）對插件有影響的 API 變動與 MiliUI 系列已修清單：相容層全拔（GetItemInfo 等舊全域變 nil）、SetAuraBorder 刪除、小地圖新座標框、GetInventoryItemCooldown 第 4 回傳、保護 Cooldown 不能 SetCooldown、ChatFrameTemplate 收件框要補 ScrollToBottomButton；怎麼用 Ketho＋wow-ui-source 比對 |
-| [wow-1217-api-changes.md](wow-1217-api-changes.md) | 12.1.7（120107，PTR）對插件有影響的 API 變動與套組受影響清單：Forever 程式碼合回 Mainline、GUID spawnID 混淆、TOC [Game] 整行跳過（Plumber 中招）、74 個 FrameXML 全域改 mixin（Mail/ProfessionsBook/GameTime/ComboFrame 等，MiliUI_Skin 與 Postal 斷）、GetFrameStrata 新秘密 aspect、LossOfControl 秘密、DamageMeter specIconID 變秘密、Edit Mode 新系統與 enum 位移；2026-11-08 掃完 |
+| [wow-1217-api-changes.md](wow-1217-api-changes.md) | 12.1.7（120107，2026-12-01 上線）對插件有影響的 API 變動與套組受影響清單：Forever 程式碼合回 Mainline、單位提示行開始標 UnitLevel／UnitType（玩家專精行＝UnitType）、GUID spawnID 混淆、TOC [Game] 整行跳過（Plumber 中招）、74 個 FrameXML 全域改 mixin（Mail/ProfessionsBook/GameTime/ComboFrame 等，MiliUI_Skin 與 Postal 斷）、GetFrameStrata 新秘密 aspect、LossOfControl 秘密、DamageMeter specIconID 變秘密、Edit Mode 新系統與 enum 位移；2026-11-08 掃完 |
 | [wow-12x-addon-restrictions.md](wow-12x-addon-restrictions.md) | 12.x 的插件限制系統：AddOnRestrictionType 六型別、聊天封鎖整趟 M+ 都算、連填聊天輸入框都被擋；巨集書裡的具名巨集是唯一能在 M+ 送聊天的路 |
 
 ### 暴雪 UI 通則與工具
