@@ -349,6 +349,7 @@ local function QuickAssist_UpdateName(self)
     if not self.unit then return end
 
     self.name = UnitName(self.unit)
+    self.surname = F.UnitSurname(self.unit) -- fix from MiliUI: 永恆的姓氏（正式服是 nil）
     self.fullName = F.UnitFullName(self.unit)
 
     self.nameText:UpdateName()
@@ -750,6 +751,10 @@ function CellQuickAssist_OnLoad(button)
             name = Cell.NickTag:GetNickname(button.name, nil, true)
         end
         name = name or F.GetNickname(button.name, button.fullName)
+        -- fix from MiliUI: 永恆的姓氏只接在本名後面；有暱稱就只顯示暱稱（同團隊框的名字指示器）
+        if name == button.name then
+            name = F.AppendSurname(name, button.surname)
+        end
 
         if Cell.loaded and CellDB["general"]["translit"] then
             name = LibTranslit:Transliterate(name)

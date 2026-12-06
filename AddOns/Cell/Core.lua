@@ -235,6 +235,9 @@ function eventFrame:ADDON_LOADED(arg1)
                 },
                 ["useCleuHealthUpdater"] = false,
                 ["translit"] = false,
+                -- fix from MiliUI: 永恆的名字顯示姓氏（正式服沒有姓氏，這個鍵沒有作用）。
+                -- 讀的地方一律 `~= false`，舊存檔沒有這個鍵也算開
+                ["showSurname"] = true,
             }
         end
         Cell.vars.alwaysUpdateAuras = CellDB["general"]["alwaysUpdateAuras"]

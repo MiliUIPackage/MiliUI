@@ -1950,8 +1950,10 @@ function I.CreateNameText(parent)
         -- fix from MiliUI: a secret name (12.1, players outside the group) can be neither a
         -- nickname key nor transliterated -- both read it. SetText takes it as is, so pass it
         -- straight through; UpdateTextWidth already does the same.
+        -- fix from MiliUI: 永恆的姓氏只接在本名後面（F.AppendSurname 看「名字顯示姓氏」）；
+        -- 秘密的名字不能查暱稱，姓氏照樣直接串接。有暱稱就只顯示暱稱。
         if not F.IsValueNonSecret(parent.states.name) then
-            name = parent.states.name
+            name = F.AppendSurname(parent.states.name, parent.states.surname)
 
         -- only check nickname for players
         elseif parent.states.isPlayer then
@@ -1959,6 +1961,9 @@ function I.CreateNameText(parent)
                 name = Cell.NickTag:GetNickname(parent.states.name, nil, true)
             end
             name = name or F.GetNickname(parent.states.name, parent.states.fullName)
+            if name == parent.states.name then
+                name = F.AppendSurname(name, parent.states.surname)
+            end
         else
             name = parent.states.name
         end

@@ -1073,3 +1073,7 @@ L["show this command list"] = "显示这份命令列表"
 L["Duration Text Format"] = "持续时间文本格式"
 L["Minutes (%s)"] = "分钟（%s）"
 L["Minutes:Seconds (%s)"] = "分:秒（%s）"
+
+-- fix from MiliUI: 永恆的名字显示姓氏
+L["Show surnames in names"] = "名字显示姓氏"
+L["Adds the surname after every name. Turn it off if names get cut short; players with a nickname still show only the nickname."] = "所有名字后面都会接上姓氏。名字被截断的话可以关掉；有昵称的人照样只显示昵称。"
