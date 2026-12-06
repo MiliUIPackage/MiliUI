@@ -539,6 +539,7 @@ L["Only works when you are targeting yourself."] = "Só funciona quando você es
 L["Some buffs can't be cancelled; the \"Cancelable by right-click\" filter shows only the ones that can. Changing this rebuilds the icons."] = "Nem todo bônus pode ser cancelado; o filtro \"Cancelável com clique direito\" mostra só os que podem. Alterar isto recria os ícones."
 L["Major defensives"] = "Defensivas principais"
 L["External defensives"] = "Defensivas externas"
+L["Raid frame buffs"] = "Bônus dos quadros de raide"
 L["Dispellable by me"] = "Dissipável por mim"
 L["Crowd control"] = "Controle de grupo"
 L["Important"] = "Importante"

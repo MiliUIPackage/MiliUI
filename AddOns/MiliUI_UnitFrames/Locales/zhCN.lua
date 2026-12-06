@@ -537,6 +537,7 @@ L["Only works when you are targeting yourself."] = "只有目标是自己时才�
 L["Some buffs can't be cancelled; the \"Cancelable by right-click\" filter shows only the ones that can. Changing this rebuilds the icons."] = "不是每个增益都能取消；筛选选「可右键取消」就只显示能取消的。改动此项会重建图标。"
 L["Major defensives"] = "大型防御"
 L["External defensives"] = "外部防御"
+L["Raid frame buffs"] = "团队框增益"
 L["Dispellable by me"] = "我能驱散的"
 L["Crowd control"] = "控制"
 L["Important"] = "重要"

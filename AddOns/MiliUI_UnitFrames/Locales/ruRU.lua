@@ -539,6 +539,7 @@ L["Only works when you are targeting yourself."] = "Работает, тольк
 L["Some buffs can't be cancelled; the \"Cancelable by right-click\" filter shows only the ones that can. Changing this rebuilds the icons."] = "Не все эффекты можно отменить; фильтр «Отменяется правым щелчком» показывает только отменяемые. Изменение пересоздаёт значки."
 L["Major defensives"] = "Основные защитные"
 L["External defensives"] = "Внешние защитные"
+L["Raid frame buffs"] = "Эффекты рейдовых рамок"
 L["Dispellable by me"] = "Я могу рассеять"
 L["Crowd control"] = "Контроль"
 L["Important"] = "Важное"

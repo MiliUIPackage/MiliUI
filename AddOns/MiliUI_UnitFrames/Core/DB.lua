@@ -1382,7 +1382,7 @@ local function UnitPartyDefaults()
                        showStack = true, stackSize = 10,
                        stackAnchor = "TOP", stackX = 0, stackY = 4,
                        durationText = false, durationThreshold = 60,
-                       onlyMine = true, filterMode = "all" },
+                       onlyMine = true, filterMode = "raidcombat" },
             -- 篩選 2026-12-07 起預設「全部」（DB v43，使用者同意遷移）：以前是「首領與職責」，而那一類現在全由重要減益顯示
             -- （excludeImportant 會把它扣掉）⇒ 打開減益列是空的。改成全部＝「重要減益沒顯示的其餘減益」。
             -- 減益列 2026-12-06 起預設關（DB v42，使用者同意遷移）：位置讓給下面的「重要減益」。
@@ -2966,6 +2966,25 @@ local PROFILE_MIGRATIONS = {
         if type(d) ~= "table" or d.filterMode ~= "bossrole" or d.excludeImportant == false then return end
         if type(els.important) == "table" and els.important.enabled == false then return end
         d.filterMode = "all"
+    end,
+
+    -- v44（2026-12-07，使用者同意遷移）：隊伍框增益列的篩選預設從「全部」改成「團隊框增益」（RAID_IN_COMBAT，
+    -- 見 Elements/Auras.lua 的 FILTER_MODES）——配「只顯示我上的」就只剩補師要看的那幾顆，長效團隊增益不再佔位置。
+    -- 值閘（還是 v40 的預設才換）：篩選「全部」、勾著只看自己放的、白名單與黑名單都沒有打勾的 ID。動過任一項 ⇒ 不動。
+    [44] = function(profile)
+        local party = type(profile.units) == "table" and profile.units.party
+        local b = type(party) == "table" and type(party.elements) == "table" and party.elements.buffs
+        if type(b) ~= "table" or b.filterMode ~= "all" or b.onlyMine ~= true then return end
+        for _, key in ipairs({ "whitelist", "blacklist" }) do
+            local list = b[key]
+            if list ~= nil then
+                if type(list) ~= "table" then return end
+                for _, on in pairs(list) do
+                    if on then return end
+                end
+            end
+        end
+        b.filterMode = "raidcombat"
     end,
 }
 

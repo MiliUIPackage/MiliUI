@@ -64,6 +64,10 @@ local FILTER_MODES = {
     cancelable  = { token = "CANCELABLE" },
     bigdef      = { token = "BIG_DEFENSIVE" },
     extdef      = { token = "EXTERNAL_DEFENSIVE" },
+    -- 「戰鬥中團隊框會顯示的」：暴雪自己的團隊框挑增益用的旗標（逐法術手標）。配「只顯示我上的」就是補師要看的那幾顆
+    -- （持續恢復、護盾），耐力、印記這類長效團隊增益不在裡面。隊伍框的預設（v44）。
+    -- ⚠ 這個 token 配 HELPFUL|PLAYER 在我們這裡還沒實機用過：被拒的話 BuildFilter 會退回「全部」（少過濾看得見、全空看不見）
+    raidcombat  = { token = "RAID_IN_COMBAT" },
     -- 減益
     dispellable = { token = "RAID_PLAYER_DISPELLABLE" },
     cc          = { token = "CROWD_CONTROL" },
@@ -73,7 +77,7 @@ local FILTER_MODES = {
 
 -- 下拉選單的內容與順序（設定面板用）。"all" 一律排第一。
 local MODE_ORDER = {
-    buffs   = { "all", "stealable", "cancelable", "bigdef", "extdef" },
+    buffs   = { "all", "raidcombat", "stealable", "cancelable", "bigdef", "extdef" },
     debuffs = { "all", "dispellable", "cc", "priority", "bossrole" },
 }
 
@@ -83,6 +87,7 @@ local MODE_LABELS = {
     cancelable  = L["Cancelable by right-click"],
     bigdef      = L["Major defensives"],
     extdef      = L["External defensives"],
+    raidcombat  = L["Raid frame buffs"],
     dispellable = L["Dispellable by me"],
     cc          = L["Crowd control"],
     priority    = L["Important"],

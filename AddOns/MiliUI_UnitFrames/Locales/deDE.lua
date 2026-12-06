@@ -539,6 +539,7 @@ L["Only works when you are targeting yourself."] = "Funktioniert nur, wenn du di
 L["Some buffs can't be cancelled; the \"Cancelable by right-click\" filter shows only the ones that can. Changing this rebuilds the icons."] = "Nicht jeder Stärkungszauber lässt sich abbrechen; der Filter „Per Rechtsklick abbrechbar“ zeigt nur die abbrechbaren. Eine Änderung baut die Symbole neu auf."
 L["Major defensives"] = "Große Verteidigungseffekte"
 L["External defensives"] = "Externe Verteidigungseffekte"
+L["Raid frame buffs"] = "Schlachtzugsfenster-Stärkungen"
 L["Dispellable by me"] = "Von mir entfernbar"
 L["Crowd control"] = "Massenkontrolle"
 L["Important"] = "Wichtig"

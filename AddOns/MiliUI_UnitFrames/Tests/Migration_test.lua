@@ -508,5 +508,27 @@ do
     check("v41 原廠 → v43：減益列關、篩選全部", d.enabled == false and d.filterMode == "all")
 end
 
+------------------------------------------------------------
+-- 10. v44：隊伍框增益列還是舊預設（全部＋只看自己放的）就改成「團隊框增益」
+------------------------------------------------------------
+do
+    local function P(b) return { units = { party = { elements = { buffs = b } } } } end
+    local function Run(p) STEPS[44](p, 44) return p.units.party.elements.buffs.filterMode end
+    check("v44 舊預設：換", Run(P({ enabled = true, filterMode = "all", onlyMine = true })) == "raidcombat")
+    check("v44 空名單：照樣換", Run(P({ filterMode = "all", onlyMine = true, whitelist = {}, blacklist = { [1] = false } })) == "raidcombat")
+    check("v44 沒勾只看自己放的：不動", Run(P({ filterMode = "all", onlyMine = false })) == "all")
+    check("v44 選了別的模式：不動", Run(P({ filterMode = "bigdef", onlyMine = true })) == "bigdef")
+    check("v44 白名單有東西：不動", Run(P({ filterMode = "all", onlyMine = true, whitelist = { [774] = true } })) == "all")
+    check("v44 黑名單有東西：不動", Run(P({ filterMode = "all", onlyMine = true, blacklist = { [774] = true } })) == "all")
+    check("v44 缺鍵：不動（之後由預設值補）", Run(P({})) == nil)
+    for name, p in pairs({
+        ["沒有 units"] = {}, ["buffs 是字串"] = { units = { party = { elements = { buffs = "x" } } } },
+        ["白名單是數字"] = P({ filterMode = "all", onlyMine = true, whitelist = 3 }),
+    }) do
+        local ok, err = pcall(STEPS[44], p, 44)
+        check("v44 壞存檔不拋錯：" .. name, ok, err)
+    end
+end
+
 print(("Migration_test: %d passed, %d failed"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)

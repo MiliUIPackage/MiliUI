@@ -539,6 +539,7 @@ L["Only works when you are targeting yourself."] = "자신을 대상으로 잡�
 L["Some buffs can't be cancelled; the \"Cancelable by right-click\" filter shows only the ones that can. Changing this rebuilds the icons."] = "모든 강화 효과를 해제할 수 있는 건 아닙니다. '우클릭으로 해제 가능' 필터를 쓰면 해제 가능한 것만 표시됩니다. 변경하면 아이콘을 다시 만듭니다."
 L["Major defensives"] = "주요 방어 효과"
 L["External defensives"] = "외부 방어 효과"
+L["Raid frame buffs"] = "공격대 창 강화 효과"
 L["Dispellable by me"] = "내가 해제 가능"
 L["Crowd control"] = "군중 제어"
 L["Important"] = "중요"
