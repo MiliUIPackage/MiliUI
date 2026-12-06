@@ -18,7 +18,7 @@
 --     認不出哪一行是哪一行，但順序固定——名字後的第一個 None 行是等級行（面板用等級底板＋分類徽章畫），
 --     其餘 None 行照順序原封不動交給 SetText 放在標題區（類型行只有部分生物有；M+ 的怪多兩行）。
 --     一個 None 行都沒有＝暴雪沒寫等級行（長得像物件的生物）⇒ 等級底板、分類徽章、龍都不畫（明文的單位同一條規則）。
---     12.1.0 定義了 UnitLevel／UnitType／UnitDead 行型別但實機還沒用；暴雪開始標之後改認型別（IsLevelType）。
+--     12.1.0 定義了 UnitLevel／UnitType／UnitDead 行型別，12.1.5 實機還沒用、12.1.7 起開始標；標了就改認型別（IsLevelType）。
 --     認得出型別的（任務、主人、仇恨、M+ 敵軍部隊的進度 type 50）一樣原封不動交給 SetText
 --   * 原生 GameTooltip 的幾何（GetPoint／寬高／padding）一直是明文（戰鬥、首領戰也是）⇒ 替身照常撐、照常對齊；
 --     秘密字串的寬照原生排好的寬留
@@ -77,7 +77,8 @@ local function DropLevel(facts)
 end
 
 -- 等級行的型別：12.1.0 起有 UnitLevel／UnitType／UnitDead，但到 12.1.5 實機還是全標 None（2026-10-21 探針，
--- 七百多行一次都沒出現）。暴雪哪天開始標，見過一次就記住（整個 session）：之後等級行只認型別——
+-- 七百多行一次都沒出現）。12.1.7（永恆版程式碼合回正式服）開始標：暴雪自己的 WoWHack 提示照 UnitLevel／UnitType／
+-- UnitThreat 型別藏行，玩家的「專精 職業」行落在 UnitType（見 ReadUnitRows）。見過一次就記住（整個 session）：之後等級行只認型別——
 -- 受限時頭銜不再被當成等級行吃掉、沒有等級行也認得出來；明文的照舊也認字（等級行開頭不是 LEVEL 的語系靠型別）
 local levelTyped = false
 local function IsLevelType(row)
@@ -125,6 +126,14 @@ function Panel.ReadUnitRows(rows, facts, hideHint)
     if creatureLine == "" then creatureLine = nil end
     local specIndex, specLen
     local pending = {}               -- 還沒歸類的一般行（等找完職業行再放進 others）
+    -- 玩家的職業行：含職業名的最短一行（不是等級行、不是 <…>）；NPC 沒有 className ⇒ 一律 false
+    local function IsSpecCandidate(text)
+        return className ~= nil and className ~= "" and text:sub(1, 1) ~= "<" and text:find(className, 1, true) ~= nil
+    end
+    local function AddPending(row, text)
+        pending[#pending + 1] = row
+        if IsSpecCandidate(text) and (not specLen or #text < specLen) then specIndex, specLen = #pending, #text end
+    end
 
     for _, row in ipairs(rows) do
         local text = Strip(row.left)
@@ -166,18 +175,17 @@ function Panel.ReadUnitRows(rows, facts, hideHint)
             -- 公會行：API 畫
         elseif (LT.UnitType and row.type == LT.UnitType) or (creatureLine and text == creatureLine) then
             -- 獨立一行的生物類型（永恆版：等級行只寫「等級 10」，類型另起一行；正式服併在等級行裡）：
-            -- 標題區照「生物類型」元素畫了（關掉元素就整個不顯示）⇒ 行本身丟，不然同一個詞出現兩次
+            -- 標題區照「生物類型」元素畫了（關掉元素就整個不顯示）⇒ 行本身丟，不然同一個詞出現兩次。
+            -- ⚠ 玩家例外：12.1.7 起玩家的「專精 職業」那行也標 UnitType（跟 NPC 類型行同一格；12.1.5 全標 None）——
+            -- 整行丟掉就只剩 API 的職業名、專精不見（玩家回報「看不到天賦」）⇒ 含職業名的照舊當職業行候選
+            if IsSpecCandidate(text) then AddPending(row, text) end
         elseif zoneLine and text == zoneLine then
             -- 視野外隊友的地區行（暴雪只寫地名、沒有標籤）：細節列畫
             model.zone = text
         elseif not facts.isPlayer and not levelSeen then
             beforeLevel[#beforeLevel + 1] = row
         else
-            pending[#pending + 1] = row
-            -- 玩家的職業行：含職業名的最短一行（不是等級行、不是 <…>）
-            if className and className ~= "" and text:sub(1, 1) ~= "<" and text:find(className, 1, true) then
-                if not specLen or #text < specLen then specIndex, specLen = #pending, #text end
-            end
+            AddPending(row, text)
         end
     end
     -- 沒有等級行的 NPC（長得像物件的生物）：頭銜候選照「第一行頭銜、其他放其他」，等級與分類不畫
@@ -606,7 +614,7 @@ local function RestrictedUse()
     RESTRICTED_USE = {}
     local function use(name, how) if LT[name] then RESTRICTED_USE[LT[name]] = how end end
     use("None", "none")
-    use("UnitLevel", "level")      -- 這三個 12.1.5 實機還沒用到（見 IsLevelType）：類型行照 None 一樣進標題區，
+    use("UnitLevel", "level")      -- 這三個 12.1.7 起才標（見 IsLevelType）：類型行（玩家的專精行）照 None 一樣進標題區，
     use("UnitType", "none")        -- 死亡行不收（徽章由 API 畫）
     use("QuestTitle", "questTitle")
     use("QuestObjective", "quest")
