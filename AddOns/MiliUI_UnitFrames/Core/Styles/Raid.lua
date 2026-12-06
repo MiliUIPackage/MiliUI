@@ -43,7 +43,7 @@ local R = {
     H = 48, HP_H = 45, MP_Y = -44, MP_H = 4,
     ROLE = 10, ROLE_X = 3, ROLE_Y = -3,
     NAME_X = 15, NAME_Y = -1, NAME_H = 13, NAME_SIZE = 11,
-    BUFF = 12, BUFF_N = 3, BUFF_SP = 1, BUFF_Y = -2,
+    BUFF = 12, BUFF_N = 3, BUFF_MAX = 6, BUFF_SP = 1, BUFF_Y = -2,
     IMP = 18, IMP_N = 3, IMP_SP = 2, IMP_CENTER = 2, IMP_Y = -15,
     DEF_W = 16, DEF_H = 16, DEF_N = 2, DEF_SP = 1, DEF_X = 2,
     CB_H = 10,
@@ -83,8 +83,11 @@ local function RaidParty(u)
     end
     -- 增益：右上角往左長、只看自己放的（onlyMine 在保留清單，預設就是開）、收進框裡 ⇒ 不收滑鼠。倒數秒數照樣顯示（2026-12-07 使用者實機回報：補師要看持續恢復還剩幾秒；門檻沿用預設的 60 秒內才顯示）。
     -- 層數字縮成 8、貼圖示右下角（預設的「頂端往上 4」會凸到框頂外面）
+    -- 最多六顆、同一排往左長（2026-12-07 使用者指定預設六顆）。名字欄只讓出前三顆的位置（BUFF_N，格寬的算式不變）：
+    -- 第四顆起會伸進名字那一行、墊在名字底下（名字的層級在光環之上，字照樣看得到）——同時掛四顆以上自己的增益是少數情況，
+    -- 為它把每一格再加寬 39 不划算
     Aura(els, "buffs", { x = W - 2, y = R.BUFF_Y, w = R.BUFF, h = R.BUFF, spacing = R.BUFF_SP,
-                         maxCount = R.BUFF_N, perRow = R.BUFF_N, growth = "RLTB", noMouse = true,
+                         maxCount = R.BUFF_MAX, perRow = R.BUFF_MAX, growth = "RLTB", noMouse = true,
                          durationText = true, stackSize = 8, stackAnchor = "BOTTOMRIGHT", stackX = 1, stackY = 0 })
     -- 減益列：開關不動（保留清單），位置給框上方一個合理值（讓開框頂外面的團標）
     Aura(els, "debuffs", { x = 0, y = R.ICON_GAP + R.RT + R.ICON_GAP, w = R.DEB, h = R.DEB, spacing = R.DEB_SP,

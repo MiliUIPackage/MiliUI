@@ -82,7 +82,9 @@ do
     local function add(name, r) blocks[#blocks + 1] = { name = name, r = r } end
     add("職責", Rect(els.icons.role))
     add("名字", Rect(els.texts[1]))
-    for i, c in ipairs(Cells(els.buffs, els.buffs.maxCount)) do add("增益" .. i, c) end
+    -- 名字欄讓出的是前三顆（Styles.RAID.BUFF_N）；第四到六顆刻意墊在名字底下，不列入兩兩不重疊的檢查
+    check("增益最多六顆、一排", els.buffs.maxCount == 6 and els.buffs.perRow == 6)
+    for i, c in ipairs(Cells(els.buffs, Styles.RAID.BUFF_N)) do add("增益" .. i, c) end
     for i, c in ipairs(Cells(els.important, els.important.num)) do add("重要減益" .. i, c) end
     for i, c in ipairs(Cells(els.defensives, els.defensives.num)) do add("減傷" .. i, c) end
     for _, b in ipairs(blocks) do
