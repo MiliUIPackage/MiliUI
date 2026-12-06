@@ -397,7 +397,9 @@ local STYLE_FORCE = {
                raid   = { { "frame", "growth", v = "RIGHT" },
                           { "frame", "hSpacing", v = 4 },
                           { "frame", "includeSelf", v = true },
-                          { "frame", "selfFirst", v = true } } },
+                          { "frame", "selfFirst", v = true },
+                          -- 減傷那排（全域預設關、開關在保留清單）這款一律打開（2026-12-07 使用者指定；不遷移，已套用的重套一次才有）
+                          { "elements", "defensives", "enabled", v = true } } },
 }
 -- 觀察按鈕（只有目標框有）：按鈕得放在框**左邊**外側的樣式一律先關掉（使用者定案：想要的人自己開）。
 -- 頭像在右端的樣式（頭像卡／徽章／對戰）按鈕浮在頭像角上，照常留著。開關平常在保留清單裡，

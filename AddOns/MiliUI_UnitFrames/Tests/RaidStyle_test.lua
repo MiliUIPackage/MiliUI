@@ -293,5 +293,25 @@ do
     end
 end
 
+------------------------------------------------------------
+-- 7. 減傷：團隊風格套用時一律打開（STYLE_FORCE），別款照預設關
+------------------------------------------------------------
+do
+    check("團隊風格的隊伍框：減傷開", Styles.Build("party", "raid").elements.defensives.enabled == true)
+    check("精簡條的隊伍框：減傷關", Styles.Build("party", "slim").elements.defensives.enabled == false)
+    -- 存檔減傷關著（預設）→ 套團隊風格：開
+    local function Apply(saved, dst)
+        return Styles.CopyPreserved(Styles.Build("party", dst), DeepCopy(saved), "party", dst)
+    end
+    local classic = Styles.Build("party", "classic"); classic.style = "classic"
+    local onRaid = Apply(classic, "raid"); onRaid.style = "raid"
+    check("經典存檔套團隊風格：減傷開", onRaid.elements.defensives.enabled == true)
+    -- 沒動過 ⇒ 換回別款時回到關；玩家在團隊風格裡自己關掉的，重套團隊風格會再打開
+    check("團隊風格（沒動過）→ 經典：減傷回到關", Apply(onRaid, "classic").elements.defensives.enabled == false)
+    -- 玩家在別款自己打開的：換到別款時留著
+    local mine = Styles.Build("party", "slim"); mine.style = "slim"; mine.elements.defensives.enabled = true
+    check("精簡條自己打開 → 經典：留著開", Apply(mine, "classic").elements.defensives.enabled == true)
+end
+
 print(("RaidStyle_test: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

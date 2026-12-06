@@ -278,6 +278,8 @@ do
             local want = Styles.Build("party", s.id, opts).elements
             local got = p.units.party.elements
             for _, name in ipairs({ "important", "defensives" }) do
+                -- 開關是保留欄位：樣式強制帶的值（團隊風格的減傷 ＝ 開）只在「套用樣式」時寫，Rebase 不跟（使用者指定不遷移）
+                want[name].enabled = got[name] and got[name].enabled
                 local diff = Diff(want[name], got[name])
                 if #diff > 0 then bad[#bad + 1] = s.id .. "/" .. name .. " " .. head(diff) end
             end
