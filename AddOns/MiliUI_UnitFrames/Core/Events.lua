@@ -117,7 +117,19 @@ local function FlushNoRoute(tracker, event)
     end
 end
 
+local RefreshFrame
+
+-- unitToken 是**單位**（事件帶來的 token）。同一個 token 可能有兩個框在畫：隊伍裡的自己那格
+-- （partyplayer）畫 player、它的目標條畫 target（見 Core/Init.lua 的 ns.SELF_TWIN）⇒ 兩個框都刷。
+-- 自己那格沒生出來時 ns.frames 查不到，多一次查表而已
 local function RefreshUnit(unitToken, bucket, force, src)
+    RefreshFrame(unitToken, bucket, force, src)
+    local twin = ns.SELF_TWIN[unitToken]
+    if twin then RefreshFrame(twin, bucket, force, src) end
+end
+
+-- 刷一個框鍵（ns.frames 的鍵）
+function RefreshFrame(unitToken, bucket, force, src)
     local uf = ns.frames[unitToken]
     if not uf then return end
     if uf:IsVisible() then
@@ -198,15 +210,22 @@ local function TrackerOnEvent(self, event, unit)
 end
 
 -- 單位框生出來時呼叫（SpawnUnitFrame）
+-- ⚠ tracker 用**框鍵**（uf.frameKey）當索引、註冊的是 token（uf.baseUnit）。隊伍裡的自己那格與真正的
+--   玩家框都畫 player：各自一顆 tracker、各自 RegisterUnitEvent("player")，C 端照樣兩顆都送 ⇒
+--   「player 的單位事件同時刷新兩個框」不必另外分派。用 token 當索引的話後生的那個會把 t.uf 搶走，
+--   真正的玩家框從此收不到任何單位事件。
+-- 副 token（載具）也照框鍵查：只有真正的玩家框收 vehicle，自己那格不跟載具切換（SpawnUnitFrame 沒給它
+-- toggleForVehicle），收了反而會在車上被 vehicle 的事件刷成載具的資料。
 function ns.Events.AttachUnit(uf)
     local token = uf.baseUnit
-    local t = trackers[token]
+    local key = uf.frameKey or token
+    local t = trackers[key]
     if t then t.uf = uf; return end
     t = CreateFrame("Frame")
     t.uf = uf
     t:SetScript("OnEvent", TrackerOnEvent)
-    trackers[token] = t
-    local secondary = SECONDARY_TOKEN[token]
+    trackers[key] = t
+    local secondary = SECONDARY_TOKEN[key]
     for event in pairs(UNIT_EVENT_BUCKET) do
         -- 麵包屑同 Reg()：ADDON_ACTION_FORBIDDEN 不會說是哪個事件
         ns.trace = "RegisterUnitEvent(" .. event .. ")"

@@ -1065,9 +1065,11 @@ end
 -- token，真正代表它畫誰的是 unitKey。少了這一段，資源條與魔力小條在預覽裡永遠不會
 -- 被建出來（設定面板調它們完全看不到效果，而且不報錯）。
 ------------------------------------------------------------
+-- ⚠ 隊伍裡的自己那格（uf.selfSlot，Core/Init.lua 的 ns.SELF_TOKEN）baseUnit 也是 player，但資源條／魔力小條
+--   只屬於真正的玩家框：它們錨在玩家框底下、跟召喚物一起遞補（ns.RestackBelow），長在隊伍格上會疊成兩份
 local function IsPlayerFrame(uf)
     if uf.isPreview then return uf.unitKey == "player" end
-    return uf.baseUnit == "player"
+    return uf.baseUnit == "player" and not uf.selfSlot
 end
 
 local function Build(uf, edb)

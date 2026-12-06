@@ -13,6 +13,10 @@ ns.Preview = {}
 local Preview = ns.Preview
 
 local twins = {}         -- [unitKey] = { uf, ... }（boss 有 3 個、party 有 4 個）
+-- 隊伍裡的自己那格（frame.includeSelf，Core/PartySelf.lua）：[unitKey] = uf（party、partytarget 各一顆）。
+-- ⚠ 不放進 twins[unitKey] 的清單：Preview.TwinOf("party", n) 對 n＝1..4 一定要回隊友那四格，
+--   隊伍的目標的錨定配對（ns.AnchorHost）靠它；插進去的話每一格都錯開一位
+local selfTwins = {}
 local OpenTwinsFor       -- 前置宣告：Rebuild 要用，實體在下面「開關」那一節
 local ticker
 local isOpen = false
@@ -49,10 +53,33 @@ local function SavedFrameDB(uf)
     return udb and ns.DragDB(uf, udb.frame)
 end
 
--- 錨定找宿主用：這個 unitKey 的第 index 顆孿生（ns.AnchorHost）
+-- 錨定找宿主用：這個 unitKey 的第 index 顆孿生（ns.AnchorHost）。index 是隊友的編號（token 裡的數字），不是排第幾格
 function Preview.TwinOf(unitKey, index)
     local list = twins[unitKey]
     return list and list[index or 1] or nil
+end
+
+-- 自己那格的孿生（沒勾「包含自己」⇒ nil）
+function Preview.SelfTwinOf(unitKey)
+    local me = selfTwins[unitKey]
+    return me and me.selfWanted and me or nil
+end
+
+-- 這個 unitKey 的所有孿生（隊友那幾格＋自己那格，自己那格不管有沒有勾都算進來：重指 db、重建要一起做）
+local function TwinsWithSelf(unitKey)
+    local me = selfTwins[unitKey]
+    if not me then return twins[unitKey] or {} end
+    local out = {}
+    for i, uf in ipairs(twins[unitKey] or {}) do out[i] = uf end
+    out[#out + 1] = me
+    return out
+end
+
+-- 只有排在第一格的才能拖（拖了整組跟著走）。getter 每次現算：自己那格排第一、還是接在最後，
+-- 設定面板開著時就能改，掛勾時的那一格之後可能已經不是第一格了。回 nil ＝ 這一格不能拖（ns.AttachDrag 會略過）
+local function FirstSlotDB(uf)
+    if uf.stackIndex and uf.stackIndex > 1 then return nil end
+    return SavedFrameDB(uf)
 end
 
 -- 貼在別的孿生上的孿生重新定位一次。孿生是照 ns.db.units 的 pairs 順序建的，
@@ -115,6 +142,19 @@ local PARTY_SLOTS = {
     { classFile = "MAGE",    role = "DAMAGER", hp = 45 },
     { classFile = "DRUID",   role = "DAMAGER", hp = 0 },
 }
+-- 自己那格（frame.includeSelf）：用玩家本人的名字與職業、滿血（使用者要對的是「自己排在哪一格」，
+-- 名字一看就認得出是自己）。職責照目前專精，讀不到退「輸出」。名字是自己的、脫戰明文
+PARTY_SLOTS.self = function()
+    local role = "DAMAGER"
+    local spec = GetSpecialization and GetSpecialization()
+    if spec and GetSpecializationRole then
+        local r = GetSpecializationRole(spec)
+        if type(r) == "string" and not IsSecret(r) and r ~= "NONE" then role = r end
+    end
+    local name = UnitName("player")
+    if IsSecret(name) or type(name) ~= "string" then name = nil end
+    return { classFile = ns.playerClass, role = role, hp = 100, name = name }
+end
 local SLOT_OVERRIDES = { party = PARTY_SLOTS }
 
 -- 每個 unitKey 預覽幾格（沒列的多格單位是 3 格）
@@ -149,7 +189,7 @@ end
 local FAKE_MAX_HP = 1650000
 local function ApplySlot(cache, slot)
     local file = slot.classFile
-    local name = (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[file]) or file
+    local name = slot.name or (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[file]) or file
     cache.name, cache.firstname, cache.fullname = name, name, name
     cache.classFile = file
     cache.class = name
@@ -216,8 +256,10 @@ local function BuildFakeCache(unitKey, stackIndex)
         },
     }
     ApplyPowerFields(cache, unitKey)
+    -- stackIndex 這裡是「第幾個隊友」（token 編號），自己那格傳 "self"
     local slots = SLOT_OVERRIDES[unitKey]
     local slot = slots and slots[stackIndex or 1]
+    if type(slot) == "function" then slot = slot() end
     if slot then ApplySlot(cache, slot) end
     return cache
 end
@@ -322,12 +364,10 @@ local function BuildFakeAuras(uf, elementName, edb, countOverride)
                     ns.Options.FocusUnitElement(uf.unitKey, elementName)
                 end
             end)
-            -- 從圖示上拖曳＝搬整個框（不然框底下那排光環會變成拖不動的死角）
-            if not (uf.stackIndex and uf.stackIndex > 1) then
-                ns.AttachDrag(b, uf, function() return SavedFrameDB(uf) end, function()
-                    ns.ApplySettings(uf.unitKey)
-                end)
-            end
+            -- 從圖示上拖曳＝搬整個框（不然框底下那排光環會變成拖不動的死角）。只有第一格能拖（FirstSlotDB 現算）
+            ns.AttachDrag(b, uf, function() return FirstSlotDB(uf) end, function()
+                ns.ApplySettings(uf.unitKey)
+            end)
             b:EnableMouse(interactive)
             list[i] = b
         end
@@ -400,17 +440,33 @@ end
 ------------------------------------------------------------
 -- 孿生生命週期
 ------------------------------------------------------------
-local function SpawnTwin(unitKey, stackIndex)
+-- 隊伍（與隊伍的目標）的孿生排第幾格：同真實框的算法（Core/PartySelf.lua），人數固定是四個假隊友。
+-- index ＝ 第幾個隊友；isSelf ＝ 自己那格
+local function PartyTwinStack(index, isSelf)
+    local pdb = ns.GetUnitDB("party")
+    local fdb = pdb and pdb.frame
+    local inc = fdb and fdb.includeSelf == true
+    local first = not (fdb and fdb.selfFirst == false)
+    local key = isSelf and "partyplayer" or ("party" .. (index or 1))
+    return ns.PartySelf.StackIndex(key, inc, first, TWIN_COUNT.party) or 1
+end
+local PARTY_LAYOUT = { party = true, partytarget = true }
+
+-- index：多格單位的第幾個（token 編號）；isSelf：隊伍裡的自己那格（index 給 nil）
+local function SpawnTwin(unitKey, stackIndex, isSelf)
     local uf = CreateFrame("Button", nil, UIParent, "BackdropTemplate")
     uf.isPreview = true
     uf.unit = "player"           -- 安全 token；元件的預覽分支不會真的拿去查
     uf.unitKey = unitKey
-    -- 同真實框（Core/UnitFrame.lua 的 SpawnUnitFrame）：排位看 stackIndex，
+    -- 同真實框（Core/UnitFrame.lua 的 SpawnUnitFrame）：錨定配對看 tokenIndex、排位看 stackIndex，
     -- bossIndex 只有首領本身才有
+    uf.tokenIndex = stackIndex
+    uf.selfSlot = isSelf or nil
     uf.stackIndex = stackIndex
+    if PARTY_LAYOUT[unitKey] then uf.stackIndex = PartyTwinStack(stackIndex, isSelf) end
     if unitKey == "boss" then uf.bossIndex = stackIndex end
     uf.db = TwinDB(unitKey)
-    uf.cache = BuildFakeCache(unitKey, stackIndex)
+    uf.cache = BuildFakeCache(unitKey, isSelf and "self" or stackIndex)
     uf.elements = {}
     ns.ApplyFramePosition(uf)
     ns.BuildElements(uf)
@@ -423,9 +479,13 @@ local function SpawnTwin(unitKey, stackIndex)
     return uf
 end
 
+-- 自己那格只算有勾「包含自己」的（沒勾的藏著，不給它高亮、選取框、滑鼠）
 local function EachTwin(fn)
     for unitKey, list in pairs(twins) do
         for _, uf in ipairs(list) do fn(uf, unitKey) end
+    end
+    for unitKey, me in pairs(selfTwins) do
+        if me.selfWanted then fn(me, unitKey) end
     end
 end
 Preview.EachTwin = EachTwin
@@ -473,12 +533,11 @@ local function HookTwinMouse(uf, unitKey)
             ns.Options.FocusUnitElement(unitKey)
         end
     end)
-    -- 多格的單位（首領、隊伍）只有第一格可拖，跟編輯模式同一個規則（拖了整組跟著走）
-    if not (uf.stackIndex and uf.stackIndex > 1) then
-        ns.AttachDrag(uf, uf, function() return SavedFrameDB(uf) end, function()
-            ns.ApplySettings(unitKey)
-        end)
-    end
+    -- 多格的單位（首領、隊伍）只有第一格可拖，跟編輯模式同一個規則（拖了整組跟著走）。
+    -- 一律掛上、由 getter 現算是不是第一格：隊伍包含自己時哪一格排第一會跟著設定變
+    ns.AttachDrag(uf, uf, function() return FirstSlotDB(uf) end, function()
+        ns.ApplySettings(unitKey)
+    end)
 end
 
 function Preview.ApplyInteractive()
@@ -517,7 +576,9 @@ function Preview.Rebuild(unitKey)
     if overrides[unitKey] and ns.Styles then
         ns.Styles.CopyPreserved(overrides[unitKey], ns.GetUnitDB(unitKey), unitKey, overrideTags[unitKey])
     end
-    for _, uf in ipairs(list) do
+    -- 隊伍：自己那格要不要有、每一格排第幾，在重建之前先算好（位置照新的排法定）
+    if PARTY_LAYOUT[unitKey] then Preview.SyncPartySelf() end
+    for _, uf in ipairs(TwinsWithSelf(unitKey)) do
         uf.db = TwinDB(unitKey)
         ns.ApplyFramePosition(uf)
         ns.BuildElements(uf)
@@ -526,12 +587,40 @@ function Preview.Rebuild(unitKey)
             BuildFakeAuras(uf, name, uf.db.elements and uf.db.elements[name])
         end
         ns.Refresh(uf, "unitchanged", true)   -- force：設定重建不能被同幀去重吃掉
-        if uf.db.enabled then uf:Show() else uf:Hide() end
+        if uf.db.enabled and (not uf.selfSlot or uf.selfWanted) then uf:Show() else uf:Hide() end
+    end
+    -- 隊伍框的排法變了：隊伍的目標那一排（不錨定時跟著宿主那一格的位移）也要重新定位
+    if unitKey == "party" then
+        for _, uf in ipairs(TwinsWithSelf("partytarget")) do ns.ApplyFramePosition(uf) end
     end
     ReanchorTwins()     -- 這個單位的孿生可能剛補建：貼著它的那一排重貼
     -- 重建會沿用舊 alpha，重新套一次高亮才不會全部變回不透明
     if Preview.selectedKey then Preview.Highlight(Preview.selectedKey) end
     Preview.ApplyInteractive()   -- 這次重建可能長出新的光環圖示，補開滑鼠
+end
+
+-- 隊伍裡的自己那格：照「包含自己」補建／顯示／藏，並重算隊伍兩排每一格排第幾（不重新定位，呼叫端接著會做）。
+-- 自己那格只在那個單位的孿生已經建了才建（停用的單位不建孿生，理由見 OpenTwinsFor）
+function Preview.SyncPartySelf()
+    local on = ns.PartySelf.On()
+    for unitKey in pairs(PARTY_LAYOUT) do
+        local list = twins[unitKey]
+        if list then
+            for i, uf in ipairs(list) do uf.stackIndex = PartyTwinStack(i, false) end
+        end
+        local udb = ns.GetUnitDB(unitKey)
+        local want = on and list ~= nil and udb and udb.enabled and true or false
+        local me = selfTwins[unitKey]
+        if want and not me then
+            me = SpawnTwin(unitKey, nil, true)
+            selfTwins[unitKey] = me
+        end
+        if me then
+            me.selfWanted = want
+            me.stackIndex = PartyTwinStack(nil, true)
+            if want and isOpen then me:Show() else me:Hide() end
+        end
+    end
 end
 
 -- 選中單位高亮：用「其他單位變淡」表示，不畫外框。
@@ -558,7 +647,7 @@ function Preview.SetOverride(unitKey, tbl, tag)
     overrides[unitKey] = tbl
     overrideTags[unitKey] = tag
     -- 面板沒開（戰鬥中開窗）時 Rebuild 是空轉：先把現有孿生指過去，下次開窗 OpenTwinsFor 也會照指
-    for _, uf in ipairs(twins[unitKey] or {}) do uf.db = tbl end
+    for _, uf in ipairs(TwinsWithSelf(unitKey)) do uf.db = tbl end
     Preview.Rebuild(unitKey)
     ns.Fire("PreviewOverrideChanged", unitKey)
 end
@@ -568,7 +657,7 @@ function Preview.ClearOverride(unitKey, skipRebuild)
     if not overrides[unitKey] then return end
     overrides[unitKey] = nil
     overrideTags[unitKey] = nil
-    for _, uf in ipairs(twins[unitKey] or {}) do uf.db = ns.GetUnitDB(unitKey) end
+    for _, uf in ipairs(TwinsWithSelf(unitKey)) do uf.db = ns.GetUnitDB(unitKey) end
     if not skipRebuild then
         -- 戰鬥中（ESC 關面板）不能動孿生：底下帶著保護子物件，Show／Hide 會被封鎖（見 EditMode.lua）。
         -- 預覽沒開時 Rebuild 本來就空轉。兩種都記著，下次開窗 OpenTwinsFor 補重建，
@@ -768,7 +857,7 @@ function OpenTwinsFor(unitKey)
     -- ⇒ RebindProfile 觸發的 SettingsApplied 被 Preview 的 `if not isOpen` 吃掉，
     -- 下次開窗孿生就還顯示上一份設定檔。
     if twins[unitKey] then
-        for _, uf in ipairs(twins[unitKey]) do
+        for _, uf in ipairs(TwinsWithSelf(unitKey)) do
             uf.db = TwinDB(unitKey)
         end
     end
@@ -786,6 +875,8 @@ function OpenTwinsFor(unitKey)
     for _, uf in ipairs(twins[unitKey]) do
         if uf.db.enabled then uf:Show() end
     end
+    -- 隊伍：自己那格（勾了「包含自己」才有）與每一格排第幾
+    if PARTY_LAYOUT[unitKey] then Preview.SyncPartySelf() end
     -- 上次脫下試穿時沒重建成（見 ClearOverride）：孿生的元件還是試穿的尺寸，照存檔重建一次
     if staleTwins[unitKey] then
         staleTwins[unitKey] = nil
@@ -881,8 +972,8 @@ end
 
 function Preview.RestoreReal()
     for unit, uf in pairs(ns.frames) do
-        local udb = ns.GetUnitDB(ns.UNIT_KEYS[unit])
-        if udb and udb.enabled then
+        -- 框鍵（ns.frames 的鍵）：隊伍裡的自己那格另外看「包含自己」，見 ns.FrameWanted
+        if ns.FrameWanted(unit) then
             -- ⚠ 預覽期間真實框是 Hide 的，而對**隱藏中的** PlayerModel 呼叫 SetUnit
             -- 會落空（模型沒真的載上去），但回傳仍可能是成功 ⇒ modelKey 被 latch 住。
             -- 放回來之後就「key 相符 → 早退 → 永遠不再 SetUnit」＝ 3D 頭像永久空白，
@@ -892,11 +983,8 @@ function Preview.RestoreReal()
             --   守衛一旦誤判就是頭像永遠不畫，比現在的症狀更糟。）
             local p = uf.elements and uf.elements.portrait
             if p then p.modelKey = nil end
-            if unit == "player" then
-                uf:Show()
-            else
-                RegisterUnitWatch(uf, false)
-            end
+            -- 真正的玩家框 Show、其餘（含隊伍裡的自己那格）交給 unit watch
+            ns.ShowRealFrame(uf)
             if uf:IsVisible() then
                 ns.Refresh(uf, "unitchanged")
             end

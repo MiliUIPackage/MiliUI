@@ -58,6 +58,7 @@ Core\Tags.lua
 Core\Registry.lua
 Core\AuraRecords.lua
 Core\UnitFrame.lua
+Core\PartySelf.lua
 Core\Ink.lua
 Core\Shapes.lua
 Core\PingMark.lua

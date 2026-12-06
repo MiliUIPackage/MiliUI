@@ -64,8 +64,37 @@ for _, unit in ipairs(ns.UNITS) do
     tinsert(ns.KEY_TOKENS[key], unit)
 end
 
+------------------------------------------------------------
+-- 隊伍框裡「自己那一格」（frame.includeSelf）與它的目標條
+--
+-- 這兩格畫的單位是 player／target，跟真正的玩家框、目標框是**同一個 token**。
+-- 而 ns.frames、事件追蹤器、Metro 輪詢鍵全部拿「框鍵」當索引 ⇒ 不能沿用 token 當鍵，
+-- 否則第二個 player 框會把真正的玩家框蓋掉（資源條、載具切換、施法條全跟著錯位）。
+-- 所以分兩個欄位：
+--   uf.frameKey  在 ns.frames 裡的鍵（partyplayer／partyplayertarget；一般框＝token 本身）
+--   uf.baseUnit  畫的是誰（player／target），所有 Unit API 照舊讀這個
+--   uf.selfSlot  true ＝ 這是隊伍裡的自己那格（或它的目標條），「真正的玩家框才有」的東西都要擋它
+-- ⚠ 不放進 ns.UNITS：ns.KEY_TOKENS 是照 ns.UNITS 建的，錨定配對「隊伍的目標第 n 格貼隊伍第 n 格」
+--   靠它；自己那格插進去的話後面每一格都錯開一位，目標條就貼到別的隊友身上。
+--   要「所有框鍵」的地方（spawn、套用設定、除錯列表）改走 ns.FRAME_KEYS。
+------------------------------------------------------------
+ns.SELF_TOKEN = { partyplayer = "player", partyplayertarget = "target" }
+-- 反查：這個 token 的事件還要多刷哪一個框鍵（Core/Events.lua 的 RefreshUnit）
+ns.SELF_TWIN = { player = "partyplayer", target = "partyplayertarget" }
+ns.UNIT_KEYS.partyplayer = "party"
+ns.UNIT_KEYS.partyplayertarget = "partytarget"
+
+-- 所有框鍵（spawn 順序）：自己那格排在隊友四格後面、它的目標條排在隊友的目標條後面
+ns.FRAME_KEYS = {}
+for _, unit in ipairs(ns.UNITS) do
+    tinsert(ns.FRAME_KEYS, unit)
+    if unit == "party4" then tinsert(ns.FRAME_KEYS, "partyplayer") end
+    if unit == "party4target" then tinsert(ns.FRAME_KEYS, "partyplayertarget") end
+end
+
 -- 全域框架名（其他插件靠這些名字整合，例如 MiliUI Focuser）
 ns.GLOBAL_NAMES = {
+    partyplayer = "MiliUIUF_PartyPlayer", partyplayertarget = "MiliUIUF_PartyPlayerTarget",
     player = "MiliUIUF_Player", target = "MiliUIUF_Target",
     targettarget = "MiliUIUF_TargetTarget", targettargettarget = "MiliUIUF_TargetTargetTarget",
     focus = "MiliUIUF_Focus", focustarget = "MiliUIUF_FocusTarget",

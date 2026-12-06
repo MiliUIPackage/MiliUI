@@ -185,7 +185,8 @@ loader:SetScript("OnEvent", function()
     ns.Events.Start()
 
     -- 逐一隔離：單一單位 spawn 失敗不能拖垮其餘單位與後面的初始化
-    for _, unit in ipairs(ns.UNITS) do
+    -- 走框鍵清單（含隊伍裡的自己那格，見 Core/Init.lua 的 ns.FRAME_KEYS）
+    for _, unit in ipairs(ns.FRAME_KEYS) do
         xpcall(ns.SpawnUnitFrame, ns.ReportError, unit)
     end
 

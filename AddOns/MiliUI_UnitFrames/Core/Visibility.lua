@@ -93,8 +93,29 @@ local function TravelFormSlots()
     return slots
 end
 
+-- 隊伍裡的自己那格（與它的目標條，Core/PartySelf.lua）的「隊伍」子句。
+-- 隊友四格不需要「單人時藏」：沒有隊友 ⇒ partyN 不存在，unit watch 自己就藏了。自己那格畫的是 player，
+-- 永遠存在 ⇒ 單人時要不要藏只能寫進巨集條件：
+--   selfWhenSolo 關  一律補上 [nogroup] hide（隊伍條件選「不限」也一樣：自己那格跟著隊友一起出現）
+--   selfWhenSolo 開  拿掉「單人時藏」那一段，其餘照舊（「只在小隊」剩 [group:raid] hide；「隊伍中」整段拿掉）
+local SELF_GROUP_HIDE = {
+    nosolo = {
+        any   = "[nogroup] hide",
+        solo  = "[group] hide; [nogroup] hide",     -- 「只在單人」＋不准單人顯示 ⇒ 永遠藏（隊友那四格同樣永遠不會出現）
+        group = "[nogroup] hide",
+        party = "[group:raid] hide; [nogroup] hide",
+        raid  = "[nogroup:raid] hide",
+    },
+    solo = {
+        solo  = "[group] hide",
+        party = "[group:raid] hide",
+        raid  = "[nogroup:raid] hide",
+    },
+}
+
 -- 設定 → 狀態驅動的巨集字串；兩組都空回 nil（不註冊，省掉每 0.2 秒一次解析）。
-function V.DriverSpec(fdb)
+-- selfMode：nil ＝ 一般框；"solo"／"nosolo" ＝ 隊伍裡的自己那格（單人時顯示／不顯示），見 SELF_GROUP_HIDE
+function V.DriverSpec(fdb, selfMode)
     if not fdb then return nil end
 
     -- 限制條件（AND，排在前面）
@@ -105,7 +126,12 @@ function V.DriverSpec(fdb)
         if slots then parts[#parts + 1] = "[form:" .. slots .. "] hide" end
     end
     if fdb.visHideCombat then parts[#parts + 1] = "[combat] hide" end
-    local group = GROUP_HIDE[fdb.visGroup or "any"]
+    local group
+    if selfMode then
+        group = SELF_GROUP_HIDE[selfMode][fdb.visGroup or "any"]
+    else
+        group = GROUP_HIDE[fdb.visGroup or "any"]
+    end
     if group then parts[#parts + 1] = group end
     local nHide = #parts
 
@@ -189,7 +215,8 @@ function V.CreateGate(uf)
     -- ⚠ 一樣只能 Defer：閘框被狀態驅動切換時，子物件的 OnShow/OnHide 可能也在那條迴圈裡跑。
     -- ⚠ 單位框的 OnShow 是 SetScript 設的（UnitFrame.lua），這裡是 HookScript ⇒ spawn 時
     --   CreateGate 必須排在 SetScript 之後，否則會被蓋掉（目前的順序是對的）。
-    if CATCHER_UNITS[uf.baseUnit] then
+    -- ⚠ 看框鍵不看 token：隊伍裡的自己那格畫的也是 player，但墊底按鈕只給真正的玩家框
+    if CATCHER_UNITS[uf.frameKey or uf.baseUnit] then
         local function SyncCatcher() ns.Defer(V.ApplyCatcher, uf) end
         uf:HookScript("OnShow", SyncCatcher)
         uf:HookScript("OnHide", SyncCatcher)
@@ -209,7 +236,10 @@ function V.ApplyDriver(uf)
     local driver = uf and uf.visDriver
     if not driver then return end
 
-    local spec = V.DriverSpec(uf.db and uf.db.frame)
+    -- 隊伍裡的自己那格：「單人時也顯示」是隊伍框的設定（目標條也看隊伍框那一份）
+    local selfMode
+    if uf.selfSlot then selfMode = ns.PartySelf.WhenSolo() and "solo" or "nosolo" end
+    local spec = V.DriverSpec(uf.db and uf.db.frame, selfMode)
     if spec == uf.visDriverSpec then
         uf.visDriverPending = nil
         return
@@ -311,7 +341,7 @@ end
 
 -- 同樣是「狀態沒變就不叫、戰鬥中記帳」。按鈕只在第一次需要時才建（frame 刪不掉）。
 function V.ApplyCatcher(uf)
-    if not uf or not CATCHER_UNITS[uf.baseUnit] then return end
+    if not uf or not CATCHER_UNITS[uf.frameKey or uf.baseUnit] then return end
     local fdb = uf.db and uf.db.frame
     local want = (fdb and fdb.clickWhenHidden and uf:IsShown()) and true or false
 
@@ -702,7 +732,7 @@ ns.RegisterCallback("SettingsApplied", "visibility", function() V.Refresh() end)
 -- 「條件看起來對但框不出來」先對 specs：字串錯了暴雪不會報錯，只會一直判 hide。
 function V.Debug()
     local rows, specs = {}, {}
-    for _, unit in ipairs(ns.UNITS) do
+    for _, unit in ipairs(ns.FRAME_KEYS) do
         local uf = ns.frames[unit]
         if uf and uf.visGate then
             local fdb = uf.db.frame

@@ -414,16 +414,40 @@ end
 ------------------------------------------------------------
 
 -- 這個框現在要貼的宿主框（真實框找真實框、預覽孿生找孿生）；不錨定或找不到回 nil
+-- 配對用的是 uf.tokenIndex（token 裡的數字：party3target → 3），**不是** stackIndex（排第幾格）：
+-- 隊伍包含自己、自己排第一時 party1 在第 2 格，但 party1target 還是要貼 party1。
+-- 自己那格的目標條（selfSlot、沒有 tokenIndex）貼自己那格。
+-- 單格貼多格＝貼「畫面上的第 1 格」：自己排第一時是自己那格，不然是第 1 個 token
+-- （ns.UnitScreenRect 量的就是 frame.x/y 那一格，兩邊要對得上）。
+local SELF_FRAME_OF = { party = "partyplayer", partytarget = "partyplayertarget" }
+local function SelfHost(key, preview)
+    if preview then
+        return ns.Preview and ns.Preview.SelfTwinOf and ns.Preview.SelfTwinOf(key) or nil
+    end
+    local fk = SELF_FRAME_OF[key]
+    return fk and ns.frames[fk] or nil
+end
+
 function ns.AnchorHost(uf, a)
     if type(a) ~= "table" or not a.on or type(a.to) ~= "string" then return nil end
     if not uf or a.to == uf.unitKey then return nil end
-    local idx = uf.stackIndex or 1
     local host
-    if uf.isPreview then
-        host = ns.Preview and ns.Preview.TwinOf and ns.Preview.TwinOf(a.to, idx)
+    if uf.selfSlot and SELF_FRAME_OF[a.to] then
+        host = SelfHost(a.to, uf.isPreview)
     else
-        local tokens = ns.KEY_TOKENS[a.to]
-        host = tokens and ns.frames[tokens[idx]]
+        -- 自己那格貼到隊伍以外的多格單位（少見）：沒有 token 編號，照它排在第幾格配對
+        local idx = uf.tokenIndex or uf.stackIndex or 1
+        if uf.isPreview then
+            host = ns.Preview and ns.Preview.TwinOf and ns.Preview.TwinOf(a.to, idx)
+        else
+            local tokens = ns.KEY_TOKENS[a.to]
+            host = tokens and ns.frames[tokens[idx]]
+        end
+        -- 單格（沒有 tokenIndex）貼多格：自己那格排在第 1 格時改貼它
+        if not uf.tokenIndex and not uf.selfSlot and idx == 1 then
+            local me = SelfHost(a.to, uf.isPreview)
+            if me and me.stackIndex == 1 and not (host and host.stackIndex == 1) then host = me end
+        end
     end
     if host and host ~= uf then return host end
     return nil
@@ -924,7 +948,9 @@ function ns.ApplyFrameFade(uf)
     -- ⚠ key 用 baseUnit：進載具後 uf.unit 變 "vehicle"，這時若重跑 ApplySettings
     -- 會註冊 range_vehicle，而舊的 range_player 沒人 Unbind（Unbind 只認新 key）
     -- ⇒ 留一個孤兒項目在 metroEntries 裡繼續每 0.2 秒跑
-    local key = "range_" .. (uf.baseUnit or uf.unit)
+    -- ⚠ 再用框鍵（frameKey）不用 token：隊伍裡自己那格的目標條畫的也是 target，用 token 會跟真正的目標框
+    --   搶同一個 Metro 項目（後綁的蓋掉先綁的，另一個框的淡出就停了）。一般框的 frameKey 就是 token，鍵不變
+    local key = "range_" .. (uf.frameKey or uf.baseUnit or uf.unit)
     -- 玩家框永遠在距離內（設定頁也不給這個選項），舊存檔勾過的 true 在這裡失效，免得白輪詢
     if uf.isPreview or not uf.db.frame.fadeOutOfRange or (uf.baseUnit or uf.unit) == "player" then
         ns.Metro.Unbind(uf, key)
@@ -1598,23 +1624,56 @@ local function InstallMenuClassifierFix()
     end)
 end
 
+------------------------------------------------------------
+-- 這個框鍵現在該不該有框：那個單位啟用；隊伍裡的自己那格（與它的目標條）另外要隊伍框啟用、
+-- 勾了「包含自己」（Core/PartySelf.lua）。spawn、套用設定、關預覽放回真實框共用這一支
+------------------------------------------------------------
+function ns.FrameWanted(frameKey)
+    local udb = ns.GetUnitDB(ns.UNIT_KEYS[frameKey])
+    if not (udb and udb.enabled) then return false end
+    if ns.SELF_TOKEN[frameKey] then return ns.PartySelf.On() end
+    return true
+end
+
+-- 讓真實框接手顯示：真正的玩家框一直顯示，其餘交給 unit watch（單位存在才顯示）。
+-- 隊伍裡的自己那格畫的也是 player，但它要跟著隊伍框的顯示條件與停用走，一樣交給 unit watch
+-- （player 永遠存在 ⇒ 實際效果是一直顯示，藏它的是外層閘框）
+function ns.ShowRealFrame(uf)
+    if uf.frameKey == "player" then
+        uf:Show()
+    else
+        RegisterUnitWatch(uf, false)
+    end
+end
+
+-- unit 是**框鍵**（ns.FRAME_KEYS 裡的一個）；一般框就是 token，隊伍裡的自己那格是 partyplayer／partyplayertarget
 function ns.SpawnUnitFrame(unit)
     if ns.frames[unit] then return ns.frames[unit] end
     local unitKey = ns.UNIT_KEYS[unit]
     local udb = ns.GetUnitDB(unitKey)
-    if not udb or not udb.enabled then return end
+    if not udb or not ns.FrameWanted(unit) then return end
+    local selfToken = ns.SELF_TOKEN[unit]
+    local token = selfToken or unit
 
     local uf = CreateFrame("Button", ns.GLOBAL_NAMES[unit], UIParent,
                            "SecureUnitButtonTemplate,BackdropTemplate")
-    uf.unit = unit
-    uf.baseUnit = unit          -- 載具切換會改 uf.unit，這個永遠是原始 token
+    uf.unit = token
+    uf.baseUnit = token         -- 載具切換會改 uf.unit，這個永遠是原始 token
+    uf.frameKey = unit          -- ns.frames 的鍵（見 Core/Init.lua 的 ns.SELF_TOKEN）
+    uf.selfSlot = selfToken and true or nil
     uf.unitKey = unitKey
     uf.db = udb
-    uf.cache = { unit = unit }
+    uf.cache = { unit = token }
     uf.elements = {}
     if ns.MULTI_UNIT_KEYS[unitKey] then
-        -- 排在第幾格（版面用）："boss3"、"boss3target"、"party3" 都取得到 3
-        uf.stackIndex = tonumber(unit:match("(%d)"))
+        -- 配對用的 token 編號："boss3"、"boss3target"、"party3" 都取得到 3（錨定時第 n 格貼第 n 格，ns.AnchorHost）
+        uf.tokenIndex = tonumber(unit:match("(%d)"))
+        -- 排在第幾格（版面用）：首領照 token；隊伍看「包含自己」怎麼排（Core/PartySelf.lua）
+        if unitKey == "party" or unitKey == "partytarget" then
+            uf.stackIndex = ns.PartySelf.IndexFor(unit)
+        else
+            uf.stackIndex = uf.tokenIndex
+        end
     end
     -- 「第幾隻首領」只給 bossN 本身（頭像拿它對地城手冊的 displayID）。
     -- bossNtarget 指的是首領在打的人、partyN 是隊友，都不能帶這個欄位
@@ -1652,18 +1711,21 @@ function ns.SpawnUnitFrame(unit)
     proxy:SetAttribute("type", "togglemenu")
     for i = 1, 5 do proxy:SetAttribute("type" .. i, "togglemenu") end
     proxy:SetAttribute("useparent-unit", true)     -- 單位跟著父框，載具切換也跟
-    proxy:SetAttribute("toggleForVehicle", true)
+    -- 隊伍裡的自己那格不跟載具（理由見下面 uf 的 toggleForVehicle）
+    if not ns.SELF_TOKEN[unit] then proxy:SetAttribute("toggleForVehicle", true) end
     -- 不管「按鍵按下時施放」CVar 設哪邊都在放開那一下執行（/click 送的是放開邊緣）
     proxy:SetAttribute("useOnKeyDown", false)
     uf:SetAttribute("*type2", "macro")
     uf:SetAttribute("*macrotext2", "/click " .. proxyName)
     InstallMenuClassifierFix()                 -- 只裝一次，第一個框生成時順便
-    uf:SetAttribute("unit", unit)
+    uf:SetAttribute("unit", token)
     -- Ping：uf 本體不掛 mixin 也不設 ping-receiver，接收器全是模板原樣的子框，見 ns.ArmPingReceiver
     ns.ArmPingReceiver(uf, uf, unitKey == "player" and "player-resource" or "unit")
     -- 載具：讓 secure 端在點擊時自己把 player ↔ pet 對調（讀取時計算，不寫屬性，
     -- 所以戰鬥中也有效）。顯示面由 ns.EvalActiveUnit 跟上，見那裡的說明。
-    uf:SetAttribute("toggleForVehicle", true)
+    -- ⚠ 隊伍裡的自己那格不跟載具切換：載具的對調（player ↔ pet）、副 token 的事件、vehicleWatch 都只照顧
+    --   真正的玩家框；給自己那格開了，點下去選的是載具、畫面卻還是自己（沒有東西會替它 EvalActiveUnit）
+    if not selfToken then uf:SetAttribute("toggleForVehicle", true) end
     -- secure 端搬動 unit 屬性時同步顯示面
     -- ⚠ 這個掛勾也會被 RegisterUnitWatch 的 SetAttribute("statehidden") 從安全端
     --   叫到，工作一律丟到下一幀（同 OnShow 的 QueueShowRefresh）
@@ -1728,6 +1790,7 @@ function ns.SpawnUnitFrame(unit)
     xpcall(ns.DispelHighlight.Apply, ns.ReportError, uf)
     ns.ApplyFrameFade(uf)
 
+    -- 真正的玩家框（框鍵 player）一直顯示；隊伍裡的自己那格也是 player，但走 unit watch（見 ns.ShowRealFrame）
     if unit == "player" then
         uf:Show()
         ns.Refresh(uf, "unitchanged", nil, "spawn")
@@ -1795,62 +1858,66 @@ end)
 local BLIZZ_CASTBAR_UNITS = { player = true, pet = true }
 local castbarHandled = {}
 
+-- 一個框鍵的套用（ApplySettings 的迴圈本體）。wanted ＝ 這個框鍵現在該不該有框（ns.FrameWanted）
+local function ApplyFrameKey(unit, previewOpen)
+    local uf = ns.frames[unit]
+    if ns.FrameWanted(unit) then
+        if not uf then
+            uf = ns.SpawnUnitFrame(unit)
+            -- 登入後才啟用的單位：HideBlizzard 只在登入跑過，那時這格還沒生出來
+            -- （閘看 Spawned），不補跑就是暴雪原生框跟我們的框疊在一起直到 /reload
+            if uf then ns.HideBlizzardFrames() end
+            -- 預覽開著時真實框由 Preview 管：剛生出來的先藏，關窗 RestoreReal 再放出
+            if uf and previewOpen then
+                UnregisterUnitWatch(uf)
+                uf:Hide()
+            end
+        elseif uf then
+            ns.ApplyFramePosition(uf)
+            ns.BuildElements(uf)
+            -- 施法條剛建出來（設定頁「施法條 ⇒ 顯示」打開、或套用樣式時在彈窗選了重疊／不重疊）⇒ 補藏暴雪原生的那條。
+            -- 以前 HideBlizzardFrames 只在登入（與單位框中途生出來）時跑：登入時施法條是關的，那時暴雪的施法條沒被藏，
+            -- 之後再打開我們的，兩條疊在一起直到 /reload。它是冪等的、戰鬥中會自己排到脫戰（不過 ApplySettings 本身
+            -- 戰鬥中就延後了）。反過來（關掉我們的）暴雪的不會回來，照舊要 /reload（單向，見 Core/HideBlizzard.lua）
+            if BLIZZ_CASTBAR_UNITS[unit] and uf.elements.castbar and not castbarHandled[unit] then
+                castbarHandled[unit] = true
+                ns.HideBlizzardFrames()
+            end
+            ns.ApplyHighlight(uf)
+            ns.ApplyTargetHighlight(uf)
+            ns.ApplyHitArea(uf)
+            xpcall(ns.DispelHighlight.Apply, ns.ReportError, uf)
+            ns.ApplyFrameFade(uf)
+            -- 預覽開啟時真實框由 Preview 管顯示，這裡不搶（關窗時 RestoreReal 還原）
+            if not previewOpen then ns.ShowRealFrame(uf) end
+            -- 一律重畫（不再只在可見時）：顏色、文字內容這些是在 update 才套用的，
+            -- 只 build 不 refresh 會出現「改了下拉選單沒反應、動別的設定才一起生效」
+            -- force：設定套用必須畫下去，不能被同幀稍早的刷新去重掉
+            ns.Refresh(uf, "unitchanged", true, "settings")
+        end
+    elseif uf then
+        -- 停用（或隊伍裡的自己那格關掉了）：不再註冊 unit watch、藏起來。框刪不掉，留著等下次勾回來
+        UnregisterUnitWatch(uf)
+        uf:Hide()
+    end
+end
+
 function ns.ApplySettings(unitKey)
     if InCombatLockdown() then
         pendingApply[unitKey] = true
         return
     end
-    local udb = ns.GetUnitDB(unitKey)
     local previewOpen = ns.Preview and ns.Preview.IsOpen and ns.Preview.IsOpen()
-    for _, unit in ipairs(ns.UNITS) do
+    for _, unit in ipairs(ns.FRAME_KEYS) do
         if ns.UNIT_KEYS[unit] == unitKey then
-            local uf = ns.frames[unit]
-            if udb.enabled then
-                if not uf then
-                    uf = ns.SpawnUnitFrame(unit)
-                    -- 登入後才啟用的單位：HideBlizzard 只在登入跑過，那時這格還沒生出來
-                    -- （閘看 Spawned），不補跑就是暴雪原生框跟我們的框疊在一起直到 /reload
-                    if uf then ns.HideBlizzardFrames() end
-                    -- 預覽開著時真實框由 Preview 管：剛生出來的先藏，關窗 RestoreReal 再放出
-                    if uf and previewOpen then
-                        UnregisterUnitWatch(uf)
-                        uf:Hide()
-                    end
-                elseif uf then
-                    ns.ApplyFramePosition(uf)
-                    ns.BuildElements(uf)
-                    -- 施法條剛建出來（設定頁「施法條 ⇒ 顯示」打開、或套用樣式時在彈窗選了重疊／不重疊）⇒ 補藏暴雪原生的那條。
-                    -- 以前 HideBlizzardFrames 只在登入（與單位框中途生出來）時跑：登入時施法條是關的，那時暴雪的施法條沒被藏，
-                    -- 之後再打開我們的，兩條疊在一起直到 /reload。它是冪等的、戰鬥中會自己排到脫戰（不過 ApplySettings 本身
-                    -- 戰鬥中就延後了）。反過來（關掉我們的）暴雪的不會回來，照舊要 /reload（單向，見 Core/HideBlizzard.lua）
-                    if BLIZZ_CASTBAR_UNITS[unit] and uf.elements.castbar and not castbarHandled[unit] then
-                        castbarHandled[unit] = true
-                        ns.HideBlizzardFrames()
-                    end
-                    ns.ApplyHighlight(uf)
-                    ns.ApplyTargetHighlight(uf)
-                    ns.ApplyHitArea(uf)
-                    xpcall(ns.DispelHighlight.Apply, ns.ReportError, uf)
-                    ns.ApplyFrameFade(uf)
-                    -- 預覽開啟時真實框由 Preview 管顯示，這裡不搶（關窗時 RestoreReal 還原）
-                    if not previewOpen then
-                        if unit == "player" then
-                            uf:Show()
-                        else
-                            RegisterUnitWatch(uf, false)
-                        end
-                    end
-                    -- 一律重畫（不再只在可見時）：顏色、文字內容這些是在 update 才套用的，
-                    -- 只 build 不 refresh 會出現「改了下拉選單沒反應、動別的設定才一起生效」
-                    -- force：設定套用必須畫下去，不能被同幀稍早的刷新去重掉
-                    ns.Refresh(uf, "unitchanged", true, "settings")
-                end
-            elseif uf then
-                UnregisterUnitWatch(uf)
-                uf:Hide()
-            end
+            ApplyFrameKey(unit, previewOpen)
         end
     end
+    -- 自己那格的目標條在隊伍的目標底下，但有沒有它看的是**隊伍框**的「包含自己」⇒ 隊伍框套用時也要跟上
+    if unitKey == "party" then ApplyFrameKey("partyplayertarget", previewOpen) end
+    -- 隊伍框的排列（包含自己、自己排第幾）：每一格排第幾重算一次、全部重新定位
+    -- （隊伍的目標不錨定時跟著宿主那一格的位移，所以兩邊任一邊套用都整組重排）
+    if unitKey == "party" or unitKey == "partytarget" then ns.PartySelf.Restack(true) end
     -- 這個單位的框可能剛生出來（登入後才啟用）：貼著它的框原本退回了畫面座標，重貼一次
     ns.ReanchorDependents(unitKey)
     -- 玩家框的條寬／位置變了：底下那一疊（資源條、召喚物）照新的目標重排

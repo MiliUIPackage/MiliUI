@@ -313,13 +313,14 @@ end
 -- /muf debug 的一段：單位框一覽、載具期間的事件來源、載具現況
 local function DebugUnits(p)
     local units = {}
-    for _, unit in ipairs(ns.UNITS) do
+    for _, unit in ipairs(ns.FRAME_KEYS) do
         local uf = ns.frames[unit]
         if uf then
             -- uf.unit 會被載具切換改掉（EvalActiveUnit）。它跟 baseUnit 不一樣時
             -- 標出來——「這個框在讀誰的資料」錯了，症狀就是別人的資料跑進來
             local tag = ""
-            if uf.unit ~= unit then tag = "|cffff8800→" .. tostring(uf.unit) .. "|r" end
+            -- 比 baseUnit 不比框鍵：隊伍裡的自己那格框鍵是 partyplayer、畫的本來就是 player，不算被重新對應
+            if uf.unit ~= (uf.baseUnit or unit) then tag = "|cffff8800→" .. tostring(uf.unit) .. "|r" end
             tinsert(units, unit .. (uf:IsShown() and "|cff44ff44●|r" or "|cff888888○|r") .. tag)
         else
             tinsert(units, unit .. "|cffff5555✕|r")
@@ -338,7 +339,7 @@ local function DebugUnits(p)
     -- 所以坐完一趟再打 /muf debug 就看得到。
     ------------------------------------------------------------
     local census = {}
-    for _, unit in ipairs(ns.UNITS) do
+    for _, unit in ipairs(ns.FRAME_KEYS) do
         local cf = ns.frames[unit]
         if cf and cf.tokenCensus then
             local parts = {}
@@ -673,7 +674,7 @@ local function DebugPolling(p)
         -- 超出距離的暗色遮罩現況。回報過「遮罩卡住不消失」，而且是那種
         -- 「看得到但查不出誰畫的」——把每個框的遮罩逐一列出來就一目了然。
         -- appliedScrim=nil 代表邏輯上是關的；若此時還有 shown=true，那就是卡住了。
-        for _, unit in ipairs(ns.UNITS) do
+        for _, unit in ipairs(ns.FRAME_KEYS) do
             local uf = ns.frames[unit]
             local list = uf and uf.oorScrims
             if list then
@@ -926,7 +927,7 @@ local function DebugAuras(p)
     -- 光環容器現況：容器狀態 + 最後一次換單位怎麼重掃的
     do
         local any = false
-        for _, unitKey in ipairs(ns.UNITS or {}) do
+        for _, unitKey in ipairs(ns.FRAME_KEYS or {}) do
             local uf = ns.frames[unitKey]
             for _, name in ipairs(ns.AURA_ELEMENTS or { "buffs", "debuffs" }) do
                 local entry = uf and uf.auraContainers and uf.auraContainers[name]
@@ -981,7 +982,7 @@ local function DebugAuras(p)
     -- 還是容器根本不可見（沒收到光環事件）
     do
         local any = false
-        for _, unitKey in ipairs(ns.UNITS or {}) do
+        for _, unitKey in ipairs(ns.FRAME_KEYS or {}) do
             local uf = ns.frames[unitKey]
             local st = uf and uf.dispelHL
             if st then

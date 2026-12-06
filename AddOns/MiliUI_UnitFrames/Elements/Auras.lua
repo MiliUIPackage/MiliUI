@@ -967,6 +967,8 @@ end
 -- 派發會被閘門擋掉，光環就停在上一個單位）
 ns.Events.Register("PLAYER_TARGET_CHANGED", "auras_repoke_t", function()
     RepokeFrame(ns.frames.target)
+    -- 隊伍裡自己那格的目標條（畫 target，見 Core/Init.lua 的 ns.SELF_TOKEN；沒生出來是 nil）
+    RepokeFrame(ns.frames.partyplayertarget)
     RepokeFrame(ns.frames.targettarget)
     RepokeFrame(ns.frames.targettargettarget)
 end)

@@ -391,7 +391,7 @@ local function FrameSpecs(unitKey)
     local at = 3
     -- 隊伍框預設關，而且一開就會藏掉暴雪的隊伍框：啟用開關底下接著講清楚它是什麼、什麼時候出現
     if unitKey == "party" then
-        tinsert(list, at, { type = "text", label = L["Off by default. Shows the other four members of a 5-player party; hidden in raids. Turning it on hides the default party frames."] })
+        tinsert(list, at, { type = "text", label = L["Off by default. Shows the other members of a 5-player party, plus yourself when Include yourself is on; hidden in raids. Turning it on hides the default party frames."] })
         at = at + 1
     end
     -- 樣式快速選擇（Options/StylePicker.lua）：啟用開關（與隊伍那行說明）之後，每個單位框都有
@@ -404,6 +404,18 @@ local function FrameSpecs(unitKey)
     if ns.MULTI_UNIT_KEYS[unitKey] then
         -- 同一節（方向／間距）首領與隊伍共用，只有標題換
         tinsert(list, { type = "header", label = (unitKey == "party" or unitKey == "partytarget") and L["Party member layout"] or L["Multiple boss layout"] })
+        -- 隊伍框包含自己（Core/PartySelf.lua）：三個開關都存在隊伍框這一份，隊伍的目標照它（自己那格也有目標條）
+        if unitKey == "party" then
+            local INCLUDE_SELF = { root = "frame", key = "includeSelf" }
+            tinsert(list, { type = "toggle", root = "frame", key = "includeSelf", label = L["Include yourself"] })
+            tinsert(list, { type = "text", label = L["Adds a slot for you. With Party Target on, your slot gets a target bar too."] })
+            tinsert(list, { type = "toggle", root = "frame", key = "selfFirst", requires = INCLUDE_SELF,
+                            label = L["Put yourself first"] })
+            tinsert(list, { type = "text", label = L["Off: your slot follows the last party member and moves as people join or leave (out of combat)."] })
+            tinsert(list, { type = "toggle", root = "frame", key = "selfWhenSolo", requires = INCLUDE_SELF,
+                            label = L["Show yourself when not in a group"] })
+            tinsert(list, { type = "text", label = L["Your slot (and its target bar) stays up while solo; still hidden in raids."] })
+        end
         tinsert(list, { type = "dropdown", root = "frame", key = "growth", label = L["Grow direction"],
                         items = { { text = L["Downward"], value = "DOWN" }, { text = L["Upward"], value = "UP" },
                                   { text = L["Rightward"], value = "RIGHT" }, { text = L["Leftward"], value = "LEFT" } } })

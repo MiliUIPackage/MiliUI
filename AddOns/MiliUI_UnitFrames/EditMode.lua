@@ -106,7 +106,10 @@ function ns.AttachDrag(handle, frame, getFDB, onMoved, applyPoint)
 
     handle:SetScript("OnDragStart", function(self)
         local fdb = getFDB()
-        baseX, baseY = (fdb and fdb.x) or 0, (fdb and fdb.y) or 0
+        -- getter 回 nil ＝ 這一格現在不能拖（多格單位只有排第一的能拖，而隊伍包含自己時哪一格排第一會變，
+        -- 見 Options/Preview.lua 的 FirstSlotDB）。baseX 留 nil，OnDragStop 自己會略過
+        if not fdb then return end
+        baseX, baseY = fdb.x or 0, fdb.y or 0
         startCX, startCY = GetCursorPosition()
         self:SetScript("OnUpdate", function()
             local cx, cy = GetCursorPosition()
@@ -192,13 +195,18 @@ local combatWatcher = CreateFrame("Frame")
 
 local function EnterPreview()
     ns.Preview.Open("editmode")
-    -- 孿生蓋選取框（一份設定多個框的——首領、隊伍——只有第一格可拖，拖了整組跟著走）
+    -- 孿生蓋選取框（一份設定多個框的——首領、隊伍——只有第一格可拖，拖了整組跟著走）。
+    -- 「第一格」看 stackIndex（畫面上的第一格）：隊伍包含自己、自己排第一時是自己那格的孿生（EachTwin 有帶它）
     ns.Preview.EachTwin(function(uf, unitKey)
         if uf.stackIndex and uf.stackIndex > 1 then return end
         if not uf.db.enabled then return end
         local label = ns.UNIT_LABELS[unitKey] or unitKey
+        -- getter 現算：選取框掛上之後排法可能被設定面板改掉（那一格不再是第一格就不准拖）
         local sel = AttachSelection(uf, L["MiliUI UF: "] .. label,
-            function() return ns.DragDB(uf, uf.db.frame) end, function()
+            function()
+                if uf.stackIndex and uf.stackIndex > 1 then return nil end
+                return ns.DragDB(uf, uf.db.frame)
+            end, function()
             ns.ApplySettings(unitKey)     -- 同步第 2 格以後（boss2-5、party2-4）與孿生
         end)
         uf:EnableMouse(true)

@@ -1300,7 +1300,10 @@ local function UnitPartyDefaults()
         enabled = false,
         frame = frameDef{ x = -560, y = 180, w = 168, h = 36, growth = "DOWN", spacing = 93,
                           autoSpacing = true, stackGap = 4,
-                          hSpacing = 10, fadeOutOfRange = true, visGroup = "party" },
+                          hSpacing = 10, fadeOutOfRange = true, visGroup = "party",
+                          -- 隊伍包含自己（Core/PartySelf.lua）：預設關；開了之後預設自己排第一、單人時不顯示。
+                          -- 新鍵由 MergeDefaults 補，不遷移。隊伍的目標條（自己那格也有一條）看的也是這三個鍵
+                          includeSelf = false, selfFirst = true, selfWhenSolo = false },
         elements = {
             -- 層級嚴格遞增（同目標框）：mp 條 0 / mp 框 1 / 血條背景 2 / 3D 頭像 3（去背）/ 血條前景 4
             -- （背景若跟 mp 框同層，mp 的黑框會浮上來透過半透明前景露出）

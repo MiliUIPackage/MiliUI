@@ -139,6 +139,9 @@ local PRESERVE = {
     -- 不錨定時貼畫面的哪一點（x／y 是從這兩個點量的，跟著 x／y 一起留）
     { "frame", "point" }, { "frame", "relPoint" },
     { "frame", "growth" }, { "frame", "hSpacing" },
+    -- 隊伍包含自己、自己排第一、單人時也顯示（只有隊伍框有）：是「顯示哪些格」不是版面。
+    -- 樣式要強制的話走 STYLE_FORCE（CopyPreserved 會在存檔還等於上一個樣式帶的值時還原，換回別款就回到關）
+    { "frame", "includeSelf" }, { "frame", "selfFirst" }, { "frame", "selfWhenSolo" },
     -- 多格單位自動步距時玩家設的「剩下的空隙」（步距本身照框與光環列自動算，見 ns.AutoStackStep）
     { "frame", "autoSpacing" }, { "frame", "stackGap" },
     -- 框：錨定在別的單位框上（整張表）。樣式自己帶的貼法（頭像卡的寵物框貼玩家框左側）

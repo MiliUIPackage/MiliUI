@@ -417,8 +417,9 @@ local function Build(uf, edb)
     -- ⚠ 預覽孿生框的 uf.unit 一律是 "player"（安全 token），key 會撞到真實玩家框，
     -- 所以預覽完全不碰 metro——它本來就有自己的 ticker 在演
     if not uf.isPreview then
-        -- key 用 baseUnit，理由同 Core/UnitFrame.lua 的 range key（載具會留孤兒項目）
-        local metroKey = "texts_" .. (uf.baseUnit or uf.unit)
+        -- key 用框鍵（一般框＝baseUnit），理由同 Core/UnitFrame.lua 的 range key（載具會留孤兒項目；
+        -- 隊伍裡自己那格的目標條也畫 target，用 token 會跟真正的目標框搶同一個項目）
+        local metroKey = "texts_" .. (uf.frameKey or uf.baseUnit or uf.unit)
         if needMetro then
             -- Update 自己從 uf.db.elements 重拿三個清單，第二個參數只是派發閘門的慣例；
             -- 不能因為框層清單不在就跳過（oor 可能寫在條的文字裡）
