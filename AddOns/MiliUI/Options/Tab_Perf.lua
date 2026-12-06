@@ -1161,55 +1161,9 @@ function leak.Build(anchor, innerW)
     end
 end
 
-local function Init()
-    if tab then return end
-    tab = ns.Options.NewTabFrame()
-
-    -- 卡片大字。具名字型一定要帶 NAMESPACE 前綴，撞名會被別的插件蓋掉
-    valueFont = CreateFont(ns.WidgetsEnv.NAMESPACE .. "_FontPerfValue")
-    valueFont:SetFont(MiliUI.Style.Font, 17, "")
-    valueFont:SetTextColor(1, 1, 1)
-    valueFont:SetShadowColor(0, 0, 0)
-    valueFont:SetShadowOffset(1, -1)
-
-    local title = W.CreateSectionTitle(tab, "效能監控", ns.Options.PANEL_W - 32)
-    title:SetPoint("TOPLEFT", SIDE, -14)
-
-    -- 靜態的環境資訊收在標題列右緣，不佔資料版面
-    folderFS = tab:CreateFontString(nil, "OVERLAY")
-    folderFS:SetFontObject(W.fontSmall)
-    folderFS:SetPoint("TOPRIGHT", tab, "TOPRIGHT", -SIDE, -18)
-    folderFS:SetJustifyH("RIGHT")
-
-    ------------------------------------------------------------
-    -- 子分頁鈕：跟視窗頂端的分頁同一套視覺（accent-hover ＋ ButtonGroup 高亮）
-    ------------------------------------------------------------
-    local defs = { { id = "cpu", label = "CPU" }, { id = "ram", label = "記憶體" } }
-    local prev, groupList = nil, {}
-    for _, d in ipairs(defs) do
-        local b = W.CreateButton(tab, d.label, "accent-hover", 76, SUB_H)
-        b.id = d.id
-        if prev then
-            b:SetPoint("TOPLEFT", prev, "TOPRIGHT", 4, 0)
-        else
-            b:SetPoint("TOPLEFT", SIDE, SUB_Y)
-        end
-        subTab.buttons[d.id] = b
-        groupList[#groupList + 1] = b
-        prev = b
-    end
-    subTab.Highlight = W.CreateButtonGroup(groupList, ShowPage)
-
-    cpuPage = CreateFrame("Frame", nil, tab)
-    cpuPage:SetPoint("TOPLEFT", 0, PAGE_TOP)
-    cpuPage:SetPoint("BOTTOMRIGHT")
-    ramPage = CreateFrame("Frame", nil, tab)
-    ramPage:SetPoint("TOPLEFT", 0, PAGE_TOP)
-    ramPage:SetPoint("BOTTOMRIGHT")
-    ramPage:Hide()
-
-    local innerW = ns.Options.PANEL_W - SIDE * 2
-
+-- Init 的兩個子頁各自一支建構函式：全寫在 Init 裡的時候它抓了 56 個 upvalue（Lua 上限 60，
+-- 超過整支檔載不起來），拆開之後每支只抓自己那一頁用到的。
+local function BuildCpuPage(innerW)
     ------------------------------------------------------------
     -- CPU 子頁
     ------------------------------------------------------------
@@ -1382,7 +1336,9 @@ local function Init()
     cpuFooter:SetJustifyH("LEFT")
     cpuFooter:SetText("|cff888888CPU 由遊戲內建的分析器直接提供，開著這一頁不會讓遊戲變慢。"
         .. "點欄名換排序；滑鼠移到列上看資料夾明細與卡頓次數。|r")
+end
 
+local function BuildRamPage(innerW)
     ------------------------------------------------------------
     -- 記憶體子頁
     ------------------------------------------------------------
@@ -1505,6 +1461,59 @@ local function Init()
     -- 量過再錨，之後改文字也不會再撞。
     memList:SetPoint("BOTTOMRIGHT", ramPage, "BOTTOMRIGHT", -SIDE,
         FOOT_Y + math.ceil(ramFooter:GetStringHeight()) + 8)
+end
+
+local function Init()
+    if tab then return end
+    tab = ns.Options.NewTabFrame()
+
+    -- 卡片大字。具名字型一定要帶 NAMESPACE 前綴，撞名會被別的插件蓋掉
+    valueFont = CreateFont(ns.WidgetsEnv.NAMESPACE .. "_FontPerfValue")
+    valueFont:SetFont(MiliUI.Style.Font, 17, "")
+    valueFont:SetTextColor(1, 1, 1)
+    valueFont:SetShadowColor(0, 0, 0)
+    valueFont:SetShadowOffset(1, -1)
+
+    local title = W.CreateSectionTitle(tab, "效能監控", ns.Options.PANEL_W - 32)
+    title:SetPoint("TOPLEFT", SIDE, -14)
+
+    -- 靜態的環境資訊收在標題列右緣，不佔資料版面
+    folderFS = tab:CreateFontString(nil, "OVERLAY")
+    folderFS:SetFontObject(W.fontSmall)
+    folderFS:SetPoint("TOPRIGHT", tab, "TOPRIGHT", -SIDE, -18)
+    folderFS:SetJustifyH("RIGHT")
+
+    ------------------------------------------------------------
+    -- 子分頁鈕：跟視窗頂端的分頁同一套視覺（accent-hover ＋ ButtonGroup 高亮）
+    ------------------------------------------------------------
+    local defs = { { id = "cpu", label = "CPU" }, { id = "ram", label = "記憶體" } }
+    local prev, groupList = nil, {}
+    for _, d in ipairs(defs) do
+        local b = W.CreateButton(tab, d.label, "accent-hover", 76, SUB_H)
+        b.id = d.id
+        if prev then
+            b:SetPoint("TOPLEFT", prev, "TOPRIGHT", 4, 0)
+        else
+            b:SetPoint("TOPLEFT", SIDE, SUB_Y)
+        end
+        subTab.buttons[d.id] = b
+        groupList[#groupList + 1] = b
+        prev = b
+    end
+    subTab.Highlight = W.CreateButtonGroup(groupList, ShowPage)
+
+    cpuPage = CreateFrame("Frame", nil, tab)
+    cpuPage:SetPoint("TOPLEFT", 0, PAGE_TOP)
+    cpuPage:SetPoint("BOTTOMRIGHT")
+    ramPage = CreateFrame("Frame", nil, tab)
+    ramPage:SetPoint("TOPLEFT", 0, PAGE_TOP)
+    ramPage:SetPoint("BOTTOMRIGHT")
+    ramPage:Hide()
+
+    local innerW = ns.Options.PANEL_W - SIDE * 2
+
+    BuildCpuPage(innerW)
+    BuildRamPage(innerW)
 
     -- 昂貴的記憶體測量延到下一幀：先讓分頁畫出來，玩家才不會覺得「點分頁卡一下」
     tab:SetScript("OnShow", function()
