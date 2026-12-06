@@ -169,6 +169,7 @@ local function Load(rel)
     assert(chunk, err)
     chunk("MiliUI_CooldownManager", ns)
 end
+Load("Modules/CastbarCore.lua")      -- 兩條施法條的共用核心（TOC 同順序：排在 Castbar 前面）
 Load("Modules/Castbar.lua")
 Load("Modules/FocusCastbar.lua")
 local CB, FC = ns.Castbar, ns.FocusCastbar

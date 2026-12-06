@@ -524,6 +524,7 @@ check("自訂格子預設：載入條件兩個都關", type(ns.DB.BuildDefaults(
 -- 6. 施法條的純函式
 ------------------------------------------------------------
 env.C_CurveUtil = nil
+Load("Modules/CastbarCore.lua")      -- 施法條的共用核心（TOC 同順序）
 Load("Modules/Castbar.lua")
 local CB = ns.Castbar
 eq("剩餘/總", CB.FormatTime("remainTotal", 1.2, 1.5), "0.3/1.5")

@@ -91,6 +91,7 @@ Modules\CustomBars.lua
 Modules\ProcDeck.lua
 Modules\ProcDeckRows.lua
 Modules\Interrupt.lua
+Modules\CastbarCore.lua
 Modules\Castbar.lua
 Modules\FocusCastbar.lua
 Modules\AssistIcon.lua

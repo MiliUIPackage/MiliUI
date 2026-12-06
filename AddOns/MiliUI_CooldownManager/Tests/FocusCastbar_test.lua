@@ -220,6 +220,7 @@ do
     env.C_Spell = nil
     env.CreateFrame = function() error("module must not create frames at load") end
     env.GetLocale = function() return "enUS" end
+    Load("Modules/CastbarCore.lua")  -- 共用核心也要重載：IsSecret／C_CurveUtil 是載入時抓的
     Load("Modules/Castbar.lua")
     Load("Modules/FocusCastbar.lua")
     local FC = ns.FocusCastbar
