@@ -76,7 +76,8 @@ do
     check("減益列一排 6 顆 ≤ 格寬", db.perRow == 6 and db.maxCount == 6 and 6 * db.w + 5 * db.spacing <= W,
         db.perRow .. "／" .. (6 * db.w + 5 * db.spacing))
     -- 增益右緣 W − 2、狀態文字與施法條寬 W、團標置中
-    check("增益右緣 W − 2", els.buffs.x == W - 2)
+    -- 增益：17 見方、貼右上角、頂緣凸出框頂 3（照成熟團隊框補師增益那一排的大小與位置）
+    check("增益 17 見方、右緣貼格、頂 ＋3", els.buffs.w == 17 and els.buffs.h == 17 and els.buffs.x == W and els.buffs.y == 3)
     check("狀態文字寬 W", els.texts[2] and els.texts[2].w == W)
     if els.castbar then check("施法條寬 W", els.castbar.w == W) end
     check("團標置中", els.icons.raidtarget.x == (W - els.icons.raidtarget.w) / 2)
@@ -89,7 +90,12 @@ do
     for i, c in ipairs(Cells(els.important, els.important.num)) do add("重要減益" .. i, c) end
     for i, c in ipairs(Cells(els.defensives, els.defensives.num)) do add("減傷" .. i, c) end
     for _, b in ipairs(blocks) do
-        check("框內：" .. b.name, Inside(b.r, W, H), table.concat(b.r, ","))
+        if b.name:find("^增益") then
+            -- 增益那一排刻意凸出框頂 3；左右與底要在框裡
+            check("框內（頂緣凸出 3）：" .. b.name, b.r[1] >= 0 and b.r[3] <= W and b.r[2] == 3 and b.r[4] >= -H, table.concat(b.r, ","))
+        else
+            check("框內：" .. b.name, Inside(b.r, W, H), table.concat(b.r, ","))
+        end
     end
     for i = 1, #blocks do
         for j = i + 1, #blocks do
@@ -248,9 +254,11 @@ do
         return ns.AutoStackStep(u, pt), pt
     end
     -- 減益列（預設關）、增益收在框裡 ⇒ 沒有目標條時就是 48 ＋ 4
-    check("直排：沒有目標條 ＝ 48 ＋ 4", base == 48 + gap, base)
+    -- 增益那一排凸出框頂 3（Styles.RAID.BUFF_Y），算進每一格的上界
+    local over = Styles.RAID.BUFF_Y
+    check("直排：沒有目標條 ＝ 增益凸出 3 ＋ 48 ＋ 4", base == over + 48 + gap, base)
     local below = With(nil)
-    check("直排：目標條貼下方（TOP→BOTTOM、−2）＝ 48 ＋ 2 ＋ 24 ＋ 4", below == 48 + 2 + 24 + gap, below)
+    check("直排：目標條貼下方（TOP→BOTTOM、−2）＝ 48 ＋ 2 ＋ 24 ＋ 4", below == over + 48 + 2 + 24 + gap, below)
     local above = With({ point = "BOTTOM", relPoint = "TOP", x = 0, y = 2 })
     check("直排：目標條貼上方（BOTTOM→TOP、＋2）＝ 2 ＋ 24 ＋ 48 ＋ 4", above == 2 + 24 + 48 + gap, above)
     local right = With({ point = "LEFT", relPoint = "RIGHT", x = 2, y = 0 })
@@ -275,13 +283,13 @@ do
     pt.elements.debuffs = { enabled = true, x = 0, y = -26, w = 10, h = 10, maxCount = 4, perRow = 4, growth = "LRTB", spacing = 1 }
     local withAura = ns.AutoStackStep(u, pt)
     -- 目標條頂 −50（相對格子）、它的減益列頂 −26 往下 10 ⇒ 底 −50 − 36 ＝ −86
-    check("直排：目標條自己的光環列一起算", withAura == 86 + gap, withAura)
+    check("直排：目標條自己的光環列一起算", withAura == over + 86 + gap, withAura)
     -- 縮放：目標條 50%（它的單位 ×0.5）、位移是畫面單位
     pt = Styles.Build("partytarget", "raid")
     pt.enabled = true
     pt.frame.scale = 50
     local half = ns.AutoStackStep(u, pt)
-    check("直排：目標條縮放 50% ⇒ 48 ＋ 2 ＋ 12 ＋ 4", half == 48 + 2 + 12 + gap, half)
+    check("直排：目標條縮放 50% ⇒ 48 ＋ 2 ＋ 12 ＋ 4", half == over + 48 + 2 + 12 + gap, half)
 end
 
 ------------------------------------------------------------
