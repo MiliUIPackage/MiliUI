@@ -1,11 +1,22 @@
 ------------------------------------------------------------
 -- 3D 模型（tooltip 右上角）
 --
--- 放在 skin 上（自有框）。UnitFrames 的教訓照搬：
+-- 放在 skin 上（自有框）。UnitFrames（Elements/Portrait.lua）的教訓照搬：
 --   * 12.1 受限身分單位 SetUnit 會退回顯示玩家自己 → 先探針
 --     IsSecret(UnitName(unit))，拿不到就什麼都不畫。
---   * 模型「隱藏時 SetUnit 會落空」→ 這裡每次顯示前都重新 SetUnit，
---     不依賴殘留狀態；清空用 ClearModel。
+--   * **PlayerModel 看不見的時候 SetUnit 會落空**，之後 Show 出來是空白。
+--     看不見有兩種：model 自己 Hide 了，或父層（skin＝tooltip）還沒顯示。
+--     ⇒ model 建好之後**永遠 Show**，清空一律 ClearModel（空的 model 什麼都不畫，
+--       效果等同隱藏）；真正的 SetUnit 延到 model 看得見的那一幀（OnUpdate 只在
+--       看得見時跑）。
+--     2026-12-06 玩家回報「勾了 3D 模型，有時候沒有顯示」：舊寫法每次換單位都先被
+--     OnTooltipCleared 的 Clear 藏起來、再對藏著的 model SetUnit；第一次指上去時
+--     tooltip 本身也還沒顯示。
+--   * SetUnit 回 false（模型還在串流、剛轉場）也算失敗，隔一下再試幾次；
+--     PORTRAITS_UPDATED（頭像資源串流完成）時還是空的再補一次。
+--   * 每次試之前確認 mouseover 還是同一個單位：滑鼠離開後 mouseover 是空的，
+--     SetUnit 會退回畫玩家自己。
+-- 為什麼沒畫，/mtip log 會記（Log 的「Model」開頭那幾行）。
 ------------------------------------------------------------
 local _, ns = ...
 
@@ -15,10 +26,66 @@ local Skin = ns.Skin
 ns.Model = {}
 local Model = ns.Model
 
+local UNIT = "mouseover"
+local RETRY_INTERVAL = 0.25   -- SetUnit 失敗後隔多久再試
+local RETRY_MAX = 4           -- 一次滑鼠指向最多試幾次
+local HEAL_MAX = 1            -- 一次滑鼠指向，PORTRAITS_UPDATED 最多補幾次
+
+local function Log(fmt, ...)
+    if ns.logEnabled then ns.Log("Model " .. fmt, ...) end
+end
+
+-- 明文 GUID；秘密或拿不到回 nil
+local function PlainGuid(unit)
+    local g = S.SafeCall(UnitGUID, unit)
+    if g == nil or S.IsSecret(g) then return nil end
+    return g
+end
+
+local function FileID(model)
+    if not model.GetModelFileID then return nil end
+    local ok, fid = pcall(model.GetModelFileID, model)
+    if not ok or S.IsSecret(fid) then return nil end
+    return fid
+end
+
 local function Place(state)
     local model = state.model
     model:ClearAllPoints()
     model:SetPoint("BOTTOMRIGHT", state.modelHost or state.skin, "TOPRIGHT", 8, -16)
+end
+
+-- 真的載模型。只在 model 看得見時叫（OnUnit 當下看得見，或 OnUpdate 的第一個可見幀）
+local function Load(state)
+    local model, want = state.model, state.modelWant
+    if not (model and want) then return end
+    -- 還是同一個單位才載（理由見檔頭）。換了別的單位暴雪會重新 SetUnit → Clear 會先把 want 清掉，
+    -- 這裡擋的是「滑鼠已經離開、提示還在淡出」
+    if not S.SafeBool(UnitExists, UNIT) or PlainGuid(UNIT) ~= want.guid then
+        Log("放棄：mouseover 已經不是同一個單位")
+        state.modelWant = nil
+        return
+    end
+    want.tries = want.tries + 1
+    model:ClearModel()
+    local pok, ret = pcall(model.SetUnit, model, UNIT)
+    if pok and ret ~= false then
+        model:SetFacing(-0.25)
+        state.modelWant = nil
+        state.modelGuid = want.guid
+        state.modelHeals = want.heals
+        state.modelLoaded = true
+        Log("SetUnit 成功（第 %d 次）fileID=%s", want.tries, tostring(FileID(model)))
+        return
+    end
+    model:ClearModel()
+    if want.tries >= RETRY_MAX then
+        Log("放棄：SetUnit %s，試了 %d 次", pok and "回 false" or "出錯", want.tries)
+        state.modelWant = nil
+    else
+        Log("SetUnit %s（第 %d 次），%.2f 秒後再試", pok and "回 false" or "出錯", want.tries, RETRY_INTERVAL)
+        want.nextTry = GetTime() + RETRY_INTERVAL
+    end
 end
 
 local function Ensure(state)
@@ -28,9 +95,14 @@ local function Ensure(state)
     model:SetSize(100, 100)
     model:SetFacing(-0.25)
     Place(state)
-    model:Hide()
+    -- ⚠ 永遠 Show（見檔頭）。OnUpdate 因此只要 skin 顯示著就會跑，前面先用旗標擋掉
+    model:Show()
     model:SetScript("OnUpdate", function(self, elapsed)
-        if IsControlKeyDown() or IsAltKeyDown() then
+        local want = state.modelWant
+        if want and GetTime() >= want.nextTry then
+            Load(state)
+        end
+        if state.modelLoaded and (IsControlKeyDown() or IsAltKeyDown()) then
             self:SetFacing(self:GetFacing() + math.pi * elapsed)
         end
     end)
@@ -60,8 +132,13 @@ function Model.OnUnit(tip, state, unit)
     end
     -- ⚠ unit token 本身可能是秘密字串（SetWorldCursor 的世界單位提示走這條），
     -- 跟明文字面值比較（同型別）會炸——先洗，洗不出明文就當不是 mouseover
-    if S.SafeValue(unit) ~= "mouseover" then Model.Clear(tip) return end
+    if S.SafeValue(unit) ~= UNIT then
+        Log("不畫：unit=%s 不是 mouseover（指在頭像框／團隊框上只畫場景裡的單位）", ns.Describe(unit))
+        Model.Clear(tip)
+        return
+    end
     if not S.SafeBool(UnitExists, unit) or not S.SafeBool(UnitIsVisible, unit) then
+        Log("不畫：單位不存在或不可見（太遠）")
         Model.Clear(tip)
         return
     end
@@ -72,23 +149,52 @@ function Model.OnUnit(tip, state, unit)
 
     -- 受限身分探針：名字是秘密 ⇒ SetUnit 會退回畫玩家自己，寧可不畫
     local name = S.SafeCall(UnitName, unit)
-    if S.IsSecret(name) then Model.Clear(tip) return end
+    if S.IsSecret(name) then
+        Log("不畫：受限身分（名字是秘密值）")
+        Model.Clear(tip)
+        return
+    end
 
     local model = Ensure(state)
     model:ClearModel()
-    local ok = pcall(model.SetUnit, model, unit)
-    if ok then
-        model:SetFacing(-0.25)
-        model:Show()
+    state.modelLoaded = nil
+    state.modelGuid = nil
+    state.modelWant = { guid = PlainGuid(unit), tries = 0, heals = 0, nextTry = 0 }
+    if model:IsVisible() then
+        Load(state)
     else
-        Model.Clear(tip)
+        Log("tooltip 還沒顯示，等第一個可見幀再 SetUnit")
     end
 end
 
 function Model.Clear(tip)
     local state = Skin.Get(tip)
-    if state and state.model then
-        state.model:ClearModel()
-        state.model:Hide()
-    end
+    if not state then return end
+    state.modelWant = nil
+    state.modelLoaded = nil
+    state.modelGuid = nil
+    -- ⚠ 只清不藏（見檔頭）
+    if state.model then state.model:ClearModel() end
+end
+
+-- 頭像資源串流完成：載成功但還是空的（fileID nil）再補一次
+local function Heal()
+    local state = Skin.Get(GameTooltip)
+    local model = state and state.model
+    if not (model and state.modelLoaded and model:IsVisible()) then return end
+    if FileID(model) ~= nil then return end
+    local heals = state.modelHeals or 0
+    if heals >= HEAL_MAX then return end
+    Log("PORTRAITS_UPDATED：模型還是空的，補 SetUnit")
+    state.modelLoaded = nil
+    state.modelWant = { guid = state.modelGuid, tries = 0, heals = heals + 1, nextTry = 0 }
+    Load(state)
+end
+
+local watcher = CreateFrame("Frame")
+-- 永恆版沒有這個事件的話 RegisterEvent 會報錯 ⇒ pcall，沒有就少一道補救
+if pcall(watcher.RegisterEvent, watcher, "PORTRAITS_UPDATED") then
+    watcher:SetScript("OnEvent", function()
+        xpcall(Heal, ns.ReportError)
+    end)
 end
