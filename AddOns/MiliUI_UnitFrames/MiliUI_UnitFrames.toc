@@ -39,6 +39,7 @@ Core\Init.lua
 Core\Secret.lua
 Core\Media.lua
 Core\DB.lua
+Core\Migrations.lua
 Core\Styles.lua
 Core\Styles\Basic.lua
 Core\Styles\Layout.lua

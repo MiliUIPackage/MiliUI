@@ -1,5 +1,5 @@
 ------------------------------------------------------------
--- 設定檔遷移鏈（Core/DB.lua 的 PROFILE_MIGRATIONS）的離線測試（不進 TOC，遊戲不會載入）
+-- 設定檔遷移鏈（Core/Migrations.lua 的 PROFILE_MIGRATIONS）的離線測試（不進 TOC，遊戲不會載入）
 --
 --   lua AddOns/MiliUI_UnitFrames/Tests/Migration_test.lua
 --   （.claude/scripts/run_tests.sh 會一起跑）
@@ -31,7 +31,7 @@ local function head(list, n)
     return table.concat(out, "；") .. (#list > (n or 5) and ("…共 " .. #list .. " 筆") or "")
 end
 
--- 遷移表是 DB.lua 的 local，不為了測試多開一個出口：攔共用層的 Migrate 拿它收到的 steps
+-- 遷移表是 Core/Migrations.lua 的 local，不為了測試多開一個出口：攔共用層的 Migrate 拿它收到的 steps
 local STEPS
 do
     local real = MiliUIDB.Migrate
@@ -64,7 +64,7 @@ do
         if type(v) == "number" and v > max then max = v end
     end
     check("最高的步驟＝ns.DB_VERSION", max == ns.DB_VERSION, "步驟到 " .. max .. "，DB_VERSION＝" .. tostring(ns.DB_VERSION))
-    -- 12 是作廢的號碼（開發期推上去又丟掉，本機 SV 的 schemaVersionSeen 記過），見 DB.lua v13 的註解
+    -- 12 是作廢的號碼（開發期推上去又丟掉，本機 SV 的 schemaVersionSeen 記過），見 Core/Migrations.lua v13 的註解
     check("12 號沒有被拿來用", STEPS[12] == nil)
     -- 13 之後不該再有空號：空號＝bump 了版本卻沒寫步驟（或步驟寫錯鍵）
     for v = 13, ns.DB_VERSION do check("步驟 " .. v .. " 存在", STEPS[v] ~= nil) end

@@ -2,7 +2,7 @@
 -- 文字元件：每條一個 fontstring，tag 引擎驅動
 -- 更新依賴由 Tags.GetBuckets() 解析（不再 strmatch 猜）
 --
--- 三個清單（v22 起，見 Core/DB.lua 的 PROFILE_MIGRATIONS[22]）：
+-- 三個清單（v22 起，見 Core/Migrations.lua 的 PROFILE_MIGRATIONS[22]）：
 --   texts  elements.texts         框層文字（名字／等級／狀態…），座標相對單位框 TOPLEFT
 --   hpbar  elements.hpbar.texts   血條自己的文字，座標相對**血條元件框** TOPLEFT
 --   mpbar  elements.mpbar.texts   能量條自己的文字，座標相對**能量條元件框** TOPLEFT
