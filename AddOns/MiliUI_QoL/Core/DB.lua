@@ -35,6 +35,16 @@ local function BuildDefaults()
             moveEnabled = false,
             x = nil, y = nil,
         },
+        -- 骰裝彈窗加強資訊（Modules/GroupLoot_RollInfo.lua；2026-12-06 新模組，不是從本體搬來的）。
+        -- 四個開關各自獨立、沒有總開關；全部即時生效。
+        groupLootRoll = {
+            counts  = true,         -- 按鈕上顯示人數
+            voters  = true,         -- 滑過按鈕列出名單
+            seconds = true,         -- 倒數條顯示秒數
+            throws  = true,         -- 隊友擲骰動畫
+            font    = "",           -- "" = 暴雪字型（STANDARD_TEXT_FONT）；其餘 = LSM 名或內建字型路徑
+            outline = "OUTLINE",    -- 五選一，同 charSheet.hud.outline 的清單
+        },
         -- 角色面板的自建功能（Modules/CharacterSheet*.lua、StatsHud.lua；2026-10-15 從 MiliUI_Skin
         -- 的 Extras 搬來）。建不建（statsPanel／titlesSearch）要 /reload；其餘即時。
         -- ⚠ `statsCollapsed`／`statsOrder`／`statsHidden`／`statsColors` 是空表當預設：MergeDefaults

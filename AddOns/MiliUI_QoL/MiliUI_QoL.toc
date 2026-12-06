@@ -62,6 +62,7 @@ Modules\LootToastAnchor.lua
 Modules\BonusRoll_Filter.lua
 Modules\BonusRoll_Confirm.lua
 Modules\GroupLootHistory_AutoClose.lua
+Modules\GroupLoot_RollInfo.lua
 Modules\GameplayCVars.lua
 Modules\Merchant_Automation.lua
 Modules\Quest_Automation.lua

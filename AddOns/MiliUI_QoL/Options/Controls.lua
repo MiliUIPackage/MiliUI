@@ -146,9 +146,9 @@ Append({
       end },
 })
 
--- 星雲之核骰裝（Modules/BonusRoll_Filter.lua、BonusRoll_Confirm.lua）與戰利品擲骰視窗
--- （Modules/GroupLootHistory_AutoClose.lua）。模組全域在舊本體偵測命中時不會由 QoL 建
--- （那時是舊本體的），所以 get/set 一律先判斷在不在。
+-- 星雲之核骰裝（Modules/BonusRoll_Filter.lua、BonusRoll_Confirm.lua）、骰裝彈窗加強資訊
+-- （Modules/GroupLoot_RollInfo.lua）與戰利品擲骰視窗（Modules/GroupLootHistory_AutoClose.lua）。
+-- 模組全域在舊本體偵測命中時不會由 QoL 建（那時是舊本體的），所以 get/set 一律先判斷在不在。
 Append({
     { type = "header", label = L["Bonus Rolls"], retailOnly = true },
     { type = "toggle", label = L["Hide bonus roll by content"],
@@ -192,6 +192,36 @@ Append({
         end)
         return 30
     end },
+
+    -- 骰裝彈窗加強資訊（Modules/GroupLoot_RollInfo.lua）。四個開關各自獨立、沒有總開關；
+    -- 永恆版不標 retailOnly（模組自己做 feature detect）。get/set 一律先判斷 API 在不在。
+    { type = "header", label = L["Loot Roll Popups"] },
+    { type = "toggle", label = L["Show counts on buttons"],
+      get = function() return ns.GroupLootRollInfo and ns.GroupLootRollInfo.Get("counts") end,
+      set = function(v) if ns.GroupLootRollInfo then ns.GroupLootRollInfo.Set("counts", v) end end },
+    { type = "text", label = L["The bottom-right corner of the Need, Greed, Transmog and Pass buttons shows how many players have picked that option; nothing is shown when nobody has. Need includes main spec and off spec."] },
+    { type = "toggle", label = L["List voters on hover"],
+      get = function() return ns.GroupLootRollInfo and ns.GroupLootRollInfo.Get("voters") end,
+      set = function(v) if ns.GroupLootRollInfo then ns.GroupLootRollInfo.Set("voters", v) end end },
+    { type = "text", label = L["When you hover a button, the tooltip lists the group members who picked that option (in class colors) and their rolls. Players without a roll yet show '—', and off-spec Need is marked separately."] },
+    { type = "toggle", label = L["Show seconds on the timer bar"],
+      get = function() return ns.GroupLootRollInfo and ns.GroupLootRollInfo.Get("seconds") end,
+      set = function(v) if ns.GroupLootRollInfo then ns.GroupLootRollInfo.Set("seconds", v) end end },
+    { type = "text", label = L["The middle of the timer bar shows the seconds left; past one minute it reads like 1:05."] },
+    { type = "toggle", label = L["Group roll animation"],
+      get = function() return ns.GroupLootRollInfo and ns.GroupLootRollInfo.Get("throws") end,
+      set = function(v) if ns.GroupLootRollInfo then ns.GroupLootRollInfo.Set("throws", v) end end },
+    { type = "text", label = L["When a group member rolls, their roll and name fly out from the right side of the popup. Only the option that currently decides the winner is shown (no Greed once someone has chosen Need), matching Blizzard's loot history. Nothing more is shown once the popup closes."] },
+    -- 字型清單要等 LibSharedMedia 與其他插件註冊完 ⇒ 函式，開分頁那一刻才求值
+    { type = "dropdown", label = L["Font"],
+      items = function() return ns.GroupLootRollInfo and ns.GroupLootRollInfo.FontItems() or {} end,
+      get = function() return ns.GroupLootRollInfo and ns.GroupLootRollInfo.Get("font") end,
+      set = function(v) if ns.GroupLootRollInfo then ns.GroupLootRollInfo.Set("font", v) end end },
+    { type = "dropdown", label = L["Outline"],
+      items = function() return ns.GroupLootRollInfo and ns.GroupLootRollInfo.OutlineItems() or {} end,
+      get = function() return ns.GroupLootRollInfo and ns.GroupLootRollInfo.Get("outline") end,
+      set = function(v) if ns.GroupLootRollInfo then ns.GroupLootRollInfo.Set("outline", v) end end },
+    { type = "text", label = L["The counts on the buttons, the timer seconds, and the rolls and names in the animation all use this font and outline. Monochrome outlines are meant for pixel fonts; regular fonts get jagged edges with them."] },
 
     -- ns.LootHistoryAutoClose 由 Modules\GroupLootHistory_AutoClose.lua 建（舊本體在時那支
     -- 整檔 return、不會建 ⇒ 一律執行期才問）
