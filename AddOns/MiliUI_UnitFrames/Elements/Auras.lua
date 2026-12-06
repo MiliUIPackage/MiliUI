@@ -849,7 +849,7 @@ end
 -- 一排式元件的設定鍵（num、centerOn 以外）也全部列進來；centerOn 跟 x／y 一樣只動錨點，不進簽章
 local function BuildSignature(edb, records, style)
     return table.concat({
-        AR.RecordsKey(records), tostring(edb.num), tostring(edb.border),
+        AR.RecordsKey(records), tostring(edb.num), tostring(edb.border), tostring(edb.level),
         tostring(style.noMouse), tostring(style.dispelKey), tostring(style.px),
         tostring(edb.w), tostring(edb.h),
         tostring(edb.maxCount), tostring(edb.perRow), tostring(edb.growth),
@@ -1175,6 +1175,9 @@ local function CreateContainer(uf, spec, edb, records, style)
     local container = CreateFrame("AuraContainer", nil, parent, "CustomAuraContainerTemplate")
     container:SetSize(1, 1)
     container:SetFrameLevel(holder:GetFrameLevel() + 1)
+    -- 一排式元件可以指定層級（edb.level；nil ＝ 照舊 13）：團隊風格的重要減益要蓋在名字上面（文字層在 31 起）。
+    -- 按鈕與它的子層都是相對容器往上疊的，所以只動容器這一層；進簽章（按鈕的層級在建立時就定了）
+    if spec.row and tonumber(edb.level) then container:SetFrameLevel(tonumber(edb.level)) end
     AnchorContainer(container, uf, edb, spec)
     -- 建立順序：SetUnit 在 AddAuraGroup 之前、SetEnabled 最後。這是在這台機器上實跑過的。
     -- （別處看到的「unit last」順序是配合分階段建構器的，照搬到這裡會壞。）

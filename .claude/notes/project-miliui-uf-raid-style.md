@@ -49,4 +49,8 @@ metadata:
   `durationColor`＋`durationColors = { normal, warn = { enabled, seconds, r, g, b }, crit }`；點列表是純函式 `AR.DurationColorPoints`，跟「幾秒內才顯示」的 alpha 階梯併成同一條 ColorCurve。
   ⚠ textColor 綁定吃不吃 ColorCurve 的 **RGB** 未實機（只實證過 alpha）；綁定被拒會退回白字門檻曲線。
 - 團隊風格右上增益的倒數原本被我關掉，使用者實機回報後打開（樣式數字改了要 `/muf rebase` 或重套才跟上）。
+- **團隊風格定版（2026-12-07 使用者逐項指定，都不遷移）**：名字放格子正中間（文字框＝整條血條、CENTER／MIDDLE、clip），**不替任何光環讓位**；
+  只有重要減益蓋在名字上（一排式元件新鍵 `level`，團隊風格給 34＝文字層 31／32 之上；進簽章）；右上增益最多 6 顆並顯示倒數；
+  減傷套用時打開（`STYLE_FORCE` 帶 `defensives.enabled = true`）、16×16 方形；格寬固定 124（`R.W`，不再由名字欄倒推，`BUFF_N` 現在就是增益顆數）。
+  隊伍框增益預設 `raidcombat`、減益列預設 all。使用者的方向是「像 Cell 一樣」——排法有疑問時照 Cell 的預設。
 **已知未解**：重要減益超過一排會換行凸出格子（讀不到顆數）；token 樣式的增益列與目標條本來就會重疊（沒動）；離線／看不見的隊友控場／團隊／驅散類兩排都看不到。

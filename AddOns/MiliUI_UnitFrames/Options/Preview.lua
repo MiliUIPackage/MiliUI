@@ -377,7 +377,8 @@ local function BuildFakeAuras(uf, elementName, edb, countOverride)
         b:SetSize(w, h)
         -- 層級跟真的那顆一樣墊在條上面（真的掛在 holder 12 底下的容器 13、按鈕 14，Elements/Auras.lua）：
         -- 重要減益、減傷擺在框裡，不墊的話被血條（4）蓋住
-        b:SetFrameLevel(14)
+        -- 一排式元件指定了層級（edb.level，團隊風格的重要減益蓋在名字上）就照它：真的容器在那一層、按鈕再 +1
+        b:SetFrameLevel((ns.AURA_ROW[elementName] and tonumber(edb.level) and tonumber(edb.level) + 1) or 14)
         b:SetBackdrop({ bgFile = "Interface\\BUTTONS\\WHITE8X8" })
         ns.Media.NoSnapBackdrop(b)
         if ns.AURA_KIND and ns.AURA_KIND[elementName] == "debuff" then

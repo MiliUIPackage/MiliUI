@@ -59,14 +59,16 @@ do
     local els, W, H = u.elements, u.frame.w, u.frame.h
     check("隊伍格 124 × 48", W == 124 and H == 48, W .. "x" .. H)
     check("Styles.RAID.W ＝ 格寬", Styles.RAID.W == W)
-    -- 名字欄放得下六個 11 號全形字（6 × 11 ＋ 2）、過長直接裁掉不縮字
+    -- 名字：整條血條當文字框、上下左右置中；放得下六個 11 號全形字（6 × 11 ＋ 2）、過長直接裁掉不縮字
     local nm = els.texts[1]
     check("名字欄 ≥ 68", nm.w >= 6 * nm.size + 2 and nm.size == 11, nm.w)
     check("名字 [name]（永恆版照設定接上姓氏）", nm.pattern == "[name]")
     check("名字 clip", nm.clip == true)
-    -- 名字右緣與增益左緣縫 1
-    check("名字右緣 83、增益左緣 84", nm.x + nm.w == 83 and Cells(els.buffs, 3)[3][1] == 84,
-        (nm.x + nm.w) .. "／" .. Cells(els.buffs, 3)[3][1])
+    check("名字置中、文字框 ＝ 血條", nm.justifyH == "CENTER" and nm.justifyV == "MIDDLE"
+        and nm.x + nm.w / 2 == W / 2 and nm.y == 0 and nm.h == els.hpbar.h)
+    -- 只有重要減益蓋在名字上：它的層級在文字層（31／32）之上、小圖示（42）之下；增益與減傷沒有指定層級（照舊 13，在名字底下）
+    check("重要減益層級蓋過名字", (els.important.level or 0) > 32 and els.important.level + 4 < 42, tostring(els.important.level))
+    check("增益／減傷不指定層級", els.buffs.level == nil and els.defensives.level == nil)
     -- 重要減益置中點 W/2、三顆的右緣在框裡
     check("重要減益置中點 62", els.important.x == 62)
     -- 減益列每排顆數：一排放得進格寬
@@ -81,10 +83,9 @@ do
     local blocks = {}
     local function add(name, r) blocks[#blocks + 1] = { name = name, r = r } end
     add("職責", Rect(els.icons.role))
-    add("名字", Rect(els.texts[1]))
-    -- 名字欄讓出的是前三顆（Styles.RAID.BUFF_N）；第四到六顆刻意墊在名字底下，不列入兩兩不重疊的檢查
+    -- 名字不列入兩兩不重疊的檢查：它在格子正中間、不替光環讓位（使用者定案）
     check("增益最多六顆、一排", els.buffs.maxCount == 6 and els.buffs.perRow == 6)
-    for i, c in ipairs(Cells(els.buffs, Styles.RAID.BUFF_N)) do add("增益" .. i, c) end
+    for i, c in ipairs(Cells(els.buffs, els.buffs.maxCount)) do add("增益" .. i, c) end
     for i, c in ipairs(Cells(els.important, els.important.num)) do add("重要減益" .. i, c) end
     for i, c in ipairs(Cells(els.defensives, els.defensives.num)) do add("減傷" .. i, c) end
     for _, b in ipairs(blocks) do
@@ -98,8 +99,9 @@ do
     -- 重要減益：兩顆時中點在框寬一半（centerOn 2）
     local c = Cells(els.important, 2)
     check("重要減益兩顆置中", (c[1][1] + c[2][3]) / 2 == W / 2, (c[1][1] + c[2][3]) / 2)
-    -- 名字讓出三顆增益、增益不收滑鼠
-    check("名字右緣 ≤ 增益左緣", els.texts[1].x + els.texts[1].w <= Cells(els.buffs, 3)[3][1])
+    -- 增益在名字那一行的上方（名字的字高約 13、中線在血條中線）、不收滑鼠
+    check("增益底緣在名字字面之上", els.buffs.y - els.buffs.h >= -(els.hpbar.h / 2 - 13 / 2) - 2,
+        tostring(els.buffs.y - els.buffs.h))
     check("增益 noMouse", els.buffs.noMouse == true)
     -- 能量條貼框底、光暈框體 ＝ 整格
     check("能量條底 ＝ 框底", els.mpbar.y - els.mpbar.h == -H)

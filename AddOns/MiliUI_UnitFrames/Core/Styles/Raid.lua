@@ -8,18 +8,18 @@
 -- 退到別款排法 —— 一律走精簡條（SlimBig；首領照常再過 BossFix）。
 -- 依賴 Core/Styles.lua 掛在 Styles.Kit 上的共用工具；builder 掛回 Styles.Kit，由 Core/Styles/Assemble.lua 組進 BUILDERS。
 --
--- 隊伍格 W × 48（座標同 Core/Styles.lua 檔頭：相對框 TOPLEFT、往下為負）。寬度由名字欄倒推：
---   名字要放得下六個全形中文字（11 號字一個字約 11 寬）⇒ 名字寬 ≥ 6 × 11 ＋ 2 ＝ 68
---   W ＝ 名字 x 15 ＋ 名字寬 68 ＋ 縫 2 ＋ 三顆增益 3 × (12 ＋ 1) ＝ 124
+-- 隊伍格 124 × 48（座標同 Core/Styles.lua 檔頭：相對框 TOPLEFT、往下為負）。
+--   2026-12-07 使用者定案：名字**放在格子正中間**（上下左右置中，照團隊框的習慣），不替任何光環讓位；
+--   只有重要減益會蓋在名字上面（important.level 墊到文字層之上，見 IMP_LEVEL），增益與減傷在名字底下（名字的層級本來就比光環高）。
 --   血條  0..124 × 0..−45；能量條 y −44、高 4（共用 1px）⇒ −44..−48 ＝ 框底。光暈框體 ＝ 兩條 ＝ 整格 124 × 48
 --   職責  10 × 10 在 (3, −3) ⇒ x 3..13、y −3..−13
---   名字  x 15、y −1、高 13、11 號，寬 W − 15 − 2 − 3 × 13 ＝ 68 ⇒ 15..83（讓出右上三顆增益）。
---         放不下的直接裁掉（clip，Elements/Texts.lua）：不縮字（一排格子字級不一樣很醜）、不加刪節號
---   增益  12 × 12、間距 1、最多 3、RLTB（x ＝ 整排右緣、y ＝ 頂）x W − 2 ＝ 122、y −2 ⇒ 122 − (3 × 12 ＋ 2) ＝ 84..122、−2..−14
---         名字右緣 83 ⇒ 縫 1
+--   名字  文字框 ＝ 整條血條左右各內縮 2（x 2、寬 W − 4 ＝ 120、高 45），11 號、置中。六個全形字約 66 寬，放得下；
+--         放不下的直接裁掉（clip，Elements/Texts.lua；置中 ⇒ 兩邊各裁）：不縮字（一排格子字級不一樣很醜）、不加刪節號
+--   增益  12 × 12、間距 1、最多 6（使用者指定）、RLTB（x ＝ 整排右緣、y ＝ 頂）x W − 2 ＝ 122、y −2
+--         六顆 ⇒ 122 − (6 × 12 ＋ 5) ＝ 45..122、−2..−14
 --   重要減益 18 × 18、num 3、間距 2、centerOn 2、LRTB：置中點 x 62（＝ W ÷ 2）、頂 y −15
 --         左緣 ＝ 62 − (2 × 18 ＋ 2) ÷ 2 ＝ 43；一顆 43..61、兩顆 43..81（中點 62）、三顆 43..101（≤ 124，右邊留 23）
---         上下 −15..−33：名字與增益的底 −14 ⇒ 縫 1
+--         上下 −15..−33（中線 −24，壓在名字上）：增益的底 −14 ⇒ 縫 1
 --   減傷  16 × 16（方形，2026-12-07 使用者指定；套用這款時一律打開，見 STYLE_FORCE）、num 2、間距 1、LRBT（x ＝ 左緣、y ＝ 底）x 2、y −42 ⇒ 2..18、19..35、−26..−42
 --         右緣 35 對重要減益左緣 43 ⇒ 縫 8；底 −42 對能量條頂 −44 ⇒ 縫 2；左緣離框 2
 --   狀態文字（死亡／離線…）血條底部置中 y −33、高 11、寬 W ⇒ −33..−44
@@ -39,20 +39,21 @@ local NoPortrait = Kit.NoPortrait
 
 -- 數字收進一張表（不開一堆檔案層 local）；算式見檔頭
 local R = {
-    NAME_W = 68,                     -- 六個 11 號全形字 ＋ 2
-    H = 48, HP_H = 45, MP_Y = -44, MP_H = 4,
+    W = 124, H = 48, HP_H = 45, MP_Y = -44, MP_H = 4,
     ROLE = 10, ROLE_X = 3, ROLE_Y = -3,
-    NAME_X = 15, NAME_Y = -1, NAME_H = 13, NAME_SIZE = 11,
-    BUFF = 12, BUFF_N = 3, BUFF_MAX = 6, BUFF_SP = 1, BUFF_Y = -2,
+    NAME_PAD = 2, NAME_SIZE = 11,
+    BUFF = 12, BUFF_N = 6, BUFF_SP = 1, BUFF_Y = -2,
     IMP = 18, IMP_N = 3, IMP_SP = 2, IMP_CENTER = 2, IMP_Y = -15,
+    -- 重要減益的層級：文字在 31／32、施法條 33（Core/UnitFrame.lua 的 OverlayLevel）⇒ 34 起蓋得過名字；
+    -- 按鈕子層到 +4 ＝ 38，仍在小圖示（42）之下
+    IMP_LEVEL = 34,
     DEF_W = 16, DEF_H = 16, DEF_N = 2, DEF_SP = 1, DEF_X = 2,
     CB_H = 10,
     LEADER = 8, RT = 12, ICON_GAP = 2,
     DEB = 18, DEB_SP = 1,
     PT_GAP = 2,                      -- 隊伍的目標離格子底（STYLE_ANCHOR，Core/Styles.lua）
 }
--- 格寬與減益列每排顆數由上面的數字算（算式見檔頭）
-R.W = R.NAME_X + R.NAME_W + 2 + R.BUFF_N * (R.BUFF + R.BUFF_SP)
+-- 減益列每排顆數由格寬算（算式見檔頭）
 R.DEB_N = math.floor((R.W + R.DEB_SP) / (R.DEB + R.DEB_SP))
 Styles.RAID = R
 
@@ -65,12 +66,11 @@ local function RaidParty(u)
     -- 血條：不放百分比（團隊框看條的長短就夠了；texts 給空表 ＝ 玩家的選擇，MergeDefaults 不補）
     Put(els.hpbar, { x = 0, y = 0, w = W, h = R.HP_H, barAlpha = 1, texts = {} })
     Put(els.mpbar, { x = 0, y = R.MP_Y, w = W, h = R.MP_H, texts = {} })
-    -- 名字寬 ＝ W − 名字 x − 縫 2 − 三顆增益（3 × (12 ＋ 1)）＝ NAME_W。
+    -- 名字：整條血條當文字框（左右各內縮 NAME_PAD）、上下左右置中。
     -- clip：放不下的直接裁掉（不縮字、不加刪節號，Elements/Texts.lua）。永恆版的 [name] 會照設定接上姓氏，一樣裁
-    local nameW = W - R.NAME_X - 2 - R.BUFF_N * (R.BUFF + R.BUFF_SP)
     els.texts = {
-        TextDef{ pattern = "[name]", x = R.NAME_X, y = R.NAME_Y, w = nameW, h = R.NAME_H, size = R.NAME_SIZE,
-                 justifyH = "LEFT", justifyV = "MIDDLE", clip = true },
+        TextDef{ pattern = "[name]", x = R.NAME_PAD, y = 0, w = W - 2 * R.NAME_PAD, h = R.HP_H, size = R.NAME_SIZE,
+                 justifyH = "CENTER", justifyV = "MIDDLE", clip = true },
         StatusText("party", 0, -(R.HP_H - 12), W, 11, 10),
     }
     -- 施法條（預設關）：血條最底下 10 高的一條（RectCastbar：圖示 8、法術名與秒數縮字）
@@ -83,18 +83,16 @@ local function RaidParty(u)
     end
     -- 增益：右上角往左長、只看自己放的（onlyMine 在保留清單，預設就是開）、收進框裡 ⇒ 不收滑鼠。倒數秒數照樣顯示（2026-12-07 使用者實機回報：補師要看持續恢復還剩幾秒；門檻沿用預設的 60 秒內才顯示）。
     -- 層數字縮成 8、貼圖示右下角（預設的「頂端往上 4」會凸到框頂外面）
-    -- 最多六顆、同一排往左長（2026-12-07 使用者指定預設六顆）。名字欄只讓出前三顆的位置（BUFF_N，格寬的算式不變）：
-    -- 第四顆起會伸進名字那一行、墊在名字底下（名字的層級在光環之上，字照樣看得到）——同時掛四顆以上自己的增益是少數情況，
-    -- 為它把每一格再加寬 39 不划算
+    -- 最多六顆、同一排往左長（2026-12-07 使用者指定）；在名字上方那一截，不碰名字
     Aura(els, "buffs", { x = W - 2, y = R.BUFF_Y, w = R.BUFF, h = R.BUFF, spacing = R.BUFF_SP,
-                         maxCount = R.BUFF_MAX, perRow = R.BUFF_MAX, growth = "RLTB", noMouse = true,
+                         maxCount = R.BUFF_N, perRow = R.BUFF_N, growth = "RLTB", noMouse = true,
                          durationText = true, stackSize = 8, stackAnchor = "BOTTOMRIGHT", stackX = 1, stackY = 0 })
     -- 減益列：開關不動（保留清單），位置給框上方一個合理值（讓開框頂外面的團標）
     Aura(els, "debuffs", { x = 0, y = R.ICON_GAP + R.RT + R.ICON_GAP, w = R.DEB, h = R.DEB, spacing = R.DEB_SP,
                            maxCount = R.DEB_N, perRow = R.DEB_N, growth = "LRBT" })
-    -- 重要減益：置中點在框寬一半、以前兩顆為準置中（centerOn 2），從名字那一行底下往下長
+    -- 重要減益：置中點在框寬一半、以前兩顆為準置中（centerOn 2），壓在名字上（level 墊到文字層之上）
     Aura(els, "important", { x = W / 2, y = R.IMP_Y, w = R.IMP, h = R.IMP, num = R.IMP_N, spacing = R.IMP_SP,
-                             centerOn = R.IMP_CENTER, growth = "LRTB",
+                             centerOn = R.IMP_CENTER, growth = "LRTB", level = R.IMP_LEVEL,
                              stackAnchor = "BOTTOMRIGHT", stackX = 1, stackY = 0 })
     -- 減傷：左下角往右長，底緣在能量條頂再往上 2
     Aura(els, "defensives", { x = R.DEF_X, y = R.MP_Y + 2, w = R.DEF_W, h = R.DEF_H, num = R.DEF_N,
