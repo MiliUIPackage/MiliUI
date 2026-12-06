@@ -9,7 +9,8 @@
 -- 滑鼠離開後不再 SetUnit（不然會退回畫玩家自己）；不是 mouseover／受限身分不畫且有記錄；
 -- PORTRAITS_UPDATED 時還是空的補一次、只補一次。
 -- 2026-12-07 玩家回報（模型卡在某個角色、掛到非單位提示上；滑世界單位一半沒模型）：
--- 不畫的時候一律 Hide（Clear、放棄、不畫的分支）；世界游標的秘密 token 當 mouseover 畫。
+-- 不畫的時候一律 Hide（Clear、放棄、不畫的分支）；世界游標的秘密 token 當 mouseover 畫；
+-- GetUnit 給的是 "target"／"nameplate2" 這類別的 token 時，跟 mouseover 同一個 GUID 就畫。
 ------------------------------------------------------------
 local here = (arg and arg[0] or ""):match("^(.*)[/\\][^/\\]*$") or "."
 local H = dofile(here .. "/helpers.lua")
@@ -28,13 +29,17 @@ local function Setup()
     local u = {   -- mouseover 的狀態，測試中途可改
         exists = true, visible = true, isPlayer = true, name = "Bob", guid = "Player-1-0001",
         setUnitRet = true, fileID = 12345,
+        tokens = {},   -- mouseover 以外的 token → GUID（指著的單位同時是目標／有名條時，暴雪給的是這些）
     }
     local env = H.Env({
         UnitExists = function() return u.exists end,
         UnitIsVisible = function() return u.visible end,
         UnitIsPlayer = function() return u.isPlayer end,
         UnitName = function() return u.name end,
-        UnitGUID = function() return u.exists and u.guid or nil end,
+        UnitGUID = function(unit)
+            if unit == "mouseover" then return u.exists and u.guid or nil end
+            return u.tokens[unit]
+        end,
         IsControlKeyDown = function() return false end,
         IsAltKeyDown = function() return false end,
     })
@@ -159,7 +164,7 @@ do
     t.Hover(H.SECRET)
     eq("秘密 token：當下載", #t.calls, 1)
     eq("秘密 token：載的是 mouseover", t.calls[1] and t.calls[1].unit, "mouseover")
-    check("秘密 token：有記錄", Logged(t.logs, "秘密 token"))
+    check("秘密 token：有記錄", Logged(t.logs, "就是游標下那一隻"))
 
     local t2 = Setup()
     t2.skin.shown = true
@@ -215,13 +220,19 @@ do
     eq("別人：不 SetUnit", #t2.calls, 0)
 end
 
--- 5. 不是 mouseover（頭像框、團隊框）、受限身分、太遠：不畫，有記錄
+-- 5. 不是游標下那一隻（別的 token、GUID 不同）、受限身分、太遠：不畫，有記錄
 do
     local t = Setup()
     t.skin.shown = true
+    t.u.tokens.party1 = "Player-1-0009"
     t.Hover("party1")
-    eq("框架：不 SetUnit", #t.calls, 0)
-    check("框架：有記錄", Logged(t.logs, "不是 mouseover"))
+    eq("別的單位：不 SetUnit", #t.calls, 0)
+    check("別的單位：有記錄", Logged(t.logs, "不是游標下那一隻"))
+
+    local t0 = Setup()
+    t0.skin.shown = true
+    t0.Hover("party1")            -- 沒有這個 token（GUID nil）
+    eq("token 不存在：不 SetUnit", #t0.calls, 0)
 
     local t2 = Setup()
     t2.skin.shown = true
@@ -236,6 +247,18 @@ do
     t3.Hover()
     eq("太遠：不 SetUnit", #t3.calls, 0)
     check("太遠：有記錄", Logged(t3.logs, "不可見"))
+end
+
+-- 5b. 指著的單位同時是目標／有名條／隊友：GetUnit 給的不是 "mouseover"，同一個 GUID 照樣畫 mouseover
+--     （2026-12-07 實測記錄：世界上的玩家 "nameplate2"、選為目標的 NPC "target"）
+for _, token in ipairs({ "nameplate2", "target", "party1" }) do
+    local t = Setup()
+    t.skin.shown = true
+    t.u.tokens[token] = t.u.guid
+    t.Hover(token)
+    eq(token .. "：當下載", #t.calls, 1)
+    eq(token .. "：載的是 mouseover", t.calls[1] and t.calls[1].unit, "mouseover")
+    check(token .. "：有記錄", Logged(t.logs, "就是游標下那一隻"))
 end
 
 -- 6. 設定關掉：NPC 關、玩家開 ⇒ 指 NPC 不畫
