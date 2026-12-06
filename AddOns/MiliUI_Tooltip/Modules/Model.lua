@@ -16,10 +16,14 @@
 --     提示、別的 NPC 的提示上面都掛著那個角色的模型——ClearModel 清不乾淨（為什麼沒抓到，
 --     可能是 SetUnit 綁的是 "mouseover" 這個 token、引擎之後照它重讀）。藏起來就什麼都不會畫；
 --     下一次要畫照上一條先 Show 再等可見幀，不會踩到「藏著 SetUnit」。
---   * GetUnit 的 token 在世界游標的提示上是**秘密字串**（.claude/notes/wow-121-unit-api-secrets.md）。
---     世界游標的提示就是 mouseover ⇒ mouseover 存在就當 "mouseover" 畫。
---     舊寫法把秘密 token 一律當「不是 mouseover」不畫，2026-12-07 玩家回報「滑過 NPC／怪／
---     玩家有一半沒模型」就是這條。
+--   * **GetUnit 的 token 不代表「游標下」**：游標下那一隻身上有別的 token 就給別的——是目標給
+--     "target"、有名條給 "nameplateN"、是隊友給 "party1"，都沒有才是 "mouseover"
+--     （2026-12-07 實測記錄：滑世界上的玩家拿到 "nameplate2"、滑選為目標的 NPC 拿到 "target"）。
+--     ⇒ 判斷「是不是游標下那一隻」要比 GUID（IsMouseover），不能比字面值。8 月起的舊寫法只認
+--     字面值 "mouseover"，有名條的、選為目標的全部不畫——玩家回報「滑過 NPC／怪／玩家有一半
+--     沒模型」的大宗是這條。比 GUID 的副作用：指在頭像框／團隊框上也會畫（游標下的就是那個單位）。
+--   * token 也可能是**秘密字串**（世界游標的提示，.claude/notes/wow-121-unit-api-secrets.md），
+--     比不了 GUID ⇒ mouseover 存在就當游標下那一隻。
 --   * SetUnit 回 false（模型還在串流、剛轉場）也算失敗，隔一下再試幾次；
 --     PORTRAITS_UPDATED（頭像資源串流完成）時還是空的再補一次。
 --   * 每次試之前確認 mouseover 還是同一個單位：滑鼠離開後 mouseover 是空的，
@@ -48,6 +52,16 @@ local function PlainGuid(unit)
     local g = S.SafeCall(UnitGUID, unit)
     if g == nil or S.IsSecret(g) then return nil end
     return g
+end
+
+-- 提示的單位是不是游標下那一隻（檔頭：token 不代表游標下，要比 GUID）
+local function IsMouseover(unit)
+    -- ⚠ 秘密 token 跟明文字面值比較（同型別）會炸，先擋。比不了 GUID，mouseover 還在就算
+    -- （Bar.lua、ReadUnit.lua 同一招）
+    if S.IsSecret(unit) then return S.SafeBool(UnitExists, UNIT) end
+    if unit == UNIT then return true end
+    local guid = PlainGuid(unit)
+    return guid ~= nil and guid == PlainGuid(UNIT)
 end
 
 local function FileID(model)
@@ -140,17 +154,14 @@ function Model.OnUnit(tip, state, unit)
         Model.Clear(tip)
         return
     end
-    -- ⚠ unit token 本身可能是秘密字串（SetWorldCursor 的世界單位提示走這條），
-    -- 跟明文字面值比較（同型別）會炸。秘密 token 只會出現在世界游標的提示上，那就是 mouseover
-    -- （Bar.lua、ReadUnit.lua 同一招）；mouseover 已經不在了才當不是
-    if S.IsSecret(unit) and S.SafeBool(UnitExists, UNIT) then
-        Log("unit 是秘密 token（世界游標的提示）⇒ 當 mouseover")
-        unit = UNIT
-    end
-    if S.SafeValue(unit) ~= UNIT then
-        Log("不畫：unit=%s 不是 mouseover（指在頭像框／團隊框上只畫場景裡的單位）", ns.Describe(unit))
+    if not IsMouseover(unit) then
+        Log("不畫：unit=%s 不是游標下那一隻", ns.Describe(unit))
         Model.Clear(tip)
         return
+    end
+    if S.IsSecret(unit) or unit ~= UNIT then    -- 秘密的不能拿去比字面值，先短路掉
+        Log("unit=%s 就是游標下那一隻 ⇒ 當 mouseover", ns.Describe(unit))
+        unit = UNIT
     end
     if not S.SafeBool(UnitExists, unit) or not S.SafeBool(UnitIsVisible, unit) then
         Log("不畫：單位不存在或不可見（太遠）")

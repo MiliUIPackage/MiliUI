@@ -267,3 +267,7 @@ log 補強：`面板 Restore tip=… 來源：debugstack`（誰拆的）、`面�
   玩家的 `/mtip logdump` 視窗是空的：W.CreateFrame 建出來就是顯示的，ShowLogWindow 裡 `EditBox:SetText` 一炸，視窗開著但沒字。
   兩個嫌疑都修了（沒拿到玩家的錯誤訊息確認是哪個）：記錄混進秘密字串（format／tostring 碰到秘密產出秘密，EditBox:SetText 是
   AllowedWhenUntainted）⇒ ns.Log 統一洗參數；DescribeLine 用 `sub(1, 50)` 切中文留半個字 ⇒ `ns.Utf8Cut`。SetText 另包 pcall，失敗把原因寫進視窗。
+  ③ 同日使用者實機記錄推翻②的「大宗」：**GetUnit 的 token 不代表游標下**——滑世界上的玩家拿到 `"nameplate2"`、滑選為目標的 NPC 拿到 `"target"`
+  （游標下那隻身上有別的 token 就給別的，沒有才是 "mouseover"）。Model 從 8 月起只認字面值 "mouseover"，有名條／選為目標的全部不畫——「一半沒模型」主要是這條。
+  改成 `IsMouseover`：明文 token 跟 mouseover 比 GUID，同一隻就當 "mouseover" 畫；秘密的照②。**副作用（已知、接受與否待使用者）：頭像框／團隊框上也會畫**
+  （游標下的就是那個單位），「設計上只畫 mouseover」那句作廢。同一個字面值比較還在 Target.lua（輪詢刻意只認 mouseover）、Anchor.lua（修飾鍵叫回）。
