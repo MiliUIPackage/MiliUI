@@ -95,7 +95,9 @@ local LAYOUT_KEYS = {
 -- 重算每一格排第幾；變了的重新定位。force ＝ 沒變也重新定位（設定套用後一律重排）。
 -- ⚠ 單位框是保護框，戰鬥中 SetPoint 被擋（ns.ApplyFramePosition 自己會早退）⇒ 戰鬥中只改欄位、
 --   掛 ns.needReposition，脫戰由 Units.lua 的 RepositionAll 整組重套（它讀的就是新的 stackIndex）。
---   stackIndex 在戰鬥中先變、位置脫戰才跟上：期間讀 stackIndex 的只有預覽／編輯模式（戰鬥中不會開著動）
+--   「自己接在最後」時戰鬥中真的把框搬過去的是下面的安全狀態框（PS.SyncSlotDriver）；兩邊用同一支
+--   ns.FramePlacement 算位置，脫戰重套時位置相同、不會跳。其餘情況照舊脫戰才歸位。
+--   stackIndex 在戰鬥中先變：期間讀 stackIndex 的只有預覽／編輯模式（戰鬥中不會開著動）
 --   與 ns.ApplyFramePosition 本身，不會有東西照新值又照舊位置算出矛盾。
 function PS.Restack(force)
     local moved = false
@@ -117,6 +119,209 @@ end
 
 -- 名單人數變了：只有「自己接在最後一位後面」會跟著人數動，其他排法 Restack 算完沒有變化、不碰任何框。
 -- 自己那格沒生出來（沒勾包含自己、隊伍框沒啟用）就整段跳過，不讀任何 API。
+-- 戰鬥中真正把框搬過去的是下面的安全狀態框（這裡在戰鬥中只改 stackIndex 欄位）
 ns.Events.Register("GROUP_ROSTER_UPDATE", "party_self_restack", function()
     if ns.frames.partyplayer then PS.Restack(false) end
+end)
+
+------------------------------------------------------------
+-- 「自己接在最後」戰鬥中即時歸位（安全狀態框）
+--
+-- 戰鬥中一般 Lua 不能 SetPoint 保護框（PS.Restack 只能改欄位、等脫戰），所以交給暴雪的安全端：
+--   * 一顆我們自己建的 SecureHandlerStateTemplate，RegisterStateDriver 掛「現有隊友人數」
+--     （SLOT_DRIVER；跟 PS.MemberCount 同一個意思：團隊裡 partyN 是自己那個小隊的人，隊伍框在團隊裡本來就整組藏著）。
+--   * 人數 0～4 各自的位置由一般 Lua 在**戰鬥外**預先算好、SetAttribute 存在它身上（PS.SlotTable，
+--     用的是 ns.ApplyFramePosition 同一支 ns.FramePlacement ⇒ 兩條路算出來的位置逐位元相同，脫戰不會跳）。
+--   * 人數一變暴雪就叫 _onstate-partycount（SLOT_SNIPPET），snippet 只讀屬性、照表 SetPoint。
+-- 搬的是自己那格；自己的目標條錨在自己那格上時跟著走、不另外搬，不錨定（或錨在別處、位置隨格數變）時一起搬。
+-- 隊友四格與它們的目標條格數不隨人數變，不處理。預覽孿生與編輯模式不走這條路。
+--
+-- restricted 環境的依據（Gethe/wow-ui-source，Blizzard_RestrictedAddOnEnvironment）：
+--   * RestrictedFrames.lua 的 HANDLE:SetPoint：relativeTo 收 frame handle（**必須是保護框**，我們的單位框都是
+--     SecureUnitButton）、nil／"$screen"、"$cursor"、"$parent"（＝框現在的父層）；ClearAllPoints／SetPoint 對保護框戰鬥中可用。
+--     不錨定時貼 "$parent"：單位框的父層是顯示閘（Core/Visibility.lua，SetAllPoints 鋪滿 UIParent、縮放 1），
+--     它的 BOTTOMLEFT 就是 ns.ApplyFramePosition 貼的 UIParent BOTTOMLEFT；UIParent 不是保護框，戰鬥中不能當 handle。
+--   * SecureStateDriver.lua：值跟屬性現值**不同**才 SetAttribute（同值重推是空操作）、數字字串會 tonumber
+--     （newstate 是數字 0～4）；每 0.2 秒解析一次，GROUP_ROSTER_UPDATE 等事件會把計時歸零。
+--   * SecureHandlers.lua：state- 屬性變了就跑 "_onstate-" .. stateid，參數 self, stateid, newstate。
+--
+-- 只在需要時才掛 state driver（隊伍框啟用、包含自己、自己排最後、自己那格生出來了）；用不到就解除。
+-- 對安全框與 state driver 的每一個呼叫都在 PS.SyncSlotDriver 裡、戰鬥中只記帳（脫戰補做）。
+------------------------------------------------------------
+local SLOT_STATE = "partycount"
+local SLOT_DRIVER = "[@party4,exists] 4; [@party3,exists] 3; [@party2,exists] 2; [@party1,exists] 1; 0"
+-- 屬性：frameref-slot1／slot2 ＝ 要搬的框（自己那格／自己的目標條）
+--       m<k>-<n> ＝ "s"（BOTTOMLEFT 貼父層 BOTTOMLEFT）或 "h"（貼宿主）；沒有＝這個人數不搬（脫戰才歸位）
+--       x<k>-<n>／y<k>-<n> 位移；"h" 另有 p<k>-<n>／r<k>-<n>（自己的點／宿主的點）與 frameref-h<k>-<n>（宿主）
+-- ⚠ 先確認宿主拿得到才 ClearAllPoints：handle 給 nil 會被當成 "$screen"，框就飛到螢幕角落
+local SLOT_SNIPPET = [=[
+    if newstate == nil then return end
+    for k = 1, 2 do
+        local f = self:GetFrameRef("slot" .. k)
+        local key = k .. "-" .. newstate
+        local m = self:GetAttribute("m" .. key)
+        if f and m then
+            local x, y = self:GetAttribute("x" .. key), self:GetAttribute("y" .. key)
+            if m == "h" then
+                local h = self:GetFrameRef("h" .. key)
+                if h then
+                    f:ClearAllPoints()
+                    f:SetPoint(self:GetAttribute("p" .. key), h, self:GetAttribute("r" .. key), x, y)
+                end
+            elseif m == "s" then
+                f:ClearAllPoints()
+                f:SetPoint("BOTTOMLEFT", "$parent", "BOTTOMLEFT", x, y)
+            end
+        end
+    end
+]=]
+PS.SLOT_DRIVER, PS.SLOT_SNIPPET = SLOT_DRIVER, SLOT_SNIPPET      -- 離線測試看得到
+
+-- 純計算（魔獸 API 只經過 ns.FramePlacement 與 uf 本身）：「自己接在最後」時，現有隊友 0～4 人
+-- 這個框（frameKey ＝ partyplayer 或 partyplayertarget）各要貼在哪。
+-- 回 { [0..4] = { mode = "s", x, y } 或 { mode = "h", point, host, relPoint, x, y } }。
+-- isLoop(uf, host)：錨成一圈時回 true（一般 Lua 那條路的 pcall 會失敗退回畫面座標，順序相依、snippet 表達不了）⇒ 整張回 nil。
+-- ⚠ 錨定的位移照 uf 現在的 GetScale（同 ns.FramePlacement）⇒ 要在 ns.ApplyFramePosition 套過這個框之後算
+function PS.SlotTable(uf, frameKey, isLoop)
+    local t = {}
+    for c = 0, 4 do
+        local pl = ns.FramePlacement(uf, PS.StackIndex(frameKey, true, false, c))
+        if pl.host then
+            if isLoop and isLoop(uf, pl.host) then return nil end
+            t[c] = { mode = "h", point = pl.point, host = pl.host, relPoint = pl.relPoint, x = pl.hx, y = pl.hy }
+        else
+            t[c] = { mode = "s", x = pl.sx, y = pl.sy }
+        end
+    end
+    return t
+end
+
+local slotDriver            -- 安全狀態框（第一次需要時才建，frame 刪不掉）
+local slotDriverOn = false  -- state driver 掛著沒有
+local slotSyncQueued, slotSyncPending = false, false
+
+-- 需要嗎：隊伍框啟用、包含自己、自己排最後（selfFirst 明寫 false；nil 照 PS.IndexFor 算「排第一」）、自己那格生出來了
+local function SlotDriverWanted()
+    if not ns.frames.partyplayer then return false end
+    local udb, fdb = PartyFrameDB()
+    return (udb and udb.enabled and fdb and fdb.includeSelf == true and fdb.selfFirst == false) and true or false
+end
+
+-- 宿主沿錨定鏈往上走會不會繞回 uf（照設定走 ns.AnchorHost，不讀框的即時錨點）；走不完也當成會
+local function Loops(uf, host)
+    local h = host
+    for _ = 1, 12 do
+        if h == nil then return false end
+        if h == uf then return true end
+        local a = h.db and h.db.frame and h.db.frame.anchor
+        h = ns.AnchorHost(h, a)
+    end
+    return true
+end
+
+-- 一個框的座標表，表達不了（錨成一圈、宿主不是保護框、父層不是顯示閘）回 nil
+local function BuildSlot(uf, frameKey)
+    local t = PS.SlotTable(uf, frameKey, Loops)
+    if not t then return nil end
+    for c = 0, 4 do
+        local e = t[c]
+        if e.mode == "h" then
+            if not (e.host.IsProtected and e.host:IsProtected()) then return nil end
+        elseif not (uf.visGate and uf:GetParent() == uf.visGate) then
+            return nil
+        end
+    end
+    return t
+end
+
+-- 錨在自己那格上（五種人數都是）＝ 跟著自己那格走，不必另外搬
+local function FollowsSelf(t, me)
+    for c = 0, 4 do
+        if t[c].mode ~= "h" or t[c].host ~= me then return false end
+    end
+    return true
+end
+
+-- 純函式：第 k 個要搬的框（uf，座標表 t）要寫進狀態框的屬性（SLOT_SNIPPET 讀的那幾個名字）。
+-- 回 attrs[名字] ＝ 值、refs[標籤] ＝ 框；值是 false ＝ 清掉（Lua 表存不了 nil）。uf 或 t 是 nil ＝ 這一格整個清掉
+function PS.SlotAttributes(k, uf, t)
+    local attrs, refs = {}, {}
+    refs["slot" .. k] = (uf and t) and uf or false
+    for c = 0, 4 do
+        local key = k .. "-" .. c
+        local e = t and t[c]
+        local hostMode = (e and e.mode == "h") and true or false
+        attrs["m" .. key] = e and e.mode or false
+        attrs["x" .. key] = e and e.x or false
+        attrs["y" .. key] = e and e.y or false
+        attrs["p" .. key] = hostMode and e.point or false
+        attrs["r" .. key] = hostMode and e.relPoint or false
+        refs["h" .. key] = hostMode and e.host or false
+    end
+    return attrs, refs
+end
+
+local function WriteSlot(k, uf, t)
+    local d = slotDriver
+    local attrs, refs = PS.SlotAttributes(k, uf, t)
+    for name, v in pairs(attrs) do
+        if v == false then d:SetAttribute(name, nil) else d:SetAttribute(name, v) end
+    end
+    for label, f in pairs(refs) do
+        if f then d:SetFrameRef(label, f) else d:SetAttribute("frameref-" .. label, nil) end
+    end
+end
+
+-- 重寫座標表、決定掛不掛 state driver。只在戰鬥外動手；戰鬥中記帳，脫戰補做
+function PS.SyncSlotDriver()
+    if InCombatLockdown() then
+        slotSyncPending = true
+        return
+    end
+    slotSyncPending = false
+    local me = ns.frames.partyplayer
+    local t1 = SlotDriverWanted() and BuildSlot(me, "partyplayer") or nil
+    if not t1 then
+        if slotDriverOn then
+            slotDriverOn = false
+            UnregisterStateDriver(slotDriver, SLOT_STATE)
+            -- 清掉現值：下次註冊一定是 nil → 人數，snippet 才會跑（同值重推是空操作）。snippet 對 nil 不動作
+            slotDriver:SetAttribute("state-" .. SLOT_STATE, nil)
+        end
+        return
+    end
+    if not slotDriver then
+        slotDriver = CreateFrame("Frame", nil, UIParent, "SecureHandlerStateTemplate")
+        slotDriver:SetAttribute("_onstate-" .. SLOT_STATE, SLOT_SNIPPET)
+    end
+    local tgt = ns.frames.partyplayertarget
+    local t2 = tgt and BuildSlot(tgt, "partyplayertarget") or nil
+    if t2 and FollowsSelf(t2, me) then t2 = nil end
+    WriteSlot(1, me, t1)
+    WriteSlot(2, t2 and tgt or nil, t2)
+    if not slotDriverOn then
+        slotDriverOn = true
+        -- 註冊當下暴雪就解析一次 ⇒ snippet 照表貼一次，跟 ns.ApplyFramePosition 剛貼的是同一個位置
+        RegisterStateDriver(slotDriver, SLOT_STATE, SLOT_DRIVER)
+    end
+end
+
+-- ns.ApplyFramePosition 套過自己那格（或它的目標條）之後呼叫：同一幀可能連套好幾個框（Restack、RepositionAll），
+-- 併成下一幀一次，那時候兩個框的縮放都已經是新的（座標表照 GetScale 算）
+function PS.QueueSlotSync()
+    if slotSyncQueued then return end
+    slotSyncQueued = true
+    C_Timer.After(0, function()
+        slotSyncQueued = false
+        PS.SyncSlotDriver()
+    end)
+end
+
+-- /muf debug 用：state driver 掛著沒有、現在的人數狀態
+function PS.SlotDriverState()
+    return slotDriverOn, slotDriver and slotDriver:GetAttribute("state-" .. SLOT_STATE) or nil, slotSyncPending
+end
+
+ns.Events.Register("PLAYER_REGEN_ENABLED", "party_self_slots", function()
+    if slotSyncPending then PS.SyncSlotDriver() end
 end)

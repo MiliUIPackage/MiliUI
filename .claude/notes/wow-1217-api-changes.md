@@ -5,7 +5,7 @@ metadata:
   node_type: memory
   type: project
   originSessionId: 2d80987c-c4e3-424a-89fb-cfa83a4ad3f9
-  modified: 2026-12-06T10:33:44.026Z
+  modified: 2026-12-06T10:40:59.285Z
 ---
 
 12.1.7「世界之核的回響」2026-11-08 時仍在 PTR（最新 PTR build 70668 於 10-29；Gethe／Ketho 的 `12.1.7` tag 是 build 70740），
@@ -35,7 +35,7 @@ SmartNavigation／SoftCursor）。API 文件新增 219 函式／37 事件，但�
     `HIDDEN_GROUP_BUFF_LIST_SIZE`／`GROUP_BUFF_VISUAL_ALERT_LIST_SIZE` 32→128；PvP `honorLevel` 變 NeverSecret；
     新事件 `PLAYER_PVP_FLAG_CHANGED(isPvpFlagged)`。
 
-**單位提示的行開始標型別（2026-12-06 上線後補，推定、未實機）**：`TooltipDataLineType.UnitLevel／UnitType／UnitThreat` 12.1.0 就定義了、
+**單位提示的行開始標型別（2026-12-06 上線後補；修正後實機確認提示看得到種族／專精／職業，型別值本身沒 dump 過）**：`TooltipDataLineType.UnitLevel／UnitType／UnitThreat` 12.1.0 就定義了、
 12.1.5 實機全標 None；12.1.7 暴雪自己的 `Blizzard_GameTooltip/WoWHack/GameTooltipWoWHackAuras.lua` 照這三型別 `AddLinePreCall` 藏行 ⇒ C 端開始標了。
 玩家的「專精 職業」行（`TOOLTIP_UNIT_SPEC_CLASS`）落在 **UnitType**（跟 NPC 的類型行同一格）。**照「UnitType＝生物類型行、整行丟」寫的程式會把專精吃掉**：
 MiliUI_Tooltip 重繪面板 `ReadUnitRows` 中招（玩家回報「看不到天賦」），已改成玩家的 UnitType 行含職業名就當專精候選。

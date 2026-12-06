@@ -26,10 +26,21 @@ metadata:
 - 自己那格的框鍵是 `partyplayer`（單位仍是 player）、它的目標條 `partyplayertarget`（單位 target、設定共用 partytarget）。
   每個框有 `uf.frameKey`（`ns.frames`／事件追蹤器／Metro 鍵都用它）與 `uf.selfSlot`；兩個新框鍵**不進 `ns.UNITS`／`KEY_TOKENS`**（錨定配對靠它），要「所有框」走 `ns.FRAME_KEYS`。
 - 排第幾格是純函式 `Core/PartySelf.lua` 的 `PS.StackIndex`；`uf.stackIndex`＝版面、`uf.tokenIndex`＝錨定配對。人數變動在戰鬥中只改欄位、脫戰才重排。
-- 自己那格不跟載具切換、不掛資源條；只在需要時才生框（功能沒開的玩家零成本）。
+- 自己那格不掛資源條；只在需要時才生框（功能沒開的玩家零成本）。**2026-12-07 起跟載具切換**（toggleForVehicle、副 token、vehicleWatch 都比照玩家框）。
+- **「自己接在最後」戰鬥中即時歸位**（2026-12-07，使用者要求）：一顆自建的 `SecureHandlerStateTemplate`，state driver `[@party4,exists] 4; … 0`，
+  `_onstate-partycount` 照戰鬥外預先寫好的座標屬性 SetPoint（`PS.SlotTable`／`PS.SyncSlotDriver`）。座標與 `ApplyFramePosition` 共用 `ns.FramePlacement`。
+  不錨定時貼 `"$parent"`（父層是顯示閘＝鋪滿 UIParent；UIParent 不是保護框不能當 handle，`"$screen"` 在資訊列內縮 UIParent 時會偏）——
+  restricted `HANDLE:SetPoint` 的 relativeTo 只收保護框 handle／nil／`$screen`／`$cursor`／`$parent`（我核對過原始碼）。只在 includeSelf 開且 selfFirst 關時掛；錨成一圈的退回脫戰歸位。
 
 **樣式 `raid`（團隊風格）**：`Core/Styles/Raid.lua`。隊伍格 92×48、橫排間距 4，`STYLE_FORCE` 帶 growth／hSpacing／includeSelf／selfFirst（不帶 selfWhenSolo）；
 其他單位一律走精簡條的排法；隊伍的目標貼每格正下方（92×24）。`CASTBAR_FIXED.raid = { party = true }`（表＝只限那些單位）。樣式庫卡片一律畫隊伍格並畫出三排光環小方塊。
 離線出圖工具已支援新元件與 `scene_party_<樣式>.png`（隊伍橫排含自己＋目標條）。
 
-**已知未解**：重要減益超過一排會換行凸出格子（讀不到顆數）；團隊風格改直排時自動步距沒算下方的目標條；名字只有 36 寬；token 樣式的增益列與目標條本來就會重疊（沒動）。
+**2026-12-07 第二輪（使用者回饋）**
+- 團隊風格格寬 92 → 124（`R.NAME_W = 68`＝11 號字六個中文字，W 由算式推）；名字與目標條名字開 `clip`。
+- 文字條目新鍵 `clip`（`Elements/Texts.lua`）：不縮字、超出直接裁掉、不加「…」——裁切框 `SetClipsChildren`＋字串掛在子框上單點錨定、`SetSize(0,0)`；不量字寬所以秘密名字也成立。使用者要求：格子裡的名字「過長就截斷，不要有 ...」。
+- `ns.AutoStackStep(udb, cdb)` 把貼在格子上／下方的隊伍目標條算進直排步距（團隊風格 52 → 78）。
+- 減益列 `excludeImportant`（預設 true、PRESERVE）：重要減益開著時把它認領的類別從減益列扣掉（`AR.ImportantClaims`／`DebuffExclusion`，照 Cell）。
+  開了時長上限 ⇒ 首領職責／重要不扣；減益列的模式本身就是被認領的那一類 ⇒ 空集合、不建容器（預設模式 bossrole 就是這種，打開減益列會是空的——要不要把預設改成 all 已問使用者，未定）。
+
+**已知未解**：重要減益超過一排會換行凸出格子（讀不到顆數）；token 樣式的增益列與目標條本來就會重疊（沒動）；離線／看不見的隊友控場／團隊／驅散類兩排都看不到。

@@ -213,6 +213,7 @@ end)
 
 ------------------------------------------------------------
 -- 載具：進出載具時玩家框改顯示 vehicle、寵物框改顯示 player（暴雪原生框的行為）。
+-- 隊伍裡的自己那格（partyplayer）跟真正的玩家框一樣換成 vehicle（沒生出來是 nil，EvalActiveUnit 自己略過）。
 -- 用專屬 frame + RegisterUnitEvent 綁 player，不佔全域事件桶。
 -- UNIT_PET 也要聽：載具是掛在寵物欄位上的。
 ------------------------------------------------------------
@@ -222,6 +223,7 @@ vehicleWatch:RegisterUnitEvent("UNIT_EXITED_VEHICLE", "player")
 vehicleWatch:RegisterUnitEvent("UNIT_PET", "player")
 vehicleWatch:SetScript("OnEvent", function()
     ns.EvalActiveUnit(ns.frames.player)
+    ns.EvalActiveUnit(ns.frames.partyplayer)
     ns.EvalActiveUnit(ns.frames.pet)
 end)
 

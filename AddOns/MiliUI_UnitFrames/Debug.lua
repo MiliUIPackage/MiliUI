@@ -327,6 +327,13 @@ local function DebugUnits(p)
         end
     end
     p("  單位框（●顯示 ○隱藏 ✕沒生成；→ 表示實際讀的單位不同）：" .. table.concat(units, " "))
+    -- 隊伍裡的自己那格「接在最後」的戰鬥中歸位（Core/PartySelf.lua 的安全狀態框）
+    local me = ns.frames.partyplayer
+    if me and ns.PartySelf.SlotDriverState then
+        local on, state, pending = ns.PartySelf.SlotDriverState()
+        p(("  隊伍自己那格：第 %s 格　戰鬥中歸位 state driver=%s 人數狀態=%s%s"):format(
+            tostring(me.stackIndex), on and "掛著" or "沒掛", tostring(state), pending and " |cffff8800!待脫戰補寫|r" or ""))
+    end
 
     ------------------------------------------------------------
     -- 載具期間的事件來源（Core/Events.lua 那道閘要不要收緊的證據）
@@ -389,7 +396,7 @@ local function DebugUnits(p)
         p("   寵物欄 GUID 類型=" .. kind
             .. "　Secure API：GetUnit=" .. (SecureButton_GetUnit and "有" or "|cffff5555無|r")
             .. " GetModifiedUnit=" .. (SecureButton_GetModifiedUnit and "有" or "|cffff5555無|r"))
-        for _, key in ipairs({ "player", "pet" }) do
+        for _, key in ipairs({ "player", "partyplayer", "pet" }) do
             local vf = ns.frames[key]
             if vf then
                 p(("   %s框 base=%s 現在讀=%s │ secure real=%s mod=%s"):format(

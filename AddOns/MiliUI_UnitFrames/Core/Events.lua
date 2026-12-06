@@ -156,7 +156,8 @@ end
 -- 副 token 在**註冊期**就一起收：玩家框同時收 player 與 vehicle、
 -- 寵物框同時收 pet 與 player。這樣進出載具時 uf.unit 換掉就好，事件完全不用重註冊。
 ------------------------------------------------------------
-local SECONDARY_TOKEN = { player = "vehicle", pet = "player" }
+-- 鍵是**框鍵**：隊伍裡的自己那格（partyplayer）跟真正的玩家框一樣跟載具，也收 vehicle
+local SECONDARY_TOKEN = { player = "vehicle", partyplayer = "vehicle", pet = "player" }
 local trackers = {}
 
 -- ⚠ 副 token 的事件要**擋掉**。上面那段讓一顆 tracker 同時收兩個 token，好處是
@@ -214,8 +215,8 @@ end
 --   玩家框都畫 player：各自一顆 tracker、各自 RegisterUnitEvent("player")，C 端照樣兩顆都送 ⇒
 --   「player 的單位事件同時刷新兩個框」不必另外分派。用 token 當索引的話後生的那個會把 t.uf 搶走，
 --   真正的玩家框從此收不到任何單位事件。
--- 副 token（載具）也照框鍵查：只有真正的玩家框收 vehicle，自己那格不跟載具切換（SpawnUnitFrame 沒給它
--- toggleForVehicle），收了反而會在車上被 vehicle 的事件刷成載具的資料。
+-- 副 token（載具）也照框鍵查：真正的玩家框與隊伍裡的自己那格收 vehicle（兩者都開 toggleForVehicle，見
+-- SpawnUnitFrame）；自己的目標條（target）不收。
 function ns.Events.AttachUnit(uf)
     local token = uf.baseUnit
     local key = uf.frameKey or token

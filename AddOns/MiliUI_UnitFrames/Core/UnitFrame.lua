@@ -428,7 +428,9 @@ local function SelfHost(key, preview)
     return fk and ns.frames[fk] or nil
 end
 
-function ns.AnchorHost(uf, a)
+-- stackIdx（可省）：照「排在第幾格」配對時改用這個數字，不讀 uf.stackIndex。只有自己那格會用到（它沒有 token 編號）——
+-- 戰鬥中歸位的座標表要預先算「隊友 n 人時自己排第 n＋1 格」各自貼誰（Core/PartySelf.lua 的 PS.SlotTable）
+function ns.AnchorHost(uf, a, stackIdx)
     if type(a) ~= "table" or not a.on or type(a.to) ~= "string" then return nil end
     if not uf or a.to == uf.unitKey then return nil end
     local host
@@ -436,7 +438,7 @@ function ns.AnchorHost(uf, a)
         host = SelfHost(a.to, uf.isPreview)
     else
         -- 自己那格貼到隊伍以外的多格單位（少見）：沒有 token 編號，照它排在第幾格配對
-        local idx = uf.tokenIndex or uf.stackIndex or 1
+        local idx = uf.tokenIndex or stackIdx or uf.stackIndex or 1
         if uf.isPreview then
             host = ns.Preview and ns.Preview.TwinOf and ns.Preview.TwinOf(a.to, idx)
         else
@@ -462,14 +464,20 @@ function ns.DragDB(uf, fdb)
     return fdb
 end
 
--- 貼到宿主上；成功回 true。nx／ny 是畫面單位，SetPoint 的位移是框自己的單位 ⇒ 除回 scale
-function ns.SetAnchoredPoint(uf, a, host, nx, ny)
-    local point, relPoint = ns.DB.AnchorPoints(a)
+-- 錨定的位移：nx／ny 是畫面單位，SetPoint 的位移是框自己的單位 ⇒ 除回框現在的 scale（GetScale）
+local function AnchoredOffsets(uf, nx, ny)
     local s = uf:GetScale()
     if not s or s <= 0 then s = 1 end
+    return ns.P.Scale(nx or 0) / s, ns.P.Scale(ny or 0) / s
+end
+
+-- 貼到宿主上；成功回 true
+function ns.SetAnchoredPoint(uf, a, host, nx, ny)
+    local point, relPoint = ns.DB.AnchorPoints(a)
+    local ox, oy = AnchoredOffsets(uf, nx, ny)
     uf:ClearAllPoints()
     -- pcall：錨成一圈（宿主反過來依賴這個框）時 SetPoint 會拋錯，退回畫面座標
-    local ok = pcall(uf.SetPoint, uf, point, host, relPoint, ns.P.Scale(nx or 0) / s, ns.P.Scale(ny or 0) / s)
+    local ok = pcall(uf.SetPoint, uf, point, host, relPoint, ox, oy)
     if not ok then uf:ClearAllPoints() end
     return ok
 end
@@ -929,17 +937,25 @@ function ns.StackCompanionDB(uf)
     return ns.GetUnitDB and ns.GetUnitDB(key) or nil
 end
 
-function ns.ApplyFramePosition(uf)
-    if InCombatLockdown() then return end   -- uf 是 protected frame（SetScale 也受保護）
+------------------------------------------------------------
+-- 這個框排在第 idx 格時要怎麼貼（純計算，不動框）。ns.ApplyFramePosition 照它貼；
+-- 隊伍裡的自己那格戰鬥中歸位的座標表（Core/PartySelf.lua 的 PS.SlotTable）也照它算 ⇒ 兩條路算式只有這一份。
+-- 回 { s, w, h, sx, sy, host, point, relPoint, hx, hy }：
+--   s／w／h   縮放與（框自己單位的）寬高，跟第幾格無關
+--   sx／sy    不錨定：框的 BOTTOMLEFT 貼 UIParent 的 BOTTOMLEFT 的位移（框自己的單位）
+--   host…     錨定且宿主找得到時才有：SetPoint(point, host, relPoint, hx, hy)；錨不上（一圈）時呼叫端退回 sx／sy
+-- ⚠ 錨定的位移照框**現在的** GetScale 除（同 ns.SetAnchoredPoint）⇒ 要在 SetScale(s) 之後呼叫
+------------------------------------------------------------
+function ns.FramePlacement(uf, idx)
     local fdb = uf.db.frame
     local x, y = fdb.x or 0, fdb.y or 0
     -- 整框縮放：設定值是百分比（全域 × 個別，見 ns.FrameScale），w/h/元件座標全部維持
     -- 「未縮放」的語意，放大縮小交給 SetScale ⇒ 調縮放不會動到任何一個既有數字。
     local s = ns.FrameScale(fdb)
-    if uf.stackIndex and uf.stackIndex > 1 then
+    if idx and idx > 1 then
         -- 間距也跟著縮放：不跟的話放大後整疊首領框會互相重疊，
         -- 縮小後又散開一大片 —— 使用者要的是「整組一起變大」而不是「每格變大」。
-        local n = uf.stackIndex - 1
+        local n = idx - 1
         local growth = fdb.growth
         if growth == "RIGHT" or growth == "LEFT" then
             -- 橫排：間距是「格與格之間的空隙」，步距＝框寬＋空隙。不沿用直排的 spacing
@@ -971,29 +987,51 @@ function ns.ApplyFramePosition(uf)
     --   * 尺寸是框自己的單位，要用**框自己的** effective scale 湊整數像素（見 SnapAt）
     --   * SetPoint 的位移量也是框自己的單位，會被 scale 乘一次 ⇒ 算好畫面上的
     --     位移之後要再除回去，否則 150% 的框會連位置一起被推到 1.5 倍遠。
-    uf:SetScale(s)
     local eff = UIParent:GetEffectiveScale() * s
     local w, h = SnapAt(fdb.w or 100, eff), SnapAt(fdb.h or 30, eff)
-    uf:SetSize(w, h)
+    local pl = { s = s, w = w, h = h }
+    -- 不錨定：框的 point 貼畫面的 relPoint 再位移 x/y（預設兩個 CENTER＝框中心相對畫面中心）。
+    -- 照樣換算成左下角相對 UIParent 左下角（理由見上面那段），只是要算的那一點一般化了：
+    --   左下 x ＝ 畫面寬 × FX(relPoint) ＋ x − 框寬 × FX(point)，y 同理
+    local pw, ph = UIParent:GetWidth(), UIParent:GetHeight()
+    local vw, vh = w * s, h * s          -- 畫面上（UIParent 單位）的實際大小
+    local point, relPoint = ns.DB.ScreenPoints(fdb)
+    local FX, FY = ns.DB.PointFX, ns.DB.PointFY
+    pl.sx = ns.P.Scale(pw * FX(relPoint) + x - vw * FX(point)) / s
+    pl.sy = ns.P.Scale(ph * FY(relPoint) + y - vh * FY(point)) / s
     -- 錨定在別的單位框上（見上面 frame.anchor 的說明）：貼得上去就不走畫面座標
     local a = fdb.anchor
-    local host = ns.AnchorHost(uf, a)
-    if not (host and ns.SetAnchoredPoint(uf, a, host, a.x, a.y)) then
-        -- 不錨定：框的 point 貼畫面的 relPoint 再位移 x/y（預設兩個 CENTER＝框中心相對畫面中心）。
-        -- 照樣換算成左下角相對 UIParent 左下角（理由見上面那段），只是要算的那一點一般化了：
-        --   左下 x ＝ 畫面寬 × FX(relPoint) ＋ x − 框寬 × FX(point)，y 同理
+    local host = ns.AnchorHost(uf, a, idx)
+    if host then
+        pl.host = host
+        pl.point, pl.relPoint = ns.DB.AnchorPoints(a)
+        pl.hx, pl.hy = AnchoredOffsets(uf, a.x, a.y)
+    end
+    return pl
+end
+
+function ns.ApplyFramePosition(uf)
+    if InCombatLockdown() then return end   -- uf 是 protected frame（SetScale 也受保護）
+    uf:SetScale(ns.FrameScale(uf.db.frame))
+    local pl = ns.FramePlacement(uf, uf.stackIndex)
+    uf:SetSize(pl.w, pl.h)
+    local placed = false
+    if pl.host then
         uf:ClearAllPoints()
-        local pw, ph = UIParent:GetWidth(), UIParent:GetHeight()
-        local vw, vh = w * s, h * s          -- 畫面上（UIParent 單位）的實際大小
-        local point, relPoint = ns.DB.ScreenPoints(fdb)
-        local FX, FY = ns.DB.PointFX, ns.DB.PointFY
-        uf:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT",
-                    ns.P.Scale(pw * FX(relPoint) + x - vw * FX(point)) / s,
-                    ns.P.Scale(ph * FY(relPoint) + y - vh * FY(point)) / s)
+        -- pcall：錨成一圈（宿主反過來依賴這個框）時 SetPoint 會拋錯，退回畫面座標（同 ns.SetAnchoredPoint）
+        placed = pcall(uf.SetPoint, uf, pl.point, pl.host, pl.relPoint, pl.hx, pl.hy)
+    end
+    if not placed then
+        uf:ClearAllPoints()
+        uf:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", pl.sx, pl.sy)
     end
     uf:SetFrameStrata(ns.db.global.strata or "LOW")
     -- 「隱藏時仍可點擊」的墊底按鈕照抄這裡算出來的位置（沒開過選項就沒有這顆）
     if uf.visCatcher then ns.Visibility.PlaceCatcher(uf) end
+    -- 隊伍裡的自己那格（與它的目標條）：位置的算式／設定可能變了 ⇒ 戰鬥中歸位的座標表下一幀重寫（Core/PartySelf.lua）
+    if uf.selfSlot and not uf.isPreview and ns.PartySelf and ns.PartySelf.QueueSlotSync then
+        ns.PartySelf.QueueSlotSync()
+    end
 end
 
 ------------------------------------------------------------
@@ -1715,6 +1753,10 @@ function ns.SpawnUnitFrame(unit)
     if not udb or not ns.FrameWanted(unit) then return end
     local selfToken = ns.SELF_TOKEN[unit]
     local token = selfToken or unit
+    -- 載具切換（toggleForVehicle）：除了隊伍裡自己的目標條（單位 target，沒有載具可換）全部開。
+    -- 隊伍裡的自己那格（partyplayer）跟真正的玩家框一樣跟載具：點擊對調、副 token 的事件（Core/Events.lua）、
+    -- vehicleWatch（Units.lua）都照顧它，顯示面同樣由 ns.EvalActiveUnit 跟上
+    local vehicleSwap = (selfToken == nil) or (selfToken == "player")
 
     local uf = CreateFrame("Button", ns.GLOBAL_NAMES[unit], UIParent,
                            "SecureUnitButtonTemplate,BackdropTemplate")
@@ -1772,8 +1814,8 @@ function ns.SpawnUnitFrame(unit)
     proxy:SetAttribute("type", "togglemenu")
     for i = 1, 5 do proxy:SetAttribute("type" .. i, "togglemenu") end
     proxy:SetAttribute("useparent-unit", true)     -- 單位跟著父框，載具切換也跟
-    -- 隊伍裡的自己那格不跟載具（理由見下面 uf 的 toggleForVehicle）
-    if not ns.SELF_TOKEN[unit] then proxy:SetAttribute("toggleForVehicle", true) end
+    -- 跟 uf 一致（見上面 vehicleSwap）：右鍵選單在載具上開的是載具的
+    if vehicleSwap then proxy:SetAttribute("toggleForVehicle", true) end
     -- 不管「按鍵按下時施放」CVar 設哪邊都在放開那一下執行（/click 送的是放開邊緣）
     proxy:SetAttribute("useOnKeyDown", false)
     uf:SetAttribute("*type2", "macro")
@@ -1784,9 +1826,9 @@ function ns.SpawnUnitFrame(unit)
     ns.ArmPingReceiver(uf, uf, unitKey == "player" and "player-resource" or "unit")
     -- 載具：讓 secure 端在點擊時自己把 player ↔ pet 對調（讀取時計算，不寫屬性，
     -- 所以戰鬥中也有效）。顯示面由 ns.EvalActiveUnit 跟上，見那裡的說明。
-    -- ⚠ 隊伍裡的自己那格不跟載具切換：載具的對調（player ↔ pet）、副 token 的事件、vehicleWatch 都只照顧
-    --   真正的玩家框；給自己那格開了，點下去選的是載具、畫面卻還是自己（沒有東西會替它 EvalActiveUnit）
-    if not selfToken then uf:SetAttribute("toggleForVehicle", true) end
+    -- ⚠ 三件事要一起：toggleForVehicle（點擊）、副 token 的事件（Core/Events.lua 的 SECONDARY_TOKEN）、
+    --   vehicleWatch 的 EvalActiveUnit（Units.lua）。只開這個的話點下去選的是載具、畫面卻還是自己
+    if vehicleSwap then uf:SetAttribute("toggleForVehicle", true) end
     -- secure 端搬動 unit 屬性時同步顯示面
     -- ⚠ 這個掛勾也會被 RegisterUnitWatch 的 SetAttribute("statehidden") 從安全端
     --   叫到，工作一律丟到下一幀（同 OnShow 的 QueueShowRefresh）
