@@ -74,7 +74,6 @@ DB.SatedBlacklist = satedBlacklist
 -- Core/UnitFrame.lua 的 ns.OverlayLevel 再加 OVERLAY_LEVEL_BASE（21），整層一律高於
 -- 滑鼠高亮與選取邊框（19）；驅散光暈在框體外、層級 2，本來就在所有東西底下。
 local ICON_LEVEL = 21
-DB.ICON_LEVEL = ICON_LEVEL      -- 內部入口，給 Core/Migrations.lua 用（v13 把小圖示提到這一層）
 
 ------------------------------------------------------------
 -- 每個單位的 frame 區塊共通欄位（顯示條件／淡出／高亮）

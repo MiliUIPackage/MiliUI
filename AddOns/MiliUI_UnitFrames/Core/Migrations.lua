@@ -6,7 +6,7 @@
 --   DB.MigrateProfile   一份設定檔從某個版本補到現在（登入與匯入字串共用）
 --   DB.Migrate          帳號層＋每一份設定檔（DB.Init 的版本閘叫的）
 -- 預設值、MergeDefaults、設定檔的建立與切換留在 Core/DB.lua；這裡要用到的幾樣從 DB 上的內部入口拿
--- （DB.TextDef、DB.ICON_LEVEL、DB.SatedBlacklist、DB.ANCHOR_PAIRS、DB.BuildDefaults、DB.ComputeAnchor…）。
+-- （DB.SatedBlacklist、DB.ANCHOR_PAIRS、DB.BuildDefaults、DB.ComputeAnchor…）。
 -- TOC 排在 DB.lua 的下一行：載入時只建表，遷移在 DB.Init（PLAYER_LOGIN）與匯入時才跑，那時 Styles 等都載好了。
 --
 -- 加一步遷移時要做的事：
@@ -15,6 +15,11 @@
 --   3. 每一步要冪等、對殘缺的存檔（缺表、型別不對）不拋錯
 --   4. **不要在遷移裡呼叫現行的樣式函式**（Styles.Build／Styles.Base…）拿數字：樣式日後改數字，舊遷移對舊存檔
 --      算出來的結果就跟著變。要用樣式給的值就離線量好、凍成常數表（見 v34 的 V34_NEW、v42 的 PARTY_DEBUFFS_V42）。
+--      同理，**「改成新預設」的那個新值寫成這一步自己的常數**，不要讀 Core/DB.lua 現行的預設常數或補欄位函式
+--      （見 V13_ICON_LEVEL、V9_BOSS_STATUS、V30_SIDES／V30_PET_ANCHOR）：那些日後改了，這一步寫進舊存檔的值不該跟著變。
+--      例外是「缺的欄位拿現在的預設值補進來算」（v23／v26／v29 的 DB.BuildDefaults）：MergeDefaults 接著補的
+--      就是現在的預設值，照它算才對得上畫面，那幾處是故意讀現行值的。
+--      v22 靠 Tags.GetBuckets 分類文字：解析器不複製進來，由 Tests/Tags_test.lua 釘住每個 tag 的桶
 --      套過樣式的單位，樣式自己改數字由 Core/Styles/Rebase.lua 自動跟，不必寫遷移
 --   5. 跑 Tests/Migration_test.lua（.claude/scripts/run_tests.sh／check-all.sh 會一起跑）：
 --      版本號對得上、每一步在殘缺存檔上不拋錯、不動現在的預設值、舊版本預設存檔補得到現在
@@ -39,8 +44,22 @@ local L = ns.L
 local DB = ns.DB
 local MiliUIDB = ns.MiliUIDB
 -- Core/DB.lua 的內部入口（預設值那邊也在用，所以實作留在 DB.lua）
-local textDef = DB.TextDef
-local ICON_LEVEL = DB.ICON_LEVEL
+-- 以下四張是遷移當時寫進存檔的值，2026-12-07 從 Core/DB.lua 的現行常數凍結下來（那邊日後改，這裡不跟）：
+local V13_ICON_LEVEL = 21           -- v13：小圖示提到的層級（當時的 ICON_LEVEL）
+-- v9：首領框補的那條狀態文字，除了 pattern（走語系）以外的欄位＝當時 textDef 補完的結果。每次回一張新表
+local function V9_BOSS_STATUS(pattern)
+    return { pattern = pattern, x = 36, y = 0, w = 184, h = 14, size = 13,
+             justifyH = "CENTER", justifyV = "MIDDLE", level = 10,
+             enabled = true, flags = "OUTLINE", color = { r = 1, g = 1, b = 1, a = 1 } }
+end
+-- v30：四側 → 兩個點（當時的 DB.LEGACY_SIDES）、寵物框換上的新貼法（當時的 DB.PET_ANCHOR）
+local V30_SIDES = {
+    RIGHT  = { "TOPLEFT",    "TOPRIGHT" },
+    LEFT   = { "TOPRIGHT",   "TOPLEFT" },
+    TOP    = { "BOTTOMLEFT", "TOPLEFT" },
+    BOTTOM = { "TOPLEFT",    "BOTTOMLEFT" },
+}
+local V30_PET_ANCHOR = { on = true, to = "player", point = "RIGHT", relPoint = "LEFT", x = -10, y = 0 }
 local satedBlacklist = DB.SatedBlacklist
 local ANCHOR_PAIRS = DB.ANCHOR_PAIRS
 
@@ -359,7 +378,7 @@ local PROFILE_MIGRATIONS = {
                 for kind, olds in pairs(OLD) do
                     local idb = icons[kind]
                     if type(idb) == "table" and olds[idb.level] then
-                        idb.level = ICON_LEVEL
+                        idb.level = V13_ICON_LEVEL
                     end
                 end
             end
@@ -430,10 +449,8 @@ local PROFILE_MIGRATIONS = {
                 return                      -- 已經有了（或使用者自己加過）
             end
         end
-        texts[#texts + 1] = textDef{
-            pattern = L["[gray_if_oor:Out of Range ][gray_if_tapped:Tapped ][gray_if_offline:Offline ][gray_if_dead:Dead ][gray_if_ghost:Ghost ]"],
-            x = 36, y = 0, w = 184, h = 14, size = 13,
-            justifyH = "CENTER", justifyV = "MIDDLE", level = 10 }
+        texts[#texts + 1] = V9_BOSS_STATUS(
+            L["[gray_if_oor:Out of Range ][gray_if_tapped:Tapped ][gray_if_offline:Offline ][gray_if_dead:Dead ][gray_if_ghost:Ghost ]"])
     end,
 
     -- v8：暗色層 0.55 太深，預設調成 0.35。
@@ -1014,7 +1031,7 @@ local PROFILE_MIGRATIONS = {
         for _, udb in pairs(units) do
             local a = type(udb) == "table" and type(udb.frame) == "table" and udb.frame.anchor
             if type(a) == "table" and a.side ~= nil then
-                local pts = DB.LEGACY_SIDES[a.side] or DB.LEGACY_SIDES.RIGHT
+                local pts = V30_SIDES[a.side] or V30_SIDES.RIGHT
                 if a.point == nil then a.point = pts[1] end
                 if a.relPoint == nil then a.relPoint = pts[2] end
                 a.side = nil
@@ -1024,7 +1041,7 @@ local PROFILE_MIGRATIONS = {
         if type(pet) == "table" and pet.on and pet.to == "player"
                 and pet.point == "TOPRIGHT" and pet.relPoint == "TOPLEFT"
                 and tonumber(pet.x) == -10 and (tonumber(pet.y) == 0 or tonumber(pet.y) == -4) then
-            for k, v in pairs(DB.PET_ANCHOR) do pet[k] = v end
+            for k, v in pairs(V30_PET_ANCHOR) do pet[k] = v end
         end
     end,
 
