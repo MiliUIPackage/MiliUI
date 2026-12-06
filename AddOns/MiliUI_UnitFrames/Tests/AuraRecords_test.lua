@@ -413,8 +413,11 @@ do
         if path[1] == "elements" and path[2] == "debuffs" and path[3] == "excludeImportant" then inPreserve = true end
     end
     check("excludeImportant 在保留清單", inPreserve)
-    -- 隊伍預設（減益列 bossrole、重要減益五類全開）⇒ 打開減益列也是空的（全在重要減益那排）
-    check("隊伍預設：減益列 bossrole ＋ 重要減益全開 ⇒ 空", Row(d.party.elements.debuffs.filterMode, d.party.elements.important) == nil)
+    -- 隊伍預設（v43 起減益列篩「全部」、重要減益五類全開）⇒ 打開減益列看到的是重要減益沒顯示的其餘減益，不是空的
+    check("隊伍預設的篩選是全部", d.party.elements.debuffs.filterMode == "all")
+    check("隊伍預設：減益列全部 ＋ 重要減益全開 ⇒ 有東西可顯示", Row(d.party.elements.debuffs.filterMode, d.party.elements.important) ~= nil)
+    -- 舊預設（bossrole）在同樣情況下是空的（那一類全在重要減益那排）——v43 遷移就是為了這個
+    check("減益列 bossrole ＋ 重要減益全開 ⇒ 空", Row("bossrole", d.party.elements.important) == nil)
 end
 
 print(("AuraRecords_test: %d passed, %d failed"):format(passed, failed))

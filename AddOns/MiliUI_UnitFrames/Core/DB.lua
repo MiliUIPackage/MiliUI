@@ -1383,13 +1383,15 @@ local function UnitPartyDefaults()
                        stackAnchor = "TOP", stackX = 0, stackY = 4,
                        durationText = false, durationThreshold = 60,
                        onlyMine = true, filterMode = "all" },
+            -- 篩選 2026-12-07 起預設「全部」（DB v43，使用者同意遷移）：以前是「首領與職責」，而那一類現在全由重要減益顯示
+            -- （excludeImportant 會把它扣掉）⇒ 打開減益列是空的。改成全部＝「重要減益沒顯示的其餘減益」。
             -- 減益列 2026-12-06 起預設關（DB v42，使用者同意遷移）：位置讓給下面的「重要減益」。
             -- 鍵與數字照舊留著，玩家自己打開就是原本那一排
             -- excludeImportant（只有隊伍框有）：重要減益開著時，這一排扣掉它已經顯示的類別（Core/AuraRecords.lua 的 ExcludeImportant）。
             --   新鍵、MergeDefaults 補成開，不遷移。⚠ 篩選模式 bossrole 而重要減益的首領職責也開著 ⇒ 這一排是空的（那一類全在重要減益那排）
             debuffs = { enabled = false, x = 0, y = 4, w = 20, h = 20,
                         maxCount = 8, perRow = 8, growth = "LRBT", spacing = 1,
-                        onlyMine = false, filterMode = "bossrole", excludeImportant = true,
+                        onlyMine = false, filterMode = "all", excludeImportant = true,
                         showStack = true, stackSize = 10,
                         stackAnchor = "TOP", stackX = 0, stackY = 4,
                         durationText = true, durationThreshold = 60,
@@ -2951,6 +2953,19 @@ local PROFILE_MIGRATIONS = {
         -- 只寫 enabled：其餘的鍵由 Styles.Rebase（套過樣式的照樣式擺）與 MergeDefaults 補
         if type(els.important) ~= "table" then els.important = {} end
         if els.important.enabled == nil then els.important.enabled = false end
+    end,
+
+    -- v43（2026-12-07，使用者同意遷移）：隊伍框減益列的篩選預設從「首領與職責」改成「全部」。
+    -- v42 起那一類由重要減益顯示、減益列又預設「不重複顯示重要減益」⇒ 篩選還停在「首領與職責」的減益列打開就是空的。
+    -- 值閘：篩選還是舊預設、沒關掉「不重複顯示」、重要減益沒被關掉（v42 對動過減益列的存檔會把它關著——
+    -- 那種存檔的減益列照玩家原本的樣子，不碰）。
+    [43] = function(profile)
+        local party = type(profile.units) == "table" and profile.units.party
+        local els = type(party) == "table" and type(party.elements) == "table" and party.elements
+        local d = els and els.debuffs
+        if type(d) ~= "table" or d.filterMode ~= "bossrole" or d.excludeImportant == false then return end
+        if type(els.important) == "table" and els.important.enabled == false then return end
+        d.filterMode = "all"
     end,
 }
 

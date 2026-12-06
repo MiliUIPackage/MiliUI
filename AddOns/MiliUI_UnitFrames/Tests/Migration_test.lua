@@ -478,5 +478,35 @@ do
         and els.important.enabled == true)
 end
 
+------------------------------------------------------------
+-- 9. v43：隊伍框減益列的篩選還是舊預設「首領與職責」就改成「全部」
+------------------------------------------------------------
+do
+    local function P(d, imp)
+        return { units = { party = { elements = { debuffs = d, important = imp } } } }
+    end
+    local function Run(p) STEPS[43](p, 43) return p.units.party.elements.debuffs.filterMode end
+    check("v43 舊預設：改成全部", Run(P({ enabled = false, filterMode = "bossrole" })) == "all")
+    check("v43 重要減益開著：改成全部", Run(P({ filterMode = "bossrole" }, { enabled = true })) == "all")
+    check("v43 重要減益被關著（v42 動過的存檔）：不動", Run(P({ filterMode = "bossrole" }, { enabled = false })) == "bossrole")
+    check("v43 關掉不重複顯示：不動", Run(P({ filterMode = "bossrole", excludeImportant = false })) == "bossrole")
+    check("v43 玩家選了別的模式：不動", Run(P({ filterMode = "cc" })) == "cc")
+    check("v43 缺鍵：不動（之後由預設值補成全部）", Run(P({})) == nil)
+    for name, p in pairs({
+        ["沒有 units"] = {}, ["party 是字串"] = { units = { party = "x" } },
+        ["debuffs 是數字"] = { units = { party = { elements = { debuffs = 3 } } } },
+        ["important 是字串"] = { units = { party = { elements = { debuffs = { filterMode = "bossrole" }, important = "x" } } } },
+    }) do
+        local ok, err = pcall(STEPS[43], p, 43)
+        check("v43 壞存檔不拋錯：" .. name, ok, err)
+    end
+    -- v41 的原廠存檔走 v42 → v43：減益列關、篩選全部
+    local p = P({ enabled = true, x = 0, y = 4, w = 20, h = 20, maxCount = 8, perRow = 8, growth = "LRBT",
+                  onlyMine = false, filterMode = "bossrole" })
+    STEPS[42](p, 42); STEPS[43](p, 43)
+    local d = p.units.party.elements.debuffs
+    check("v41 原廠 → v43：減益列關、篩選全部", d.enabled == false and d.filterMode == "all")
+end
+
 print(("Migration_test: %d passed, %d failed"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)
