@@ -403,6 +403,29 @@ local function Drive(tag, M, key, unit)
     check(tag .. "：淡完 ⇒ 收條", S.castState == nil and f._shown == false)
     cast = nil
 
+    -- 明文模式的填充方向：一般引導往空退、蓄力（也是引導）往滿填——兩條、兩種模式都是這條規則
+    for _, c in ipairs({ { "引導", false, "UNIT_SPELLCAST_CHANNEL_START", 1 }, { "蓄力", true, "UNIT_SPELLCAST_EMPOWER_START", 0 } }) do
+        now = 300
+        chan = { "測試法術", nil, "t3", 300000, 302000, false, false, 357208, c[2], c[2] and 3 or nil }
+        Fire(c[3], unit, nil, 357208)
+        eq(tag .. "：明文" .. c[1] .. "開唱的起始值", Arg(f.bar, "SetValue"), c[4])
+        now = 300.5
+        f._scripts.OnUpdate(f, 0.06)
+        local v1 = Arg(f.bar, "SetValue")
+        now = 301
+        f._scripts.OnUpdate(f, 0.06)
+        local v2 = Arg(f.bar, "SetValue")
+        if c[2] then
+            check(tag .. "：明文蓄力往滿填", v1 > 0 and v2 > v1 and v2 < 1)
+        else
+            check(tag .. "：明文引導往空退", v1 < 1 and v2 < v1 and v2 > 0)
+        end
+        chan = nil
+        Fire("UNIT_SPELLCAST_CHANNEL_STOP", unit)
+        now = now + 1
+        f._scripts.OnUpdate(f, 1)
+    end
+
     -- 秘密模式：總長從 duration 物件來、10Hz 計時、超過總長收條
     secrets = true
     durObj = Mock("Duration"); durObj._total = 2

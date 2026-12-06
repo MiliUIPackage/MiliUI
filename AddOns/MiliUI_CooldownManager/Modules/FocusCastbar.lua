@@ -858,7 +858,8 @@ local function PlainOnUpdate(self, dt)
         return
     end
     local ratio
-    if S.castChannel then
+    -- 蓄力是「引導」但條要往滿填（跟秘密模式的 Core.TimerDir、玩家施法條同一條規則）；只有一般引導往空退
+    if S.castChannel and not S.castEmpowered then
         ratio = (S.tEnd - now) / total
     else
         ratio = (now - S.tStart) / total
@@ -933,7 +934,7 @@ local function StartDisplay()
             return
         end
         ApplyColor()
-        Each(f, BarValueOn, isChannel and 1 or 0)
+        Each(f, BarValueOn, isChannel and not isEmpowered and 1 or 0)
         S.textAccum = 1
         S.active = true
         f:SetScript("OnUpdate", PlainOnUpdate)
@@ -952,6 +953,7 @@ local function ResyncTiming()
     local found, s4, s5, dur, isChannel, isEmpowered = Core.ReadTiming(UNIT, S.castSecret)
     if not found then return end
     if S.castSecret then
+        S.castEmpowered = isEmpowered
         if dur and f.bar.SetTimerDuration then
             Each(f, BarTimerOn, dur, Core.TimerDir(isChannel, isEmpowered))
         end
