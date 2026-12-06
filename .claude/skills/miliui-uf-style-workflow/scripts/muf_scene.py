@@ -9,6 +9,8 @@
 隊伍（dump 裡有 party）：拆成每一格（四格；frame.includeSelf 開 ⇒ 五格、selfFirst 開時自己在第 1 格，標「自己」），
 照 growth／hSpacing（橫排）或自動步距 stackStep／spacing（直排）排開，同 Core/UnitFrame.lua 的 ApplyFramePosition；
 隊伍的目標每一格貼它那一格（錨定時；第 n 格貼第 n 格，自己的目標條貼自己那格），不錨定照它自己的 growth 疊。
+每一格的名字不一樣（PARTY_NAMES／TARGET_NAMES：六個中文字、超長、永恆版的名＋姓），看名字欄放不放得下、clip 有沒有裁乾淨。
+直排的場景：muf_dump.lua 帶環境變數 MUF_PARTY_VERTICAL=1（隊伍改直排＋自動步距、隊伍的目標啟用）。
 """
 import json
 import os
@@ -26,6 +28,12 @@ FY = {"TOP": 1, "BOTTOM": 0, "CENTER": .5, "LEFT": .5, "RIGHT": .5,
       "TOPLEFT": 1, "TOPRIGHT": 1, "BOTTOMLEFT": 0, "BOTTOMRIGHT": 0}
 
 
+# 隊伍畫面每一格的假名字：第 1 格六個中文字（團隊風格的名字欄要剛好放得下）、第 2 格超長（要被裁掉、不能有「…」）、
+# 最後一格是永恆版的「名 姓」（[name] 照設定接上姓氏）
+PARTY_NAMES = ["米利的好隊友", "這是一個超級無敵長的隊友名字", "坦克", "補師小明", "米利 范德瓦爾"]
+TARGET_NAMES = ["六字的目標名", "一個名字非常非常長的首領目標", "小怪", "訓練假人", "目標"]
+
+
 def cells_of(by):
     """隊伍與隊伍的目標拆成每一格：party1..partyN、partytarget1..partytargetN（其餘單位照原樣）"""
     cells = {u: r for u, r in by.items() if u not in ("party", "partytarget")}
@@ -36,8 +44,9 @@ def cells_of(by):
         me = (1 if f.get("selfFirst", True) is not False else n) if inc else None
         for key in ("party", "partytarget"):
             if key in by:
+                names = PARTY_NAMES if key == "party" else TARGET_NAMES
                 for i in range(1, n + 1):
-                    cells[f"{key}{i}"] = dict(by[key], cell=i, me=(i == me))
+                    cells[f"{key}{i}"] = dict(by[key], cell=i, me=(i == me), fakeName=names[(i - 1) % len(names)])
     return cells
 
 

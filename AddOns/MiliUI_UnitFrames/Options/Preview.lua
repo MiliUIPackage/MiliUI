@@ -46,6 +46,9 @@ local function TwinDB(unitKey)
     return overrides[unitKey] or ns.GetUnitDB(unitKey)
 end
 
+-- 隊伍框的自動步距要看隊伍的目標正在用哪一份（ns.StackCompanionDB）：試穿中是臨時表
+function Preview.TwinDBOf(unitKey) return TwinDB(unitKey) end
+
 -- 拖曳寫回的永遠是存檔（理由見上）
 -- 錨定在別的單位框上的（隊伍的目標）回的是 frame.anchor：拖的是貼上去之後的位移（ns.DragDB）
 local function SavedFrameDB(uf)
@@ -592,6 +595,10 @@ function Preview.Rebuild(unitKey)
     -- 隊伍框的排法變了：隊伍的目標那一排（不錨定時跟著宿主那一格的位移）也要重新定位
     if unitKey == "party" then
         for _, uf in ipairs(TwinsWithSelf("partytarget")) do ns.ApplyFramePosition(uf) end
+    end
+    -- 隊伍的目標變了（啟用、錨定、大小、光環列）：隊伍框直排的自動步距跟著變（ns.AutoStackStep），整排重新定位
+    if unitKey == "partytarget" then
+        for _, uf in ipairs(TwinsWithSelf("party")) do ns.ApplyFramePosition(uf) end
     end
     ReanchorTwins()     -- 這個單位的孿生可能剛補建：貼著它的那一排重貼
     -- 重建會沿用舊 alpha，重新套一次高亮才不會全部變回不透明

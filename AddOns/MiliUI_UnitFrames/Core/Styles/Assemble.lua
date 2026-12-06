@@ -81,7 +81,7 @@ Styles.OPTIONS.ow2 = Styles.OPTIONS.ow
 ------------------------------------------------------------
 -- 「重疊」不能選的樣式：膠囊、水彩是使用者特地把施法條搬離血條的（圓頭施法條浮在名字行上方／只蓋名字行）；
 -- 頭像牌的牌只有 56 寬，施法條是浮在牌上方的寬條。
--- 值是 true ＝ 整款；是表 ＝ 只有表裡的單位（團隊風格：只有隊伍格 92 × 48 是自己的排法，施法條是血條最底下 10 高的一條；
+-- 值是 true ＝ 整款；是表 ＝ 只有表裡的單位（團隊風格：只有隊伍格（Styles.RAID）是自己的排法，施法條是血條最底下 10 高的一條；
 -- 其餘單位是精簡條，照精簡條三個都能選）
 Styles.CASTBAR_FIXED = { pill = true, watercolor = true, token = true, raid = { party = true } }
 Styles.CASTBAR_OPTION = { key = "castbar", label = L["Cast bar"],
@@ -363,10 +363,10 @@ local MINI_HOST = { targettarget = "target", targettargettarget = "target", focu
 local MINI = MINI_HOST
 -- 隊伍的目標不照隊伍格排的樣式（[樣式] ＝ { w ＝ 框寬, host ＝ 假主框, fix ＝ 排完之後的修正（選填） }）：
 --   頭像方塊：牌 79 高、隊伍的目標貼每一格正下方，只要名字一行與兩條（TOKEN_PT_HOST，Core/Styles/Layout.lua）
---   團隊風格：同上，寬 92 ＝ 格寬；團標收進框裡（RaidPartyTargetFix，理由見 Core/Styles/Raid.lua）
+--   團隊風格：同上，寬 ＝ 格寬（Styles.RAID.W，Core/Styles/Raid.lua）；名字放不下直接裁掉（clip）；團標收進框裡（RaidPartyTargetFix，理由見 Core/Styles/Raid.lua）
 local MINI_PT = {
     token = { w = 56, host = TOKEN_PT_HOST },
-    raid  = { w = 92, host = RAID_PT_HOST, fix = RaidPartyTargetFix },
+    raid  = { w = Styles.RAID.W, host = RAID_PT_HOST, fix = RaidPartyTargetFix },
 }
 
 -- host：Styles.Build(主框, 同一款樣式) 的結果

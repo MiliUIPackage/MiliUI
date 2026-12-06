@@ -1,11 +1,11 @@
 ---
 name: wow-1217-api-changes
-description: "12.1.7（120107，PTR）對插件有影響的 API 變動與套組受影響清單：Forever 程式碼合回 Mainline、GUID spawnID 混淆、TOC [Game] 整行跳過（Plumber 中招）、74 個 FrameXML 全域改 mixin（Mail/ProfessionsBook/GameTime/ComboFrame 等，MiliUI_Skin 與 Postal 斷）、GetFrameStrata 新秘密 aspect、LossOfControl 秘密、DamageMeter specIconID 變秘密、Edit Mode 新系統與 enum 位移；2026-11-08 掃完"
+description: "12.1.7（120107，2026-12-01 上線）對插件有影響的 API 變動與套組受影響清單：Forever 程式碼合回 Mainline、單位提示行開始標 UnitLevel／UnitType（玩家專精行＝UnitType）、GUID spawnID 混淆、TOC [Game] 整行跳過（Plumber 中招）、74 個 FrameXML 全域改 mixin（Mail/ProfessionsBook/GameTime/ComboFrame 等，MiliUI_Skin 與 Postal 斷）、GetFrameStrata 新秘密 aspect、LossOfControl 秘密、DamageMeter specIconID 變秘密、Edit Mode 新系統與 enum 位移；2026-11-08 掃完"
 metadata:
   node_type: memory
   type: project
   originSessionId: 2d80987c-c4e3-424a-89fb-cfa83a4ad3f9
-  modified: 2026-11-08T13:47:59.801Z
+  modified: 2026-12-06T10:33:44.026Z
 ---
 
 12.1.7「世界之核的回響」2026-11-08 時仍在 PTR（最新 PTR build 70668 於 10-29；Gethe／Ketho 的 `12.1.7` tag 是 build 70740），
@@ -34,6 +34,12 @@ SmartNavigation／SoftCursor）。API 文件新增 219 函式／37 事件，但�
   - 放寬：`C_UnitAuras.GetUnitAuras`／`GetPlayerAuraBySpellID` 的 unit 參數拿掉 `NeverSecret`（可餵秘密 unit token）；
     `HIDDEN_GROUP_BUFF_LIST_SIZE`／`GROUP_BUFF_VISUAL_ALERT_LIST_SIZE` 32→128；PvP `honorLevel` 變 NeverSecret；
     新事件 `PLAYER_PVP_FLAG_CHANGED(isPvpFlagged)`。
+
+**單位提示的行開始標型別（2026-12-06 上線後補，推定、未實機）**：`TooltipDataLineType.UnitLevel／UnitType／UnitThreat` 12.1.0 就定義了、
+12.1.5 實機全標 None；12.1.7 暴雪自己的 `Blizzard_GameTooltip/WoWHack/GameTooltipWoWHackAuras.lua` 照這三型別 `AddLinePreCall` 藏行 ⇒ C 端開始標了。
+玩家的「專精 職業」行（`TOOLTIP_UNIT_SPEC_CLASS`）落在 **UnitType**（跟 NPC 的類型行同一格）。**照「UnitType＝生物類型行、整行丟」寫的程式會把專精吃掉**：
+MiliUI_Tooltip 重繪面板 `ReadUnitRows` 中招（玩家回報「看不到天賦」），已改成玩家的 UnitType 行含職業名就當專精候選。
+GlobalStrings 的單位格式字串 12.1.5→12.1.7 沒變；專精 API（`GetInspectSpecialization` 等）簽章也沒變。
 
 **全域改 mixin（掛勾會斷）**：74 個 FrameXML 全域刪除、25 個 mixin 改名。對照：`InboxFrame_Update`→`InboxMixin:Update`、
 `OpenMail_Update`→`OpenMailMixin:Update`、`OpenMail_Delete/Reply/ReportSpam`→`OpenMailDelete/Reply/ReportSpamMixin`、

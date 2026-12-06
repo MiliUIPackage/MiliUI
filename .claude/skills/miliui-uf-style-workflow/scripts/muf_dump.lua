@@ -144,6 +144,10 @@ local function RoundTripWarnings(u, defaults, path, out)
     end
 end
 
+-- 環境變數 MUF_PARTY_VERTICAL=1：隊伍改直排（growth DOWN、自動步距）、隊伍的目標啟用 ⇒ 看貼在每一格下方的目標條
+-- 有沒有算進步距（ns.AutoStackStep 的第二個參數）。欄名多接「-vertical」
+local VERTICAL = os.getenv("MUF_PARTY_VERTICAL") == "1"
+
 local out = {}
 for spec in styles:gmatch("[^,]+") do
     -- `id:值` ⇒ choices ＝ { variant ＝ 值 }（ow:panel ⇒ owpanel）；`id:鍵=值+鍵=值` ⇒ 照寫的鍵值（slant:castbar=separate ⇒ slant-separate），見檔頭
@@ -161,8 +165,13 @@ for spec in styles:gmatch("[^,]+") do
     elseif val then
         choices, label = { variant = val }, sid .. val
     end
+    if VERTICAL then label = label .. "-vertical" end
     for uk in units:gmatch("[^,]+") do
         local u = ns.Styles.Build(uk, sid, choices)
+        if VERTICAL and u then
+            if uk == "party" then u.frame.growth, u.frame.autoSpacing = "DOWN", true end
+            if uk == "partytarget" then u.enabled = true end
+        end
         local defaults = u and ns.DB and ns.DB.BuildDefaults and ns.DB.BuildDefaults().units[uk]
         if type(defaults) == "table" then
             local warn = {}
@@ -217,7 +226,12 @@ for spec in styles:gmatch("[^,]+") do
             end
             rec.inspect = e.inspect
             -- 多格單位直排時的自動步距（ns.AutoStackStep；出圖的隊伍畫面照它疊格子）
-            if uk == "party" and ns.AutoStackStep then rec.stackStep = ns.AutoStackStep(u) end
+            -- 貼在每一格上下的隊伍的目標也算（第二個參數；預設停用 ⇒ 跟不給一樣）。舊版本的 AutoStackStep 只收一個參數，多給的不理
+            if uk == "party" and ns.AutoStackStep then
+                local pt = ns.Styles.Build("partytarget", sid, choices)
+                if VERTICAL and pt then pt.enabled = true end
+                rec.stackStep = ns.AutoStackStep(u, pt)
+            end
             if uk == "player" then
                 -- 資源條兩份：沒有魔力小條的角色（增強薩）照原位、有的（貓德）替魔力小條讓位
                 rec.below = { manabar = BelowRect(u, "manabar", 1), classpower = BelowRect(u, "classpower", 1, false),

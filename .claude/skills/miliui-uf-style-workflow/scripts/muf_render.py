@@ -29,7 +29,7 @@ justifyV BOTTOM 的字照基線擺：基線 ＝ 文字框下緣 − 0.2 × 字�
 尺寸同 Core/Shapes.lua 的 HexRingSize）＋框外柔光（portrait-hexglow.png 血條色 alpha 0.55，畫在層級 1）、等級小牌（boxStyle badge：
 深色底＋淺色 1px 邊）、名牌（chip 照 boxPadL／boxPadR 讓字）、能量條前緣亮點（mpbar.spark：填充前緣一團能量色柔光＋白芯）。
 條的 bgLevel 寫 false（樣式拿掉獨立底色框）＝ 跟條同層。
-文字照條目自己的 color 上色、flags 是空字串就不描邊。
+文字照條目自己的 color 上色、flags 是空字串就不描邊。clip 開著的文字（過長直接裁掉）超出文字框的部分裁掉、不畫刪節號。
 紫色外圈＝驅散光暈／滑鼠框會框住的範圍，**是遊戲裡 Core/UnitFrame.lua 的 BodyBounds 算出來的**（dump 的 bodies）。
 玩家框會分四列：只有能量條／＋魔力小條（元素薩）／＋資源條（增強薩）／三條都有。
 --castbar：施法條的範圍畫成黃色虛線（看它唱法時蓋住哪一段）。
@@ -81,11 +81,11 @@ def font(size):
     return ImageFont.truetype(FONT, max(6, int(round(size * Z))))
 
 
-def text_of(pattern, unit):
-    """把標籤換成假資料；狀態文字（gray_if…）活著時不顯示"""
+def text_of(pattern, unit, name=None):
+    """把標籤換成假資料；狀態文字（gray_if…）活著時不顯示。name：這一格的假名字（隊伍畫面每格不同，見 muf_scene.py）"""
     if "gray_if" in pattern:
         return None
-    name = NAMES.get(unit, unit)
+    name = name or NAMES.get(unit, unit)
     s = pattern.replace("[difficulty:level][difficulty:classification] [name]", "90 " + name)
     s = s.replace("[difficulty:level][difficulty:classification]", "90")
     for k in ("[name]", "[firstname]", "[fullname]", "[surname]"):
@@ -99,7 +99,17 @@ def text_of(pattern, unit):
     return s or None
 
 
-def draw_text(canvas, x, y, w, h, s, size, jh, jv, color=(255, 255, 255), box=False, outline=True):
+def draw_text(canvas, x, y, w, h, s, size, jh, jv, color=(255, 255, 255), box=False, outline=True, clip=False):
+    """clip（Elements/Texts.lua 的 entry.clip）：字照原字級畫、超出文字框的部分裁掉，不加刪節號。
+    沒開的照舊（出圖不模擬引擎的截斷，字會凸出文字框）"""
+    if clip:
+        layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+        draw_text(layer, x, y, w, h, s, size, jh, jv, color, box, outline, False)
+        keep = Image.new("L", canvas.size, 0)
+        ImageDraw.Draw(keep).rectangle([int(round(x)), int(round(y)), int(round(x + w)) - 1, int(round(y + h)) - 1], fill=255)
+        layer.putalpha(ImageChops.multiply(layer.getchannel("A"), keep))
+        canvas.alpha_composite(layer)
+        return
     d = ImageDraw.Draw(canvas)
     if box:
         d.rectangle([x, y, x + w - 1, y + h - 1], fill=(0, 0, 0, 160), outline=(0, 0, 0, 255))
@@ -863,7 +873,7 @@ def frame(canvas, ox, oy, r, case="none", castbar=False, casting=False):
 
     def texts(lst, bx, by):
         for t in lst or []:
-            s = text_of(t.get("pattern", ""), unit)
+            s = text_of(t.get("pattern", ""), unit, r.get("fakeName"))
             off = t.get("enabled", True) is False
             if s and off and SHOW_OFF:
                 # --off：預設關的文字也畫出來（青色），看「打勾之後」會落在哪、撞不撞名字
@@ -892,7 +902,8 @@ def frame(canvas, ox, oy, r, case="none", castbar=False, casting=False):
                     pl, pr = paper_box(t, x, y)
                     x, w, box = x + pl * Z, w - pl - pr, False
                 draw_text(canvas, x, y, w * Z, t["h"] * Z, s, t.get("size") or 12, t.get("justifyH"),
-                          t.get("justifyV"), rgb_of(t.get("color")), box, outline=t.get("flags", "OUTLINE") != "")
+                          t.get("justifyV"), rgb_of(t.get("color")), box, outline=t.get("flags", "OUTLINE") != "",
+                          clip=bool(t.get("clip")))
     texts(r.get("texts"), 0, 0)
     texts(hp.get("texts"), hp["x"], hp["y"])
 

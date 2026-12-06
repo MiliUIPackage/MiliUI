@@ -799,6 +799,8 @@ end)
 -- 小圖示（隊長、團標）不算：它們跨在框頂上是刻意的，本來就蓋在光環列上。
 -- 頭像的頭頂凸出框頂（六角頭像 ＋ 3D ＋ popout，鬥陣特攻 2，Elements/Portrait.lua）算：3D 模型框的上緣 ＝ 頭像頂往上 popout，
 --   減益列關掉的時候它就是這一格往上占到的最高處（不算的話下一格的頭會疊到上一格的框底）。其餘頭像不算（都在框裡）。
+-- 貼在每一格上方或下方的「隊伍的目標」（啟用、錨在隊伍框上、跟格子同一欄）連同它自己的光環列也算（CompanionSpan）；
+--   貼在左右側的不算。
 -- 全部是未縮放的框內單位，呼叫端再乘縮放。
 --
 -- 光環塊的範圍照 Elements/Auras.lua 的錨點語意：往上長（growth 帶 BT）時 y 是塊的**底**，
@@ -835,8 +837,9 @@ local function AuraSpan(e, name)
     return y, y - height
 end
 
-function ns.AutoStackStep(udb)
-    local fdb, els = udb.frame, udb.elements or {}
+-- 一格往上、往下占到哪裡（框內單位、框頂 0、往下為負）：框本身、條、浮在框頂上的施法條、有開的光環列、頭頂凸出
+local function BodySpan(udb)
+    local fdb, els = udb.frame or {}, udb.elements or {}
     local top, bottom = 0, -(tonumber(fdb.h) or 30)     -- 框本身：頂 0、底 -h
     for _, name in ipairs({ "hpbar", "mpbar" }) do
         local e = els[name]
@@ -866,7 +869,64 @@ function ns.AutoStackStep(udb)
         local pop = tonumber(p.popout) or 0
         if pop > 0 then top = math.max(top, (tonumber(p.y) or 0) + pop) end
     end
+    return top, bottom
+end
+
+-- 貼在這一格上方或下方的「某某的目標」（隊伍的目標，frame.anchor 錨在隊伍框上）：它也占這一欄，
+-- 不算的話直排時它會壓到下一格（團隊風格、頭像方塊的目標條貼每一格正下方）。
+-- 照錨定幾何實算（同 ns.SetAnchoredPoint：point 貼宿主的 relPoint 再位移 x/y），換成宿主的框內單位：
+--   * x/y 是畫面單位 ⇒ ÷ 宿主的縮放；它自己的長度是它自己的單位 ⇒ × (它的縮放 ÷ 宿主的縮放)
+--   * 跟宿主左右錯開（貼在側邊、斜角）⇒ 不在這一欄裡、撞不到下一格 ⇒ 不算
+--   * 算的是它整個占的範圍：框、條、它自己開著的光環列（同 BodySpan）
+-- 只在它啟用而且錨在這個宿主上時才算；cdb 是 nil（呼叫端拿不到）＝ 照舊。回傳宿主框內單位的頂、底
+local function CompanionSpan(udb, cdb, hostKey)
+    if type(cdb) ~= "table" or not cdb.enabled or type(cdb.frame) ~= "table" then return nil end
+    local a = cdb.frame.anchor
+    if type(a) ~= "table" or not a.on or a.to ~= hostKey then return nil end
+    local hf, cf = udb.frame or {}, cdb.frame
+    local W, H = tonumber(hf.w) or 100, tonumber(hf.h) or 30
+    local sp, sc = ns.FrameScale(hf), ns.FrameScale(cf)
+    local k = sc / sp
+    local point, relPoint = ns.DB.AnchorPoints(a)
+    local FX, FY = ns.DB.PointFX, ns.DB.PointFY
+    local cw, ch = (tonumber(cf.w) or 100) * k, (tonumber(cf.h) or 30) * k
+    -- 宿主上的那一點（左緣 0、框頂 0、往下為負）＋ 位移
+    local ax = W * FX(relPoint) + (tonumber(a.x) or 0) / sp
+    local ay = -H * (1 - FY(relPoint)) + (tonumber(a.y) or 0) / sp
+    local left = ax - cw * FX(point)
+    if left >= W or left + cw <= 0 then return nil end
+    local ctop = ay + ch * (1 - FY(point))         -- 它的框頂（宿主單位）
+    local t, b = BodySpan(cdb)
+    return ctop + t * k, ctop + b * k
+end
+ns.StackCompanionSpan = CompanionSpan
+
+-- 多格單位 → 可能貼在每一格上下的那個單位（「隊伍的目標」）
+local STACK_COMPANION = { party = "partytarget" }
+ns.STACK_COMPANION = STACK_COMPANION
+
+-- cdb：貼在每一格旁邊的那個單位（STACK_COMPANION）的設定表。呼叫端給：真實框給存檔、預覽孿生給它正在用的那份（試穿中＝試穿的）。
+-- 不給（nil）＝ 不算它，跟以前一樣
+function ns.AutoStackStep(udb, cdb)
+    local fdb = udb.frame
+    local top, bottom = BodySpan(udb)
+    local ct, cb = CompanionSpan(udb, cdb, "party")
+    if ct then
+        top = math.max(top, ct)
+        bottom = math.min(bottom, cb)
+    end
     return (top - bottom) + (tonumber(fdb.stackGap) or 4)
+end
+
+-- 這個框算自動步距時該拿哪一份「貼在旁邊的單位」設定：真實框 ＝ 存檔；預覽孿生 ＝ 預覽那份（試穿中是試穿的臨時表）
+function ns.StackCompanionDB(uf)
+    local key = uf and STACK_COMPANION[uf.unitKey]
+    if not key then return nil end
+    if uf.isPreview then
+        local P = ns.Preview
+        return P and P.TwinDBOf and P.TwinDBOf(key) or nil
+    end
+    return ns.GetUnitDB and ns.GetUnitDB(key) or nil
 end
 
 function ns.ApplyFramePosition(uf)
@@ -889,7 +949,8 @@ function ns.ApplyFramePosition(uf)
             x = x + (growth == "RIGHT" and n or -n) * step
         else
             -- autoSpacing：步距照框與有開的光環列自動算，設定的只是剩下的空隙（見 ns.AutoStackStep）
-            local spacing = (fdb.autoSpacing and ns.AutoStackStep(uf.db) or fdb.spacing or 47) * s
+            -- 貼在每一格上下的隊伍的目標也算進去（ns.StackCompanionDB：真實框拿存檔、預覽拿試穿的那份）
+            local spacing = (fdb.autoSpacing and ns.AutoStackStep(uf.db, ns.StackCompanionDB(uf)) or fdb.spacing or 47) * s
             if growth == "UP" then
                 y = y + n * spacing
             else

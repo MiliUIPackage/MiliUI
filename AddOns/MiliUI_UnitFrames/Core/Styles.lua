@@ -195,6 +195,8 @@ local PRESERVE = {
     { "elements", "debuffs", "enabled" },  { "elements", "debuffs", "filterMode" },
     { "elements", "debuffs", "onlyMine" }, { "elements", "debuffs", "blacklist" },
     { "elements", "debuffs", "whitelist" }, { "elements", "debuffs", "rightClickCancel" },
+    -- 減益列扣掉重要減益已顯示的類別（只有隊伍框有）：「顯示哪些」
+    { "elements", "debuffs", "excludeImportant" },
     -- 重要減益與減傷（只有隊伍框有）：開關、哪幾類、時長條件、兩個角標是「顯示哪些」，不是版面
     { "elements", "important", "enabled" }, { "elements", "important", "cats" },
     { "elements", "important", "short" }, { "elements", "important", "shortSeconds" },

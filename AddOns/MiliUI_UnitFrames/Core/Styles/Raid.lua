@@ -8,22 +8,27 @@
 -- 退到別款排法 —— 一律走精簡條（SlimBig；首領照常再過 BossFix）。
 -- 依賴 Core/Styles.lua 掛在 Styles.Kit 上的共用工具；builder 掛回 Styles.Kit，由 Core/Styles/Assemble.lua 組進 BUILDERS。
 --
--- 隊伍格 92 × 48（座標同 Core/Styles.lua 檔頭：相對框 TOPLEFT、往下為負）：
---   血條  0..92 × 0..−45；能量條 y −44、高 4（共用 1px）⇒ −44..−48 ＝ 框底。光暈框體 ＝ 兩條 ＝ 整格 92 × 48
+-- 隊伍格 W × 48（座標同 Core/Styles.lua 檔頭：相對框 TOPLEFT、往下為負）。寬度由名字欄倒推：
+--   名字要放得下六個全形中文字（11 號字一個字約 11 寬）⇒ 名字寬 ≥ 6 × 11 ＋ 2 ＝ 68
+--   W ＝ 名字 x 15 ＋ 名字寬 68 ＋ 縫 2 ＋ 三顆增益 3 × (12 ＋ 1) ＝ 124
+--   血條  0..124 × 0..−45；能量條 y −44、高 4（共用 1px）⇒ −44..−48 ＝ 框底。光暈框體 ＝ 兩條 ＝ 整格 124 × 48
 --   職責  10 × 10 在 (3, −3) ⇒ x 3..13、y −3..−13
---   名字  x 15、y −1、高 13、11 號，寬 92 − 15 − 2 − 3 × 13 ＝ 36 ⇒ 15..51（讓出右上三顆增益）
---   增益  12 × 12、間距 1、最多 3、RLTB（x ＝ 整排右緣、y ＝ 頂）x 90、y −2 ⇒ 90 − (3 × 12 ＋ 2) ＝ 52..90、−2..−14
---         名字右緣 51 ⇒ 縫 1
---   重要減益 18 × 18、num 3、間距 2、centerOn 2、LRTB：置中點 x 46（＝ 92 ÷ 2）、頂 y −15
---         左緣 ＝ 46 − (2 × 18 ＋ 2) ÷ 2 ＝ 27；一顆 27..45、兩顆 27..65（中點 46）、三顆 27..85（≤ 92，右邊留 7）
+--   名字  x 15、y −1、高 13、11 號，寬 W − 15 − 2 − 3 × 13 ＝ 68 ⇒ 15..83（讓出右上三顆增益）。
+--         放不下的直接裁掉（clip，Elements/Texts.lua）：不縮字（一排格子字級不一樣很醜）、不加刪節號
+--   增益  12 × 12、間距 1、最多 3、RLTB（x ＝ 整排右緣、y ＝ 頂）x W − 2 ＝ 122、y −2 ⇒ 122 − (3 × 12 ＋ 2) ＝ 84..122、−2..−14
+--         名字右緣 83 ⇒ 縫 1
+--   重要減益 18 × 18、num 3、間距 2、centerOn 2、LRTB：置中點 x 62（＝ W ÷ 2）、頂 y −15
+--         左緣 ＝ 62 − (2 × 18 ＋ 2) ÷ 2 ＝ 43；一顆 43..61、兩顆 43..81（中點 62）、三顆 43..101（≤ 124，右邊留 23）
 --         上下 −15..−33：名字與增益的底 −14 ⇒ 縫 1
 --   減傷  11 × 16、num 2、間距 1、LRBT（x ＝ 左緣、y ＝ 底）x 2、y −42 ⇒ 2..13、14..25、−26..−42
---         右緣 25 對重要減益左緣 27 ⇒ 縫 2；底 −42 對能量條頂 −44 ⇒ 縫 2；左緣離框 2
---   狀態文字（死亡／離線…）血條底部置中 y −33、高 11 ⇒ −33..−44
---   施法條（預設關）血條最底下 10 高：y −35 ⇒ −35..−45（隊伍格不提供重疊／不重疊，Styles.CASTBAR_FIXED.raid ＝ { party }；其餘單位照精簡條三個都能選）
+--         右緣 25 對重要減益左緣 43 ⇒ 縫 18；底 −42 對能量條頂 −44 ⇒ 縫 2；左緣離框 2
+--   狀態文字（死亡／離線…）血條底部置中 y −33、高 11、寬 W ⇒ −33..−44
+--   施法條（預設關）血條最底下 10 高、寬 W：y −35 ⇒ −35..−45（隊伍格不提供重疊／不重疊，Styles.CASTBAR_FIXED.raid ＝ { party }；其餘單位照精簡條三個都能選）
 --   隊長  8 × 8、團標 12 × 12 都放框頂**外面**（離框頂 2）：名字就在框頂那一行，跨在框頂上會壓到名字
---         （Core/Styles 的老規矩：名字在條上方那一行時團標別放框頂正中）
---   減益列（v42 起預設關、開關在保留清單）框上方 y 16（讓開團標）、18 見方、一排 4 顆 ⇒ 4 × 18 ＋ 3 ＝ 75 ≤ 92
+--         （Core/Styles 的老規矩：名字在條上方那一行時團標別放框頂正中）。團標 x ＝ (W − 12) ÷ 2 ＝ 56
+--   減益列（v42 起預設關、開關在保留清單）框上方 y 16（讓開團標）、18 見方、間距 1，
+--         一排 ⌊(W ＋ 1) ÷ 19⌋ ＝ 6 顆 ⇒ 6 × 18 ＋ 5 ＝ 113 ≤ 124
+--   隊伍的目標（Assemble.lua 的 MINI_PT.raid）寬 ＝ W，貼每一格正下方
 ------------------------------------------------------------
 local _, ns = ...
 
@@ -34,7 +39,8 @@ local NoPortrait = Kit.NoPortrait
 
 -- 數字收進一張表（不開一堆檔案層 local）；算式見檔頭
 local R = {
-    W = 92, H = 48, HP_H = 45, MP_Y = -44, MP_H = 4,
+    NAME_W = 68,                     -- 六個 11 號全形字 ＋ 2
+    H = 48, HP_H = 45, MP_Y = -44, MP_H = 4,
     ROLE = 10, ROLE_X = 3, ROLE_Y = -3,
     NAME_X = 15, NAME_Y = -1, NAME_H = 13, NAME_SIZE = 11,
     BUFF = 12, BUFF_N = 3, BUFF_SP = 1, BUFF_Y = -2,
@@ -42,9 +48,12 @@ local R = {
     DEF_W = 11, DEF_H = 16, DEF_N = 2, DEF_SP = 1, DEF_X = 2,
     CB_H = 10,
     LEADER = 8, RT = 12, ICON_GAP = 2,
-    DEB = 18, DEB_N = 4,
+    DEB = 18, DEB_SP = 1,
     PT_GAP = 2,                      -- 隊伍的目標離格子底（STYLE_ANCHOR，Core/Styles.lua）
 }
+-- 格寬與減益列每排顆數由上面的數字算（算式見檔頭）
+R.W = R.NAME_X + R.NAME_W + 2 + R.BUFF_N * (R.BUFF + R.BUFF_SP)
+R.DEB_N = math.floor((R.W + R.DEB_SP) / (R.DEB + R.DEB_SP))
 Styles.RAID = R
 
 local function RaidParty(u)
@@ -56,11 +65,12 @@ local function RaidParty(u)
     -- 血條：不放百分比（團隊框看條的長短就夠了；texts 給空表 ＝ 玩家的選擇，MergeDefaults 不補）
     Put(els.hpbar, { x = 0, y = 0, w = W, h = R.HP_H, barAlpha = 1, texts = {} })
     Put(els.mpbar, { x = 0, y = R.MP_Y, w = W, h = R.MP_H, texts = {} })
-    -- 名字寬 ＝ W − 名字 x − 縫 2 − 三顆增益（3 × (12 ＋ 1)）
+    -- 名字寬 ＝ W − 名字 x − 縫 2 − 三顆增益（3 × (12 ＋ 1)）＝ NAME_W。
+    -- clip：放不下的直接裁掉（不縮字、不加刪節號，Elements/Texts.lua）。永恆版的 [name] 會照設定接上姓氏，一樣裁
     local nameW = W - R.NAME_X - 2 - R.BUFF_N * (R.BUFF + R.BUFF_SP)
     els.texts = {
         TextDef{ pattern = "[name]", x = R.NAME_X, y = R.NAME_Y, w = nameW, h = R.NAME_H, size = R.NAME_SIZE,
-                 justifyH = "LEFT", justifyV = "MIDDLE" },
+                 justifyH = "LEFT", justifyV = "MIDDLE", clip = true },
         StatusText("party", 0, -(R.HP_H - 12), W, 11, 10),
     }
     -- 施法條（預設關）：血條最底下 10 高的一條（RectCastbar：圖示 8、法術名與秒數縮字）
@@ -77,7 +87,7 @@ local function RaidParty(u)
                          maxCount = R.BUFF_N, perRow = R.BUFF_N, growth = "RLTB", noMouse = true,
                          durationText = false, stackSize = 8, stackAnchor = "BOTTOMRIGHT", stackX = 1, stackY = 0 })
     -- 減益列：開關不動（保留清單），位置給框上方一個合理值（讓開框頂外面的團標）
-    Aura(els, "debuffs", { x = 0, y = R.ICON_GAP + R.RT + R.ICON_GAP, w = R.DEB, h = R.DEB, spacing = 1,
+    Aura(els, "debuffs", { x = 0, y = R.ICON_GAP + R.RT + R.ICON_GAP, w = R.DEB, h = R.DEB, spacing = R.DEB_SP,
                            maxCount = R.DEB_N, perRow = R.DEB_N, growth = "LRBT" })
     -- 重要減益：置中點在框寬一半、以前兩顆為準置中（centerOn 2），從名字那一行底下往下長
     Aura(els, "important", { x = W / 2, y = R.IMP_Y, w = R.IMP, h = R.IMP, num = R.IMP_N, spacing = R.IMP_SP,
@@ -93,17 +103,21 @@ local function RaidParty(u)
 end
 
 -- 隊伍的目標的假主框（MiniBuild 照它的高度與條的位置排）：同頭像方塊那一份——名字一行 13、血條 8、能量條 4（共用 1px），
--- 不照隊伍格那 48 高。寬度由 Assemble.lua 的 MINI_PT 給 92（＝ 隊伍格寬）
+-- 不照隊伍格那 48 高。寬度由 Assemble.lua 的 MINI_PT 給 R.W（＝ 隊伍格寬）
 local RAID_PT_HOST = {
     frame = { h = 24 },
     elements = { hpbar = { y = -13, h = 8, texts = {} }, mpbar = { y = -20, h = 4 }, texts = {} },
 }
 
 -- 隊伍的目標排完之後的修正：MiniBuild 把團標放在框右邊外側，橫排時格與格只隔 4 ⇒ 會壓到隔壁那條。
--- 收進框裡、壓在兩條的右端（名字那一行右邊是百分比）：12 見方，x ＝ 92 − 12 − 1 ＝ 79、y −12 ⇒ −12..−24（條 −13..−24、框底 −24）
+-- 收進框裡、壓在兩條的右端（名字那一行右邊是百分比）：12 見方，x ＝ W − 12 − 1 ＝ 111、y −12 ⇒ −12..−24（條 −13..−24、框底 −24）
+-- 名字同隊伍格：放不下直接裁掉（clip），不縮字、不加刪節號
 local function RaidPartyTargetFix(u)
     local rt = u.elements.icons and u.elements.icons.raidtarget
     if rt then Icon(u.elements, "raidtarget", R.W - R.RT - 1, -(24 - R.RT), R.RT) end
+    for _, t in ipairs(u.elements.texts or {}) do
+        if type(t.pattern) == "string" and t.pattern:find("[name", 1, true) then t.clip = true end
+    end
 end
 
 ------------------------------------------------------------

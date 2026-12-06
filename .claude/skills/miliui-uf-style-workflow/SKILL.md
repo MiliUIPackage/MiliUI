@@ -137,6 +137,9 @@ python3 .claude/skills/miliui-uf-style-workflow/scripts/regress.py --base master
   - `scene_<樣式>.png`：玩家＋寵物、目標＋目標的目標、專注＋專注的目標照**實際的錨定與畫面位置**擺在一起（看 2.4）。
   - `scene_party_<樣式>.png`：隊伍整排（照 growth／hSpacing 或自動步距排開；`includeSelf` 開 ⇒ 五格、自己那格標「自己」）＋
     每一格的隊伍的目標（錨定時第 n 格貼第 n 格）。看格與格、目標條有沒有撞、框內的光環列有沒有疊。
+    每一格的假名字不同（六個中文字、超長、永恆版的「名 姓」）：看名字欄放不放得下、`clip`（過長直接裁掉）的條目有沒有裁乾淨、沒有「…」。
+    直排：`MUF_PARTY_VERTICAL=1 lua muf_dump.lua … party,partytarget` 再餵 muf_scene.py ⇒ `scene_party_<樣式>-vertical.png`
+    （隊伍改直排＋自動步距、隊伍的目標啟用；看貼在每一格下方的目標條有沒有算進步距）。
   - 光環列的顏色：減益紫、增益綠、重要減益紅、減傷藍；顆數畫實際上限（重要減益／減傷 ＝ num，照 centerOn 擺）。
 - 看圖的清單：條與文字對齊（名字行、百分比在哪一側）、鏡像、四種資源組合的光暈、凸出物有沒有撞到光環列或隔壁的框、
   暗色背景還看不看得到、最小的框擠不擠。**出圖給使用者看**（使用者明講這兩張圖很棒）。

@@ -143,6 +143,81 @@ function AR.ImportantRecords(edb, valid)
 end
 
 ------------------------------------------------------------
+-- 減益列扣掉重要減益已經認領的類別（照成熟團隊框的做法：同一個單位的「重要減益」開著時，
+-- 原本那排減益把重要減益**有宣告**的類別減掉，同一個減益不會畫兩次）
+--
+-- ImportantClaims(imp, valid)：重要減益現在認領了哪幾類 —— 直接拿 ImportantRecords 的宣告結果
+--   （類別開著、token 認得、整條沒被拒），所以兩邊的定義不會走鐘。重要減益沒有／停用 ⇒ nil（什麼都不扣：
+--   它沒顯示的東西還扣的話，那些減益就從框上整個消失）。
+--   ⚠ 開了時長上限（limit）時首領職責／重要兩類**不扣**：那兩組只認領「夠短的」，而「夠短」減不掉（沒有 minDuration），
+--     整類扣掉的話超過上限的那些兩邊都不顯示 ⇒ 寧可讓短的畫兩次（看得見勝過消失）。短減益那組（short）同理扣不掉。
+--
+-- DebuffExclusion(mode, claims)：要加在減益列上的否定
+--   控場 ⇒ filter 加 |!CROWD_CONTROL；團隊 ⇒ |!RAID；驅散 ⇒ |!RAID_PLAYER_DISPELLABLE
+--   首領職責 ⇒ candidateFilters isBossOrRoleAura = false；重要 ⇒ isPriorityAura = false
+--   減益列的篩選模式（Elements/Auras.lua 的 FILTER_MODES）本身就是其中一類、而那一類又被認領了 ⇒ 這一排邏輯上就是空集合
+--   （它只顯示那一類，而那一類全在重要減益那排）。這種情況**不寫**自相矛盾的 filter（「只要可驅散的」又「不要可驅散的」
+--   ——被拒或靜默全空都分不出原因），直接回 false ＝ 不宣告任何組、不建容器。設定頁的灰字講清楚這個行為。
+--   沒有要扣的 ⇒ nil。
+--
+-- ExcludeImportant(filter, cand, mode, claims, valid)：把上面的否定套到減益列已經組好的那一組（Elements/Auras.lua 的 BuildFilter）
+--   逐級退回：整條（filter ＋ 否定）被拒 ⇒ 退回不扣的那條（呼叫端那條本身已經走過自己的退回階梯，最後一級是裸 HARMFUL）。
+--   少扣看得見（重複），全空看不見。candidateFilters 的兩個 false 跟字串無關，照加（引擎端求值、沒有「被拒」這回事）。
+--   回傳 filter, cand；空集合回 nil。cand 一律新建（呼叫端的可能是共用常數表）
+------------------------------------------------------------
+-- 減益列篩選模式 → 它本身是哪一類（Elements/Auras.lua 的 FILTER_MODES；all 不是任何一類）
+local MODE_CATEGORY = { cc = "cc", dispellable = "dispel", priority = "priority", bossrole = "bossRole" }
+AR.MODE_CATEGORY = MODE_CATEGORY
+
+function AR.ImportantClaims(imp, valid)
+    if type(imp) ~= "table" or imp.enabled == false then return nil end
+    local have = {}
+    for _, rec in ipairs(AR.ImportantRecords(imp, valid)) do have[rec.key] = true end
+    local limited = imp.limit == true and Seconds(imp.limitSeconds) ~= nil
+    local claims = {
+        bossRole = have.bossrole and not limited or false,
+        priority = have.priority and not limited or false,
+        cc       = have.cc or false,
+        raid     = have.raid or false,
+        dispel   = have.dispel or false,
+    }
+    for _, v in pairs(claims) do
+        if v then return claims end
+    end
+    return nil
+end
+
+function AR.DebuffExclusion(mode, claims)
+    if type(claims) ~= "table" then return nil end
+    local own = MODE_CATEGORY[mode or "all"]
+    if own and claims[own] then return false end
+    local neg = ""
+    if claims.cc then neg = neg .. "|!" .. TOKEN_CC end
+    if claims.raid then neg = neg .. "|!RAID" end
+    if claims.dispel then neg = neg .. "|!" .. TOKEN_DISP end
+    local cand
+    if claims.bossRole then cand = cand or {}; cand.isBossOrRoleAura = false end
+    if claims.priority then cand = cand or {}; cand.isPriorityAura = false end
+    if neg == "" and not cand then return nil end
+    return { neg = neg, cand = cand }
+end
+
+function AR.ExcludeImportant(filter, cand, mode, claims, valid)
+    local ex = AR.DebuffExclusion(mode, claims)
+    if ex == false then return nil end
+    if not ex then return filter, cand end
+    local f = filter
+    if ex.neg ~= "" and Accept(valid, filter .. ex.neg) then f = filter .. ex.neg end
+    local out = cand
+    if ex.cand then
+        out = {}
+        for k, v in pairs(cand or {}) do out[k] = v end
+        for k, v in pairs(ex.cand) do out[k] = v end
+    end
+    return f, out
+end
+
+------------------------------------------------------------
 -- 減傷：重大減傷、外部減傷兩組（互斥：外部那組減掉重大）。只開一個就只有那一組、不帶否定。
 -- ⚠ 被拒絕時絕不退成裸 HELPFUL（那會顯示全部增益）：退到沒有就回空表，呼叫端不建容器。
 ------------------------------------------------------------

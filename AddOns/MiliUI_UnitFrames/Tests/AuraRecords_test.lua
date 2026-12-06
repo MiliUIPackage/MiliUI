@@ -283,5 +283,139 @@ do
     end
 end
 
+------------------------------------------------------------
+-- 8. 減益列扣掉重要減益已認領的類別（ImportantClaims／DebuffExclusion／ExcludeImportant）
+--    減益列那一組照 Elements/Auras.lua 的 BuildFilter 組（模式 token ＋ PLAYER、模式的 cand），再過 ExcludeImportant
+------------------------------------------------------------
+do
+    local MODE = {
+        all = {}, dispellable = { token = "RAID_PLAYER_DISPELLABLE" }, cc = { token = "CROWD_CONTROL" },
+        priority = { cand = { isPriorityAura = true } }, bossrole = { cand = { isBossOrRoleAura = true } },
+    }
+    local function Row(mode, imp, valid, onlyMine, cand0)
+        local m = MODE[mode]
+        local f = "HARMFUL" .. (m.token and ("|" .. m.token) or "") .. (onlyMine and "|PLAYER" or "")
+        return AR.ExcludeImportant(f, cand0 or m.cand, mode, AR.ImportantClaims(imp, valid), valid)
+    end
+    local NEG3 = "|!CROWD_CONTROL|!RAID|!RAID_PLAYER_DISPELLABLE"
+    local function Is(name, mode, imp, wantF, wantC, valid, onlyMine)
+        local f, c = Row(mode, imp, valid, onlyMine)
+        local ok = (f == wantF) and (wantF == nil or Ser(c) == wantC)
+        check(name, ok, tostring(f) .. " " .. Ser(c))
+    end
+
+    -- 模式 all
+    Is("all／五類全開", "all", { cats = Copy(ALL) }, "HARMFUL" .. NEG3, "{isBossOrRoleAura=false,isPriorityAura=false}")
+    Is("all／時長上限開 ⇒ 首領職責／重要不扣", "all", { cats = Copy(ALL), limit = true, limitSeconds = 60 }, "HARMFUL" .. NEG3, "nil")
+    Is("all／時長上限勾了但秒數無效 ⇒ 照扣", "all", { cats = Copy(ALL), limit = true, limitSeconds = 0 }, "HARMFUL" .. NEG3,
+        "{isBossOrRoleAura=false,isPriorityAura=false}")
+    Is("all／只開控場", "all", { cats = { bossRole = false, priority = false, cc = true, raid = false, dispel = false } },
+        "HARMFUL|!CROWD_CONTROL", "nil")
+    Is("all／只開首領職責", "all", { cats = { bossRole = true, priority = false, cc = false, raid = false, dispel = false } },
+        "HARMFUL", "{isBossOrRoleAura=false}")
+    Is("all／只開我放的", "all", { cats = Copy(ALL) }, "HARMFUL|PLAYER" .. NEG3, "{isBossOrRoleAura=false,isPriorityAura=false}", nil, true)
+    -- 重要減益關著／沒有／五類全關／只開短減益 ⇒ 原樣
+    Is("重要減益停用 ⇒ 原樣", "all", { enabled = false, cats = Copy(ALL) }, "HARMFUL", "nil")
+    Is("沒有重要減益 ⇒ 原樣", "all", nil, "HARMFUL", "nil")
+    Is("五類全關 ⇒ 原樣", "all", { cats = { bossRole = false, priority = false, cc = false, raid = false, dispel = false } }, "HARMFUL", "nil")
+    Is("只開短減益 ⇒ 原樣（扣不掉）", "all", { short = true, cats = { bossRole = false, priority = false, cc = false, raid = false, dispel = false } },
+        "HARMFUL", "nil")
+
+    -- 模式本身是其中一類、而且被認領了 ⇒ 空集合（nil）
+    Is("dispellable／五類全開 ⇒ 空", "dispellable", { cats = Copy(ALL) }, nil)
+    Is("dispellable／驅散關 ⇒ 扣其餘", "dispellable", { cats = { bossRole = true, priority = true, cc = true, raid = true, dispel = false } },
+        "HARMFUL|RAID_PLAYER_DISPELLABLE|!CROWD_CONTROL|!RAID", "{isBossOrRoleAura=false,isPriorityAura=false}")
+    Is("bossrole／五類全開 ⇒ 空", "bossrole", { cats = Copy(ALL) }, nil)
+    Is("bossrole／時長上限開 ⇒ 不空、不扣首領職責與重要", "bossrole", { cats = Copy(ALL), limit = true, limitSeconds = 60 },
+        "HARMFUL" .. NEG3, "{isBossOrRoleAura=true}")
+    Is("bossrole／首領職責關 ⇒ 扣重要", "bossrole", { cats = { bossRole = false, priority = true, cc = true, raid = true, dispel = true } },
+        "HARMFUL" .. NEG3, "{isBossOrRoleAura=true,isPriorityAura=false}")
+    Is("priority／五類全開 ⇒ 空", "priority", { cats = Copy(ALL) }, nil)
+    Is("priority／重要關 ⇒ 扣首領職責", "priority", { cats = { bossRole = true, priority = false, cc = false, raid = false, dispel = false } },
+        "HARMFUL", "{isBossOrRoleAura=false,isPriorityAura=true}")
+    Is("cc／五類全開 ⇒ 空", "cc", { cats = Copy(ALL) }, nil)
+    Is("cc／控場關 ⇒ 扣其餘", "cc", { cats = { bossRole = true, priority = true, cc = false, raid = true, dispel = true } },
+        "HARMFUL|CROWD_CONTROL|!RAID|!RAID_PLAYER_DISPELLABLE", "{isBossOrRoleAura=false,isPriorityAura=false}")
+
+    -- 不改呼叫端的 cand（模式的 cand 是共用常數表）；黑名單照帶
+    local shared = { isPriorityAura = true }
+    local _, c = AR.ExcludeImportant("HARMFUL", shared, "priority",
+        AR.ImportantClaims({ cats = { bossRole = true, priority = false, cc = false, raid = false, dispel = false } }))
+    check("不改呼叫端的 cand", Ser(shared) == "{isPriorityAura=true}" and c ~= shared, Ser(shared))
+    local bl = { excludeSpellIDs = { [57723] = true } }
+    _, c = AR.ExcludeImportant("HARMFUL", bl, "all", AR.ImportantClaims({ cats = Copy(ALL) }))
+    check("黑名單照帶", Ser(c) == "{excludeSpellIDs={57723=true},isBossOrRoleAura=false,isPriorityAura=false}", Ser(c))
+
+    -- 逐級退回：整條被拒 ⇒ 退回不扣的那條（cand 的兩個 false 照加）；被拒的類別本來就不算認領
+    local seen = {}
+    local function NoThreeNeg(f)
+        seen[#seen + 1] = f
+        local _, n = f:gsub("!", "")
+        return n < 3
+    end
+    Is("整條被拒 ⇒ 退回不扣的那條", "all", { cats = Copy(ALL) }, "HARMFUL", "{isBossOrRoleAura=false,isPriorityAura=false}", NoThreeNeg)
+    local asked = false
+    for _, f in ipairs(seen) do if f == "HARMFUL" .. NEG3 then asked = true end end
+    check("被拒的整條有問過（呼叫端的 valid 會記進 ns.auraRejectedFilters）", asked)
+    local function NoRaid(f) return not f:find("RAID|", 1, true) and f:sub(-4) ~= "RAID" end
+    Is("RAID token 被拒 ⇒ 重要減益沒宣告團隊、這邊也不扣", "all", { cats = Copy(ALL) },
+        "HARMFUL|!CROWD_CONTROL|!RAID_PLAYER_DISPELLABLE", "{isBossOrRoleAura=false,isPriorityAura=false}", NoRaid)
+
+    -- 窮舉：五種模式 × 32 種類別開關 × 時長上限開關
+    local names = { "bossRole", "priority", "cc", "raid", "dispel" }
+    local TOK = { cc = "CROWD_CONTROL", raid = "RAID", dispel = "RAID_PLAYER_DISPELLABLE" }
+    local CF = { bossRole = "isBossOrRoleAura", priority = "isPriorityAura" }
+    local bad = {}
+    for mode in pairs(MODE) do
+        for mask = 0, 31 do
+            for _, lim in ipairs({ false, true }) do
+                local cats = {}
+                for i, n in ipairs(names) do cats[n] = math.floor(mask / 2 ^ (i - 1)) % 2 == 1 end
+                local imp = { cats = cats, limit = lim, limitSeconds = 60 }
+                local f, c = Row(mode, imp)
+                local own = AR.MODE_CATEGORY[mode]
+                local claimed = function(n) return cats[n] and not (lim and CF[n]) end
+                local tag = ("%s/%d/%s"):format(mode, mask, tostring(lim))
+                if f == nil then
+                    if not (own and claimed(own)) then bad[#bad + 1] = tag .. " 不該是空的" end
+                else
+                    if own and claimed(own) then bad[#bad + 1] = tag .. " 應該是空的" end
+                    local toks = {}
+                    for t in f:gmatch("[^|]+") do toks[t] = true end
+                    for n, tok in pairs(TOK) do
+                        if toks[tok] and toks["!" .. tok] then bad[#bad + 1] = tag .. " 自相矛盾 " .. tok end
+                        if toks["!" .. tok] ~= (claimed(n) or nil) then bad[#bad + 1] = tag .. " 否定 " .. tok .. " 不對" end
+                    end
+                    for n, key in pairs(CF) do
+                        -- ⚠ 不能寫 `claimed(n) and false or …`（and/or 吃掉 false）
+                        local want
+                        if claimed(n) then want = false else want = MODE[mode].cand and MODE[mode].cand[key] end
+                        local got = c and c[key]
+                        if got ~= want then
+                            bad[#bad + 1] = tag .. " " .. key .. "=" .. tostring(c and c[key])
+                        end
+                    end
+                end
+            end
+        end
+    end
+    check("窮舉 5 模式 × 32 × 時長上限：空集合只在模式那一類被認領時、否定只對認領的、沒有自相矛盾", #bad == 0,
+        table.concat(bad, "；", 1, math.min(#bad, 5)))
+
+    -- 預設值：隊伍框的減益列有 excludeImportant（開），其他單位沒有；在保留清單裡
+    local d = ns.DB.BuildDefaults().units
+    check("隊伍預設 excludeImportant ＝ true", d.party.elements.debuffs.excludeImportant == true)
+    for _, key in ipairs({ "player", "target", "focus", "boss" }) do
+        check(key .. " 沒有 excludeImportant", d[key].elements.debuffs == nil or d[key].elements.debuffs.excludeImportant == nil)
+    end
+    local inPreserve = false
+    for _, path in ipairs(ns.Styles.PRESERVE) do
+        if path[1] == "elements" and path[2] == "debuffs" and path[3] == "excludeImportant" then inPreserve = true end
+    end
+    check("excludeImportant 在保留清單", inPreserve)
+    -- 隊伍預設（減益列 bossrole、重要減益五類全開）⇒ 打開減益列也是空的（全在重要減益那排）
+    check("隊伍預設：減益列 bossrole ＋ 重要減益全開 ⇒ 空", Row(d.party.elements.debuffs.filterMode, d.party.elements.important) == nil)
+end
+
 print(("AuraRecords_test: %d passed, %d failed"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)

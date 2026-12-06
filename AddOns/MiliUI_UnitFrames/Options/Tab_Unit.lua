@@ -631,6 +631,9 @@ local function TextListSpecs(list, unitKey, listName)
         tinsert(list, { type = "dropdown", sub = sub, sub2 = sub2, index = i, key = "flags", label = L["Outline"], items = Specs.FLAGS_ITEMS })
         tinsert(list, { type = "dropdown", sub = sub, sub2 = sub2, index = i, key = "justifyH", label = L["Horizontal align"], items = Specs.JUSTIFY_H_ITEMS })
         tinsert(list, { type = "dropdown", sub = sub, sub2 = sub2, index = i, key = "justifyV", label = L["Vertical align"], items = Specs.JUSTIFY_V_ITEMS })
+        -- 過長直接裁掉（Elements/Texts.lua 的 entry.clip；長相，不進保留清單）
+        tinsert(list, { type = "toggle", sub = sub, sub2 = sub2, index = i, key = "clip", label = L["Cut off long text"] })
+        tinsert(list, { type = "text", label = L["Text that doesn't fit is cut off at the edge, without shrinking the font or adding an ellipsis. Keeps a row of frames side by side at the same font size."] })
         tinsert(list, { type = "color", sub = sub, sub2 = sub2, index = i, key = "color", label = L["Color"] })
         tinsert(list, { type = "toggle", sub = sub, sub2 = sub2, index = i, key = "box", label = L["Backing box"] })
         tinsert(list, { type = "toggle", sub = sub, sub2 = sub2, index = i, key = "boxAccent", label = L["Class-colored box border"] })
@@ -1189,6 +1192,7 @@ end
 local FRIENDLY_ONLY_UNITS = { player = true, pet = true, party = true }
 ns.AURA_FRIENDLY_ONLY_UNITS = FRIENDLY_ONLY_UNITS
 
+local EXCLUDE_MARKER = {}       -- 佔位，有重要減益的單位（隊伍框）的減益列換成「不重複顯示重要減益」，其餘拿掉
 local BLACKLIST_MARKER = {}     -- 佔位，下面換成黑名單那一列（減益另加說明）
 local CANCEL_MARKER = {}        -- 佔位，玩家／目標框的增益換成右鍵取消，其餘單位拿掉
 local CANCEL_UNITS = { player = true, target = true }
@@ -1209,6 +1213,7 @@ local function AuraSpecs(name, unitKey)
           items = function() return ns.AuraFilterItems(name) end },
         { type = "toggle", sub = name, key = "onlyMine", label = L["Only show my own"] },
         { type = "text", label = L["Filtering is done by the game, not by a spell list — 12.1 addons can't read aura contents. The two settings stack: \"dispellable by me\" plus \"only my own\" shows only what you applied and can remove. Changing either rebuilds the icons."] },
+        EXCLUDE_MARKER,
         BLACKLIST_MARKER,
         CANCEL_MARKER,
         { type = "header", label = L["Text"] },
@@ -1234,6 +1239,15 @@ local function AuraSpecs(name, unitKey)
             end
             tremove(list, i)
             for j = #rows, 1, -1 do tinsert(list, i, rows[j]) end
+        elseif list[i] == EXCLUDE_MARKER then
+            tremove(list, i)
+            -- 只有設定表裡有重要減益元件的單位（隊伍框，Core/DB.lua）才有這個鍵（Core/AuraRecords.lua 的 ExcludeImportant）
+            local udb = ns.GetUnitDB(unitKey)
+            if name == "debuffs" and type(udb) == "table" and type(udb.elements) == "table"
+                    and type(udb.elements.important) == "table" then
+                tinsert(list, i, { type = "text", label = L["While Important Debuffs is on, this row leaves out the kinds that row already shows, so the same debuff is never drawn twice. If this row is set to show only one of those kinds, it stays empty."] })
+                tinsert(list, i, { type = "toggle", sub = name, key = "excludeImportant", label = L["Don't repeat important debuffs"] })
+            end
         elseif list[i] == CANCEL_MARKER then
             tremove(list, i)
             -- 別人身上的增益取消不了，只有玩家框與目標框有這個鍵（Core/DB.lua）
@@ -1310,7 +1324,7 @@ local function ImportantSpecs()
     -- 兩個秒數滑桿不閘：表單的 requires 只支援勾選，滑桿下面的灰字講清楚它跟哪個勾選走
     AuraTextRows(list, "important")
     tinsert(list, { type = "text", label = L["The icon count is the limit for the first category that has something; every other category adds at most one more, so with all five showing the row holds up to the icon count + 4."] })
-    tinsert(list, { type = "text", label = L["If the regular Debuffs row is also on, the same debuff shows in both places."] })
+    tinsert(list, { type = "text", label = L["If the regular Debuffs row is also on, it leaves out the kinds shown here (Don't repeat important debuffs, on its page)."] })
     return list
 end
 

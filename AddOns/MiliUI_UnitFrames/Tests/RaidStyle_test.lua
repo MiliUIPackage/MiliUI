@@ -5,8 +5,9 @@
 --   （.claude/scripts/run_tests.sh 會一起跑）
 --
 -- 守的是：
---   1. 團隊風格的隊伍格：框內每一塊（職責、名字、三顆增益、三顆重要減益、兩顆減傷）都在 92 × 48 裡、兩兩不重疊
---   2. 其他單位跟精簡條逐欄一樣（隊伍的目標除外：貼每一格正下方、寬 92）
+--   1. 團隊風格的隊伍格：框內每一塊（職責、名字、三顆增益、三顆重要減益、兩顆減傷）都在 W × 48 裡、兩兩不重疊；
+--      W 照檔頭算式（名字寬 68 ＝ 六個 11 號全形字 ＋ 2）＝ 124；名字過長直接裁掉（clip）
+--   2. 其他單位跟精簡條逐欄一樣（隊伍的目標除外：貼每一格正下方、寬 ＝ 格寬、名字 clip）
 --   3. 頭像方塊的隊伍格：重要減益三顆放得進 56 寬、減傷不壓頭像
 --   4. STYLE_FORCE（growth／hSpacing／includeSelf／selfFirst）換樣式時的行為：
 --      套團隊風格一律帶上；從團隊風格換到別款，玩家沒改過的回到那款的值、改過的留著
@@ -56,7 +57,27 @@ local function Inside(a, W, H) return a[1] >= 0 and a[3] <= W and a[2] <= 0 and 
 do
     local u = Styles.Build("party", "raid")
     local els, W, H = u.elements, u.frame.w, u.frame.h
-    check("隊伍格 92 × 48", W == 92 and H == 48, W .. "x" .. H)
+    check("隊伍格 124 × 48", W == 124 and H == 48, W .. "x" .. H)
+    check("Styles.RAID.W ＝ 格寬", Styles.RAID.W == W)
+    -- 名字欄放得下六個 11 號全形字（6 × 11 ＋ 2）、過長直接裁掉不縮字
+    local nm = els.texts[1]
+    check("名字欄 ≥ 68", nm.w >= 6 * nm.size + 2 and nm.size == 11, nm.w)
+    check("名字 [name]（永恆版照設定接上姓氏）", nm.pattern == "[name]")
+    check("名字 clip", nm.clip == true)
+    -- 名字右緣與增益左緣縫 1
+    check("名字右緣 83、增益左緣 84", nm.x + nm.w == 83 and Cells(els.buffs, 3)[3][1] == 84,
+        (nm.x + nm.w) .. "／" .. Cells(els.buffs, 3)[3][1])
+    -- 重要減益置中點 W/2、三顆的右緣在框裡
+    check("重要減益置中點 62", els.important.x == 62)
+    -- 減益列每排顆數：一排放得進格寬
+    local db = els.debuffs
+    check("減益列一排 6 顆 ≤ 格寬", db.perRow == 6 and db.maxCount == 6 and 6 * db.w + 5 * db.spacing <= W,
+        db.perRow .. "／" .. (6 * db.w + 5 * db.spacing))
+    -- 增益右緣 W − 2、狀態文字與施法條寬 W、團標置中
+    check("增益右緣 W − 2", els.buffs.x == W - 2)
+    check("狀態文字寬 W", els.texts[2] and els.texts[2].w == W)
+    if els.castbar then check("施法條寬 W", els.castbar.w == W) end
+    check("團標置中", els.icons.raidtarget.x == (W - els.icons.raidtarget.w) / 2)
     local blocks = {}
     local function add(name, r) blocks[#blocks + 1] = { name = name, r = r } end
     add("職責", Rect(els.icons.role))
@@ -107,7 +128,19 @@ do
     end
     local pt = Styles.Build("partytarget", "raid")
     local a = pt.frame.anchor
-    check("隊伍的目標寬 92", pt.frame.w == 92)
+    check("隊伍的目標寬 ＝ 格寬", pt.frame.w == Styles.RAID.W, pt.frame.w)
+    local ptName
+    for _, t in ipairs(pt.elements.texts or {}) do
+        if type(t.pattern) == "string" and t.pattern:find("[name", 1, true) then ptName = t end
+    end
+    check("隊伍的目標的名字 clip", ptName and ptName.clip == true)
+    -- 其他款的隊伍的目標不帶 clip（只有團隊風格開）
+    for _, sid in ipairs({ "classic", "slim", "token" }) do
+        local other = Styles.Build("partytarget", sid)
+        local any = false
+        for _, t in ipairs(other and other.elements.texts or {}) do if t.clip then any = true end end
+        check("沒有 clip：" .. sid .. " 的隊伍的目標", not any)
+    end
     check("隊伍的目標貼格子正下方", a and a.on and a.to == "party" and a.point == "TOP" and a.relPoint == "BOTTOM"
         and a.x == 0 and a.y == -2)
     local rt = pt.elements.icons.raidtarget
@@ -193,6 +226,71 @@ do
     check("單人時也顯示照留（開）", f.selfWhenSolo == true)
     f = Switch(Saved("classic"), "raid")
     check("單人時也顯示不強制（預設關）", f.selfWhenSolo == false)
+end
+
+------------------------------------------------------------
+-- 5. 直排的自動步距算進貼在每一格上下的隊伍的目標（ns.AutoStackStep 的第二個參數）
+--    團隊風格的格子 48 高、隊伍的目標 24 高、間距 2；stackGap 預設 4
+------------------------------------------------------------
+do
+    local u = Styles.Build("party", "raid")
+    u.frame.growth, u.frame.autoSpacing = "DOWN", true
+    local gap = tonumber(u.frame.stackGap) or 4
+    local base = ns.AutoStackStep(u)
+    local function With(anchor, enabled)
+        local pt = Styles.Build("partytarget", "raid")
+        pt.enabled = enabled ~= false
+        if anchor then for k, v in pairs(anchor) do pt.frame.anchor[k] = v end end
+        return ns.AutoStackStep(u, pt), pt
+    end
+    -- 減益列（預設關）、增益收在框裡 ⇒ 沒有目標條時就是 48 ＋ 4
+    check("直排：沒有目標條 ＝ 48 ＋ 4", base == 48 + gap, base)
+    local below = With(nil)
+    check("直排：目標條貼下方（TOP→BOTTOM、−2）＝ 48 ＋ 2 ＋ 24 ＋ 4", below == 48 + 2 + 24 + gap, below)
+    local above = With({ point = "BOTTOM", relPoint = "TOP", x = 0, y = 2 })
+    check("直排：目標條貼上方（BOTTOM→TOP、＋2）＝ 2 ＋ 24 ＋ 48 ＋ 4", above == 2 + 24 + 48 + gap, above)
+    local right = With({ point = "LEFT", relPoint = "RIGHT", x = 2, y = 0 })
+    check("直排：目標條貼右側 ⇒ 不影響", right == base, right)
+    local off = With(nil, false)
+    check("直排：目標條停用 ⇒ 不影響", off == base, off)
+    -- 斜角（貼在右下角外面）跟格子左右錯開 ⇒ 不影響
+    local diag = With({ point = "TOPLEFT", relPoint = "BOTTOMRIGHT", x = 0, y = 0 })
+    check("直排：目標條貼右下角外 ⇒ 不影響", diag == base, diag)
+    -- 錨在別的單位上 ⇒ 不影響
+    local other = With({ to = "player" })
+    check("直排：目標條錨在別的框 ⇒ 不影響", other == base, other)
+    -- 不錨定 ⇒ 不影響
+    local free = With({ on = false })
+    check("直排：目標條不錨定 ⇒ 不影響", free == base, free)
+    -- TOPLEFT→BOTTOMLEFT（左緣對齊貼下方，寬比格子小也算同一欄）
+    local bl = With({ point = "TOPLEFT", relPoint = "BOTTOMLEFT", x = 0, y = -2 })
+    check("直排：目標條左緣對齊貼下方 ＝ 貼下方", bl == below, bl)
+    -- 目標條自己開了往下長的光環列：一起算
+    local pt = Styles.Build("partytarget", "raid")
+    pt.enabled = true
+    pt.elements.debuffs = { enabled = true, x = 0, y = -26, w = 10, h = 10, maxCount = 4, perRow = 4, growth = "LRTB", spacing = 1 }
+    local withAura = ns.AutoStackStep(u, pt)
+    -- 目標條頂 −50（相對格子）、它的減益列頂 −26 往下 10 ⇒ 底 −50 − 36 ＝ −86
+    check("直排：目標條自己的光環列一起算", withAura == 86 + gap, withAura)
+    -- 縮放：目標條 50%（它的單位 ×0.5）、位移是畫面單位
+    pt = Styles.Build("partytarget", "raid")
+    pt.enabled = true
+    pt.frame.scale = 50
+    local half = ns.AutoStackStep(u, pt)
+    check("直排：目標條縮放 50% ⇒ 48 ＋ 2 ＋ 12 ＋ 4", half == 48 + 2 + 12 + gap, half)
+end
+
+------------------------------------------------------------
+-- 6. 原有樣式在預設（隊伍的目標停用）下的步距不變：給不給第二個參數一樣
+------------------------------------------------------------
+do
+    for _, d in ipairs(Styles.LIST) do
+        local u = Styles.Build("party", d.id)
+        local pt = Styles.Build("partytarget", d.id)
+        if u and pt then
+            check("預設步距不變：" .. d.id, ns.AutoStackStep(u, pt) == ns.AutoStackStep(u), d.id)
+        end
+    end
 end
 
 print(("RaidStyle_test: %d passed, %d failed"):format(passed, failed))

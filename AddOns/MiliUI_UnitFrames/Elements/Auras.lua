@@ -1312,7 +1312,7 @@ local function MakeElement(spec)
 
         uf.auraContainers = uf.auraContainers or {}
         local entry = uf.auraContainers[elementName]
-        local records = spec.records(edb)
+        local records = spec.records(edb, uf)
         local style = BuildStyle(spec, edb, uf)
         local signature = BuildSignature(edb, records, style)
 
@@ -1417,7 +1417,7 @@ end
 
 ------------------------------------------------------------
 -- 元件規格（清單與種類的唯一來源在 Core/DB.lua 的 ns.AURA_ELEMENTS／AURA_KIND／AURA_ROW）
---   records(edb)  這份設定要宣告的組：{ { key, filter, cand, budget?, badge?, noDispelBadge? }, … }
+--   records(edb, uf)  這份設定要宣告的組（uf：要看同一個框別的元件設定的用，例如減益列扣掉重要減益）：{ { key, filter, cand, budget?, badge?, noDispelBadge? }, … }
 --   row           一排式（num 顆、預算切給各組、換行預算 AuraRecords.LineBudget）
 --   center        支援「以幾顆為準置中」（centerOn）
 --   gated         掛身分閘（records 靠 candidateFilters 才互斥的那種，見 ApplyGate）
@@ -1432,8 +1432,21 @@ local ELEMENT_SPECS = {
     },
     debuffs = {
         order = 61,
-        records = function(edb)
+        -- excludeImportant（只有隊伍框的預設值有，預設開）：同一個單位的重要減益開著時，扣掉它已經認領的類別
+        -- （Core/AuraRecords.lua 的 ImportantClaims／ExcludeImportant）。重要減益的設定一變，這裡的 filter／cand 跟著變 ⇒
+        -- 簽章（RecordsKey）變了就重建；重要減益關掉或停用 ⇒ 什麼都不扣，回到原本那條。
+        -- 扣完是空集合（篩選模式那一類全在重要減益那排）⇒ 不宣告任何組、不建容器。
+        -- 身分閘不掛在這一排：引擎丟掉 candidateFilters 的那種單位（離線、看不見），重要減益那排已經被閘藏起來，
+        -- 這一排少了兩個 false 旗標只會「多顯示」首領職責／重要兩類——剛好補上被藏起來的那排，不會畫兩次。
+        -- filter 字串裡的否定（控場／團隊／驅散）引擎照樣認 ⇒ 那段時間這三類兩邊都看不到；對象是離線或不在視野裡的人，接受。
+        -- 反過來把這一排也閘掉的話，離線的人整排減益都看不到，不划算
+        records = function(edb, uf)
             local f, cand = BuildFilter("HARMFUL", edb)
+            local imp = edb.excludeImportant and uf and uf.db and uf.db.elements and uf.db.elements.important
+            if imp then
+                f, cand = AR.ExcludeImportant(f, cand, edb.filterMode, AR.ImportantClaims(imp, ValidFilter), ValidFilter)
+                if not f then return {} end
+            end
             return { { key = "main", filter = f, cand = cand } }
         end,
     },

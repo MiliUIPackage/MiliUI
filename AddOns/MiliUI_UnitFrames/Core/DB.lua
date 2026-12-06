@@ -1385,9 +1385,11 @@ local function UnitPartyDefaults()
                        onlyMine = true, filterMode = "all" },
             -- 減益列 2026-12-06 起預設關（DB v42，使用者同意遷移）：位置讓給下面的「重要減益」。
             -- 鍵與數字照舊留著，玩家自己打開就是原本那一排
+            -- excludeImportant（只有隊伍框有）：重要減益開著時，這一排扣掉它已經顯示的類別（Core/AuraRecords.lua 的 ExcludeImportant）。
+            --   新鍵、MergeDefaults 補成開，不遷移。⚠ 篩選模式 bossrole 而重要減益的首領職責也開著 ⇒ 這一排是空的（那一類全在重要減益那排）
             debuffs = { enabled = false, x = 0, y = 4, w = 20, h = 20,
                         maxCount = 8, perRow = 8, growth = "LRBT", spacing = 1,
-                        onlyMine = false, filterMode = "bossrole",
+                        onlyMine = false, filterMode = "bossrole", excludeImportant = true,
                         showStack = true, stackSize = 10,
                         stackAnchor = "TOP", stackX = 0, stackY = 4,
                         durationText = true, durationThreshold = 60,

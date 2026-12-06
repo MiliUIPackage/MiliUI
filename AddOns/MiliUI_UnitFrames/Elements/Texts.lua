@@ -76,6 +76,15 @@ end
 -- ⚠ 量寬用獨立的量尺，不量畫面上那顆：FontString 只要 SetText 過一次秘密字串，之後
 --   GetStringWidth 永遠回秘密值（副本裡名字是秘密）。量尺只收明文；秘密名字不縮、照原字級
 --   交給引擎截斷（寬度拿不到，沒得算）。
+--
+-- entry.clip（預設 nil ＝ 上面那套）：放不下的部分**直接裁掉**——不縮字、不加刪節號。
+--   給一排並列的格子用（團隊風格的名字）：每格自己縮字的話一排字級不一樣，很醜；刪節號又吃掉一個字的位置。
+--   做法：文字框裡墊一層開了 SetClipsChildren 的裁切框（範圍 ＝ 字原本可用的那塊，扣掉底板內距），
+--   字串掛在它的子框上、**只錨一個點、不給寬度** ⇒ FontString 照字的實際長度展開（沒有寬度上限就不會截斷加「…」），
+--   超出裁切框的部分由引擎裁掉。錨點照對齊方式：靠左錨左緣（從右邊裁）、靠右錨右緣（從左邊裁）、置中錨中心（兩邊裁）；
+--   上下照 justifyV 錨頂／中線／底。
+--   秘密字串（副本裡的名字）照樣成立：整個過程不量字寬、不讀回任何尺寸，排版與裁切都是引擎做的。
+--   字串掛在裁切框的**子框**上而不是裁切框自己身上：不賭引擎對 frame 自己的貼圖／字裁不裁（子框一定裁）。
 ------------------------------------------------------------
 local FIT_MIN_RATIO, FIT_MIN_SIZE = 0.7, 8
 -- 新粗獷底板（boxStyle "brutal"／"brutalDark"，見 BuildOne）：粗框預設 1.5、硬陰影往右下 3（版面單位）、框與陰影黑色
@@ -335,8 +344,40 @@ local function BuildOne(uf, frames, anchor, entry, index)
     ns.Shapes.RegisterUnitTint(uf, f, tint)
     f.boxPad = (padL + padR > 0) and (padL + padR) or nil
     fs:ClearAllPoints()
-    fs:SetPoint("TOPLEFT", f, "TOPLEFT", padL, 0)
-    fs:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -padR, 0)
+    local clip = entry.clip and true or false
+    if clip then
+        -- 裁切（見檔頭「entry.clip」）：裁切框 ＝ 字原本可用的那塊；字串掛在它的子框上、只錨一個點
+        if not f.clipFrame then
+            f.clipFrame = CreateFrame("Frame", nil, f)
+            f.clipFrame:SetClipsChildren(true)
+            f.clipInner = CreateFrame("Frame", nil, f.clipFrame)
+            f.clipInner:SetAllPoints(f.clipFrame)
+        end
+        local cf = f.clipFrame
+        cf:ClearAllPoints()
+        cf:SetPoint("TOPLEFT", f, "TOPLEFT", padL, 0)
+        cf:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -padR, 0)
+        -- 高一層：底板貼圖在文字框自己身上，字要穩穩疊在它上面（同層的兩個框前後不保證）
+        cf:SetFrameLevel(f:GetFrameLevel() + 1)
+        f.clipInner:SetFrameLevel(f:GetFrameLevel() + 1)
+        cf:Show()
+        fs:SetParent(f.clipInner)
+        local jh, jv = entry.justifyH or "LEFT", Media.JustifyV(entry.justifyV)
+        local v = (jv == "TOP" and "TOP") or (jv == "BOTTOM" and "BOTTOM") or ""
+        local h = (jh == "RIGHT" and "RIGHT") or (jh == "CENTER" and "") or "LEFT"
+        local point = (v .. h ~= "") and (v .. h) or "CENTER"
+        fs:SetPoint(point, f.clipInner, point, 0, 0)
+        -- 寬高 0 ＝ 不設上限（照字展開）：沒有寬度上限就不會被截斷加「…」
+        fs:SetSize(0, 0)
+    else
+        if f.clipFrame then
+            -- 之前開過裁切：字串搬回文字框、裁切框收起來
+            fs:SetParent(f)
+            f.clipFrame:Hide()
+        end
+        fs:SetPoint("TOPLEFT", f, "TOPLEFT", padL, 0)
+        fs:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -padR, 0)
+    end
     Media.SetFont(fs, entry.size, entry.flags, ns.db.global.font)
     fs:SetJustifyH(entry.justifyH or "LEFT")
     fs:SetJustifyV(Media.JustifyV(entry.justifyV))
@@ -353,7 +394,8 @@ local function BuildOne(uf, frames, anchor, entry, index)
     --   （2026-12-02：新增文字預設置中，改成靠右後預覽靠右、實機還在置中）。先清空再畫。
     --   只在這裡（設定套用）做，Update 那條每次事件的路不必。
     fs:SetText("")
-    f.fitName = HasNameTag(entry.pattern)
+    -- 裁切的條目不縮字（見檔頭「entry.clip」）
+    f.fitName = HasNameTag(entry.pattern) and not clip
     f.fitSize = entry.size or 12        -- 上面的 SetFont 剛把字級設回設定值
     FitName(f, entry, Tags.Render(uf, fs, entry.pattern, entry))
     return f
