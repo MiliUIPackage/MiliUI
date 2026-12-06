@@ -417,6 +417,14 @@ local function Drive(tag, M, key, unit)
         local v2 = Arg(f.bar, "SetValue")
         if c[2] then
             check(tag .. "：明文蓄力往滿填", v1 > 0 and v2 > v1 and v2 < 1)
+            -- 滿階後的保持時間（這裡 1 秒）算進總長：2 秒蓄滿之後條還在，推條重讀時也照加
+            eq(tag .. "：明文蓄力的總長含保持時間", S.total, 3)
+            now = 302.5
+            f._scripts.OnUpdate(f, 0.06)
+            check(tag .. "：蓄滿後按住 ⇒ 條還在", S.castState == 2 and f._shown == true)
+            chan[5] = 303000
+            Fire("UNIT_SPELLCAST_EMPOWER_UPDATE", unit)
+            eq(tag .. "：蓄力推條 ⇒ 總長仍含保持時間", S.total, 4)
         else
             check(tag .. "：明文引導往空退", v1 < 1 and v2 < v1 and v2 > 0)
         end

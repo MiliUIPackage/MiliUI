@@ -650,11 +650,7 @@ local function StartDisplay()
     local ps, pe = Plain(s4), Plain(s5)
     S.tStart = ps and ps / 1000 or nil
     S.tEnd = pe and pe / 1000 or nil
-    if isEmpowered and S.tEnd and GetUnitEmpowerHoldAtMaxTime then
-        local ok, h = pcall(GetUnitEmpowerHoldAtMaxTime, unit)
-        h = ok and Plain(h)
-        if h then S.tEnd = S.tEnd + h / 1000 end
-    end
+    if isEmpowered and S.tEnd then S.tEnd = S.tEnd + Core.EmpowerHold(unit) end
     S.total = (S.tStart and S.tEnd) and (S.tEnd - S.tStart) or 0
     ClearMarks()
     SetupTicks(spellID, name)
@@ -713,11 +709,7 @@ local function ResyncTiming()
     local ps, pe = Plain(s4), Plain(s5)
     if ps and pe then
         S.tStart, S.tEnd = ps / 1000, pe / 1000
-        if S.castEmpowered and S.stageTotal and GetUnitEmpowerHoldAtMaxTime then
-            local ok, h = pcall(GetUnitEmpowerHoldAtMaxTime, unit)
-            h = ok and Plain(h)
-            if h then S.tEnd = S.tEnd + h / 1000 end
-        end
+        if S.castEmpowered and S.stageTotal then S.tEnd = S.tEnd + Core.EmpowerHold(unit) end
         S.total = S.tEnd - S.tStart
     end
     ExtendTicks()

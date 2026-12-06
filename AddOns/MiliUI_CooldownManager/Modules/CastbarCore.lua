@@ -705,6 +705,15 @@ function Core.DurationTotal(dur, total)
     return total
 end
 
+-- 蓄力滿階後還能按住多久（秒）。明文起訖時間不含這一段，兩支施法條都要自己加到結束時間上；
+-- 讀不到（秘密值、API 不在）回 0。秘密模式不用加：CastDuration 拿的 duration 物件已經含了。
+function Core.EmpowerHold(unit)
+    if not GetUnitEmpowerHoldAtMaxTime then return 0 end
+    local ok, h = pcall(GetUnitEmpowerHoldAtMaxTime, unit)
+    h = ok and Plain(h)
+    return h and h / 1000 or 0
+end
+
 -- 延遲／推條（DELAYED／CHANNEL_UPDATE／EMPOWER_UPDATE）：重讀起訖時間，秘密模式另外拿新的 duration 物件。
 -- 回傳 found, s4, s5, dur, isChannel, isEmpowered（後三個只有秘密模式才有）；這個單位已經沒在唱 ⇒ false
 function Core.ReadTiming(unit, secret)

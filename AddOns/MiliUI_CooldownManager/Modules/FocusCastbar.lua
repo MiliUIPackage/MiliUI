@@ -909,6 +909,8 @@ local function StartDisplay()
     local ps, pe = Plain(s4), Plain(s5)
     S.tStart = ps and ps / 1000 or nil
     S.tEnd = pe and pe / 1000 or nil
+    -- 蓄力：滿階後的保持時間算進總長，不然對方按住不放時條會在滿的那一刻先收掉
+    if isEmpowered and S.tEnd then S.tEnd = S.tEnd + Core.EmpowerHold(UNIT) end
     S.total = (S.tStart and S.tEnd) and (S.tEnd - S.tStart) or 0
 
     if Core.SecretsActive() then
@@ -961,6 +963,7 @@ local function ResyncTiming()
     local ps, pe = Plain(s4), Plain(s5)
     if ps and pe then
         S.tStart, S.tEnd = ps / 1000, pe / 1000
+        if S.castEmpowered then S.tEnd = S.tEnd + Core.EmpowerHold(UNIT) end
         S.total = S.tEnd - S.tStart
     end
 end
