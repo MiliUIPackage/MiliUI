@@ -35,12 +35,19 @@ local function SetFontSafe(fs, path, size, flags)
     return fs:SetFont(Media.DEFAULT_FONT, size, flags)
 end
 
+-- 我們自己的狀態一律放弱鍵表，不寫在暴雪的光環按鈕／FontString 上
+-- （暴雪框上多一個插件寫的欄位就多一個污染來源）。弱鍵：按鈕被回收時 entry 自動消失
+local origFontOf  = setmetatable({}, { __mode = "k" })   -- FontString → { GetFont() }
+local fontApplied = setmetatable({}, { __mode = "k" })   -- FontString → 我們套過字型了
+local countGenOf  = setmetatable({}, { __mode = "k" })   -- 層數 FontString → 套用時的世代
+local overlayOf   = setmetatable({}, { __mode = "k" })   -- 按鈕 → 墊高文字用的空框
+
 -- 記下暴雪原本的字型。選「沿用暴雪字型」時要拿它當來源，停用時要拿它還原。
 local function RememberOrigFont(fs)
-    local orig = fs.MiliUIAura_origFont
+    local orig = origFontOf[fs]
     if not orig then
         orig = { fs:GetFont() }
-        fs.MiliUIAura_origFont = orig
+        origFontOf[fs] = orig
     end
     return orig
 end
@@ -62,7 +69,7 @@ end
 -- ⚠ 這裡跟時間文字不一樣，**不能**讀當下的 GetFont()：層數的字型是樣板
 --   （NumberFontNormal）給的，暴雪跑起來不會再 SetFontObject 一次 ⇒ 我們自己套過
 --   之後 GetFont() 回的就是我們套進去的那支。拿它當「暴雪的」，玩家把字型選回
---   「沿用暴雪字型」時就換不回來了。記在 MiliUIAura_origFont 的那份才是原字型。
+--   「沿用暴雪字型」時就換不回來了。記在 origFontOf 的那份才是原字型。
 local function CountFontPath(cnt)
     local custom = Media.OptionalFont(CNT.font)
     if custom then return custom end
@@ -72,8 +79,8 @@ end
 -- 套用層數的字型、大小與描邊
 local function ApplyCountFont(cnt)
     SetFontSafe(cnt, CountFontPath(cnt), CNT.fontSize, Media.Outline(CNT.outline))
-    cnt.MiliUIAura_fontApplied = true
-    cnt.MiliUIAura_countGen = countGen
+    fontApplied[cnt] = true
+    countGenOf[cnt] = countGen
     if Media.Outline(CNT.outline) ~= "" then
         cnt:SetShadowOffset(1, -1)
         cnt:SetShadowColor(0, 0, 0, 0.6)
@@ -84,12 +91,12 @@ end
 
 -- 還原成記下來的暴雪原字型
 local function RestoreOrigFont(fs)
-    if not fs.MiliUIAura_fontApplied then return end
-    local orig = fs.MiliUIAura_origFont
+    if not fontApplied[fs] then return end
+    local orig = origFontOf[fs]
     if orig and orig[1] then
         fs:SetFont(orig[1], orig[2] or 14, orig[3] or "")
     end
-    fs.MiliUIAura_fontApplied = false
+    fontApplied[fs] = false
 end
 
 ------------------------------------------------------------
@@ -105,12 +112,12 @@ local overriding = false
 -- 文字要壓在圖示上方，但 FontString 的繪製層改不贏子框——所以掛一個 level 更高的
 -- 空框當家（見 .claude/notes 的「frame 與貼圖的疊層」）
 local function EnsureOverlay(btn)
-    local ov = btn.MiliUIAura_Overlay
+    local ov = overlayOf[btn]
     if ov then return ov end
     ov = CreateFrame("Frame", nil, btn)
     ov:SetAllPoints(btn)
     ov:SetFrameLevel(btn:GetFrameLevel() + 5)
-    btn.MiliUIAura_Overlay = ov
+    overlayOf[btn] = ov
     return ov
 end
 
@@ -140,9 +147,11 @@ local function HookDuration(btn)
         if overriding or not DUR or not DUR.enabled then return end
 
         overriding = true
-        SetFontSafe(self, DurationFontPath(self), DUR.fontSize, Media.Outline(DUR.outline))
-        self.MiliUIAura_fontApplied = true
-        if Media.Outline(DUR.outline) ~= "" then
+        -- 這支掛勾在部分語系是每幀每顆光環跑一次：描邊字串只算一次
+        local outline = Media.Outline(DUR.outline)
+        SetFontSafe(self, DurationFontPath(self), DUR.fontSize, outline)
+        fontApplied[self] = true
+        if outline ~= "" then
             self:SetShadowOffset(1, -1)
             self:SetShadowColor(0, 0, 0, 0.6)
         else
@@ -177,7 +186,7 @@ local function HookCount(btn)
         self:SetWidth(0)
         self:ClearAllPoints()
         self:SetPoint(CNT.anchor, btn.Icon, CNT.anchor, CNT.x, CNT.y)
-        if self.MiliUIAura_countGen ~= countGen then ApplyCountFont(self) end
+        if countGenOf[self] ~= countGen then ApplyCountFont(self) end
         overriding = false
     end
 
@@ -208,7 +217,7 @@ function ApplyDurationStyle(btn)
     RememberOrigFont(dur)
     dur:SetParent(EnsureOverlay(btn))
     SetFontSafe(dur, DurationFontPath(dur), DUR.fontSize, Media.Outline(DUR.outline))
-    dur.MiliUIAura_fontApplied = true
+    fontApplied[dur] = true
 
     if Media.Outline(DUR.outline) ~= "" then
         dur:SetShadowOffset(1, -1)

@@ -965,8 +965,18 @@ local function VisRefresh(key, s)
 end
 
 -- index[id] = item；live[來源條] = { id, … }（暴雪的順序：item 的 layoutIndex），給 Catalog.Adopt 對帳
+--
+-- 這支每輪 Flush 跑一次（戰鬥中最高每秒十輪）。index／live 會交出去（Catalog 留著 index），每輪新建；
+-- 只在這裡用的排序暫存（每條一張清單、每顆 item 一筆 {id, idx}）留在 SCRATCH 就地重用
+local SCRATCH = { slots = {}, order = {}, seen = {} }
+local function SlotBefore(a, b)
+    if a.idx ~= b.idx then return a.idx < b.idx end
+    return a.id < b.id
+end
+
 local function BuildIndex()
-    local index, dupes, slots = {}, {}, {}
+    local index, dupes, slots = {}, {}, SCRATCH.slots
+    for _, list in pairs(slots) do list.n = 0 end
     ns.Viewers.EnumerateItems(function(item, rec)
         -- 身分以 item 現在的為準（SetCooldownID 的後掛勾是主路；這裡是稽核：掛勾漏接的那一次救回來並記一筆）
         local live = ns.Viewers.ReadItemID(item)
@@ -985,8 +995,12 @@ local function BuildIndex()
                 local idx = rawget(item, "layoutIndex")
                 if ns.IsSecret(idx) or type(idx) ~= "number" then idx = 1000 end
                 local list = slots[rec.barKey]
-                if not list then list = {}; slots[rec.barKey] = list end
-                list[#list + 1] = { id = id, idx = idx }
+                if not list then list = { n = 0 }; slots[rec.barKey] = list end
+                local n = list.n + 1
+                local e = list[n]
+                if not e then e = {}; list[n] = e end
+                e.id, e.idx = id, idx
+                list.n = n
             else
                 dupes[#dupes + 1] = item
             end
@@ -994,13 +1008,14 @@ local function BuildIndex()
     end)
     local live = {}
     for key, list in pairs(slots) do
-        table.sort(list, function(a, b)
-            if a.idx ~= b.idx then return a.idx < b.idx end
-            return a.id < b.id
-        end)
-        local ids = {}
-        for i = 1, #list do ids[i] = list[i].id end
-        live[key] = ids
+        local n = list.n
+        for i = #list, n + 1, -1 do list[i] = nil end     -- 上一輪比較多：多出來的丟掉，排序只看這一輪的
+        if n > 0 then
+            table.sort(list, SlotBefore)
+            local ids = {}
+            for i = 1, n do ids[i] = list[i].id end
+            live[key] = ids
+        end
     end
     return index, dupes, live
 end
@@ -1668,7 +1683,8 @@ Flush = function()
         if work[r.key] then replacedNow[a] = nil end
     end
     -- 依左欄順序排（被錨的條通常在後面；核心技能先排，長條才知道第一列多寬）
-    local order, seen = {}, {}
+    local order, seen = SCRATCH.order, SCRATCH.seen       -- 只在這一輪裡用，就地重用
+    wipe(order); wipe(seen)
     local p = Profile() or {}
     for _, key in ipairs(type(p.barOrder) == "table" and p.barOrder or {}) do
         if work[key] and not seen[key] then seen[key] = true; order[#order + 1] = key end
