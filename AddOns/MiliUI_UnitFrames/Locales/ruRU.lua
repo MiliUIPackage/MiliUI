@@ -865,3 +865,12 @@ L["Don't repeat important debuffs"] = "Не повторять важные"
 L["While Important Debuffs is on, this row leaves out the kinds that row already shows, so the same debuff is never drawn twice. If this row is set to show only one of those kinds, it stays empty."] = "Пока включены «Важные отрицательные эффекты», этот ряд не показывает те виды, что уже показаны там, — один и тот же эффект никогда не появится дважды. Если этот ряд настроен показывать только один из этих видов, он останется пустым."
 L["If the regular Debuffs row is also on, it leaves out the kinds shown here (Don't repeat important debuffs, on its page)."] = "Если обычный ряд отрицательных эффектов тоже включён, он не показывает виды, показанные здесь («Не повторять важные» на его странице)."
 L["The debuffs that matter most on this party member, one row: boss mechanics, priority debuffs, crowd control, raid debuffs and debuffs you can dispel. The game decides what belongs where; addons can't read aura contents in 12.1."] = "Самые важные отрицательные эффекты на этом участнике группы в один ряд: механики босса, приоритетные эффекты, контроль, рейдовые эффекты и то, что вы можете рассеять. Что куда попадает, решает игра; в 12.1 аддоны не могут читать содержимое аур."
+
+-- 光環倒數依剩餘時間上色
+L["Color by time left"] = "Цвет по оставшемуся времени"
+L["Normal"] = "Обычный"
+L["Warning"] = "Предупреждение"
+L["Time left below (seconds)"] = "Осталось меньше (секунды)"
+L["Urgent"] = "Срочно"
+L["Urgent color"] = "Цвет срочности"
+L["The game colors the countdown by the time left: the normal color, then the warning color, then the urgent color as it runs out. With both on, the one with fewer seconds wins near the end. Changing these rebuilds the icons."] = "Игра окрашивает обратный отсчет по оставшемуся времени: обычный цвет, затем цвет предупреждения, в конце цвет срочности. Если включены оба, в конце действует тот, у которого меньше секунд. Изменение пересоздает значки."

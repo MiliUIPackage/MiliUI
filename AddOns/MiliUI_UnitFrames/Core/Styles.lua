@@ -129,6 +129,7 @@ local INK_RIGHT = { target = true, focus = true, boss = true, pet = true }
 --     ns.ApplySettings 生效）。沒點過（接受預選）、點卡片試穿 ⇒ 照留。
 --     施法條的上色選項（職業色填充、不可打斷灰、斷法就緒、重要法術）是顏色，一起留。
 --   * 光環：開關、過濾模式、只看自己的、黑白名單、右鍵取消 —— 「顯示哪些」不是版面。
+--     倒數依剩餘時間上色（開關、三段顏色與秒數）是玩家選的色，一起留。
 --   * 玩家框掛在框底下的資源條（classpower）與魔力小條（manabar）整組不動：兩個都是
 --     TOPLEFT 錨在單位框 BOTTOMLEFT（Elements/ClassPower.lua），框高變了會自己跟著走。
 --     召喚物在 units.totem、不在單位表裡，本來就碰不到，也是錨在玩家框 BOTTOMLEFT。
@@ -203,6 +204,11 @@ local PRESERVE = {
     { "elements", "important", "limit" }, { "elements", "important", "limitSeconds" },
     { "elements", "important", "bossBadge" }, { "elements", "important", "dispelBadge" },
     { "elements", "defensives", "enabled" }, { "elements", "defensives", "big" }, { "elements", "defensives", "ext" },
+    -- 倒數「依剩餘時間上色」：開關與三段顏色／秒數是玩家選的色，四個光環元件都留
+    { "elements", "buffs", "durationColor" },      { "elements", "buffs", "durationColors" },
+    { "elements", "debuffs", "durationColor" },    { "elements", "debuffs", "durationColors" },
+    { "elements", "important", "durationColor" },  { "elements", "important", "durationColors" },
+    { "elements", "defensives", "durationColor" }, { "elements", "defensives", "durationColors" },
 
     -- 玩家框底下那疊（整組）
     { "elements", "classpower" }, { "elements", "manabar" },

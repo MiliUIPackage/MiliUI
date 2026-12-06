@@ -865,3 +865,12 @@ L["Don't repeat important debuffs"] = "No repetir importantes"
 L["While Important Debuffs is on, this row leaves out the kinds that row already shows, so the same debuff is never drawn twice. If this row is set to show only one of those kinds, it stays empty."] = "Mientras Perjuicios importantes está activo, esta fila omite los tipos que esa fila ya muestra, así el mismo perjuicio nunca aparece dos veces. Si esta fila está configurada para mostrar solo uno de esos tipos, queda vacía."
 L["If the regular Debuffs row is also on, it leaves out the kinds shown here (Don't repeat important debuffs, on its page)."] = "Si la fila normal de Perjuicios también está activa, omite los tipos que se muestran aquí («No repetir importantes», en su página)."
 L["The debuffs that matter most on this party member, one row: boss mechanics, priority debuffs, crowd control, raid debuffs and debuffs you can dispel. The game decides what belongs where; addons can't read aura contents in 12.1."] = "Los perjuicios que más importan en este miembro del grupo, en una fila: mecánicas de jefe, perjuicios prioritarios, control de masas, perjuicios de banda y los que puedes disipar. El juego decide qué va en cada sitio; en 12.1 los addons no pueden leer el contenido de las auras."
+
+-- 光環倒數依剩餘時間上色
+L["Color by time left"] = "Colorear según el tiempo restante"
+L["Normal"] = "Normal"
+L["Warning"] = "Aviso"
+L["Time left below (seconds)"] = "Tiempo restante inferior a (segundos)"
+L["Urgent"] = "Urgente"
+L["Urgent color"] = "Color de urgencia"
+L["The game colors the countdown by the time left: the normal color, then the warning color, then the urgent color as it runs out. With both on, the one with fewer seconds wins near the end. Changing these rebuilds the icons."] = "El juego colorea la cuenta atrás según el tiempo restante: el color normal, luego el de aviso y al final el de urgencia. Con ambos activados, al final manda el que tiene menos segundos. Cambiar esto reconstruye los iconos."

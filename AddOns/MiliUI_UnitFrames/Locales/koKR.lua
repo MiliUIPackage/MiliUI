@@ -865,3 +865,12 @@ L["Don't repeat important debuffs"] = "중요 효과 중복 안 함"
 L["While Important Debuffs is on, this row leaves out the kinds that row already shows, so the same debuff is never drawn twice. If this row is set to show only one of those kinds, it stays empty."] = "중요 해로운 효과가 켜져 있는 동안 이 줄은 그쪽에서 이미 표시하는 종류를 빼므로 같은 해로운 효과가 두 번 표시되지 않습니다. 이 줄이 그중 한 종류만 표시하도록 설정되어 있으면 비어 있게 됩니다."
 L["If the regular Debuffs row is also on, it leaves out the kinds shown here (Don't repeat important debuffs, on its page)."] = "기본 해로운 효과 줄도 켜져 있으면 여기서 표시하는 종류는 그 줄에서 빠집니다(그 페이지의 「중요 효과 중복 안 함」)."
 L["The debuffs that matter most on this party member, one row: boss mechanics, priority debuffs, crowd control, raid debuffs and debuffs you can dispel. The game decides what belongs where; addons can't read aura contents in 12.1."] = "이 파티원에게 걸린 가장 중요한 해로운 효과를 한 줄로 보여줍니다: 우두머리 기술, 우선 해로운 효과, 군중 제어, 공격대 해로운 효과, 내가 해제할 수 있는 것. 무엇이 어디에 들어갈지는 게임이 정하며, 12.1에서는 애드온이 효과 내용을 읽을 수 없습니다."
+
+-- 光環倒數依剩餘時間上色
+L["Color by time left"] = "남은 시간에 따라 색상 변경"
+L["Normal"] = "일반"
+L["Warning"] = "경고"
+L["Time left below (seconds)"] = "남은 시간 미만 (초)"
+L["Urgent"] = "긴급"
+L["Urgent color"] = "긴급 색"
+L["The game colors the countdown by the time left: the normal color, then the warning color, then the urgent color as it runs out. With both on, the one with fewer seconds wins near the end. Changing these rebuilds the icons."] = "게임이 남은 시간에 따라 숫자 색을 바꿉니다: 평소에는 일반 색, 끝나 갈 때 경고 색, 마지막에는 긴급 색. 둘 다 켜져 있으면 초가 더 적은 쪽이 마지막 구간을 맡습니다. 바꾸면 아이콘이 다시 만들어집니다."

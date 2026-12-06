@@ -307,3 +307,144 @@ function AR.LineBudget(num, main, spacing)
     num = math.max(1, tonumber(num) or 1)
     return num * main + math.max(0, num - 1) * (spacing or 0) + main * 0.5
 end
+
+------------------------------------------------------------
+-- 倒數文字「依剩餘時間上色」：設定 → ColorCurve 的點列表
+--
+-- 12.1 插件讀不到剩餘秒數，顏色只能交給引擎：SetDurationText 的 textColor 綁一條 ColorCurve、
+-- 引擎拿 RemainingDuration 去取樣。同一條曲線同時做兩件事——
+--   * 顏色階梯：0～短門檻＝那一段的色、…、最長門檻～顯示門檻＝一般色
+--   * 「剩 N 秒內才顯示」：超過顯示門檻 alpha 0（以前 BuildDurationAlphaCurve 的那段）
+-- 階梯用「門檻、門檻＋0.01 各一點」寫（曲線是線性內插，兩點夾出一道幾乎垂直的邊）。
+--
+-- 回傳 { { 秒數, r, g, b, a }, … }（秒數遞增），或 nil ＝ 不必綁顏色（沒上色、也沒有顯示門檻 ⇒ 白字常駐，跟以前一樣）。
+-- 純函式，不碰魔獸 API：建曲線在 Elements/Auras.lua、設定頁預覽用 DurationColorAt 照同一份點列表取色。
+--
+-- 規則：
+--   * durationColor 關 ⇒ 只剩白字＋顯示門檻（跟加這個功能以前一模一樣）
+--   * warn／crit 各自可關；秒數不是正數也當沒開
+--   * 門檻小的那段管靠近 0 的那一截（crit ≥ warn 時：0～warn＝警告色、warn～crit＝緊急色）；
+--     秒數一樣只留一段，緊急優先
+--   * 段落門檻 ≥ 顯示門檻 ⇒ 截在顯示門檻，「隱藏」那段照樣生效；整段落在門檻外的段落丟掉
+--   * 沒有顯示門檻 ⇒ 最後一段（一般色）一路延伸，不隱藏
+------------------------------------------------------------
+local STEP = 0.01               -- 階梯兩點的間距
+local FAR = 86400               -- 曲線最右端（以前那條就是門檻＋一天）
+
+AR.DURATION_COLOR_DEFAULTS = {
+    normal = { 1, 1, 1 },
+    warn   = { 1, 1, 0 },
+    crit   = { 1, 0, 0 },
+}
+
+local function Channel(v, fallback)
+    v = tonumber(v)
+    if not v or v ~= v then return fallback end
+    if v < 0 then return 0 end
+    if v > 1 then return 1 end
+    return v
+end
+
+-- 顏色表的形狀跟設定頁色塊一致（{ r =, g =, b = }，另有 a 不用）；缺鍵、型別不對就退回預設色
+local function RGB(c, def)
+    if type(c) ~= "table" then return def[1], def[2], def[3] end
+    return Channel(c.r, def[1]), Channel(c.g, def[2]), Channel(c.b, def[3])
+end
+
+function AR.DurationColorPoints(edb)
+    edb = type(edb) == "table" and edb or {}
+    local threshold = Seconds(edb.durationThreshold)
+    local on = edb.durationColor and true or false
+    if not on and not threshold then return nil end
+
+    local D = AR.DURATION_COLOR_DEFAULTS
+    local colors = on and type(edb.durationColors) == "table" and edb.durationColors or {}
+    local nr, ng, nb = 1, 1, 1
+    if on then nr, ng, nb = RGB(colors.normal, D.normal) end
+
+    -- 有開的段落，照秒數排（一樣秒數：緊急在前，後面那段被丟掉）
+    local tiers = {}
+    if on then
+        for rank, name in ipairs({ "crit", "warn" }) do
+            local t = colors[name]
+            local sec = type(t) == "table" and t.enabled ~= false and Seconds(t.seconds)
+            if sec then
+                local r, g, b = RGB(t, D[name])
+                tiers[#tiers + 1] = { sec = sec, rank = rank, r = r, g = g, b = b }
+            end
+        end
+        table.sort(tiers, function(a, b)
+            if a.sec ~= b.sec then return a.sec < b.sec end
+            return a.rank < b.rank
+        end)
+    end
+
+    -- 段落：{ 上界（nil ＝ 無限）, r, g, b }，由近 0 往外
+    local segs, lower = {}, 0
+    for _, t in ipairs(tiers) do
+        local upper = t.sec
+        if threshold and upper > threshold then upper = threshold end
+        if upper > lower then
+            segs[#segs + 1] = { upper, t.r, t.g, t.b }
+            lower = upper
+        end
+    end
+    -- 一般色那段：有顯示門檻就到門檻為止（前面的段落已經吃到門檻就沒有這段），沒有就無限延伸
+    if threshold then
+        if threshold > lower then segs[#segs + 1] = { threshold, nr, ng, nb } end
+    else
+        segs[#segs + 1] = { nil, nr, ng, nb }
+    end
+
+    local pts = {}
+    local first = segs[1]
+    pts[1] = { 0, first[2], first[3], first[4], 1 }
+    for i, s in ipairs(segs) do
+        local upper = s[1]
+        if upper then
+            pts[#pts + 1] = { upper, s[2], s[3], s[4], 1 }
+            local nxt = segs[i + 1]
+            if nxt then
+                pts[#pts + 1] = { upper + STEP, nxt[2], nxt[3], nxt[4], 1 }
+            else
+                -- 最後一段的上界就是顯示門檻：過了它隱藏（顏色沿用，只有 alpha 變 0）
+                pts[#pts + 1] = { upper + STEP, s[2], s[3], s[4], 0 }
+                pts[#pts + 1] = { upper + FAR, s[2], s[3], s[4], 0 }
+            end
+        else
+            -- 沒有顯示門檻：一路延伸到上一段的門檻＋一天（曲線過了最後一點就夾住）
+            local prev = segs[i - 1]
+            pts[#pts + 1] = { (prev and prev[1] or 0) + FAR, s[2], s[3], s[4], 1 }
+        end
+    end
+    return pts
+end
+
+-- 曲線在 x 秒的值（線性內插、兩端夾住），回傳 r, g, b, a。設定頁預覽用，跟引擎取樣同一份點列表
+function AR.DurationColorAt(points, x)
+    if type(points) ~= "table" or not points[1] then return 1, 1, 1, 1 end
+    x = tonumber(x) or 0
+    local p = points[1]
+    if x <= p[1] then return p[2], p[3], p[4], p[5] end
+    for i = 2, #points do
+        local q = points[i]
+        if x <= q[1] then
+            local span = q[1] - p[1]
+            local k = span > 0 and (x - p[1]) / span or 1
+            return p[2] + (q[2] - p[2]) * k, p[3] + (q[3] - p[3]) * k,
+                   p[4] + (q[4] - p[4]) * k, p[5] + (q[5] - p[5]) * k
+        end
+        p = q
+    end
+    return p[2], p[3], p[4], p[5]
+end
+
+-- 點列表的指紋（曲線快取鍵）：每一點的秒數與四個色值全部進去
+function AR.DurationPointsKey(points)
+    if type(points) ~= "table" then return "" end
+    local parts = {}
+    for i, p in ipairs(points) do
+        parts[i] = ("%s,%s,%s,%s,%s"):format(p[1], p[2], p[3], p[4], p[5])
+    end
+    return table.concat(parts, ";")
+end

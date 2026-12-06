@@ -1763,6 +1763,22 @@ function DB.BuildDefaults()
                     if name == "hpbar" and e.spark == nil then e.spark = false end
                 end
             end
+            -- 光環倒數「依剩餘時間上色」（Elements/Auras.lua 綁 ColorCurve、點列表是 Core/AuraRecords.lua 的
+            -- DurationColorPoints）：每個單位、每個光環元件都是同一組預設，在這裡補一次、不在各單位的字面表抄。
+            -- 新鍵由 MergeDefaults 補、不遷移。顏色表的形狀跟設定頁色塊一致（{ r, g, b }）
+            for _, name in ipairs(ns.AURA_ELEMENTS) do
+                local e = els[name]
+                if type(e) == "table" then
+                    if e.durationColor == nil then e.durationColor = true end
+                    if e.durationColors == nil then
+                        e.durationColors = {
+                            normal = { r = 1, g = 1, b = 1 },
+                            warn   = { enabled = true, seconds = 10, r = 1, g = 1, b = 0 },
+                            crit   = { enabled = true, seconds = 3,  r = 1, g = 0, b = 0 },
+                        }
+                    end
+                end
+            end
             local p = els.portrait
             if type(p) == "table" then
                 if p.shapeFlip == nil then p.shapeFlip = false end

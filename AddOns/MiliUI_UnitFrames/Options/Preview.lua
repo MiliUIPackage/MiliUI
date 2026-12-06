@@ -395,6 +395,15 @@ local function BuildFakeAuras(uf, elementName, edb, countOverride)
             -- 寫法照全域的光環倒數格式（118 → "1:58"／"2m"），跟真的那顆一致
             local sec = FAKE_DURATIONS[(i - 1) % #FAKE_DURATIONS + 1]
             b.dur:SetText(ns.AuraPreviewDurationText and ns.AuraPreviewDurationText(sec) or tostring(sec))
+            -- 顏色照真的那顆同一份點列表取（Core/AuraRecords.lua 的 DurationColorPoints／DurationColorAt），
+            -- 不另寫判斷。只取顏色、不取 alpha：超過顯示門檻的假秒數照舊畫出來（看得到數字疊在圖示上的寬度），
+            -- 顏色是那一段沿用的一般色
+            local AR = ns.AuraRecords
+            local r, g, bl = 1, 1, 1
+            if AR and AR.DurationColorPoints then
+                r, g, bl = AR.DurationColorAt(AR.DurationColorPoints(edb), sec)
+            end
+            b.dur:SetTextColor(r, g, bl)
             b.dur:Show()
         else
             b.dur:Hide()

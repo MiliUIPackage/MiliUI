@@ -865,3 +865,12 @@ L["Don't repeat important debuffs"] = "Escludi importanti"
 L["While Important Debuffs is on, this row leaves out the kinds that row already shows, so the same debuff is never drawn twice. If this row is set to show only one of those kinds, it stays empty."] = "Finché Malefici importanti è attivo, questa fila omette i tipi già mostrati lì, così lo stesso malefico non compare mai due volte. Se questa fila è impostata per mostrare solo uno di quei tipi, resta vuota."
 L["If the regular Debuffs row is also on, it leaves out the kinds shown here (Don't repeat important debuffs, on its page)."] = "Se anche la fila normale Malefici è attiva, omette i tipi mostrati qui («Escludi importanti», nella sua pagina)."
 L["The debuffs that matter most on this party member, one row: boss mechanics, priority debuffs, crowd control, raid debuffs and debuffs you can dispel. The game decides what belongs where; addons can't read aura contents in 12.1."] = "I malefici più importanti su questo membro del gruppo, in una fila: meccaniche del boss, malefici prioritari, controllo della folla, malefici dell'incursione e quelli che puoi dissolvere. È il gioco a decidere cosa va dove; in 12.1 gli addon non possono leggere il contenuto delle aure."
+
+-- 光環倒數依剩餘時間上色
+L["Color by time left"] = "Colora in base al tempo rimanente"
+L["Normal"] = "Normale"
+L["Warning"] = "Avviso"
+L["Time left below (seconds)"] = "Tempo rimanente inferiore a (secondi)"
+L["Urgent"] = "Urgente"
+L["Urgent color"] = "Colore urgente"
+L["The game colors the countdown by the time left: the normal color, then the warning color, then the urgent color as it runs out. With both on, the one with fewer seconds wins near the end. Changing these rebuilds the icons."] = "Il gioco colora il conto alla rovescia in base al tempo rimanente: il colore normale, poi quello di avviso e alla fine quello urgente. Con entrambi attivi, alla fine vale quello con meno secondi. Modificare questi valori ricostruisce le icone."

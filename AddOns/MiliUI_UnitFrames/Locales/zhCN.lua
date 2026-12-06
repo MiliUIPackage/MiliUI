@@ -863,3 +863,12 @@ L["Don't repeat important debuffs"] = "不重复显示重要减益"
 L["While Important Debuffs is on, this row leaves out the kinds that row already shows, so the same debuff is never drawn twice. If this row is set to show only one of those kinds, it stays empty."] = "“重要减益”开着时，这一排不显示重要减益已经显示的类别，同一个减益不会出现两次。这一排的“只显示”选的正好是其中一类的话，这一排会是空的。"
 L["If the regular Debuffs row is also on, it leaves out the kinds shown here (Don't repeat important debuffs, on its page)."] = "原本的“减益”那一排也开着的话，会扣掉这里已经显示的类别（在那一页的“不重复显示重要减益”）。"
 L["The debuffs that matter most on this party member, one row: boss mechanics, priority debuffs, crowd control, raid debuffs and debuffs you can dispel. The game decides what belongs where; addons can't read aura contents in 12.1."] = "这个队友身上最要紧的减益，排成一排：首领机制、优先减益、控制、团队减益、你能驱散的。哪个算哪一类由游戏决定（12.1 插件读不到光环内容）。"
+
+-- 光環倒數依剩餘時間上色
+L["Color by time left"] = "按剩余时间上色"
+L["Normal"] = "一般"
+L["Warning"] = "警示"
+L["Time left below (seconds)"] = "剩余时间少于（秒）"
+L["Urgent"] = "紧急"
+L["Urgent color"] = "紧急色"
+L["The game colors the countdown by the time left: the normal color, then the warning color, then the urgent color as it runs out. With both on, the one with fewer seconds wins near the end. Changing these rebuilds the icons."] = "倒数的颜色由游戏按剩余时间套用：平常是一般色，快结束时换成警示色，最后是紧急色。两段都开时，秒数较少的那段管最后那一截。改了会重建图标。"

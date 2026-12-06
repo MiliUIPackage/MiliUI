@@ -1197,6 +1197,41 @@ local BLACKLIST_MARKER = {}     -- 佔位，下面換成黑名單那一列（減
 local CANCEL_MARKER = {}        -- 佔位，玩家／目標框的增益換成右鍵取消，其餘單位拿掉
 local CANCEL_UNITS = { player = true, target = true }
 
+-- 「文字」那一節：層數與倒數。四個光環元件共用這一份（增益／減益列多一行層數錨點的說明：
+-- 那兩排的層數位置是玩家常調的，一排式的元件預設貼角落）
+-- 倒數上色：顏色表的形狀跟色塊控件一致（{ r, g, b }，警告／緊急兩段同一張表另帶 enabled、seconds），
+-- 路徑是 elements[name].durationColors[段名]，第三層用 index（SafeResolve 只是逐層查表，字串鍵也成立）。
+-- 點列表與邊界規則在 Core/AuraRecords.lua 的 DurationColorPoints
+local function AuraTextRows(list, name, anchorNote)
+    local COLOR_ON = { sub = name, key = "durationColor" }
+    tinsert(list, { type = "header", label = L["Text"] })
+    tinsert(list, { type = "toggle", sub = name, key = "showStack", label = L["Show stacks"] })
+    tinsert(list, { type = "slider", sub = name, key = "stackSize", label = L["Stack font size"], min = 6, max = 20 })
+    tinsert(list, { type = "dropdown", sub = name, key = "stackAnchor", label = L["Stack anchor"], items = Specs.ANCHOR_ITEMS })
+    tinsert(list, { type = "numbers", sub = name, label = L["Stack offset"],
+                    fields = { { key = "stackX", label = "X" }, { key = "stackY", label = "Y" } } })
+    if anchorNote then
+        tinsert(list, { type = "text", label = L["The anchor is which corner of the number sits on the same corner of the icon, so which way the offset pushes depends on it: from the top left, positive X goes right and negative Y goes down."] })
+    end
+    tinsert(list, { type = "toggle", sub = name, key = "durationText", label = L["Show countdown"] })
+    tinsert(list, { type = "slider", sub = name, key = "durationThreshold", label = L["Show within seconds"], min = 5, max = 600, step = 5 })
+    tinsert(list, { type = "text", label = L["The countdown is drawn by the game (12.1 addons can't read the remaining seconds); changing this rebuilds the icons."] })
+    tinsert(list, { type = "toggle", sub = name, key = "durationColor", label = L["Color by time left"],
+                    requires = { sub = name, key = "durationText" } })
+    tinsert(list, { type = "color", sub = name, sub2 = "durationColors", key = "normal", label = L["Normal"], hasAlpha = false })
+    tinsert(list, { type = "toggle", sub = name, sub2 = "durationColors", index = "warn", key = "enabled",
+                    label = L["Warning"], requires = COLOR_ON })
+    tinsert(list, { type = "slider", sub = name, sub2 = "durationColors", index = "warn", key = "seconds",
+                    label = L["Time left below (seconds)"], min = 1, max = 60 })
+    tinsert(list, { type = "color", sub = name, sub2 = "durationColors", key = "warn", label = L["Warning color"], hasAlpha = false })
+    tinsert(list, { type = "toggle", sub = name, sub2 = "durationColors", index = "crit", key = "enabled",
+                    label = L["Urgent"], requires = COLOR_ON })
+    tinsert(list, { type = "slider", sub = name, sub2 = "durationColors", index = "crit", key = "seconds",
+                    label = L["Time left below (seconds)"], min = 1, max = 60 })
+    tinsert(list, { type = "color", sub = name, sub2 = "durationColors", key = "crit", label = L["Urgent color"], hasAlpha = false })
+    tinsert(list, { type = "text", label = L["The game colors the countdown by the time left: the normal color, then the warning color, then the urgent color as it runs out. With both on, the one with fewer seconds wins near the end. Changing these rebuilds the icons."] })
+end
+
 local function AuraSpecs(name, unitKey)
     local list = {
         { type = "toggle", sub = name, key = "enabled", label = L["Show"] },
@@ -1216,16 +1251,6 @@ local function AuraSpecs(name, unitKey)
         EXCLUDE_MARKER,
         BLACKLIST_MARKER,
         CANCEL_MARKER,
-        { type = "header", label = L["Text"] },
-        { type = "toggle", sub = name, key = "showStack", label = L["Show stacks"] },
-        { type = "slider", sub = name, key = "stackSize", label = L["Stack font size"], min = 6, max = 20 },
-        { type = "dropdown", sub = name, key = "stackAnchor", label = L["Stack anchor"], items = Specs.ANCHOR_ITEMS },
-        { type = "numbers", sub = name, label = L["Stack offset"],
-          fields = { { key = "stackX", label = "X" }, { key = "stackY", label = "Y" } } },
-        { type = "text", label = L["The anchor is which corner of the number sits on the same corner of the icon, so which way the offset pushes depends on it: from the top left, positive X goes right and negative Y goes down."] },
-        { type = "toggle", sub = name, key = "durationText", label = L["Show countdown"] },
-        { type = "slider", sub = name, key = "durationThreshold", label = L["Show within seconds"], min = 5, max = 600, step = 5 },
-        { type = "text", label = L["The countdown is drawn by the game (12.1 addons can't read the remaining seconds); changing this rebuilds the icons."] },
     }
 
     for i = #list, 1, -1 do
@@ -1260,25 +1285,14 @@ local function AuraSpecs(name, unitKey)
             end
         end
     end
+    AuraTextRows(list, name, true)
     return list
 end
 
 ------------------------------------------------------------
 -- 重要減益（隊伍框）：一排小圖示、五類各一組（Core/AuraRecords.lua）
--- 層數與倒數那幾列跟增益／減益列同一套鍵（Elements/Auras.lua 的 BuildStyle 共用）
+-- 層數與倒數那幾列跟增益／減益列同一套（AuraTextRows，Elements/Auras.lua 的 BuildStyle 共用）
 ------------------------------------------------------------
--- 層數與倒數（增益／減益列那幾列的同一份）
-local function AuraTextRows(list, name)
-    tinsert(list, { type = "header", label = L["Text"] })
-    tinsert(list, { type = "toggle", sub = name, key = "showStack", label = L["Show stacks"] })
-    tinsert(list, { type = "slider", sub = name, key = "stackSize", label = L["Stack font size"], min = 6, max = 20 })
-    tinsert(list, { type = "dropdown", sub = name, key = "stackAnchor", label = L["Stack anchor"], items = Specs.ANCHOR_ITEMS })
-    tinsert(list, { type = "numbers", sub = name, label = L["Stack offset"],
-                    fields = { { key = "stackX", label = "X" }, { key = "stackY", label = "Y" } } })
-    tinsert(list, { type = "toggle", sub = name, key = "durationText", label = L["Show countdown"] })
-    tinsert(list, { type = "slider", sub = name, key = "durationThreshold", label = L["Show within seconds"], min = 5, max = 600, step = 5 })
-    tinsert(list, { type = "text", label = L["The countdown is drawn by the game (12.1 addons can't read the remaining seconds); changing this rebuilds the icons."] })
-end
 
 local function ImportantSpecs()
     local list = {

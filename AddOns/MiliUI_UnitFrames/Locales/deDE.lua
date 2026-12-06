@@ -865,3 +865,12 @@ L["Don't repeat important debuffs"] = "Wichtige nicht doppelt"
 L["While Important Debuffs is on, this row leaves out the kinds that row already shows, so the same debuff is never drawn twice. If this row is set to show only one of those kinds, it stays empty."] = "Solange „Wichtige Schwächungszauber“ an ist, lässt diese Reihe die Arten weg, die dort schon angezeigt werden – derselbe Schwächungszauber erscheint nie doppelt. Zeigt diese Reihe nur eine dieser Arten, bleibt sie leer."
 L["If the regular Debuffs row is also on, it leaves out the kinds shown here (Don't repeat important debuffs, on its page)."] = "Ist die normale Reihe „Schwächungszauber“ auch an, lässt sie die hier gezeigten Arten weg („Wichtige nicht doppelt“ auf ihrer Seite)."
 L["The debuffs that matter most on this party member, one row: boss mechanics, priority debuffs, crowd control, raid debuffs and debuffs you can dispel. The game decides what belongs where; addons can't read aura contents in 12.1."] = "Die wichtigsten Schwächungszauber auf diesem Gruppenmitglied in einer Reihe: Bossmechaniken, vorrangige Schwächungszauber, Massenkontrolle, Schlachtzug-Schwächungszauber und solche, die du entfernen kannst. Was wohin gehört, entscheidet das Spiel; Addons können in 12.1 keine Aureninhalte lesen."
+
+-- 光環倒數依剩餘時間上色
+L["Color by time left"] = "Nach Restzeit färben"
+L["Normal"] = "Normal"
+L["Warning"] = "Warnung"
+L["Time left below (seconds)"] = "Restzeit unter (Sekunden)"
+L["Urgent"] = "Dringend"
+L["Urgent color"] = "Farbe für dringend"
+L["The game colors the countdown by the time left: the normal color, then the warning color, then the urgent color as it runs out. With both on, the one with fewer seconds wins near the end. Changing these rebuilds the icons."] = "Das Spiel färbt den Countdown nach der Restzeit: erst die normale Farbe, dann die Warnfarbe, zum Schluss die Farbe für dringend. Sind beide an, gilt am Ende die mit weniger Sekunden. Eine Änderung baut die Symbole neu auf."

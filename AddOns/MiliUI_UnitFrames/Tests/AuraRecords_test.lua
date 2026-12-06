@@ -420,5 +420,154 @@ do
     check("減益列 bossrole ＋ 重要減益全開 ⇒ 空", Row("bossrole", d.party.elements.important) == nil)
 end
 
+------------------------------------------------------------
+-- 倒數依剩餘時間上色：DurationColorPoints（設定 → 曲線點列表）與 DurationColorAt（預覽取色）
+------------------------------------------------------------
+do
+    local function P(pts)
+        if pts == nil then return "nil" end
+        local out = {}
+        for i, p in ipairs(pts) do
+            out[i] = ("%g:%g,%g,%g,%g"):format(p[1], p[2], p[3], p[4], p[5])
+        end
+        return table.concat(out, " ")
+    end
+    local function Colors(warnOn, warnSec, critOn, critSec)
+        return {
+            normal = { r = 1, g = 1, b = 1 },
+            warn = { enabled = warnOn, seconds = warnSec, r = 1, g = 1, b = 0 },
+            crit = { enabled = critOn, seconds = critSec, r = 1, g = 0, b = 0 },
+        }
+    end
+    local function E(t, on, colors) return { durationThreshold = t, durationColor = on, durationColors = colors } end
+    local function Mono(pts)
+        for i = 2, #pts do if not (pts[i][1] > pts[i - 1][1]) then return false end end
+        return true
+    end
+
+    -- 預設值（門檻 60／警示 10／緊急 3）
+    local def = ns.DB.BuildDefaults().units.party.elements.buffs
+    local pts = AR.DurationColorPoints(def)
+    local want = "0:1,0,0,1 3:1,0,0,1 3.01:1,1,0,1 10:1,1,0,1 10.01:1,1,1,1 60:1,1,1,1 60.01:1,1,1,0 86460:1,1,1,0"
+    check("預設值的點列表", P(pts) == want, P(pts))
+
+    local function At(x) local r, g, b, a = AR.DurationColorAt(pts, x) return ("%g,%g,%g,%g"):format(r, g, b, a) end
+    check("預設：2 秒紅", At(2) == "1,0,0,1", At(2))
+    check("預設：3 秒紅", At(3) == "1,0,0,1", At(3))
+    check("預設：8 秒黃", At(8) == "1,1,0,1", At(8))
+    check("預設：42 秒白", At(42) == "1,1,1,1", At(42))
+    check("預設：118 秒隱藏（顏色沿用白）", At(118) == "1,1,1,0", At(118))
+
+    -- 關掉 ＝ 加這個功能以前那條白字 alpha 曲線（一字不差）
+    check("關掉：只剩顯示門檻", P(AR.DurationColorPoints(E(60, false, Colors(true, 10, true, 3))))
+        == "0:1,1,1,1 60:1,1,1,1 60.01:1,1,1,0 86460:1,1,1,0")
+    check("關掉又沒門檻：nil（不綁顏色）", AR.DurationColorPoints(E(nil, false)) == nil)
+    check("什麼都沒給：nil", AR.DurationColorPoints(nil) == nil)
+
+    -- 各段可關
+    check("只開緊急", P(AR.DurationColorPoints(E(60, true, Colors(false, 10, true, 3))))
+        == "0:1,0,0,1 3:1,0,0,1 3.01:1,1,1,1 60:1,1,1,1 60.01:1,1,1,0 86460:1,1,1,0")
+    check("只開警示", P(AR.DurationColorPoints(E(60, true, Colors(true, 10, false, 3))))
+        == "0:1,1,0,1 10:1,1,0,1 10.01:1,1,1,1 60:1,1,1,1 60.01:1,1,1,0 86460:1,1,1,0")
+    check("兩段都關：一般色＋門檻", P(AR.DurationColorPoints(E(60, true, Colors(false, 10, false, 3))))
+        == "0:1,1,1,1 60:1,1,1,1 60.01:1,1,1,0 86460:1,1,1,0")
+    check("秒數 0 當沒開", P(AR.DurationColorPoints(E(60, true, Colors(true, 0, true, 3))))
+        == "0:1,0,0,1 3:1,0,0,1 3.01:1,1,1,1 60:1,1,1,1 60.01:1,1,1,0 86460:1,1,1,0")
+
+    -- 緊急 ≥ 警示：門檻小的管靠近 0 的那截
+    check("緊急 10 ＞ 警示 3", P(AR.DurationColorPoints(E(60, true, Colors(true, 3, true, 10))))
+        == "0:1,1,0,1 3:1,1,0,1 3.01:1,0,0,1 10:1,0,0,1 10.01:1,1,1,1 60:1,1,1,1 60.01:1,1,1,0 86460:1,1,1,0")
+    check("一樣秒數：緊急優先、只留一段", P(AR.DurationColorPoints(E(60, true, Colors(true, 5, true, 5))))
+        == "0:1,0,0,1 5:1,0,0,1 5.01:1,1,1,1 60:1,1,1,1 60.01:1,1,1,0 86460:1,1,1,0")
+
+    -- 色階門檻超過顯示門檻：截在顯示門檻，隱藏照樣生效
+    check("警示 10 ＞ 門檻 5：截在 5", P(AR.DurationColorPoints(E(5, true, Colors(true, 10, true, 3))))
+        == "0:1,0,0,1 3:1,0,0,1 3.01:1,1,0,1 5:1,1,0,1 5.01:1,1,0,0 86405:1,1,0,0")
+    check("兩段都 ≥ 門檻：只剩最小那段到門檻", P(AR.DurationColorPoints(E(5, true, Colors(true, 30, true, 10))))
+        == "0:1,0,0,1 5:1,0,0,1 5.01:1,0,0,0 86405:1,0,0,0")
+    check("警示＝門檻：一般色那段消失", P(AR.DurationColorPoints(E(10, true, Colors(true, 10, true, 3))))
+        == "0:1,0,0,1 3:1,0,0,1 3.01:1,1,0,1 10:1,1,0,1 10.01:1,1,0,0 86410:1,1,0,0")
+
+    -- 沒有顯示門檻也要能上色（最後一段一路延伸、不隱藏）
+    check("沒有門檻：照樣上色", P(AR.DurationColorPoints(E(nil, true, Colors(true, 10, true, 3))))
+        == "0:1,0,0,1 3:1,0,0,1 3.01:1,1,0,1 10:1,1,0,1 10.01:1,1,1,1 86410:1,1,1,1")
+    check("沒有門檻、兩段都關：一般色常駐", P(AR.DurationColorPoints(E(nil, true, Colors(false, 10, false, 3))))
+        == "0:1,1,1,1 86400:1,1,1,1")
+
+    -- 壞掉的存檔：缺表、型別不對、色值超出 0～1 ⇒ 退回預設色、不拋錯
+    local okBad, badPts = pcall(AR.DurationColorPoints, E(60, true, { normal = "x", warn = { seconds = 10, r = 2, g = -1 }, crit = 5 }))
+    check("壞存檔不拋錯", okBad, badPts)
+    check("壞存檔：夾住／退回預設", okBad and P(badPts) == "0:1,0,0,1 10:1,0,0,1 10.01:1,1,1,1 60:1,1,1,1 60.01:1,1,1,0 86460:1,1,1,0", okBad and P(badPts))
+    check("顏色表缺：用預設三色", P(AR.DurationColorPoints(E(60, true, nil))) == "0:1,1,1,1 60:1,1,1,1 60.01:1,1,1,0 86460:1,1,1,0")
+
+    -- 窮舉：秒數遞增、alpha 只在門檻外是 0、門檻內的顏色＝離 0 最近的有開段落
+    local bad = {}
+    for _, t in ipairs({ false, 3, 5, 10, 60 }) do
+        for _, wOn in ipairs({ true, false }) do
+            for _, cOn in ipairs({ true, false }) do
+                for _, ws in ipairs({ 1, 3, 10, 60, 120 }) do
+                    for _, cs in ipairs({ 1, 3, 10, 60, 120 }) do
+                        local th = t or nil
+                        local p2 = AR.DurationColorPoints(E(th, true, Colors(wOn, ws, cOn, cs)))
+                        local tag = ("t=%s w=%s/%s c=%s/%s"):format(tostring(th), tostring(wOn), ws, tostring(cOn), cs)
+                        if not (p2 and Mono(p2)) then bad[#bad + 1] = tag .. " 非遞增"
+                        else
+                            for _, x in ipairs({ 0.5, 2, 4, 9, 30, 59, 61, 200 }) do
+                                local r, g, b, a = AR.DurationColorAt(p2, x)
+                                local hidden = th and x > th
+                                if (a == 0) ~= (hidden and true or false) then bad[#bad + 1] = tag .. " x=" .. x .. " alpha" end
+                                if not hidden then
+                                    -- 期待色：門檻最小、且 x ≤ 門檻的那段；都不是 ⇒ 白
+                                    local er, eg, eb = 1, 1, 1
+                                    local best
+                                    if cOn and x <= cs then best = cs; er, eg, eb = 1, 0, 0 end
+                                    if wOn and x <= ws and (not best or ws < best) then er, eg, eb = 1, 1, 0 end
+                                    if r ~= er or g ~= eg or b ~= eb then
+                                        bad[#bad + 1] = tag .. (" x=%s got %g,%g,%g"):format(x, r, g, b)
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    check("窮舉 5 門檻 × 段落開關 × 秒數：遞增、隱藏只在門檻外、顏色＝最近的有開段落", #bad == 0,
+        table.concat(bad, "；", 1, math.min(#bad, 5)))
+
+    -- 預設值：每個單位、四個光環元件裡有的都補上；在保留清單裡
+    local units = ns.DB.BuildDefaults().units
+    local missing, count = {}, 0
+    for key, u in pairs(units) do
+        local els = type(u) == "table" and u.elements
+        for _, name in ipairs(ns.AURA_ELEMENTS) do
+            local e = type(els) == "table" and els[name]
+            if type(e) == "table" then
+                count = count + 1
+                local c = e.durationColors
+                if not (e.durationColor == true and type(c) == "table" and type(c.warn) == "table"
+                        and c.warn.seconds == 10 and c.crit.seconds == 3 and c.normal.r == 1) then
+                    missing[#missing + 1] = key .. "." .. name
+                end
+            end
+        end
+    end
+    check("預設值：有光環元件的都補上（" .. count .. " 個）", count > 0 and #missing == 0, table.concat(missing, ","))
+    check("預設值：每個元件的顏色表是各自一張（不共用參照）",
+        units.player.elements.buffs.durationColors ~= units.target.elements.buffs.durationColors)
+    local pres = {}
+    for _, path in ipairs(ns.Styles.PRESERVE) do
+        if path[1] == "elements" and #path == 3 then pres[path[2] .. "." .. path[3]] = true end
+    end
+    local notKept = {}
+    for _, name in ipairs(ns.AURA_ELEMENTS) do
+        for _, k in ipairs({ "durationColor", "durationColors" }) do
+            if not pres[name .. "." .. k] then notKept[#notKept + 1] = name .. "." .. k end
+        end
+    end
+    check("兩個鍵 × 四個元件都在保留清單", #notKept == 0, table.concat(notKept, ","))
+end
+
 print(("AuraRecords_test: %d passed, %d failed"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)

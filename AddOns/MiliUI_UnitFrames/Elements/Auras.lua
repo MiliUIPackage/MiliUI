@@ -14,7 +14,7 @@
 --   * maximumLineSize 是主軸像素預算 = 顆數 ×（尺寸＋間距）
 --   * 容器建好外觀就烘死，設定變更 → 簽章比對 → 重建
 --   * 插件永遠拿不回剩餘秒數；倒數顯示全部交出 widget 讓暴雪驅動
---   * 「剩 N 秒才顯示數字」用 ColorCurve alpha 階梯（暴雪端取樣 RemainingDuration）
+--   * 「剩 N 秒才顯示數字」與「依剩餘時間上色」同一條 ColorCurve（alpha＋顏色階梯，暴雪端取樣 RemainingDuration）
 ------------------------------------------------------------
 local _, ns = ...
 
@@ -263,7 +263,7 @@ do
     end
 
     -- 兩種格式在載入時一次建好：InitAuraButton 跑在暴雪的 initializeFrame 裡（污染的執行流程），
-    -- 那裡只查表、不建東西（同 BuildDurationAlphaCurve 的顧慮）
+    -- 那裡只查表、不建東西（同 DurationCurve 的顧慮）
     for tf in pairs(TIME_FORMATS) do
         formatters[tf] = false
         if C_StringUtil and C_StringUtil.CreateNumericRuleFormatter then
@@ -290,7 +290,8 @@ function ns.AuraPreviewDurationText(sec)
     return tostring(sec)
 end
 
--- 「剩餘低於 threshold 秒才顯示數字」：alpha 階梯 ColorCurve
+-- 倒數文字的 ColorCurve：「依剩餘時間上色」的顏色階梯＋「剩餘低於門檻秒數才顯示」的 alpha 階梯，同一條曲線
+-- （引擎取樣 RemainingDuration）。點列表是 Core/AuraRecords.lua 的 DurationColorPoints（純函式，設定頁預覽也用它）。
 --
 -- ⚠⚠ 這個**絕對不能在 initializeFrame 裡呼叫**。那個 callback 跑在暴雪
 -- Blizzard_AuraContainerFrameProviders 的 CreateFrame 裡（securecallfunction 內），
@@ -301,18 +302,21 @@ end
 --   accessed while tainted (execution tainted by 'MiliUI_UnitFrames')
 --
 -- 所以做兩件事：
---   1. **快取**。曲線只跟 (threshold, r, g, b) 有關，同一個設定全部按鈕共用一顆。
+--   1. **快取**。曲線只跟點列表有關（每一點的秒數與四個色值全進快取鍵），同一個設定全部按鈕共用一顆。
 --   2. 由呼叫端在容器建立時（正常的插件路徑，不在暴雪的 frame 建立堆疊裡）先
---      WarmDurationAlphaCurve 一次；初始化裡就只是查表，一次 CreateColor 都不做。
--- 兩顆 CreateColor 另外包 pcall：哪天暴雪把更多表鎖起來，代價是「沒有淡出效果」，
+--      WarmDurationCurves 一次；初始化裡就只是查表，一次 CreateColor 都不做。
+-- CreateColor／AddPoint 另外包 pcall：哪天暴雪把更多表鎖起來，代價是「退回白字／沒有淡出」，
 -- 不是整顆按鈕建到一半斷掉。
 local curveCache = {}
 
-local function BuildDurationAlphaCurve(threshold, r, g, b)
-    r, g, b = r or 1, g or 1, b or 1
-    local key = ("%s/%s/%s/%s"):format(threshold, r, g, b)
+-- 建好（或查快取）回傳曲線；建不出來回 nil。warm ＝ 這次是乾淨路徑上的預熱，可以真的建；
+-- 不是預熱（initializeFrame 裡）就只查表，沒有的話不在那裡建
+local function DurationCurve(points, warm)
+    if not points then return nil end
+    local key = AR.DurationPointsKey(points)
     local hit = curveCache[key]
     if hit ~= nil then return hit or nil end          -- false = 建過但失敗，不要重試
+    if not warm then return nil end
 
     if not (C_CurveUtil and C_CurveUtil.CreateColorCurve and CreateColor) then
         curveCache[key] = false
@@ -323,18 +327,10 @@ local function BuildDurationAlphaCurve(threshold, r, g, b)
         curveCache[key] = false
         return nil
     end
-    local okColor, visible, hidden = pcall(function()
-        return CreateColor(r, g, b, 1), CreateColor(r, g, b, 0)
-    end)
-    if not okColor or not visible or not hidden then
-        curveCache[key] = false
-        return nil
-    end
     local added = pcall(function()
-        curve:AddPoint(0, visible)
-        curve:AddPoint(threshold, visible)
-        curve:AddPoint(threshold + 0.01, hidden)
-        curve:AddPoint(threshold + 86400, hidden)
+        for _, p in ipairs(points) do
+            curve:AddPoint(p[1], CreateColor(p[2], p[3], p[4], p[5]))
+        end
     end)
     if not added then
         curveCache[key] = false
@@ -344,11 +340,12 @@ local function BuildDurationAlphaCurve(threshold, r, g, b)
     return curve
 end
 
--- 在乾淨的插件路徑上先把曲線建好放進快取，讓 initializeFrame 只需要查表
-local function WarmDurationAlphaCurve(style)
-    if style and style.showDuration and style.durationThreshold then
-        BuildDurationAlphaCurve(style.durationThreshold, 1, 1, 1)
-    end
+-- 在乾淨的插件路徑上先把曲線建好放進快取，讓 initializeFrame 只需要查表。
+-- 上色那條建不出來時要退回的白字曲線（只有顯示門檻）也一起建
+local function WarmDurationCurves(style)
+    if not (style and style.showDuration) then return end
+    DurationCurve(style.durationPoints, true)
+    DurationCurve(style.durationFallbackPoints, true)
 end
 
 ------------------------------------------------------------
@@ -512,7 +509,7 @@ end, "player")
 ns.AuraDispelKey = DispelKey        -- /muf debug
 
 -- 「+」的兩張色表（外框黑、本體白；不能驅散的學派全透明）。CreateColor 只能在乾淨的插件路徑上建
--- （initializeFrame 裡建會撞上「被污染時不給存取」的 ColorMixin，見 BuildDurationAlphaCurve 上面那段），
+-- （initializeFrame 裡建會撞上「被污染時不給存取」的 ColorMixin，見 DurationCurve 上面那段），
 -- 所以照學派集合快取、由建容器的那條路先建好。建不出來回 nil ⇒ 不畫「+」
 local badgeMapCache = {}
 local function DispelBadgeMaps(key)
@@ -724,15 +721,17 @@ local function InitAuraButton(auraButton, style, sizeW, sizeH, rec)
         auraButton.Duration = duration
         if auraButton.SetDurationText then
             local formatter = DurationFormatter(style.timeFormat)
-            local options = formatter and { textFormatter = formatter } or {}
-            if style.durationThreshold and Enum and Enum.DurationTextBindingProperty then
-                local curve = BuildDurationAlphaCurve(style.durationThreshold, 1, 1, 1)
-                if curve then
-                    options.textColor = {
-                        curve = curve,
-                        property = Enum.DurationTextBindingProperty.RemainingDuration,
-                    }
-                end
+            local prop = Enum and Enum.DurationTextBindingProperty
+                and Enum.DurationTextBindingProperty.RemainingDuration
+            -- 曲線只查快取（建容器時 WarmDurationCurves 預熱過）。上色那條建不出來 ⇒ 退回白字＋顯示門檻那條
+            local curve = prop and DurationCurve(style.durationPoints)
+            local fallback = prop and DurationCurve(style.durationFallbackPoints)
+            if curve == fallback then fallback = nil end      -- 同一條（沒開上色）就不必再試一次
+            if not curve then curve, fallback = fallback, nil end
+            local function Options(c)
+                local o = formatter and { textFormatter = formatter } or {}
+                if c then o.textColor = { curve = c, property = prop } end
+                return next(o) and o or nil
             end
             -- ⚠ 備援也要包 pcall。這裡是 initializeFrame，整段跑在暴雪
             -- Blizzard_AuraContainerFrameProviders 的 CreateFrame 裡面（樣式只能在
@@ -747,8 +746,9 @@ local function InitAuraButton(auraButton, style, sizeW, sizeH, rec)
             -- 從中間截斷，後面的層數文字完全沒建（錯誤 locals 裡沒有 Count 就是指紋）。
             -- 備援的意義是「主要的壞了還能撐住」，它自己不設防等於白做。
             -- 兩條都失敗就是沒有倒數文字 —— 難看，但至少按鈕是完整的。
-            if not pcall(auraButton.SetDurationText, auraButton, duration,
-                         next(options) and options or nil) then
+            -- 三級退回：上色曲線 → 白字曲線（只有顯示門檻）→ 不帶任何選項。倒數本身絕不能因為顏色而整個消失
+            if not pcall(auraButton.SetDurationText, auraButton, duration, Options(curve))
+                    and not (fallback and pcall(auraButton.SetDurationText, auraButton, duration, Options(fallback))) then
                 pcall(auraButton.SetDurationText, auraButton, duration)
             end
         end
@@ -855,6 +855,8 @@ local function BuildSignature(edb, records, style)
         tostring(edb.maxCount), tostring(edb.perRow), tostring(edb.growth),
         tostring(edb.spacing), tostring(edb.showStack), tostring(edb.stackSize),
         tostring(edb.durationText), tostring(edb.durationThreshold),
+        -- 倒數的顏色曲線在 initializeFrame 裡綁定，同樣只能整顆重建（顏色表排序後序列化）
+        tostring(edb.durationColor), AR.Serialize(edb.durationColors),
         -- ⚠ 層數的位置也要在簽章裡：它是在 initializeFrame 裡 SetPoint 的，
         -- 之後整棵子樹就碰不得了 ⇒ 只能整顆容器重建。漏了這三個鍵的症狀是
         -- 「改了層數位置沒反應，動別的設定才一起生效」（跟 filterMode 同一個坑）
@@ -1180,8 +1182,8 @@ local function CreateContainer(uf, spec, edb, records, style)
     ApplyFlowLayout(container, flow)
 
     -- ⚠ 曲線一定要在這裡先建好。initializeFrame 裡呼叫 CreateColor 會撞上
-    -- 「被污染時不給存取」的 ColorMixin —— 見 BuildDurationAlphaCurve 上面那段。
-    WarmDurationAlphaCurve(style)
+    -- 「被污染時不給存取」的 ColorMixin —— 見 DurationCurve 上面那段。
+    WarmDurationCurves(style)
 
     -- 逐組宣告。某一組被拒（AddAuraGroup 拋錯）⇒ 記下來、跳過，其餘照加：一組做不到不能把整排拖下水。
     -- 預算照「成功加入的」算（AuraRecords.GroupBudget）：最上面那組被拒的話，下一組接手整份 num
@@ -1273,7 +1275,6 @@ local function BuildStyle(spec, edb, uf)
             showStack = edb.showStack and true or false,
             stackFontSize = edb.stackSize or 10,
             stackAnchor = edb.stackAnchor, stackX = edb.stackX, stackY = edb.stackY,
-            durationThreshold = edb.durationThreshold,
             timeFormat = TimeFormatOf(ns.db.global.auraTimeFormat),
         }
     else
@@ -1286,9 +1287,14 @@ local function BuildStyle(spec, edb, uf)
             showStack = edb.showStack and true or false,
             stackFontSize = edb.stackSize or 10,
             stackAnchor = edb.stackAnchor, stackX = edb.stackX, stackY = edb.stackY,
-            durationThreshold = edb.durationThreshold,
             timeFormat = TimeFormatOf(ns.db.global.auraTimeFormat),
         }
+    end
+    -- 倒數的顏色曲線（點列表，Core/AuraRecords.lua）：上色那條，與建不出來時退回的白字那條（只有顯示門檻，
+    -- 就是加上色以前的那條）。兩者都可能是 nil（沒上色也沒門檻 ⇒ 白字常駐、不綁顏色）
+    if s.showDuration then
+        s.durationPoints = AR.DurationColorPoints(edb)
+        s.durationFallbackPoints = AR.DurationColorPoints({ durationThreshold = edb.durationThreshold })
     end
     -- 蓋在框上的一排（重要減益、減傷）一律不收滑鼠；增益／減益列由 noMouse 鍵決定（預設 nil ＝ 照舊）
     if spec.row or edb.noMouse == true then s.noMouse = true end

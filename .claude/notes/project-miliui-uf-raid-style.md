@@ -45,4 +45,8 @@ metadata:
 - **DB v44（使用者同意遷移）**：隊伍框增益列預設篩選改成新模式 `raidcombat`（token `RAID_IN_COMBAT`，「團隊框增益」）＋只看自己放的 ⇒ 右上只剩補師要看的。
   使用者在「暴雪旗標 vs 法術清單（Cell 的做法）」裡選了旗標。⚠ `HELPFUL|RAID_IN_COMBAT|PLAYER` 在我們這裡沒實機用過；被拒會退回 `HELPFUL|PLAYER`。漏太多的話備案是清單。
 
+- **倒數文字依剩餘時間上色**（2026-12-07，使用者指定預設：白 → 少於 10 秒黃 → 少於 3 秒紅；所有單位的四個光環元件、預設開、PRESERVE、沒遷移）：
+  `durationColor`＋`durationColors = { normal, warn = { enabled, seconds, r, g, b }, crit }`；點列表是純函式 `AR.DurationColorPoints`，跟「幾秒內才顯示」的 alpha 階梯併成同一條 ColorCurve。
+  ⚠ textColor 綁定吃不吃 ColorCurve 的 **RGB** 未實機（只實證過 alpha）；綁定被拒會退回白字門檻曲線。
+- 團隊風格右上增益的倒數原本被我關掉，使用者實機回報後打開（樣式數字改了要 `/muf rebase` 或重套才跟上）。
 **已知未解**：重要減益超過一排會換行凸出格子（讀不到顆數）；token 樣式的增益列與目標條本來就會重疊（沒動）；離線／看不見的隊友控場／團隊／驅散類兩排都看不到。

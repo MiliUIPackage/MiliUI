@@ -865,3 +865,12 @@ L["Don't repeat important debuffs"] = "Exclure les importants"
 L["While Important Debuffs is on, this row leaves out the kinds that row already shows, so the same debuff is never drawn twice. If this row is set to show only one of those kinds, it stays empty."] = "Tant que Affaiblissements importants est activé, cette rangée omet les types déjà affichés là-bas, pour qu'un même affaiblissement n'apparaisse jamais deux fois. Si cette rangée n'affiche qu'un seul de ces types, elle reste vide."
 L["If the regular Debuffs row is also on, it leaves out the kinds shown here (Don't repeat important debuffs, on its page)."] = "Si la rangée normale Affaiblissements est aussi activée, elle omet les types affichés ici (« Exclure les importants », sur sa page)."
 L["The debuffs that matter most on this party member, one row: boss mechanics, priority debuffs, crowd control, raid debuffs and debuffs you can dispel. The game decides what belongs where; addons can't read aura contents in 12.1."] = "Les affaiblissements qui comptent le plus sur ce membre du groupe, en une rangée : mécaniques de boss, affaiblissements prioritaires, contrôle de foule, affaiblissements de raid et ceux que vous pouvez dissiper. Le jeu décide de leur place ; en 12.1 les addons ne peuvent pas lire le contenu des auras."
+
+-- 光環倒數依剩餘時間上色
+L["Color by time left"] = "Colorer selon le temps restant"
+L["Normal"] = "Normal"
+L["Warning"] = "Alerte"
+L["Time left below (seconds)"] = "Temps restant inférieur à (secondes)"
+L["Urgent"] = "Urgent"
+L["Urgent color"] = "Couleur d'urgence"
+L["The game colors the countdown by the time left: the normal color, then the warning color, then the urgent color as it runs out. With both on, the one with fewer seconds wins near the end. Changing these rebuilds the icons."] = "Le jeu colore le décompte selon le temps restant : la couleur normale, puis la couleur d'alerte, puis la couleur d'urgence à la fin. Si les deux sont activées, celle qui a le moins de secondes l'emporte à la fin. Modifier ces réglages reconstruit les icônes."
