@@ -384,6 +384,8 @@ init:SetScript("OnEvent", function(self, event, name)
         ns.ApplyAll()
     elseif event == "PLAYER_LOGIN" then
         self:UnregisterEvent("PLAYER_LOGIN")
+        -- LSM 字型可能是比我們晚載入的插件登記的，載入當下會退回預設字型（Fonts.lua 檔頭）
+        ns.Fonts.Apply()
         -- NamePlateTooltip 這類可能比較晚才存在，補接管一次
         for _, tipName in ipairs(TRACKED) do
             TrackTip(_G[tipName])
