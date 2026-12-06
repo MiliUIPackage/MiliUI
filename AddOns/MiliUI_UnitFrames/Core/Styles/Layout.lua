@@ -554,6 +554,12 @@ local function TokenParty(u)
     -- 橫排：一排光環只放得下三顆 18（3 × 18 ＋ 2 ＝ 56），最多兩排
     Aura(els, "debuffs", { x = 0, y = 4, w = 18, h = 18, perRow = 3, maxCount = 6 })
     Aura(els, "buffs",   { x = 0, y = -(H + 4), w = 18, h = 18, perRow = 3, maxCount = 6 })
+    -- 重要減益與減傷（只有這兩排是 2026-12-06 加的，Styles.OWN_AURA_ROWS；其餘欄位照舊）：
+    --   重要減益接手減益列的位置（框上方 y 4、往上長、x 0 起），圖示縮到 17、間距 2 ⇒ 3 × 17 ＋ 2 × 2 ＝ 55 ≤ 56（照抄減益列的 20 會凸出框外）
+    --   減傷不壓頭像：疊在重要減益那一排的上面、右緣對齊牌的右緣往左長（RLBT：x ＝ 右緣、y ＝ 底）
+    --     底 ＝ 4 ＋ 17 ＋ 2 ＝ 23、12 × 18 ⇒ 23..41；兩顆 56 − (2 × 12 ＋ 1) ＝ 31..56
+    Aura(els, "important",  { x = 0, y = 4, w = 17, h = 17, spacing = 2, centerOn = 0, growth = "LRBT" })
+    Aura(els, "defensives", { x = W, y = 4 + 17 + 2, w = 12, h = 18, spacing = 1, growth = "RLBT" })
     -- 施法條（預設關）：頭像最底下那一條 14 高
     if els.castbar then
         RectCastbar(els.castbar, 0, -(T + W - 14), W, 14, true)

@@ -19,6 +19,7 @@ local PlaqueBig, PlaqueParty, TokenBig, TokenParty, TOKEN_PT_HOST, InkBig = Kit.
 local InkParty, InkBossFix, SlantBig, SlantParty, PillBig, PillParty = Kit.InkParty, Kit.InkBossFix, Kit.SlantBig, Kit.SlantParty, Kit.PillBig, Kit.PillParty
 local PixelBig, PixelParty, BrutalBig, BrutalParty, Neon, Herald = Kit.PixelBig, Kit.PixelParty, Kit.BrutalBig, Kit.BrutalParty, Kit.Neon, Kit.Herald
 local Craft, Ow, OwHex = Kit.Craft, Kit.Ow, Kit.OwHex
+local RaidParty, RAID_PT_HOST, RaidPartyTargetFix = Kit.RaidParty, Kit.RAID_PT_HOST, Kit.RaidPartyTargetFix
 
 ------------------------------------------------------------
 -- 套用時的選項（2026-12-01 使用者要求：套用前跳一個彈窗讓玩家挑，Options/StylePicker.lua）
@@ -79,8 +80,10 @@ Styles.OPTIONS.ow2 = Styles.OPTIONS.ow
 -- ⚠ 掛在 Styles 上、不開檔案層 local：拆檔前是為了繞 main chunk 200 個 local 的上限；現在 Core/Styles/*.lua 各檔也直接叫 Styles.*，別改回 local
 ------------------------------------------------------------
 -- 「重疊」不能選的樣式：膠囊、水彩是使用者特地把施法條搬離血條的（圓頭施法條浮在名字行上方／只蓋名字行）；
--- 頭像牌的牌只有 56 寬，施法條是浮在牌上方的寬條
-Styles.CASTBAR_FIXED = { pill = true, watercolor = true, token = true }
+-- 頭像牌的牌只有 56 寬，施法條是浮在牌上方的寬條。
+-- 值是 true ＝ 整款；是表 ＝ 只有表裡的單位（團隊風格：只有隊伍格 92 × 48 是自己的排法，施法條是血條最底下 10 高的一條；
+-- 其餘單位是精簡條，照精簡條三個都能選）
+Styles.CASTBAR_FIXED = { pill = true, watercolor = true, token = true, raid = { party = true } }
 Styles.CASTBAR_OPTION = { key = "castbar", label = L["Cast bar"],
     units = { player = true, target = true, focus = true, pet = true, party = true, boss = true },
     allow = function(styleId, unitKey, value) return Styles.CastbarModes(styleId, unitKey)[value] == true end,
@@ -205,11 +208,13 @@ function Styles.AdoptFresh(units)
 end
 
 -- 這個單位能用哪幾個選擇（{ separate, overlap, hidden } ＝ true／false）。沒有施法條的單位（「某某的目標」）三個都不行。
---   overlap：首領不行（首領一直在施法，蓋住框會擋名字，BossFix 才把它放到框下方）；CASTBAR_FIXED 的三款不行（理由見上）
+--   overlap：首領不行（首領一直在施法，蓋住框會擋名字，BossFix 才把它放到框下方）；CASTBAR_FIXED 列的不行（理由見上）
 --   separate、hidden：有施法條就行
 function Styles.CastbarModes(styleId, unitKey)
     local has = Styles.CASTBAR_OPTION.units[unitKey] == true
-    return { separate = has, overlap = has and unitKey ~= "boss" and not Styles.CASTBAR_FIXED[styleId], hidden = has }
+    local fixed = Styles.CASTBAR_FIXED[styleId]
+    if type(fixed) == "table" then fixed = fixed[unitKey] end
+    return { separate = has, overlap = has and unitKey ~= "boss" and not fixed, hidden = has }
 end
 
 -- 這個單位實際用哪個選擇：選了而且這個單位能用 ⇒ 那個值；沒選、認不得、這個單位不能用 ⇒ nil（照原本的排法）
@@ -356,6 +361,13 @@ end
 local MINI_HOST = { targettarget = "target", targettargettarget = "target", focustarget = "focus",
                     pettarget = "pet", partytarget = "party", bosstarget = "boss" }
 local MINI = MINI_HOST
+-- 隊伍的目標不照隊伍格排的樣式（[樣式] ＝ { w ＝ 框寬, host ＝ 假主框, fix ＝ 排完之後的修正（選填） }）：
+--   頭像方塊：牌 79 高、隊伍的目標貼每一格正下方，只要名字一行與兩條（TOKEN_PT_HOST，Core/Styles/Layout.lua）
+--   團隊風格：同上，寬 92 ＝ 格寬；團標收進框裡（RaidPartyTargetFix，理由見 Core/Styles/Raid.lua）
+local MINI_PT = {
+    token = { w = 56, host = TOKEN_PT_HOST },
+    raid  = { w = 92, host = RAID_PT_HOST, fix = RaidPartyTargetFix },
+}
 
 -- host：Styles.Build(主框, 同一款樣式) 的結果
 local function MiniBuild(u, unitKey, host)
@@ -1100,6 +1112,10 @@ local BUILDERS = {
         elseif unitKey == "boss" then BadgeBig(u, unitKey)
         else TokenBig(u, unitKey) end
     end,
+    -- 團隊風格：只有隊伍格是自己的；其餘單位退到精簡條（首領照常再過 BossFix）
+    raid = function(u, unitKey)
+        if unitKey == "party" then RaidParty(u) else SlimBig(u, unitKey) end
+    end,
     versus = function(u, unitKey)
         if unitKey == "party" then SlimParty(u)
         elseif unitKey == "player" or unitKey == "target" then VersusBig(u, unitKey)
@@ -1171,13 +1187,15 @@ function Styles.Build(unitKey, styleId, choices)
         -- 經典＝預設值原樣；其餘照主框同一款樣式的那一份排
         if styleId ~= "classic" then
             local host
-            if styleId == "token" and unitKey == "partytarget" then
-                u.frame.w = 56
-                host = TOKEN_PT_HOST
+            local pt = unitKey == "partytarget" and MINI_PT[styleId]
+            if pt then
+                u.frame.w = pt.w
+                host = pt.host
             else
                 host = Styles.Build(MINI_HOST[unitKey], styleId, ch)
             end
             if host then MiniBuild(u, unitKey, host) end
+            if pt and pt.fix then pt.fix(u) end
         end
     else
         local fn = BUILDERS[styleId]
@@ -1222,9 +1240,11 @@ end
 -- 所以直接照抄它的 x／y／w／h 與往上／往下長；centerOn 0 ＝ x 就是左緣，跟減益列同一套錨點語意。
 -- 減傷擺在框內右緣、垂直置中、往左長（預設關；框矮於 22 時縮小圖示免得凸出框外）。
 -- 經典（沒有 builder）也走這裡，算出來要跟 Core/DB.lua 的隊伍預設值一模一樣（v41 的「還是原廠經典」判定與
--- 測試都靠這個）。之後自己擺這兩列的樣式（例如團隊風格）把 id 加進 OWN_AURA_ROWS
+-- 測試都靠這個）。自己擺這兩列的樣式把 id 加進 OWN_AURA_ROWS：
+--   頭像方塊：格子只有 56 寬，照減益列抄的話三顆 20 凸出框、減傷壓在頭像正中（TokenParty 自己擺，Core/Styles/Layout.lua）
+--   團隊風格：兩排都收在格子裡（RaidParty，Core/Styles/Raid.lua）
 ------------------------------------------------------------
-Styles.OWN_AURA_ROWS = {}
+Styles.OWN_AURA_ROWS = { token = true, raid = true }
 
 function Styles.PlaceAuraRows(u)
     local els = u and u.elements

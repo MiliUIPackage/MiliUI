@@ -91,6 +91,9 @@ Styles.LIST = {
     { id = "token",     label = L["Portrait token"] },
     { id = "panel",     label = L["Panel"] },
     { id = "segmented", label = L["Segmented bar"] },
+    -- 團隊風格（隊伍框做成團隊框的方塊、四到五格橫排含自己，光環收進格子裡；其他單位走精簡條，見 Core/Styles/Raid.lua）；
+    -- 接在最後（2026-12-06）
+    { id = "raid",      label = L["Raid style"] },
 }
 local KNOWN = {}
 for _, def in ipairs(Styles.LIST) do KNOWN[def.id] = true end
@@ -224,10 +227,14 @@ local STYLE_ANCHOR = {
         classic = DB.PET_ANCHOR,
         slim    = DB.PET_ANCHOR,
         card    = DB.PET_ANCHOR,
+        -- 團隊風格的寵物就是精簡條那一份（Core/Styles/Raid.lua），貼法一起照精簡條
+        raid    = DB.PET_ANCHOR,
     },
     -- 頭像方塊的隊伍是橫排的：隊伍的目標預設貼在隊伍框右邊會壓到下一格 ⇒ 改貼在每一格的正下方
     partytarget = {
         token = { on = true, to = "party", point = "TOP", relPoint = "BOTTOM", x = 0, y = -4 },
+        -- 團隊風格同理（橫排、格與格隔 4）：貼每一格正下方，離格底 2（選取邊框 2px 往框外長，整條落在縫裡）
+        raid  = { on = true, to = "party", point = "TOP", relPoint = "BOTTOM", x = 0, y = -2 },
     },
 }
 -- 水墨四款的寵物框：頭像在右（理由見「水墨」那一節），一樣右緣中點貼玩家框左緣中點，間距拉到 20：
@@ -376,16 +383,23 @@ local STYLE_FORCE = {
     player = { versus = { { "elements", "hpbar", "fillDirection", v = "rtl" },
                           { "elements", "mpbar", "fillDirection", v = "rtl" } } },
     party  = { token  = { { "frame", "growth", v = "RIGHT" },
-                          { "frame", "hSpacing", v = 8 } } },
+                          { "frame", "hSpacing", v = 8 } },
+               -- 團隊風格：格子橫排、隔 4，而且自己也是一格、排第一（團隊框的習慣）。「單人時也顯示」不帶（維持玩家的）。
+               -- 換回別款時，存檔還等於這裡帶的值（玩家沒改過）⇒ 回到那款建出來的（包含自己 ＝ 關），見 CopyPreserved
+               raid   = { { "frame", "growth", v = "RIGHT" },
+                          { "frame", "hSpacing", v = 4 },
+                          { "frame", "includeSelf", v = true },
+                          { "frame", "selfFirst", v = true } } },
 }
 -- 觀察按鈕（只有目標框有）：按鈕得放在框**左邊**外側的樣式一律先關掉（使用者定案：想要的人自己開）。
 -- 頭像在右端的樣式（頭像卡／徽章／對戰）按鈕浮在頭像角上，照常留著。開關平常在保留清單裡，
 -- 所以走這張表：玩家自己打開的（存檔不等於這裡帶的 false）換樣式時會留著，重新套用同一款則回到關。
 STYLE_FORCE.target = {}
 -- 鬥陣特攻（ow）：右上角給團標了（跨在頭像可見頂邊的正中），觀察按鈕走 OuterIcons 預設的左邊外側 ⇒ 一樣先關
+-- 團隊風格（raid）的目標框就是精簡條那一份 ⇒ 跟精簡條一樣
 for _, id in ipairs({ "slim", "nameline", "banner", "twin", "bignum", "block",
                       "tab", "roster", "token", "panel", "segmented",
-                      "masthead", "gauge", "plaque", "ow", "ow2" }) do
+                      "masthead", "gauge", "plaque", "ow", "ow2", "raid" }) do
     STYLE_FORCE.target[id] = { { "elements", "inspect", "enabled", v = false } }
 end
 local function StyleForce(unitKey, styleId)

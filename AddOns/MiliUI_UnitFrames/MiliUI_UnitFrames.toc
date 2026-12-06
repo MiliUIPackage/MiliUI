@@ -46,6 +46,7 @@ Core\Styles\Ink.lua
 Core\Styles\Shape.lua
 Core\Styles\Craft.lua
 Core\Styles\Ow.lua
+Core\Styles\Raid.lua
 Core\Styles\Assemble.lua
 Core\Styles\Rebase.lua
 Core\Colors.lua

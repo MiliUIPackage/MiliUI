@@ -3,7 +3,8 @@
     python3 muf_render.py dump.json <插件的 Media 資料夾> out.png [--castbar] [--casting]
 
 畫的全是 dump 裡的實際數字：框架矩形（白色虛線）、條、頭像（圓形／圓相）、墨跡、文字（含 box 底板）、
-有開的光環列（照 growth 釘在正確的角）、玩家框掛在下方的魔力小條／資源條。
+有開的光環列（照 growth 釘在正確的角、先直後橫的直排照直的畫；顆數 ＝ 實際上限：增益／減益 min(每排, 上限)、
+重要減益／減傷 num；重要減益照 centerOn 往左推；顏色 減益紫、增益綠、重要減益紅、減傷藍）、玩家框掛在下方的魔力小條／資源條。
 形狀樣式（Core/Shapes.lua）：條與頭像的斜切／膠囊（填充一律垂直切口）、襯底邊框、柔和陰影（同一張 shape-shadow-soft.png 三段拼）、
 白圈、框的裝飾（frame.decor；unit 色＝血條色）、斜切底板（＋強調色斜條）。斜率與陰影常數從 dump 的 shapes 拿（Core/Shapes.lua）。
 第二批（像素、新粗獷）：分格條（節距 W ÷ (n − 1/8)、格距＝節距 ÷ 8，同 Core/Shapes.lua 的 SegPitch）、底板（HUD 皮與像素面板，
@@ -35,7 +36,7 @@ justifyV BOTTOM 的字照基線擺：基線 ＝ 文字框下緣 − 0.2 × 字�
 --casting：施法條畫成**施法中**的樣子（套用彈窗的「施法條」選項驗收用）：底色＋填充 60%（透明度照 barAlpha）、形狀照 castbar.shape
 （矩形／斜切／膠囊／分格／毛筆，同條的遮罩畫法）、襯底與硬陰影／柔和陰影（同條）、圖示（方的黑框；圓的白圈）、法術名與秒數；
 施法條開關關著（隊伍預設關）照樣畫、外面描一圈紅虛線。另外把小圖示畫出來（團標 R、隊長 L、狀態 S、PvP P、職責 r、觀察鈕 I、
-快樂度 h：開著實心、關著虛線框），關著的減益列也畫成虛線框——看讓位用。
+快樂度 h：開著實心、關著虛線框），關著的光環列（減益、重要減益、減傷…）也畫成半透明＋虛線框——看讓位用。
 """
 import json
 import sys
@@ -343,18 +344,62 @@ def dashed_rect(d, x1, y1, x2, y2, col):
         d.line([x2, i, x2, min(i + 4, y2)], fill=col)
 
 
-def aura_row(d, P, a):
-    """光環列：growth 前兩個字母是水平方向、後兩個是垂直；x/y 釘的是起點那個角（同 Elements/Auras.lua）"""
-    if not (a and a.get("enabled")):
-        return
+# 光環列的顏色：減益紫、增益綠、重要減益紅、減傷藍
+AURA_COL = {"debuffs": (120, 40, 160), "buffs": (60, 170, 80), "important": (205, 45, 40), "defensives": (60, 110, 225)}
+AURA_ROW = {"important", "defensives"}     # 一排式（同 Core/DB.lua 的 ns.AURA_ROW）：顆數 ＝ num
+
+
+def aura_cells(a, name):
+    """第一排每一顆的矩形 (x, 頂 y, w, h)（框座標、往上為正），同 Elements/Auras.lua 的 AnchorContainer：
+    growth 第一個字母 L／R ＝ 先橫（前兩字是水平方向、後兩字是垂直），T／B ＝ 先直（前兩字是垂直方向、後兩字是水平）；
+    x 是起點那一側的邊（往左長 ＝ 右緣）、y 是起點那一側的邊（往上長 ＝ 底）。
+    centerOn（重要減益）：x 是前 n 顆的中點 ⇒ 起點往左推 (n·w ＋ (n−1)·sp) ÷ 2（只對往右長的橫排，同 AuraRecords.CenterShift）。
+    顆數：一排式（重要減益、減傷）＝ num；增益／減益 ＝ min(每排, 上限)"""
     g = a.get("growth", "LRBT")
     w, h, sp = a.get("w", 20), a.get("h", 20), a.get("spacing", 1)
-    n = int(min(a.get("perRow", 8), 6))
+    if name in AURA_ROW:
+        n = int(a.get("num", 1))
+    else:
+        n = int(min(a.get("perRow", 8), a.get("maxCount", 8)))
+    vertical = g[0] in "TB"
+    hdir, vdir = (g[2:], g[:2]) if vertical else (g[:2], g[2:])
+    left = hdir == "RL"
+    up = vdir == "BT"
+    x0 = a["x"]
+    c = int(a.get("centerOn") or 0)
+    if c > 0 and not left and not vertical:
+        x0 -= (c * w + (c - 1) * sp) / 2
+    out = []
     for i in range(n):
-        x = a["x"] + i * (w + sp) if g[:2] == "LR" else a["x"] - (i + 1) * w - i * sp
-        y = a["y"] + h if g[2:] == "BT" else a["y"]
+        if vertical:
+            x = x0 - w if left else x0
+            y = a["y"] + (i + 1) * h + i * sp if up else a["y"] - i * (h + sp)
+        else:
+            x = x0 - (i + 1) * w - i * sp if left else x0 + i * (w + sp)
+            y = a["y"] + h if up else a["y"]
+        out.append((x, y, w, h))
+    return out
+
+
+def aura_row(d, P, a, name="debuffs", ghost=False, canvas=None):
+    """光環列（第一排、實際顆數上限）。關著的列只有 ghost（--casting）時畫：半透明（疊在底下的東西上）＋虛線框"""
+    if not a or not a.get("w"):
+        return
+    on = a.get("enabled") is not False and a.get("enabled") is not None
+    if not on and not ghost:
+        return
+    col = AURA_COL.get(name, (120, 40, 160))
+    for x, y, w, h in aura_cells(a, name):
         X, Y = P(x, y)
-        d.rectangle([X, Y, X + w * Z, Y + h * Z], fill=(120, 40, 160, 255), outline=(0, 0, 0, 255))
+        box = [X, Y, X + w * Z - 1, Y + h * Z - 1]
+        if on:
+            d.rectangle(box, fill=col + (255,), outline=(0, 0, 0, 255))
+        else:
+            if canvas is not None:
+                # 半透明要真的疊上去：在 RGBA 畫布上直接畫是「取代」不是混色
+                patch = Image.new("RGBA", (int(box[2] - box[0] + 1), int(box[3] - box[1] + 1)), col + (90,))
+                canvas.alpha_composite(patch, (int(box[0]), int(box[1])))
+            dashed_rect(d, *box, col + (255,))
 
 
 CAST_COL = {"player": (240, 190, 60), "pet": (240, 190, 60), "party": (240, 190, 60)}   # 施法中的填充（出圖用的假色）
@@ -908,19 +953,10 @@ def frame(canvas, ox, oy, r, case="none", castbar=False, casting=False):
         if cbr and cbr.get("w"):
             cast_bar(cbr)
     # 6. 光環列（有開的）
-    aura_row(d, P, r.get("debuffs"))
-    aura_row(d, P, r.get("buffs"))
+    # 重要減益／減傷（只有隊伍框有）預設不一定開：--casting 時關著的也畫（半透明＋虛線），看擺在哪、撞不撞
+    for name in ("debuffs", "buffs", "important", "defensives"):
+        aura_row(d, P, r.get(name), name, ghost=casting, canvas=canvas)
     if casting:
-        # 關著的減益列也畫出位置（虛線框，第一排）：看它有沒有讓開浮空的施法條
-        a = r.get("debuffs")
-        if a and not a.get("enabled") and a.get("w"):
-            g = a.get("growth", "LRBT")
-            n = int(min(a.get("perRow", 8), a.get("maxCount", 8)))
-            rw = n * a["w"] + (n - 1) * a.get("spacing", 1)
-            lx = a["x"] if g[:2] == "LR" else a["x"] - rw
-            ty = a["y"] + a["h"] if g[2:] == "BT" else a["y"]
-            X1, Y1 = P(lx, ty); X2, Y2 = P(lx + rw, ty - a["h"])
-            dashed_rect(d, X1, Y1, X2, Y2, (190, 120, 230, 230))
         small_icons()
     # 7. 施法條範圍、框架矩形
     cb = r.get("castbar")

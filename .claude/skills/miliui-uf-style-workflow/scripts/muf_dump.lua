@@ -49,7 +49,7 @@ end
 
 -- 樣式拆成 Core/Styles.lua ＋ Core/Styles/*.lua（照 TOC 的順序）；舊版本只有 Core/Styles.lua，其餘不存在就跳過
 local FILES = { "Core/Media.lua", "Core/DB.lua", "Core/Styles.lua",
-                "Core/Styles/Basic.lua", "Core/Styles/Layout.lua", "Core/Styles/Ink.lua", "Core/Styles/Shape.lua", "Core/Styles/Craft.lua", "Core/Styles/Ow.lua", "Core/Styles/Assemble.lua",
+                "Core/Styles/Basic.lua", "Core/Styles/Layout.lua", "Core/Styles/Ink.lua", "Core/Styles/Shape.lua", "Core/Styles/Craft.lua", "Core/Styles/Ow.lua", "Core/Styles/Raid.lua", "Core/Styles/Assemble.lua",
                 "Core/UnitFrame.lua", "Core/Ink.lua", "Core/Shapes.lua", "Elements/Texts.lua" }
 -- 載入期間 ns 上別的檔案才建的表（ns.Events…）也回假物件；載完拿掉，之後查不到就是 nil
 setmetatable(ns, { __index = function() return any end })
@@ -173,6 +173,8 @@ for spec in styles:gmatch("[^,]+") do
             local e = u.elements
             local rec = { style = label, unit = uk, frame = u.frame, hpbar = e.hpbar, mpbar = e.mpbar,
                           portrait = e.portrait, texts = e.texts, debuffs = e.debuffs, buffs = e.buffs,
+                          -- 隊伍框的重要減益／減傷（ns.AURA_ROW，只有隊伍框有）：出圖畫實際顆數上限，regress 一起比
+                          important = e.important, defensives = e.defensives,
                           castbar = e.castbar and { x = e.castbar.x, y = e.castbar.y, w = e.castbar.w, h = e.castbar.h,
                                                             shape = e.castbar.shape },
                           anchor = u.frame.anchor }
@@ -214,6 +216,8 @@ for spec in styles:gmatch("[^,]+") do
                 end
             end
             rec.inspect = e.inspect
+            -- 多格單位直排時的自動步距（ns.AutoStackStep；出圖的隊伍畫面照它疊格子）
+            if uk == "party" and ns.AutoStackStep then rec.stackStep = ns.AutoStackStep(u) end
             if uk == "player" then
                 -- 資源條兩份：沒有魔力小條的角色（增強薩）照原位、有的（貓德）替魔力小條讓位
                 rec.below = { manabar = BelowRect(u, "manabar", 1), classpower = BelowRect(u, "classpower", 1, false),

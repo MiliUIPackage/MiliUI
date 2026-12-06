@@ -150,6 +150,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-miliui-uf-refresh-journal.md](project-miliui-uf-refresh-journal.md) | 單位框「換目標後名字停在上一個」的診斷：`/muf debug` 重畫時間線＋看門狗只記不修；根因至今未在實機抓到；全同步引擎不能抄 |
 | [project-miliui-unit-frame.md](project-miliui-unit-frame.md) | MiliUI_UnitFrames（v1.4.8）十個單位框；MergeDefaults 兩道閘（刪條目記 false、版本號不回收）；疊加層走全域 API、計算器 getter 先落地；模型永遠 Show、父框秘密 alpha 不繼承；ENCOUNTER_START 時 boss token 還不存在；只看自己單位的事件綁 token；提示走 GameTooltip_SetDefaultAnchor；符文數字二選一別再改 |
 | [project-miliui-uf-party-styles.md](project-miliui-uf-party-styles.md) | 隊伍框架 party1-4（預設關、stackIndex 與 bossIndex 分工、換人比 GUID）；樣式快速選擇＝一包設定值（PRESERVE 保留清單、試穿走 Preview.SetOverride、快照只留一層）；樣式版面數字未實機 |
+| [project-miliui-uf-raid-style.md](project-miliui-uf-raid-style.md) | 團隊風格樣式、重要減益／減傷（多組 AuraGroup、DB v42）、隊伍框包含自己（frameKey≠單位）；全部未實機 |
 | [project-miliui-uf-ink-styles.md](project-miliui-uf-ink-styles.md) | 水墨四款樣式（潑墨／水墨／朱墨／一筆）：框後面墊 Gemini 墨跡（Core/Ink.lua 的 Geometry 純函式）、圓形頭像強制 2D＋圓相、光暈只框條（含魔力小條）、錨定推開；未實機 |
 | [project-miliui-uf-shape-styles.md](project-miliui-uf-shape-styles.md) | 形狀樣式八款分三批：Core/Shapes.lua 的端蓋遮罩、襯底、三段陰影、frame.decor、斜切底板；1a 斜切／膠囊的數字與未實機 |
 | [wow-masktexture-texcoord-flip.md](wow-masktexture-texcoord-flip.md) | MaskTexture 用 SetTexCoord 翻轉無效（要翻就預存翻好的圖）；一張貼圖掛兩張遮罩可以，效果是交集 |
@@ -265,7 +266,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-tinyinspect-secret-guid.md](project-tinyinspect-secret-guid.md) | TinyInspect 秘密 GUID —— 讀不到就退回比對 unit token |
 
 <!-- notes-index:start -->
-## 全部筆記（自動產生，共 193 篇）
+## 全部筆記（自動產生，共 196 篇）
 
 由 `python3 .claude/scripts/notes-index.py` 從各篇 frontmatter 的 `description` 產生；`sync-notes.sh` 匯出後會自動重寫。上面的分組索引是人手整理的，這裡保證不漏篇。
 
@@ -428,17 +429,20 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-miliui-options-label-width.md](project-miliui-options-label-width.md) | 自製設定介面放不下的字怎麼處理——左欄標籤過長自動換行、列高跟著長（不截「…」）；欄寬各宿主 Env.LABEL_W（頭像中韓 128／歐語 148）；下拉／勾選框／按鈕／彈窗的 opt-in 撐寬與換排 API、為什麼不能預設撐寬 |
 | [project-miliui-perf-tab.md](project-miliui-perf-tab.md) | MiliUI 設定視窗的「效能監控」分頁——插件 CPU/記憶體儀表板，Options/Tab_Perf.lua |
 | [project-miliui-pixel-snapping.md](project-miliui-pixel-snapping.md) | MiliUI_UnitFrames 的像素對齊規則——邊框／內縮走 P.Pixel（實體像素）、尺寸／座標走 P.Scale（UI 單位貼整數像素）；單位框從 UIParent 左下角起算、UIParent 內縮要重新定位；分段列整列先換整數像素再切格 |
+| [project-miliui-qol-grouploot-rollinfo.md](project-miliui-qol-grouploot-rollinfo.md) | QoL 骰裝彈窗加強資訊（Modules/GroupLoot_RollInfo.lua，2026-12-06）——只疊在暴雪原生 GroupLootFrame 上、不接管；為什麼不留住彈窗；飄字過濾照暴雪拾取歷史；定稿的視覺數字；待實機項目 |
 | [project-miliui-qol.md](project-miliui-qol.md) | MiliUI_QoL「米利的便利功能」——本體純暴雪便利功能拆成獨立插件（2026-10-15 四批全部搬完）；分頁由 QoL 向本體註冊（MiliUI.RegisterOptionsTab）、設定只有一份 ns.BuildBody；戰利品通知過濾＝攔截→過濾→轉交 AlertFrame:OnEvent；本體與 QoL 的分界 |
 | [project-miliui-questtracker.md](project-miliui-questtracker.md) | 米利的任務追蹤器 MiliUI_QuestTracker —— 掛勾暴雪 ObjectiveTracker 的獨立插件；六條 taint 規矩、摺疊走 IsProtected 分流（摺著時標題列改錨存檔座標）、**位置接管的正確模型（右側容器列管＋編輯模式指紋，10-12 三連修）**、內建 M+ 計時面板、/mquest debug 三段判定、目標行字級同池、待驗證清單 |
 | [project-miliui-release-version.md](project-miliui-release-version.md) | MiliUI.toc 的 ## Version 是 YYYYMMDD，發佈新版時要手動改成當天日期；版本廣播與登入訊息都靠它；新的 SendAddonMessage 一律過 ns.IsCommRestricted |
 | [project-miliui-satin-texture.md](project-miliui-satin-texture.md) | 套組共用的長條材質 MiliUI Satin（2026-10-16 取代 TukTex）：技能 miliui-satin-texture 的 Pillow 腳本一次產六份 miliui_satin.png（MCDM／UnitFrames／DamageMeters／Tooltip／Skin／Cell）；純漸層不含雲、不帶別人的檔；各插件 token 與遷移（Cell 走一次性旗標不綁版本號）；SharedMedia／Ayije 設定的 TukTex 不動 |
 | [project-miliui-shoppinglist.md](project-miliui-shoppinglist.md) | MiliUI_ShoppingList 專業採購清單——架構、跟參考來源不同的六個決定、拍賣場貼齊下方與兩份位置、加入鈕避開鄰居、taint 紀律、待驗證清單 |
+| [project-miliui-site-faq.md](project-miliui-site-faq.md) | addons.miliui.com/wow/mili-ui 的「問與答」分頁 2026-12-06 建立：23 題、6 標籤、權重間隔 10；對玩家的寫法決定 |
 | [project-miliui-skin.md](project-miliui-skin.md) | 米利的介面外觀 MiliUI_Skin —— 暴雪原生視窗換成設定視窗皮（47 份配方＋6 支第三方、2026-09-24 起預設啟用）；只重畫不重排的契約與 lint 現況、各輪抓到的坑、仍開著的待辦與待驗證 |
 | [project-miliui-snap-bars.md](project-miliui-snap-bars.md) | 套組各插件的框互相磁吸（MiliUISnap v4）——標記列／藥水列／傷害統計視窗貼附跟隨、其他框放手對齊、滑鼠淡出群組；vendor 複製（以 ls 為準）、接點、為什麼有些框不貼附 |
 | [project-miliui-tooltip.md](project-miliui-tooltip.md) | MiliUI_Tooltip — 取代 TinyTooltip 的自製滑鼠提示重寫版（物品／法術／單位走重繪面板）：taint 接觸面清單、架構決策、接管名單（含 FriendsTooltip 與 MiliUITip_API.Adopt）、v1 刻意捨棄的功能、戰鬥中秘密值與 Leatrix 殘留兩次破案的規則 |
 | [project-miliui-uf-comment-attribution.md](project-miliui-uf-comment-attribution.md) | 自製插件的註解與 .claude/notes 都不點名第三方插件；只有「實際複製過來的檔案」與致謝區塊要留出處；判準是 repo 裡有沒有那個東西 |
 | [project-miliui-uf-ink-styles.md](project-miliui-uf-ink-styles.md) | MUF 水墨四款樣式（潑墨 splash／水墨 wash／朱墨 zhu／一筆 stroke，2026-12-01）——框後面墊 Gemini 墨跡、圓形 2D 頭像＋圓相；墨跡幾何、光暈範圍、錨定推開、未實機的地方 |
 | [project-miliui-uf-party-styles.md](project-miliui-uf-party-styles.md) | MiliUI_UnitFrames 隊伍框架（party1-4，預設關）與樣式快速選擇（經典頭像／精簡條／頭像卡）的架構要點與待驗證 |
+| [project-miliui-uf-raid-style.md](project-miliui-uf-raid-style.md) | MiliUI_UnitFrames 隊伍框「團隊風格」樣式、重要減益／減傷兩個多組光環元件、隊伍框包含自己（2026-12-06）的架構要點與未實機項目 |
 | [project-miliui-uf-refresh-journal.md](project-miliui-uf-refresh-journal.md) | MiliUI_UnitFrames「換目標後名字停在上一個單位」的診斷設計（/muf debug 的重畫時間線、看門狗只記不修）與另一支頭像引擎的對照；根因至今未在實機抓到 |
 | [project-miliui-uf-shape-styles.md](project-miliui-uf-shape-styles.md) | MUF 形狀樣式（2026-12-01 使用者從八款草稿裡全選）：分三批做；1a 共用地基 Core/Shapes.lua（端蓋遮罩、襯底、三段陰影、frame.decor、斜切底板）＋斜切 slant、膠囊 pill；後續批次與未實機的地方 |
 | [project-miliui-uf-visibility-gate.md](project-miliui-uf-visibility-gate.md) | MiliUI_UnitFrames 的顯示條件走「兩層閘框」（外層 RegisterStateDriver 巨集條件、內層 Lua 只剩副本類型，DB v19 顯示時機 OR＋限制優先）；整框透明度單一出口與脫戰淡出的兩個例外（有目標／血量不滿走曲線，秘密 alpha 模型不繼承） |
