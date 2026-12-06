@@ -3585,6 +3585,7 @@ local function UnitButton_UpdateName(self)
     -- FontString:SetText() accepts secrets, so display works without change
     -- However, any NAME COMPARISONS (name == something) will error if name is secret
     self.states.name = UnitName(unit)
+    self.states.surname = F.UnitSurname(unit) -- fix from MiliUI: 永恆的姓氏（正式服是 nil）
     self.states.fullName = F.UnitFullName(unit)
     -- 12.1: UnitClass/UnitClassBase are secret when the unit's identity is restricted, and
     -- states.class is used as a RAID_CLASS_COLORS key downstream -- sanitise at the source

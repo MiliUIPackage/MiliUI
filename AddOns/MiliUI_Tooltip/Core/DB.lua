@@ -189,6 +189,8 @@ local MergeDefaults = ns.MiliUIDB.MergeDefaults
 -- 列版面（elements 的數字鍵陣列）存 SV，玩家可在設定頁拖曳排序。
 -- 這裡只做健檢：清掉重複與未知 key、把「預設版面有、SV 列裡沒有」的元素
 -- （通常是新版本加的）補進對應的列，最後清掉空列。
+-- ⚠ 前提是 MergeDefaults 沒先把預設的列灌進來（見 DB.Activate 的 ProfileDefaultsFor）：
+-- 去重保留的是後面那一份，灌進來的預設列會贏過玩家拖過的位置。
 local function EnsureElementRows(db)
     local defaults = BuildDefaults()
     for _, kind in ipairs({ "player", "npc" }) do
@@ -389,11 +391,28 @@ end
 -- ⚠ MergeDefaults 一定要在這裡跑，不能只在登入時對「目前這一份」跑：別份設定檔
 -- 可能是在某個鍵加進 BuildDefaults **之前**建立的，直接切過去會缺鍵。
 ------------------------------------------------------------
+-- 列版面（elements 的數字鍵）不能交給 MergeDefaults：它會遞迴進每一列補洞——玩家拖短的列
+-- 被填回預設那一列的尾巴、拖空而刪掉的列整列補回來，EnsureElementRows 去重又是「後面那份贏」
+-- ⇒ 拖過的方塊重載後跳回預設位置（2026-12-06 玩家回報：職業、成就點數、所在區域）。
+-- 存檔已經有 elements 表的，預設值這邊先拿掉數字鍵、只補字串鍵（元素設定）；新版本加的元素
+-- 由 EnsureElementRows 照預設列號補進列裡。沒有 elements 表的（全新、壞掉）照常整張給
+local function ProfileDefaultsFor(p)
+    local d = ProfileDefaults()
+    local unit = type(p.unit) == "table" and p.unit
+    for kind, def in pairs(d.unit) do
+        local cur = unit and type(unit[kind]) == "table" and unit[kind].elements
+        if type(cur) == "table" and type(def.elements) == "table" then
+            for i = #def.elements, 1, -1 do def.elements[i] = nil end
+        end
+    end
+    return d
+end
+
 function DB.Activate(name)
     local db = MiliUI_Tooltip_DB
     local p = db.profiles and db.profiles[name]
     if not p then return nil end
-    MergeDefaults(p, ProfileDefaults())
+    MergeDefaults(p, ProfileDefaultsFor(p))
     EnsureElementRows(p)
     ns.db = p
     ns.profileName = name
