@@ -47,9 +47,10 @@ local function BuildDefaults()
             --   dungeon  五人副本的首領
             --   trash    五人副本的小怪計時
             sourcePick = { raid = "auto", dungeon = "auto", trash = "auto" },
-            -- 藏 DBM／BigWigs 原本的計時條：選項開著、時間軸啟用、而且那個來源是目前場景實際在用的才藏
-            -- （預設開；已經存成 false 的舊存檔維持 false）
-            hideNative = { dbm = true, bigwigs = true },
+            -- 藏 DBM／BigWigs 原本的計時條（一個開關管兩家）：時間軸啟用、那個插件有裝、
+            -- 而且目前場景至少有一格解析出外部來源（不必是它自己）才藏，見 Sources.HideWanted
+            -- ⚠ 2026-12-05 以前是 hideNative = { dbm, bigwigs }：舊存檔殘留的不讀、不遷移
+            hideNativeBars = true,
             -- 外部來源的列改顯示遊戲的法術名稱（有明文法術 ID 且查得到才換；計數接在後面「法術名 (N)」）
             originalNames = false,
 
@@ -89,7 +90,7 @@ local function BuildDefaults()
             name = {
                 font = "default", size = 12, outline = "OUTLINE", shadow = false,
                 color = Color(1, 1, 1, 1),
-                showOwner = true,                   -- 非暴雪的條在名稱前標出是哪個插件加的
+                showOwner = false,                  -- 非暴雪的條在名稱前標出是哪個插件加的（預設關）
             },
             countdown = {
                 show = true,

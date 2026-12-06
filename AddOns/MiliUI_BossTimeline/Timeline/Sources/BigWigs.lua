@@ -24,7 +24,16 @@
 --   **只藏我們會收的那幾種**（Classify，跟收記錄同一支判斷），做法是那條 SetAlpha(0)、圖示的滑鼠關掉（工具提示）。
 --   條用的 LibCandyBar 在回收再發出去時（lib:New）會把透明度設回 1，所以條停掉（LibCandyBar_Stop）只要忘掉它。
 --   BigWigs 自己排條時（超過「最多顯示幾條」的會被它設成 0、輪到時再設回 1）可能把我們藏的條設回 1：
---   收到任何條的開始／停止／放大訊息後，下一幀把藏著的條再藏一次。
+--   收到任何條的建立／停止／放大後，下一幀把藏著的條再藏一次。
+--
+-- 收記錄與藏原條是兩件獨立的事（藏條跟「這個場景用哪個來源」脫鉤，見 Sources.HideWanted），
+-- 訊息註冊也分兩組、各用自己的 owner（BigWigsLoader 的註冊表是 [訊息][owner]，取消一組不會拔到另一組）：
+--   收記錄  owner      StartBar／StopBar／PauseBar／ResumeBar／StopBars／OnBossDisable／OnBossWipe／OnBossWin
+--                      轉接器 Start 掛、Stop 拔（目前場景有一格解析出 BigWigs）
+--   藏原條  hideOwner  BarCreated／BarEmphasized
+--                      SetHidden(true) 掛、SetHidden(false) 還原之後拔
+--   LibCandyBar_Stop   第一次需要時掛上就不拔（只忘掉條、排一次重藏，沒在藏時什麼都不做）
+-- 藏條用的狀態（eligible／hidden）只在 SetHidden(false) 時清；收記錄的 Stop 不碰它。
 ------------------------------------------------------------
 local _, ns = ...
 
@@ -35,7 +44,8 @@ local SOURCE = "bigwigs"
 local BOSS_PREFIX = "BigWigs_Bosses_"
 local PULL_PLUGIN = "BigWigs_Plugins_Pull"
 
-local owner = {}          -- RegisterMessage 的 owner（不能是 BigWigsLoader 本身）
+local owner = {}          -- 收記錄那組訊息的 owner（不能是 BigWigsLoader 本身）
+local hideOwner = {}      -- 藏原條那組訊息的 owner（跟上面分開：取消其中一組不會拔到另一組）
 local active = false
 local modIndex = {}       -- [模組表] = 序號（模組表不能拿來串字）
 local modCount = 0
@@ -176,6 +186,7 @@ local retryAfterCombat = false
 local reapplyQueued = false
 local candyOwner = {}
 local candyHooked = false
+local hideRegistered = false
 
 local function BarGet(bar, k)
     local ok, v = pcall(bar.Get, bar, k)
@@ -248,11 +259,13 @@ local function OnBarEmphasized(_, _, bar)
     end
 end
 
--- 條停掉、回收：忘掉它（再發出去時 LibCandyBar 會把透明度設回 1）
+-- 條停掉、回收：忘掉它（再發出去時 LibCandyBar 會把透明度設回 1）。
+-- 條一停 BigWigs 會重排（輪到的條設回 1）：藏著的時候下一幀再藏一次
 local function OnCandyStop(_, bar)
     if bar == nil then return end
     eligible[bar] = nil
     hidden[bar] = nil
+    ReapplySoon()
 end
 
 HookCandy = function()
@@ -268,13 +281,57 @@ HookCandy = function()
     end)
 end
 
+-- 藏條用的兩個訊息：不收記錄，只登記條（跟收記錄那組分開註冊，見檔頭）
+local HIDE_MESSAGES = {
+    BigWigs_BarCreated    = OnBarCreated,
+    BigWigs_BarEmphasized = OnBarEmphasized,
+}
+
+local hideWrapped = {}
+for msg, fn in pairs(HIDE_MESSAGES) do
+    hideWrapped[msg] = function(...)
+        if not hideWanted then return end
+        xpcall(fn, ns.ReportError, ...)
+    end
+end
+
+local function RegisterHide(on)
+    if on == hideRegistered then return end
+    local l = Loader()
+    if not l then return end
+    if on then
+        for msg, fn in pairs(hideWrapped) do
+            l.RegisterMessage(hideOwner, msg, fn)
+        end
+        hideRegistered = true
+    else
+        if type(l.UnregisterMessage) == "function" then
+            for msg in pairs(hideWrapped) do
+                pcall(l.UnregisterMessage, hideOwner, msg)
+            end
+        end
+        hideRegistered = false
+    end
+end
+
+-- 藏原條的唯一入口（Sources.RefreshHide 叫）：跟收記錄的 Start／Stop 無關
 local function SetHidden(want)
     want = want and true or false
+    if want then
+        RegisterHide(true)
+        HookCandy()
+    end
     if want == hideWanted and not retryAfterCombat then return end
     hideWanted = want
     retryAfterCombat = false
     ApplyAll()
-    if want then ReapplySoon() end
+    if want then
+        ReapplySoon()
+    else
+        -- 不藏了：條都放回去之後忘掉（戰鬥中放不回去的留在 hidden，脫戰再放），訊息也拔掉
+        wipe(eligible)
+        RegisterHide(false)
+    end
 end
 
 -- 藏著的條一條都沒有：選項開著就是「等條出現」
@@ -292,20 +349,14 @@ combatFrame:SetScript("OnEvent", function()
     end
 end)
 
--- 藏條用的兩個訊息：不收記錄，只登記條
-local HIDE_MESSAGES = {
-    BigWigs_BarCreated    = OnBarCreated,
-    BigWigs_BarEmphasized = OnBarEmphasized,
-}
-for msg, fn in pairs(HIDE_MESSAGES) do MESSAGES[msg] = fn end
-
+-- 收記錄那組（轉接器 Start／Stop 掛拔）
 local wrapped = {}
 for msg, fn in pairs(MESSAGES) do
     wrapped[msg] = function(...)
         if not active then return end
         xpcall(fn, ns.ReportError, ...)
-        -- 任何條開始／停止／暫停都會讓 BigWigs 重排：藏著的下一幀再藏一次
-        if hideWanted and not HIDE_MESSAGES[msg] then ReapplySoon() end
+        -- 任何條開始／停止／暫停都會讓 BigWigs 重排：藏著的下一幀再藏一次（沒在藏時 ReapplySoon 什麼都不做）
+        ReapplySoon()
     end
 end
 
@@ -322,9 +373,7 @@ SRC.Register(SOURCE, {
     Stop = function()
         active = false
         wipe(modIndex)
-        -- 不收了：藏著的條放回去（Refresh 隨後也會叫 SetHidden(false)，這裡先做保險）
-        SetHidden(false)
-        wipe(eligible)
+        -- 只停收記錄：藏原條另外由 SetHidden 管（eligible／hidden 不在這裡清，見檔頭）
         local l = Loader()
         if not l or type(l.UnregisterMessage) ~= "function" then return end
         for msg in pairs(wrapped) do

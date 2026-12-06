@@ -271,7 +271,8 @@ end
 ------------------------------------------------------------
 -- 搜尋
 ------------------------------------------------------------
-function Auction.SearchAll()
+-- allTiers：有多種品質的材料連沒挑的那幾個品質一起問（「最便宜」要每個品質都有價才比得出來）
+function Auction.SearchAll(allTiers)
     if not Auction.IsOpen() then
         SetStatus(L["Open the auction house to search and buy."], true)
         return
@@ -284,6 +285,19 @@ function Auction.SearchAll()
             seen[row.itemID] = true
             keys[#keys + 1] = C_AuctionHouse.MakeItemKey(row.itemID)
             if #keys >= MAX_KEYS then break end
+        end
+    end
+    if allTiers then
+        for _, row in ipairs(rows) do
+            if not row.ignored and #row.tiers > 1 then
+                for _, tier in ipairs(row.tiers) do
+                    local id = row.starIDs[tier]
+                    if #keys < MAX_KEYS and not seen[id] and not ns.List.IsVendorItem(id) then
+                        seen[id] = true
+                        keys[#keys + 1] = C_AuctionHouse.MakeItemKey(id)
+                    end
+                end
+            end
         end
     end
     if #keys == 0 then

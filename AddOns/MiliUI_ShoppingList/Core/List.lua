@@ -231,6 +231,79 @@ function List.SetTier(key, tier, itemID)
 end
 
 ------------------------------------------------------------
+-- 一鍵切換所有材料的品質（採購區工具列那排分段鈕）
+--
+-- 範圍是**現在選著的那個配方**（採購區看得到的那一張表），亮燈也只看這一張 ——
+-- 整張清單一起算的話，眼前明明全是同一個品質、按鈕卻不亮（別的配方混著挑），看起來像壞了。
+-- ⚠ 品質是照材料記的：別的配方也用到同一個材料時，那邊會跟著換，這是資料模型本來就這樣。
+-- 手動忽略的不動（它們不在清單裡）。只有一種品質的材料沒得挑，也不算在內。
+------------------------------------------------------------
+-- 這個材料沒有要的那個品質時，退到「不超過它的最高一個」（舊資料片有三星、新的只有兩星）
+local function BulkTier(tiers, want)
+    local pick = tiers[1]
+    for _, tier in ipairs(tiers) do
+        if tier <= want then pick = tier end
+    end
+    return pick
+end
+
+local function QualityRows()
+    local out = {}
+    for _, row in ipairs(List.Shopping({ includeReady = true })) do
+        if not row.ignored and #row.tiers > 1 then out[#out + 1] = row end
+    end
+    return out
+end
+
+-- 回傳 nil ＝ 這個配方沒有可以挑品質的材料（那排按鈕整個收起來）。
+--   tiers    出現過的品質（由低到高）
+--   sample   [tier] = 拿來畫品質圖示的 itemID
+--   current  "auto"（全部沒挑過，跟著最便宜走）｜tier（全部都是這個品質）｜nil（混著挑）
+function List.QualityOverview()
+    local rows = QualityRows()
+    if #rows == 0 then return nil end
+
+    local sample, auto = {}, true
+    for _, row in ipairs(rows) do
+        for _, tier in ipairs(row.tiers) do
+            sample[tier] = sample[tier] or row.starIDs[tier]
+        end
+        if ns.cdb.quality[row.key] ~= nil then auto = false end
+    end
+    local tiers = List.Tiers(sample)
+
+    local current = auto and "auto" or nil
+    if not auto then
+        for i = #tiers, 1, -1 do
+            local all = true
+            for _, row in ipairs(rows) do
+                if row.tier ~= BulkTier(row.tiers, tiers[i]) then all = false break end
+            end
+            if all then current = tiers[i] break end
+        end
+    end
+    return { tiers = tiers, sample = sample, current = current }
+end
+
+-- tier = nil：把挑過的全部清掉，回到「有報價之中最便宜的」。
+function List.SetAllTiers(tier)
+    local unquoted = false
+    for _, row in ipairs(QualityRows()) do
+        local pick = tier and BulkTier(row.tiers, tier) or nil
+        ns.cdb.quality[row.key] = pick
+        if pick and ns.Auction and not ns.Auction.Quote(row.starIDs[pick]) then
+            unquoted = true
+        end
+    end
+    -- 跟單列切換同一個理由：換過去的品質多半還沒報過價。「最便宜」更是要每個品質都有價
+    -- 才比得出來 —— 只有一個品質報過價的話，它就會被當成最便宜的。拍賣場沒開就不問。
+    if ns.Auction and ns.Auction.IsOpen() and (unquoted or not tier) then
+        ns.Auction.SearchAll(not tier)
+    end
+    ns.Fire("ListChanged")
+end
+
+------------------------------------------------------------
 -- 只看某一個配方
 --
 -- 點配方區的某一列，下面的採購表就只算那個配方的材料，「搜尋全部／全部購買」

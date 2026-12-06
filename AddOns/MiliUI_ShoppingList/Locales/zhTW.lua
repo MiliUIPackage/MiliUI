@@ -158,6 +158,12 @@ L["Click to buy this quality instead."] = "點一下改買這個品質。"
 L["Click the quality marks to switch which one you buy."] = "點名字左邊的星數可以換要買哪個品質。"
 L["Ignored reagents stay out of the list and out of \"buy everything\"."] = "忽略的材料不會出現在清單裡，「全部購買」也會跳過。"
 
+-- 一鍵切換所有材料的品質
+L["Quality"] = "品質"
+L["Cheapest"] = "最便宜"
+L["Every reagent of this recipe goes back to whichever quality is cheapest at the auction house."] = "這個配方的所有材料回到自動：各自挑拍賣場上最便宜的那個品質。"
+L["Switch every reagent of this recipe to this quality."] = "把這個配方的所有材料一次換成這個品質。"
+
 -- 只看某個配方／顯示已隱藏
 L["Show hidden"] = "顯示已隱藏"
 L["Click: show only this recipe's reagents."] = "點一下：只看這個配方的材料。"

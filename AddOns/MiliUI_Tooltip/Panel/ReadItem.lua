@@ -405,6 +405,9 @@ function Panel.ReadItemRows(rows, game, opts)
         elseif Typed(row, "EquipSlot") then
             part.slot = Plain(left) ~= "" and Plain(left) or nil
             part.armorType = right and Plain(right) ~= "" and Plain(right) or nil
+            -- 不會用的護甲類／武器類、不能用的部位，暴雪只把那個字標紅，沒有別的文字（2026-12-06 玩家回報「鎧甲沒變紅」）
+            part.slotUnmet = Panel.IsRed(row.color) or nil
+            part.armorTypeUnmet = Panel.IsRed(row.rightColor) or nil
         elseif Typed(row, "FlavorText") then
             part.flavor[#part.flavor + 1] = NoCR(left)
         elseif Typed(row, "GemSocket") then

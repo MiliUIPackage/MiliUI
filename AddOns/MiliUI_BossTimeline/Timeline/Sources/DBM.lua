@@ -29,6 +29,8 @@
 --   條本身會吃滑鼠（工具提示、右鍵選單）：藏的時候逐條關掉，還原時照 DBM 自己的規則
 --   （ClickThrough 沒開、或在移動模式）放回去。條是晚建、會回收重用的：每次建條（CreateBar 的後掛勾）、
 --   收到計時回呼都補做一次，下一幀再做一次。
+--   藏條跟「這個場景用哪個來源」脫鉤（見 Sources.HideWanted）：用到的只有一直掛著的 DBM_TimerBegin、
+--   建條的後掛勾與脫戰重試，都不靠轉接器的 Start／Stop，所以來源不是 DBM、沒在收記錄時也藏得住。
 ------------------------------------------------------------
 local _, ns = ...
 
@@ -309,7 +311,10 @@ end
 
 local function SetHidden(want)
     want = want and true or false
-    if want then HookCreate() end
+    if want then
+        Hook()          -- 一直掛著的那支（通常 Init／ADDON_LOADED 已經掛了；這裡只是保險）
+        HookCreate()
+    end
     if want == hideWanted and not retryAfterCombat then
         if want then SafeApply() end    -- 容器可能剛出現
         return
