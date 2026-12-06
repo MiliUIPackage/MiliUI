@@ -309,6 +309,7 @@ end
 -- Baganator 主 view frame（backpack / bank / guild / warband）皆此命名。
 --------------------------------------------------------------------------------
 local scannedFrameOnShow = {} -- 避免重複 HookScript 同一個 frame
+local RequestScan
 
 local function ScanBaganator()
     local children = {UIParent:GetChildren()}
@@ -321,15 +322,36 @@ local function ScanBaganator()
                 -- 第一次見到此 view frame：掛 OnShow，後續顯示時自動掃描
                 if not scannedFrameOnShow[child] then
                     scannedFrameOnShow[child] = true
-                    child:HookScript("OnShow", function(self) ScanFrame(self) end)
+                    child:HookScript("OnShow", function(self)
+                        ScanFrame(self)
+                        -- Baganator 可能在 OnShow 之後才把這一輪的格子建出來，下一幀再補掃一次
+                        RequestScan()
+                    end)
                 end
-                ScanFrame(child)
+                -- 關著的視窗不掃：打開時 OnShow 會接手，背包事件不必每次走完整棵框樹
+                if child:IsShown() then ScanFrame(child) end
             end
         end
     end
 end
 
+-- 同一幀裡的多個背包事件合併成一次掃描
+local scanPending = false
+local function RunScan()
+    scanPending = false
+    ScanBaganator()
+end
+RequestScan = function()
+    if scanPending then return end
+    scanPending = true
+    C_Timer.After(0, RunScan)
+end
+
+local hooksInstalled = false
 local function SetupHooks()
+    -- PLAYER_LOGIN 與檔尾的「已載入」兩條路都會進來，只裝一次；沒裝 Baganator 就不註冊背包事件
+    if hooksInstalled or not C_AddOns.IsAddOnLoaded("Baganator") then return end
+    hooksInstalled = true
     local f = CreateFrame("Frame")
     -- 物品變動 / 背包銀行公會打開時觸發掃描
     f:RegisterEvent("BAG_UPDATE_DELAYED")
@@ -337,10 +359,8 @@ local function SetupHooks()
     f:RegisterEvent("PLAYERBANKSLOTS_CHANGED")
     f:RegisterEvent("GUILDBANKFRAME_OPENED")
     f:RegisterEvent("GUILDBANK_UPDATE_TABS")
-    f:SetScript("OnEvent", function()
-        -- 0-tick 延遲：等 Baganator 完成這一輪 layout 後再掃描
-        C_Timer.After(0, ScanBaganator)
-    end)
+    -- 0-tick 延遲：等 Baganator 完成這一輪 layout 後再掃描
+    f:SetScript("OnEvent", RequestScan)
     -- 立即掃一次（/reload 時背包可能已開啟）
     ScanBaganator()
     Log("Hooked: scan-on-events strategy")

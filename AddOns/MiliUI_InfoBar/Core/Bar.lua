@@ -251,6 +251,10 @@ end
 -- 見 .claude/notes/wow-121-addon-code-in-secure-stack.md
 ----------------------------------------------------------------------
 local eventFrame = CreateFrame("Frame")
+-- 單位事件另外一顆 frame：RegisterUnitEvent 在 C 端就把別的單位濾掉，處理器
+-- 不必（也不可以）拿 arg1 來比——12.1 的 unit token 可能是秘密字串，比了就炸
+local unitFrame = CreateFrame("Frame")
+local unitEvents = {}  -- event -> true：這個事件掛在 unitFrame 上
 local subs = {}
 local labels = {}     -- event -> key -> "EVENT key"（註冊時算好，派送不拼字串）
 
@@ -263,11 +267,31 @@ ns.Events = {}
 
 function ns.Events.Register(event, key, fn)
     local t = subs[event]
+    if t and unitEvents[event] then
+        error(("ns.Events.Register: %s 已經用 RegisterUnit 註冊過"):format(event), 2)
+    end
     if not t then
         t = {}
         subs[event] = t
         -- pcall：清單裡萬一有這個 client 不存在的事件名，不要讓整包載入炸掉
         pcall(eventFrame.RegisterEvent, eventFrame, event)
+    end
+    t[key] = fn
+    labels[event] = labels[event] or {}
+    labels[event][key] = event .. " " .. key
+end
+
+-- 單位事件：只收指定單位的那幾發。一個事件只能有一種註冊方式（全域或單位），
+-- 混用會讓其中一邊收到不該收的／收不到該收的，所以直接報錯
+function ns.Events.RegisterUnit(event, unit, key, fn)
+    local t = subs[event]
+    if not t then
+        t = {}
+        subs[event] = t
+        unitEvents[event] = unit
+        pcall(unitFrame.RegisterUnitEvent, unitFrame, event, unit)
+    elseif unitEvents[event] ~= unit then
+        error(("ns.Events.RegisterUnit: %s 已經用別的方式註冊過"):format(event), 2)
     end
     t[key] = fn
     labels[event] = labels[event] or {}
@@ -280,7 +304,12 @@ function ns.Events.Unregister(event, key)
     t[key] = nil
     if not next(t) then
         subs[event] = nil
-        pcall(eventFrame.UnregisterEvent, eventFrame, event)
+        if unitEvents[event] then
+            unitEvents[event] = nil
+            pcall(unitFrame.UnregisterEvent, unitFrame, event)
+        else
+            pcall(eventFrame.UnregisterEvent, eventFrame, event)
+        end
     end
 end
 
@@ -321,7 +350,7 @@ local function FlushEvents()
     end
 end
 
-eventFrame:SetScript("OnEvent", function(_, event, ...)
+local function OnEvent(_, event, ...)
     if not subs[event] then return end
     if IMMEDIATE[event] then
         Dispatch(event, ...)
@@ -344,7 +373,9 @@ eventFrame:SetScript("OnEvent", function(_, event, ...)
         flushQueued = true
         C_Timer.After(0, FlushEvents)
     end
-end)
+end
+eventFrame:SetScript("OnEvent", OnEvent)
+unitFrame:SetScript("OnEvent", OnEvent)
 
 ----------------------------------------------------------------------
 -- 共用輪詢：沒有啟用中的輪詢區塊時 ticker 整支不存在（Metro 的行為），
