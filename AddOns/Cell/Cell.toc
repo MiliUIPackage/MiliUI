@@ -1,6 +1,6 @@
 ## Interface: 120007, 120100, 120105, 120107, 16001
 ## Title: Cell
-## Version: r321_MiliUI
+## Version: r322_MiliUI
 ## Author: enderneko
 ## X-Flavor: Mainline
 ## SavedVariables: CellDB, CellDBBackup, CellDebugLog
