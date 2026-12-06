@@ -800,26 +800,9 @@ end
 local suppressPlayUntil = 0
 local SUPPRESS_GRACE = 5
 
-local function OnUnitAura(_, updateInfo)
-    -- No unit check: the event is registered for "player" only, and in 12.1
-    -- the token itself can be a secret string that must not be compared.
-
-    -- Full updates fire at login/zone-in; a genuine new lust cast always
-    -- arrives as an incremental addedAuras payload. Treat full updates
-    -- (and a missing payload) as state-sync only — never playback.
-    --
-    -- 12.1: `isFullUpdate` is a secret boolean whenever auras are
-    -- restricted, and boolean-testing a secret boolean is a hard error —
-    -- this line is what used to crash. When it's unreadable we assume
-    -- incremental: full updates only really happen around loading
-    -- screens, and the PLAYER_ENTERING_WORLD grace window below already
-    -- covers those. Guessing "full" instead would mute every lust cast
-    -- in combat, i.e. all of them.
-    local isFullUpdate = (updateInfo == nil) or SafeBool(updateInfo.isFullUpdate, false)
-
-    -- Fast path: bail out on pure stack/refresh updates.
-    if not isFullUpdate and CanSkipUpdate(updateInfo) then return end
-
+-- The scan itself. `isFullUpdate` is true only when every UNIT_AURA that
+-- led here was a full update (see OnUnitAura below).
+local function ProcessAura(isFullUpdate)
     if debugMode then
         DebugPrint("UNIT_AURA relevant, lustDetected=", lustDetected, "inCombat=", InCombatLockdown())
     end
@@ -897,6 +880,50 @@ local function OnUnitAura(_, updateInfo)
         activeLustExpiration    = nil
         activeLustDuration      = nil
     end
+end
+
+-- Several auras landing on the player in one frame (pull, big raid
+-- cooldowns) each raise their own UNIT_AURA. The scan only looks at the
+-- aura state as it is *now*, so one run after the last of them answers for
+-- all: the first relevant event schedules it for the next frame and the
+-- rest of the batch just piggyback. The music starts a frame later, which
+-- nobody can hear.
+--
+-- Full vs incremental is the one thing taken from the payloads: the batch
+-- counts as a full update only if every event in it was one, so a real
+-- cast that shares a frame with a full update still plays.
+local auraPending, auraAllFull = false, true
+
+local function FlushAura()
+    local allFull = auraAllFull
+    auraPending, auraAllFull = false, true
+    ProcessAura(allFull)
+end
+
+local function OnUnitAura(_, updateInfo)
+    -- No unit check: the event is registered for "player" only, and in 12.1
+    -- the token itself can be a secret string that must not be compared.
+
+    -- Full updates fire at login/zone-in; a genuine new lust cast always
+    -- arrives as an incremental addedAuras payload. Treat full updates
+    -- (and a missing payload) as state-sync only — never playback.
+    --
+    -- 12.1: `isFullUpdate` is a secret boolean whenever auras are
+    -- restricted, and boolean-testing a secret boolean is a hard error —
+    -- this line is what used to crash. When it's unreadable we assume
+    -- incremental: full updates only really happen around loading
+    -- screens, and the PLAYER_ENTERING_WORLD grace window below already
+    -- covers those. Guessing "full" instead would mute every lust cast
+    -- in combat, i.e. all of them.
+    local isFullUpdate = (updateInfo == nil) or SafeBool(updateInfo.isFullUpdate, false)
+
+    -- Fast path: bail out on pure stack/refresh updates.
+    if not isFullUpdate and CanSkipUpdate(updateInfo) then return end
+
+    if not isFullUpdate then auraAllFull = false end
+    if auraPending then return end
+    auraPending = true
+    C_Timer.After(0, FlushAura)
 end
 
 ----------------------------------------------------------------------
