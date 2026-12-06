@@ -200,30 +200,12 @@ local function Build()
     f:Hide()
 end
 
-local function Mark(h, i)
-    local t = h.markPool[i]
-    if not t then
-        t = NoSnap(h.marks:CreateTexture(nil, "OVERLAY", nil, 7))
-        t:SetTexture(SOLID)
-        h.markPool[i] = t
-    end
-    return t
-end
-
-local function HideMarks(h, from)
-    for i = from or 1, #h.markPool do h.markPool[i]:Hide() end
-end
+-- 刻度線的池與畫法在 Modules/CastbarCore.lua（專注目標施法條的蓄力分階共用）
+local HideMarks = Core.HideMarks
 
 -- 在條上 p（0～1，沿填充方向從起點算）畫一條線
 local function PlaceMark(h, st, i, p, r, g, b, a)
-    local t = Mark(h, i)
-    local x = st.barW * p
-    if st.reversed then x = st.barW - x end
-    t:ClearAllPoints()
-    t:SetSize(ns.P.Pixel(1), st.barH)
-    t:SetPoint("CENTER", h.marks, "LEFT", x, 0)
-    t:SetVertexColor(r, g, b, a)
-    t:Show()
+    Core.PlaceMark(h, h.marks, i, p, st.barW, st.barH, st.reversed, r, g, b, a)
 end
 
 ------------------------------------------------------------
@@ -439,27 +421,10 @@ local function ExtendTicks()
 end
 
 local function SetupStages(unit, numStages)
-    local n = Plain(numStages)
-    if not (S.castEmpowered and n and n > 0) then return end
-    local getStage = GetUnitEmpowerStageDuration
-    local getHold = GetUnitEmpowerHoldAtMaxTime
-    if not getStage then return end
-    local pts, sum = {}, 0
-    for i = 1, n do
-        local ok, d = pcall(getStage, unit, i - 1)
-        d = ok and Plain(d)
-        if not d then return end              -- 讀不到（秘密值）就整段不畫、顏色停在第 1 階
-        if d > 0 then
-            sum = sum + d / 1000
-            pts[#pts + 1] = sum
-        end
-    end
-    local hold = 0
-    if getHold then
-        local ok, h = pcall(getHold, unit)
-        hold = (ok and Plain(h) or 0) / 1000
-    end
-    S.stagePoints, S.stageTotal = pts, sum + hold
+    if not S.castEmpowered then return end
+    -- 讀不到（秘密值）就整段不畫、顏色停在第 1 階（Modules/CastbarCore.lua 的 EmpowerStages）
+    local pts, total = Core.EmpowerStages(unit, numStages)
+    if pts then S.stagePoints, S.stageTotal = pts, total end
 end
 
 ------------------------------------------------------------

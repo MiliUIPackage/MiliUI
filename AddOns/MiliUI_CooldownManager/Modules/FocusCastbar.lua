@@ -100,6 +100,23 @@ FC.Width = Width
 
 local function MinSize() return Core.MinSize(Cfg(), KEY) end
 
+-- 蓄力分階：每一階的終點在條上畫一條線（跟玩家施法條同一套，Modules/CastbarCore.lua 的 PlaceMark）。
+-- 明文時間軸才畫得出來（脫戰）；戰鬥中階段長度是秘密值，S.stagePoints 是 nil ⇒ 不畫。
+-- h.markW／markH／markRev 是 LayoutParts 記下的填充區尺寸與方向
+local function DrawStagesOn(h)
+    local pts, total, n = S.stagePoints, S.stageTotal, 0
+    if pts and total and total > 0 and h.markW then
+        for i = 1, #pts do
+            local p = pts[i] / total
+            if p > 0.001 and p < 0.999 then
+                n = n + 1
+                Core.PlaceMark(h, h.top, n, p, h.markW, h.markH, h.markRev, 1, 1, 1, 0.8)
+            end
+        end
+    end
+    Core.HideMarks(h, n + 1)
+end
+
 -- 斷法圖示要不要畫：開關開著、而且這個專精有斷法（Modules/Interrupt.lua 挑的那顆）
 local function KickSpell(cfg)
     if (cfg or Cfg() or {}).showKick == false then return nil end
@@ -287,6 +304,9 @@ local function LayoutParts(h, cfg, W, H, casting)
     -- 效果層（動畫材質、animate 開著才有）：做法同玩家施法條（Core.LayoutFx）——裁切框的前緣錨在填充貼圖上，先停再設。
     -- 開著沒有記在 h.fxOn；Setup 會把每一層的顏色設回白，狀態色由接著叫的 PaintColorOn 染上去
     h.fxOn = Core.LayoutFx(h, cfg, tex, reversed, H - inset * 2, casting)
+
+    -- 蓄力分階的線要的填充區尺寸與方向（重畫由 FC.Layout 叫：設定頁的樣本也走這支，它不畫分階）
+    h.markW, h.markH, h.markRev = barW - inset * 2, H - inset * 2, reversed
     return reversed
 end
 
@@ -298,6 +318,10 @@ function FC.Layout()
     S.reversed = LayoutParts(f, cfg, W, H, casting)
     f.twin:SetFrameLevel(f:GetFrameLevel())
     LayoutParts(f.twin, cfg, W, H, casting and f.twinOn)
+    if casting then                            -- 施法中改了尺寸：分階的線照新寬度重畫
+        DrawStagesOn(f)
+        DrawStagesOn(f.twin)
+    end
     f.spark:SetShown(cfg.showSpark ~= false and S.castState ~= nil and S.castState ~= 3 and S.castState ~= 4)
 end
 
@@ -731,6 +755,9 @@ local function HideBar()
     StopKickGlowOn(f)
     S.lastTime = nil
     S.tStart, S.tEnd, S.total = nil, nil, 0
+    S.stagePoints, S.stageTotal = nil, nil
+    Core.HideMarks(f)
+    Core.HideMarks(f.twin)
     S.castChannel, S.castSecret, S.castNotInterruptible = false, false, nil
     local cfg = Cfg() or {}
     if cfg.hideWhenNotCasting ~= false then
@@ -880,7 +907,7 @@ local function StartDisplay()
     local cfg = Cfg()
     if not cfg or cfg.enabled == false then return end
     -- 讀法（先施法後引導、蓄力旗標只認明文 true）跟玩家施法條同一支：Modules/CastbarCore.lua 的 ReadCast
-    local name, texture, notInt, s4, s5, spellID, isChannel, isEmpowered = Core.ReadCast(UNIT)
+    local name, texture, notInt, s4, s5, spellID, isChannel, isEmpowered, _, stages = Core.ReadCast(UNIT)
     if name == nil then
         if not S.preview then HideBar() end
         return
@@ -912,6 +939,10 @@ local function StartDisplay()
     -- 蓄力：滿階後的保持時間算進總長，不然對方按住不放時條會在滿的那一刻先收掉
     if isEmpowered and S.tEnd then S.tEnd = S.tEnd + Core.EmpowerHold(UNIT) end
     S.total = (S.tStart and S.tEnd) and (S.tEnd - S.tStart) or 0
+    S.stagePoints, S.stageTotal = nil, nil
+    if isEmpowered then S.stagePoints, S.stageTotal = Core.EmpowerStages(UNIT, stages) end
+    DrawStagesOn(f)
+    DrawStagesOn(f.twin)                       -- 分身不管這次震不震都畫好：中途才亮出來時線已經在位置上
 
     if Core.SecretsActive() then
         S.castSecret = true
@@ -966,6 +997,8 @@ local function ResyncTiming()
         if S.castEmpowered then S.tEnd = S.tEnd + Core.EmpowerHold(UNIT) end
         S.total = S.tEnd - S.tStart
     end
+    DrawStagesOn(f)
+    DrawStagesOn(f.twin)
 end
 
 ------------------------------------------------------------
@@ -1049,6 +1082,9 @@ function FC.StartPreview()
     S.preview = true
     S.displayToken = S.displayToken + 1
     S.castChannel, S.castEmpowered, S.castSecret = false, false, false
+    S.stagePoints, S.stageTotal = nil, nil
+    Core.HideMarks(f)
+    Core.HideMarks(f.twin)
     S.castNotInterruptible = false
     S.castState = 1
     S.tStart, S.tEnd, S.total = now, now + PREVIEW_TIME, PREVIEW_TIME

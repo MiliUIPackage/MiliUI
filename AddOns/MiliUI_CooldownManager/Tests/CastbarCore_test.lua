@@ -425,6 +425,15 @@ local function Drive(tag, M, key, unit)
             chan[5] = 303000
             Fire("UNIT_SPELLCAST_EMPOWER_UPDATE", unit)
             eq(tag .. "：蓄力推條 ⇒ 總長仍含保持時間", S.total, 4)
+            -- 分階的線：三階各 0.5 秒 ⇒ 三條都落在條內，兩支施法條都畫（專注條的分身也畫好）
+            local shown = 0
+            for _, t in ipairs(f.markPool or {}) do if t._shown then shown = shown + 1 end end
+            eq(tag .. "：明文蓄力 ⇒ 三條分階線", shown, 3)
+            if f.twin then
+                local tw = 0
+                for _, t in ipairs(f.twin.markPool or {}) do if t._shown then tw = tw + 1 end end
+                eq(tag .. "：分身也畫好分階線", tw, 3)
+            end
         else
             check(tag .. "：明文引導往空退", v1 < 1 and v2 < v1 and v2 > 0)
         end
@@ -432,6 +441,9 @@ local function Drive(tag, M, key, unit)
         Fire("UNIT_SPELLCAST_CHANNEL_STOP", unit)
         now = now + 1
         f._scripts.OnUpdate(f, 1)
+        local left = 0
+        for _, t in ipairs(f.markPool or {}) do if t._shown then left = left + 1 end end
+        eq(tag .. "：" .. c[1] .. "收條 ⇒ 條上沒有線", left, 0)
     end
 
     -- 秘密模式：總長從 duration 物件來、10Hz 計時、超過總長收條

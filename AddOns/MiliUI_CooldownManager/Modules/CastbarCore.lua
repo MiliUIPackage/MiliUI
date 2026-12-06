@@ -705,6 +705,57 @@ function Core.DurationTotal(dur, total)
     return total
 end
 
+------------------------------------------------------------
+-- 條上的刻度線（引導的每一跳、蓄力的分階）：一個宿主一個池（h.markPool），貼圖掛在呼叫端給的那一層
+------------------------------------------------------------
+local function Mark(h, layer, i)
+    local pool = h.markPool
+    if not pool then pool = {}; h.markPool = pool end
+    local t = pool[i]
+    if not t then
+        t = NoSnap(layer:CreateTexture(nil, "OVERLAY", nil, 7))
+        t:SetTexture(SOLID)
+        pool[i] = t
+    end
+    return t
+end
+
+function Core.HideMarks(h, from)
+    local pool = h and h.markPool
+    if not pool then return end
+    for i = from or 1, #pool do pool[i]:Hide() end
+end
+
+-- 第 i 條線畫在條上 p（0～1，沿填充方向從起點算）。barW／barH ＝ 填充區的寬高、reversed ＝ 反向填充
+function Core.PlaceMark(h, layer, i, p, barW, barH, reversed, r, g, b, a)
+    local t = Mark(h, layer, i)
+    local x = barW * p
+    if reversed then x = barW - x end
+    t:ClearAllPoints()
+    t:SetSize(ns.P.Pixel(1), barH)
+    t:SetPoint("CENTER", layer, "LEFT", x, 0)
+    t:SetVertexColor(r, g, b, a)
+    t:Show()
+end
+
+-- 蓄力分階：回傳 每一階的終點（從開唱算的秒數）, 整段總長（含滿階後的保持時間）。
+-- 不是蓄力、階數或哪一階讀不到（秘密值）⇒ 回 nil（整段不畫）
+function Core.EmpowerStages(unit, numStages)
+    local n = Plain(numStages)
+    if not (n and n > 0 and GetUnitEmpowerStageDuration) then return nil end
+    local pts, sum = {}, 0
+    for i = 1, n do
+        local ok, d = pcall(GetUnitEmpowerStageDuration, unit, i - 1)
+        d = ok and Plain(d)
+        if not d then return nil end
+        if d > 0 then
+            sum = sum + d / 1000
+            pts[#pts + 1] = sum
+        end
+    end
+    return pts, sum + Core.EmpowerHold(unit)
+end
+
 -- 蓄力滿階後還能按住多久（秒）。明文起訖時間不含這一段，兩支施法條都要自己加到結束時間上；
 -- 讀不到（秘密值、API 不在）回 0。秘密模式不用加：CastDuration 拿的 duration 物件已經含了。
 function Core.EmpowerHold(unit)
