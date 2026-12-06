@@ -5,7 +5,7 @@ metadata:
   node_type: memory
   type: reference
   originSessionId: 370815d0-9f01-4f66-b973-db047100add7
-  modified: 2026-11-02T12:00:00.000Z
+  modified: 2026-12-06T10:36:06.216Z
 ---
 
 https://github.com/NeeRgY/Cell —— 血統是 enderneko → jdtoppin → krysiolol → NeeRgY，基底停在
@@ -186,8 +186,13 @@ Widgets 的 nameFormat。對照法：`diff neergy-new/X neergy-new/Forever/X`（
   對空清單會炸）；測距法術永恆改選一級就會的 1.x 法術（治療之觸／聖光術／次級治療術／治療波、火球術／
   懲擊／閃電箭 403／暗影箭 686）。
 
-沒搬的（與原因）：Name Text 的姓氏格式（Full／First／Surname；要加 11 語系字串，我們名字維持名、
-`F.UnitFullName` 在永恆是「名-姓」當 key，兩端一致） —— 可以當後續功能；`Cell.snippetsOK`（他們自己確認
+**姓氏 2026-12-06 補上，照 MUF 不照 NeeRgY**：不做他們的 Full／First／Surname 三選一，而是 MUF `[name]` 那套
+——名＋空格＋姓、預設開、「一般 → 其他」一個永恆才列的開關 `CellDB.general.showSurname`（讀法 `~= false`，未發佈不寫遷移）。
+資料層 `F.UnitSurname`（UnitButton_UpdateName／快速協助／三個預覽按鈕存 `states.surname`），畫的時候
+`F.AppendSurname` 看開關；**有暱稱只顯示暱稱**（`name == states.name` 才接），秘密名字照樣串接。
+繁簡兩份語系，其他退回英文 key。沒動：團隊名單工具（GetRaidRosterInfo 在永恆本來就給「名 姓」）、快速施法（只顯示前 1～3 字）。
+`F.UnitFullName` 在永恆仍是「名-姓」當暱稱 key。未實機。
+沒搬的（與原因）：`Cell.snippetsOK`（他們自己確認
 secure snippet 在永恆正常，整段是 no-op）；`F.ClientIcon` 圖示重對應（只用在他們的 retail BuffTracker 表，
 永恆不走）；HideBlizzard 的團隊樣式切換重試（我們的 HideBlizzard 不碰編輯模式）；三態 Highlight Debuffs／
 Cast By You／Targeted Spell Bars／Level Text／Ping Icon（功能，不是永恆相容）；debuffTypeColor 空表修復與

@@ -246,3 +246,15 @@ log 指紋：每 0.2 秒「Try 新件（之前 nil）→ 重貼 provisional → 
 原生的夾邊管不到這種面板 ⇒ **只有這條路面板自己夾**（`ClampBesideHost`：兩顆範圍一樣高，被推時一起動），換回一般比價或 Restore 時還原。`Tests/Try_test.lua` #20。
 通則：**比價框的 post-call 永遠沒有點，暫貼的成功不代表對得齊**；對帳才失敗的退回沒有封鎖，遇到會重建的來源就是閃爍。要是別條路再出現同樣指紋，再考慮比照單位加同 key 的退回封鎖。
 log 補強：`面板 Restore tip=… 來源：debugstack`（誰拆的）、`面板 對齊失敗：錨點／位置讀不到`、`Try 不接`、`面板 重貼 host:…|guess`。`/mtip debug` 只印 Lua 錯誤清單，退回不是錯誤所以永遠沒訊息；時序一律走 `/mtip log`＋重現＋`/mtip logdump`。
+
+## 永恆版玩家回報兩題（2026-12-06，worktree player-issue-diagnosis；兩題都不是永恆限定、未實機）
+- **舊版排版拖過的「職業／成就點數／所在區域」重載後跳回預設位置**：`DB.Activate` 的 `MergeDefaults(p, ProfileDefaults())` 遞迴進
+  `unit.<kind>.elements` 的數字鍵列——拖短的列被補回預設那列的尾巴、拖空刪掉的列（成就點數、區域預設各自獨佔第 7、8 列）整列補回，
+  `EnsureElementRows` 去重「後面那份贏」⇒ 預設位置贏過玩家拖的。修法：存檔已有 elements 表就從預設值拿掉數字鍵（`ProfileDefaultsFor`），
+  新元素照舊由 EnsureElementRows 依預設列號補。**混合表（字串鍵設定＋數字鍵版面）不能交給 nil-merge**，MiliUIDB 的 userSized／atomic 都不對口。
+  測試 `Tests/DB_test.lua`（修正前掛 3 條）。不需遷移：玩家重拖一次就記住。
+- **3D 模型有時候不顯示**：舊寫法違反 [[project-miliui-unit-frame]] 的「model 隱藏時 SetUnit 落空」——每次換單位 OnTooltipCleared 先 `Hide`、
+  再對藏著的 model SetUnit；第一次指上去時 skin（tooltip）本身也還沒顯示。改成 model 永遠 Show、清空只 `ClearModel`、
+  SetUnit 延到 model 看得見的第一幀（OnUpdate），回 false 隔 0.25 秒重試至多 4 次、`PORTRAITS_UPDATED` 還是空的補一次；
+  每次試前確認 mouseover 還是同一個 GUID（離開後 SetUnit 會退回畫自己）。**設計上只畫 mouseover**（頭像框／團隊框上不畫），
+  不畫的原因都寫進 `/mtip log`（「Model」開頭）。測試 `Tests/Model_test.lua`。這條是照 MUF 的教訓推的，玩家那邊沒確認是不是同一個成因。
