@@ -244,6 +244,7 @@ local function InitIndicator(indicatorName)
 
     if indicatorName == "nameText" then
         previewButton.states.name = UnitName("player")
+        previewButton.states.surname = F.UnitSurname("player") -- fix from MiliUI: 永恆的姓氏
         previewButton.states.isPlayer = true
         indicator.isPreview = true
         indicator:UpdateName()

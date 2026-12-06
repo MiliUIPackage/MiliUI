@@ -324,7 +324,22 @@ end
 -------------------------------------------------
 -- misc
 -------------------------------------------------
-local alwaysUpdateAurasCB, translitCB
+local alwaysUpdateAurasCB, translitCB, surnameCB
+
+-- fix from MiliUI: 切換「名字顯示姓氏」後重畫所有名字。姓氏本身在換人／UNIT_NAME_UPDATE 時就存好了
+-- （states.surname），開關只在畫的時候看（F.AppendSurname），所以這裡只要重跑一次 UpdateName
+local function RefreshSurnames()
+    F.IterateAllUnitButtons(function(b)
+        b.indicators.nameText:UpdateName()
+    end, true)
+    for _, b in pairs(Cell.unitButtons.quickAssist.units) do
+        if b.unit then b.nameText:UpdateName() end
+    end
+    for _, n in ipairs({"CellLayoutsPreviewButton", "CellIndicatorsPreviewButton", "CellRaidDebuffsPreviewButton"}) do
+        local b = _G[n]
+        if b then b.indicators.nameText:UpdateName() end
+    end
+end
 
 local function CreateMiscPane()
     local miscPane = Cell.CreateTitledPane(generalTab, L["Misc"], 205, 130)
@@ -346,9 +361,20 @@ local function CreateMiscPane()
     end)
     translitCB:SetPoint("TOPLEFT", alwaysUpdateAurasCB, "BOTTOMLEFT", 0, -9)
 
+    -- fix from MiliUI: 永恆的名字顯示姓氏（同 MiliUI_UnitFrames 一般設定的同名開關）。正式服沒有姓氏，不列
+    local lastMisc = translitCB
+    if Cell.isForever then
+        surnameCB = Cell.CreateCheckButton(miscPane, L["Show surnames in names"], function(checked, self)
+            CellDB["general"]["showSurname"] = checked
+            RefreshSurnames()
+        end, L["Show surnames in names"], L["Adds the surname after every name. Turn it off if names get cut short; players with a nickname still show only the nickname."])
+        surnameCB:SetPoint("TOPLEFT", translitCB, "BOTTOMLEFT", 0, -9)
+        lastMisc = surnameCB
+    end
+
     -- fix from MiliUI: 除錯主控台（同 /cell debug）
     local debugConsoleBtn = Cell.CreateButton(miscPane, L["Debug Console"], "accent-hover", {137, 20})
-    debugConsoleBtn:SetPoint("TOPLEFT", translitCB, "BOTTOMLEFT", 0, -9)
+    debugConsoleBtn:SetPoint("TOPLEFT", lastMisc, "BOTTOMLEFT", 0, -9)
     debugConsoleBtn:SetScript("OnClick", function()
         F.ShowDebugConsole()
     end)
@@ -550,6 +576,7 @@ local function ShowTab(tab)
         alwaysUpdateAurasCB:SetChecked(CellDB["general"]["alwaysUpdateAuras"])
         framePriorityWidget:Load(CellDB["general"]["framePriority"])
         translitCB:SetChecked(CellDB["general"]["translit"])
+        if surnameCB then surnameCB:SetChecked(CellDB["general"]["showSurname"] ~= false) end
 
     else
         generalTab:Hide()

@@ -861,6 +861,27 @@ function F.UnitFullName(unit)
     return name
 end
 
+-- fix from MiliUI: 《魔獸世界：永恆》的角色有姓氏、沒有伺服器。UnitName 的第二個回傳在永恆是姓氏、
+-- 在正式服是伺服器名 ⇒ 正式服一律回 nil；沒姓氏（NPC、空字串）也回 nil。
+-- 受限單位的姓氏可能是秘密字串：只判 nil、明文才比空字串，秘密的原樣交回（串接與 SetText 都吃秘密字串）。
+-- 這裡只取資料，要不要顯示由 F.AppendSurname 在畫的時候判斷。
+function F.UnitSurname(unit)
+    if not Cell.isForever or not unit then return end
+    local _, surname = UnitName(unit)
+    if surname == nil then return end
+    if F.IsValueNonSecret(surname) and surname == "" then return end
+    return surname
+end
+
+-- fix from MiliUI: 名字後面接姓氏（「一般 → 其他」的「名字顯示姓氏」，預設開；鍵不存在也算開）。
+-- 跟 MiliUI_UnitFrames 的 [name] 同一套規則：名＋空格＋姓（暴雪自己的顯示也是空格）。
+-- name／surname 都可能是秘密字串，直接串接，不做比較。
+function F.AppendSurname(name, surname)
+    if name == nil or surname == nil then return name end
+    if CellDB and CellDB["general"] and CellDB["general"]["showSurname"] == false then return name end
+    return name .. " " .. surname
+end
+
 function F.ToShortName(fullName)
     if not fullName then return "" end
     local shortName = strsplit("-", fullName)
