@@ -370,5 +370,113 @@ do
     end
 end
 
+------------------------------------------------------------
+-- 8. v42：隊伍框減益列還是原廠的就關掉（位置讓給重要減益）
+------------------------------------------------------------
+do
+    local Styles = ns.Styles
+    local SATED = { 57723, 57724, 80354, 95809, 160455, 264689, 390435 }
+    local function Sated()
+        local t = {}
+        for _, id in ipairs(SATED) do t[id] = true end
+        return t
+    end
+    -- v41 時的原廠減益列（沒套樣式）
+    local function Stock()
+        return { enabled = true, x = 0, y = 4, w = 20, h = 20, maxCount = 8, perRow = 8, growth = "LRBT", spacing = 1,
+                 onlyMine = false, filterMode = "bossrole", showStack = true, stackSize = 10,
+                 stackAnchor = "TOP", stackX = 0, stackY = 4, durationText = true, durationThreshold = 60,
+                 blacklist = Sated() }
+    end
+    local function Party(d, extra)
+        local u = { elements = { debuffs = d } }
+        for k, v in pairs(extra or {}) do u[k] = v end
+        return { units = { party = u } }
+    end
+    local function Run(p) STEPS[42](p, 42) return p.units.party.elements.debuffs end
+
+    check("v42 沒套樣式的原廠減益列：關掉", Run(Party(Stock())).enabled == false)
+    local d = Stock(); d.whitelist = {}
+    check("v42 白名單是空表：照樣算原廠", Run(Party(d)).enabled == false)
+    d = Stock(); d.blacklist = nil
+    check("v42 黑名單缺鍵：算原廠", Run(Party(d)).enabled == false)
+    d = Stock(); d.onlyMine, d.filterMode = nil, nil
+    check("v42 過濾與只看自己的缺鍵：算原廠", Run(Party(d)).enabled == false)
+
+    for name, touch in pairs({
+        ["換過過濾模式"]   = function(q) q.filterMode = "all" end,
+        ["勾了只看自己的"] = function(q) q.onlyMine = true end,
+        ["白名單有東西"]   = function(q) q.whitelist = { [12345] = true } end,
+        ["黑名單多一顆"]   = function(q) q.blacklist[12345] = true end,
+        ["黑名單移除過"]   = function(q) q.blacklist[57723] = false end,
+        ["挪過位置"]       = function(q) q.y = 6 end,
+        ["改過大小"]       = function(q) q.w = 22 end,
+        ["改過顆數"]       = function(q) q.maxCount = 6 end,
+        ["改過每排"]       = function(q) q.perRow = 4 end,
+        ["改過方向"]       = function(q) q.growth = "LRTB" end,
+        ["本來就關著"]     = function(q) q.enabled = false end,
+    }) do
+        local q = Stock()
+        touch(q)
+        local before = DeepCopy(q)
+        local p = Party(q)
+        local after = Run(p)
+        check("v42 " .. name .. "：不動", #Diff(before, after) == 0, head(Diff(before, after)))
+        -- 減益列留著 ⇒ 重要減益先關（預設位置就是減益列的位置，兩排會疊在一起）
+        local imp = p.units.party.elements.important
+        check("v42 " .. name .. "：重要減益關著", type(imp) == "table" and imp.enabled == false)
+    end
+    do
+        -- 原廠的：減益列關、遷移不寫重要減益（由預設值補成開）
+        local p = Party(Stock())
+        Run(p)
+        check("v42 原廠減益列：不寫重要減益", p.units.party.elements.important == nil)
+        -- 玩家（或之後的版本）已經有重要減益的設定：不蓋
+        p = Party((function() local q = Stock(); q.w = 22; return q end)())
+        p.units.party.elements.important = { enabled = true }
+        Run(p)
+        check("v42 已有重要減益設定：不蓋", p.units.party.elements.important.enabled == true)
+    end
+
+    -- 套過樣式：比的是樣式基準裡的減益列（精簡條的減益是 19×19，跟原廠 20 不一樣）
+    local base = Styles.Base("party", "slim", nil)
+    local sd = DeepCopy(base.elements.debuffs)
+    sd.enabled, sd.onlyMine, sd.filterMode, sd.blacklist = true, false, "bossrole", Sated()
+    check("v42 套著精簡條、減益列是那款的原樣：關掉",
+        Run(Party(sd, { style = "slim", styleBase = DeepCopy(base) })).enabled == false)
+    sd = DeepCopy(base.elements.debuffs)
+    sd.enabled, sd.onlyMine, sd.filterMode, sd.blacklist = true, false, "bossrole", Sated()
+    sd.w = 20
+    check("v42 套著精簡條、減益列改過大小：不動",
+        Run(Party(sd, { style = "slim", styleBase = DeepCopy(base) })).enabled == true)
+    -- 有樣式卻沒有基準（Rebase 之前的舊存檔）：照那款現算
+    sd = DeepCopy(base.elements.debuffs)
+    sd.enabled, sd.onlyMine, sd.filterMode, sd.blacklist = true, false, "bossrole", Sated()
+    check("v42 套著精簡條、沒有基準：照樣式現算後關掉", Run(Party(sd, { style = "slim" })).enabled == false)
+    -- 經典大小的原廠列，卻套著精簡條（基準是 19）⇒ 不算原廠
+    check("v42 尺寸跟樣式基準不一樣：不動", Run(Party(Stock(), { style = "slim", styleBase = DeepCopy(base) })).enabled == true)
+
+    -- 壞存檔不拋錯
+    for name, p in pairs({
+        ["debuffs 是字串"] = { units = { party = { elements = { debuffs = "x" } } } },
+        ["黑名單是字串"]   = Party((function() local q = Stock(); q.blacklist = "x"; return q end)()),
+        ["白名單是數字"]   = Party((function() local q = Stock(); q.whitelist = 3; return q end)()),
+        ["styleBase 壞掉"] = Party(Stock(), { style = "slim", styleBase = { elements = "x" } }),
+        ["樣式 id 不認得"] = Party(Stock(), { style = "nope" }),
+    }) do
+        local ok, err = pcall(STEPS[42], p, 42)
+        check("v42 壞存檔不拋錯：" .. name, ok, err)
+    end
+
+    -- 舊版原廠存檔走整條鏈＋補預設值：減益列關、重要減益開
+    local fx = loadfile(here .. "/fixtures/defaults_v24.lua")()
+    Chain(fx.profile, fx.version)
+    local dd = DB.BuildDefaults()
+    DB.MergeDefaults(fx.profile, { global = dd.global, units = dd.units })
+    local els = fx.profile.units.party.elements
+    check("v24 樣本補到現在：減益列關、重要減益開", els.debuffs.enabled == false and els.important
+        and els.important.enabled == true)
+end
+
 print(("Migration_test: %d passed, %d failed"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)

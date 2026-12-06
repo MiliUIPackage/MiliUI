@@ -1,0 +1,234 @@
+------------------------------------------------------------
+-- 多組光環元件的「宣告什麼」：records（每組的 filter 字串＋candidateFilters）與預算
+--
+-- 純函式、不碰魔獸 API（離線測試 Tests/AuraRecords_test.lua 直接跑這支）。
+-- 建容器、樣式、換人重掃在 Elements/Auras.lua；這裡只回答「這份設定要宣告哪幾組、每組最多幾顆」。
+--
+-- 為什麼要一個元件好幾組：12.1 讀不到光環內容，過濾只能交給引擎，而 filter token 不能 OR
+-- （「控場或團隊減益」做不到）⇒ 一類一個 AuraGroup。組與組之間**不去重**，所以：
+--   * 宣告順序＝優先權，每一組都要用否定把前面**有宣告**的類別減掉（互斥）
+--   * ⚠ 只能否定有宣告的。否定沒開的類別是聯集語意下的「再扣掉一塊」，會把本來該顯示的吃掉
+--   * 跨組沒有總量控制（maxFrameCount 是每組的、換行預算不是上限）⇒ 預算自己切（GroupBudget）
+-- 完整詞彙與規則見 .claude/notes 的 wow-121-aura-filter-vocabulary。
+--
+-- 被客戶端拒絕的 filter ＝ 那一組靜默全空。valid(f) 由呼叫端給（Elements/Auras.lua 的 ValidFilter，
+-- 拒絕的會記進 ns.auraRejectedFilters 給 /muf debug），這裡負責逐級退回：
+--   * 先單獨問每個類別自己的 token 認不認得；不認得的類別當作沒開——它沒宣告，別的組也就不否定它
+--   * 串好否定鏈之後整條再問一次，還被拒就剪掉那一組（絕不退成裸 HARMFUL／HELPFUL：那是「全部顯示」）
+-- valid 是 nil ＝ 全部接受（離線測試）。
+------------------------------------------------------------
+local _, ns = ...
+
+local AR = {}
+ns.AuraRecords = AR
+
+local TOKEN_CC   = "CROWD_CONTROL"
+local TOKEN_DISP = "RAID_PLAYER_DISPELLABLE"
+AR.TOKEN_CC, AR.TOKEN_DISP = TOKEN_CC, TOKEN_DISP
+
+local function Accept(valid, f)
+    if not valid then return true end
+    return valid(f) and true or false
+end
+
+local function Seconds(v)
+    v = tonumber(v)
+    if v and v > 0 then return v end
+    return nil
+end
+
+------------------------------------------------------------
+-- 重要減益（照成熟團隊框中央「重要減益」的分法，宣告順序＝優先權）
+--
+--   #  key        filter                                               candidateFilters
+--   1  short      HARMFUL|!CROWD_CONTROL|!RAID|!RAID_PLAYER_DISPELLABLE   首領職責 false、重要 false、玩家施放 false、maxDuration＝短秒數；固定 1 顆
+--   2  bossrole   HARMFUL                                              isBossOrRoleAura true（＋時長上限）；首領「!」角標
+--   3  priority   HARMFUL                                              isPriorityAura true（＋時長上限），首領職責有宣告才加 isBossOrRoleAura false
+--   4  cc         HARMFUL|CROWD_CONTROL                                減掉有宣告的 2／3
+--   5  raid       HARMFUL|RAID（cc 有宣告加 |!CROWD_CONTROL）            同上
+--   6  dispel     HARMFUL|RAID_PLAYER_DISPELLABLE（cc 加 |!CROWD_CONTROL、raid 加 |!RAID）  同上
+--
+-- * short（預設關）放最前面是為了排序不是為了份量：它抓的是「暴雪沒標旗標、而且快結束」的東西（炸彈標記那種），
+--   固定一顆，不搶首領職責那組的 num。它否定**所有**類別（不管開沒開）＝「完全沒有旗標」；只算 NPC 施放的
+--   （isFromPlayerOrPlayerPet = false），PvP 時敵方玩家的短緩速、DoT 不會擠進來。
+-- * 時長上限（limit）只套首領職責／重要兩組：控場與驅散類不管多長都要看到，而且很多可驅散的減益沒有持續時間
+--   （maxDuration 會把永久光環整個藏掉）。
+-- * cats 缺鍵＝開（跟預設值一致）；short／limit 缺鍵＝關。
+------------------------------------------------------------
+function AR.ImportantRecords(edb, valid)
+    edb = type(edb) == "table" and edb or {}
+    local cats = type(edb.cats) == "table" and edb.cats or {}
+    local function on(k) return cats[k] ~= false end
+
+    -- 每個 token 類別先單獨問一次（逐級退回的第一級）：不認得 ⇒ 當作沒開
+    local ccOK   = Accept(valid, "HARMFUL|" .. TOKEN_CC)
+    local raidOK = Accept(valid, "HARMFUL|RAID")
+    local dispOK = Accept(valid, "HARMFUL|" .. TOKEN_DISP)
+
+    local bossRole = on("bossRole")
+    local priority = on("priority")
+    local cc       = on("cc") and ccOK
+    local raid     = on("raid") and raidOK
+    local disp     = on("dispel") and dispOK
+    local short    = edb.short == true
+    local limit    = edb.limit == true and Seconds(edb.limitSeconds) or nil
+
+    local records = {}
+
+    if short then
+        -- 否定全部三個 token（不管開沒開）；認不得的 token 不能寫進去，否則整條被拒
+        local f = "HARMFUL"
+            .. (ccOK and ("|!" .. TOKEN_CC) or "")
+            .. (raidOK and "|!RAID" or "")
+            .. (dispOK and ("|!" .. TOKEN_DISP) or "")
+        records[#records + 1] = {
+            key = "short", filter = f, budget = 1,
+            cand = { isBossOrRoleAura = false, isPriorityAura = false,
+                     isFromPlayerOrPlayerPet = false, maxDuration = Seconds(edb.shortSeconds) or 8 },
+            -- filter 裡減掉了「我能驅散的」⇒ 這組永遠不會有可驅散的，「+」角標不畫
+            noDispelBadge = dispOK or nil,
+        }
+    end
+
+    -- 有宣告才能被下面減掉（否定沒宣告的會吃掉該顯示的）
+    local bossDeclared = false
+    if bossRole then
+        bossDeclared = true
+        records[#records + 1] = {
+            key = "bossrole", filter = "HARMFUL",
+            cand = { isBossOrRoleAura = true, maxDuration = limit },
+            -- 首領「!」：這一組只裝得到首領／職責減益，所以角標不用讀光環，建按鈕時看是哪一組就好
+            badge = edb.bossBadge ~= false or nil,
+        }
+    end
+
+    local priorityDeclared = false
+    if priority then
+        priorityDeclared = true
+        local cf = { isPriorityAura = true, maxDuration = limit }
+        if bossDeclared then cf.isBossOrRoleAura = false end
+        records[#records + 1] = { key = "priority", filter = "HARMFUL", cand = cf }
+    end
+
+    -- 減掉上面有宣告的兩組（每次新表，不能共用：引擎拿著它）
+    local function notImportant()
+        local cf = {}
+        if bossDeclared then cf.isBossOrRoleAura = false end
+        if priorityDeclared then cf.isPriorityAura = false end
+        return next(cf) and cf or nil
+    end
+
+    if cc then
+        records[#records + 1] = { key = "cc", filter = "HARMFUL|" .. TOKEN_CC, cand = notImportant() }
+    end
+    if raid then
+        -- 同時帶 RAID 的控場留在控場那組
+        records[#records + 1] = { key = "raid", filter = "HARMFUL|RAID" .. (cc and ("|!" .. TOKEN_CC) or ""),
+                                  cand = notImportant() }
+    end
+    if disp then
+        records[#records + 1] = {
+            key = "dispel",
+            filter = "HARMFUL|" .. TOKEN_DISP .. (cc and ("|!" .. TOKEN_CC) or "") .. (raid and "|!RAID" or ""),
+            cand = notImportant(),
+        }
+    end
+
+    -- 第二級：串好的整條再問一次，被拒的剪掉
+    local out = {}
+    for _, rec in ipairs(records) do
+        if Accept(valid, rec.filter) then out[#out + 1] = rec end
+    end
+    return out
+end
+
+------------------------------------------------------------
+-- 減傷：重大減傷、外部減傷兩組（互斥：外部那組減掉重大）。只開一個就只有那一組、不帶否定。
+-- ⚠ 被拒絕時絕不退成裸 HELPFUL（那會顯示全部增益）：退到沒有就回空表，呼叫端不建容器。
+------------------------------------------------------------
+function AR.DefensiveRecords(edb, valid)
+    edb = type(edb) == "table" and edb or {}
+    local records = {}
+    local big = edb.big ~= false and Accept(valid, "HELPFUL|BIG_DEFENSIVE")
+    if big then
+        records[#records + 1] = { key = "big", filter = "HELPFUL|BIG_DEFENSIVE" }
+    end
+    if edb.ext ~= false then
+        local f = "HELPFUL|EXTERNAL_DEFENSIVE" .. (big and "|!BIG_DEFENSIVE" or "")
+        if Accept(valid, f) then
+            records[#records + 1] = { key = "ext", filter = f }
+        end
+    end
+    return records
+end
+
+------------------------------------------------------------
+-- 預算：一組最多幾顆（AddAuraGroup 的 maxFrameCount）
+--
+-- 宣告順序就是優先權 ⇒ 第一個**成功加入的彈性組**拿整份 num，其餘每組 1 顆（「我有東西」的那一顆）。
+-- num 3、五類 ⇒ 3,1,1,1,1，最多 7 顆；平分（每組 ceil(3/5) = 1）的話常見情況（三個首領減益、別的都沒有）
+-- 反而只顯示得出一顆。寫死份量的組（short ＝ 1）拿自己的、也不佔「第一個」的位置。
+-- 只有一組的話整份給它（含 short 單獨開的情況）。
+--   flexIndex  這一組在「已成功加入的彈性組」裡排第幾（含自己）
+--   total      這次要宣告幾組（records 的筆數）
+------------------------------------------------------------
+function AR.GroupBudget(num, rec, flexIndex, total)
+    num = math.max(1, math.floor(tonumber(num) or 3))
+    if (total or 1) <= 1 then return num end
+    if rec and rec.budget then return rec.budget end
+    return flexIndex == 1 and num or 1
+end
+
+-- 全部都加得進去時的預算（測試與 /muf debug 用；實際建容器照加入結果逐組算）
+function AR.Budgets(records, num)
+    local out, flex = {}, 0
+    for i, rec in ipairs(records) do
+        if not rec.budget then flex = flex + 1 end
+        out[i] = AR.GroupBudget(num, rec, rec.budget and (flex + 1) or flex, #records)
+    end
+    return out
+end
+
+------------------------------------------------------------
+-- records 的內容簽章（容器重建的判斷）：filter 字串與 candidateFilters 在宣告時就烘死、沒有 setter，
+-- 內容一變就要整顆容器重建。表的內容要排序後序列化（pairs 的順序不保證，同一份算出來不能不一樣）
+------------------------------------------------------------
+local function Ser(v)
+    if type(v) ~= "table" then return tostring(v) end
+    local keys = {}
+    for k in pairs(v) do keys[#keys + 1] = k end
+    table.sort(keys, function(a, b)
+        if type(a) == type(b) then return a < b end
+        return type(a) == "number"
+    end)
+    local parts = {}
+    for _, k in ipairs(keys) do parts[#parts + 1] = tostring(k) .. "=" .. Ser(v[k]) end
+    return "{" .. table.concat(parts, ",") .. "}"
+end
+AR.Serialize = Ser
+
+function AR.RecordsKey(records)
+    local parts = {}
+    for i, rec in ipairs(records) do
+        parts[i] = table.concat({ tostring(rec.key), tostring(rec.filter), Ser(rec.cand),
+                                  tostring(rec.budget), tostring(rec.badge), tostring(rec.noDispelBadge) }, "#")
+    end
+    return table.concat(parts, ";")
+end
+
+------------------------------------------------------------
+-- 一排的幾何（真的容器與設定頁預覽共用，兩邊算法不會走鐘）
+------------------------------------------------------------
+-- 「以幾顆為準置中」：整排左緣比 x 往左多少。0 ＝ x 就是左緣；n ＝ x 是前 n 顆的中點
+function AR.CenterShift(edb)
+    local n = math.floor(tonumber(edb.centerOn) or 0)
+    if n <= 0 then return 0 end
+    local w, sp = tonumber(edb.w) or 20, tonumber(edb.spacing) or 0
+    return (n * w + (n - 1) * sp) / 2
+end
+
+-- 換行預算（主軸像素）：num 顆剛好一排，多半顆的餘裕免得捨入誤差就換行
+function AR.LineBudget(num, main, spacing)
+    num = math.max(1, tonumber(num) or 1)
+    return num * main + math.max(0, num - 1) * (spacing or 0) + main * 0.5
+end

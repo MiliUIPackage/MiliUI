@@ -1210,7 +1210,48 @@ function Styles.Build(unitKey, styleId, choices)
     -- 樣式自己帶的欄位（見 STYLE_FORCE）與框位置（STYLE_POS）
     for _, f in ipairs(StyleForce(unitKey, styleId) or {}) do PathSet(u, f, f.v) end
     u.frame.x = Styles.StylePosX(unitKey, styleId) or u.frame.x
+    -- 隊伍框的重要減益／減傷：樣式沒自己擺的，照這款的減益列與框大小擺（放最後：上面的施法條排法會搬減益列）
+    if unitKey == "party" and not Styles.OWN_AURA_ROWS[styleId] then Styles.PlaceAuraRows(u) end
     return u
+end
+
+------------------------------------------------------------
+-- 隊伍框的重要減益與減傷擺哪裡（樣式沒自己擺的時候）
+--
+-- 二十來款樣式都是在重要減益出現之前寫的，各自只擺了減益列。重要減益接手的正是那一排（v42 起減益列預設關），
+-- 所以直接照抄它的 x／y／w／h 與往上／往下長；centerOn 0 ＝ x 就是左緣，跟減益列同一套錨點語意。
+-- 減傷擺在框內右緣、垂直置中、往左長（預設關；框矮於 22 時縮小圖示免得凸出框外）。
+-- 經典（沒有 builder）也走這裡，算出來要跟 Core/DB.lua 的隊伍預設值一模一樣（v41 的「還是原廠經典」判定與
+-- 測試都靠這個）。之後自己擺這兩列的樣式（例如團隊風格）把 id 加進 OWN_AURA_ROWS
+------------------------------------------------------------
+Styles.OWN_AURA_ROWS = {}
+
+function Styles.PlaceAuraRows(u)
+    local els = u and u.elements
+    if type(els) ~= "table" then return end
+    local deb, imp = els.debuffs, els.important
+    if type(deb) == "table" and type(imp) == "table" then
+        imp.x, imp.y, imp.w, imp.h = deb.x, deb.y, deb.w, deb.h
+        local g = deb.growth or "LRTB"
+        imp.growth = g:find("BT", 1, true) and "LRBT" or "LRTB"
+        imp.centerOn = 0
+        -- 減益列往左長（RL）時 x 是右緣；重要減益只往右長 ⇒ 左緣往左推一整排（目前沒有樣式這樣排，防未來）
+        if g:find("RL", 1, true) then
+            local n = tonumber(imp.num) or 3
+            local sp = tonumber(imp.spacing) or 0
+            imp.x = (tonumber(deb.x) or 0) - (n * (tonumber(imp.w) or 20) + (n - 1) * sp)
+        end
+    end
+    local def, fr = els.defensives, u.frame
+    if type(def) == "table" and type(fr) == "table" then
+        local fw, fh = tonumber(fr.w) or 0, tonumber(fr.h) or 0
+        local h = tonumber(def.h) or 18
+        if fh < h + 4 then
+            h = math.max(8, fh - 4)
+            def.h, def.w = h, math.floor(h * 2 / 3 + 0.5)
+        end
+        def.x, def.y, def.growth = fw - 2, -(fh - h) / 2, "RLTB"
+    end
 end
 
 -- 樣式 ＋ 玩家現有設定的保留欄位。試穿與套用都用這一份，兩邊才會一模一樣。

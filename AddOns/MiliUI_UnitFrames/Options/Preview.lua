@@ -248,7 +248,12 @@ local FAKE_STACKS    = { 2, 12, 3, 0, 8, 5 }      -- 0 = 不顯示層數（留�
 -- ⚠ 這是「生長方向」那個選項的**說明方式**。「左→右，往上」到底是什麼意思、
 -- x/y 釘的又是哪一角，用文字寫再清楚都不如讓它演一次 —— 數量從 1 長到換行，
 -- 哪一邊不動、往哪個方向長，一眼就看得出來。
-local function DemoCount(edb)
+local function DemoCount(edb, elementName)
+    -- 一排式（重要減益、減傷）：1 → 2 → 3 顆（演示「以幾顆為準置中」怎麼長；真的那排五類全出現才會多到換行）
+    if ns.AURA_ROW and ns.AURA_ROW[elementName] then
+        local seq = { 1, 2, 3 }
+        return math.min(seq[(auraDemoStep % #seq) + 1], math.max(1, edb.num or 3))
+    end
     local perRow = math.max(1, edb.perRow or 8)
     local seq = { 1, math.min(3, perRow), perRow, perRow + 2 }
     local n = seq[(auraDemoStep % #seq) + 1]
@@ -272,6 +277,14 @@ local function BuildFakeAuras(uf, elementName, edb, countOverride)
     local gap  = edb.spacing or 0
     local perRow = math.max(1, edb.perRow or 8)
     local count = countOverride or math.min(perRow, 6)
+    -- 一排式（重要減益、減傷）：num 顆一排；平常示範 3 顆（減傷 2 顆）就好
+    local isRow = ns.AURA_ROW and ns.AURA_ROW[elementName]
+    if isRow then
+        perRow = math.max(1, edb.num or 3)
+        count = countOverride or math.min(perRow, elementName == "defensives" and 2 or 3)
+    end
+    -- 左緣：「以幾顆為準置中」跟真的那顆同一支算法（Core/AuraRecords.lua 的 CenterShift）
+    local x0 = edb.x or 0
 
     -- 錨點角與真的那顆一致（見 Elements/Auras.lua 的 AnchorContainer）：
     -- 往上長就用 BOTTOM 邊釘原點，往左長就用 RIGHT 邊
@@ -280,6 +293,10 @@ local function BuildFakeAuras(uf, elementName, edb, countOverride)
     local growLeft = g:find("RL") ~= nil       -- ⚠ 用 find 不是 sub(1,2)：TBRL／BTRL 的水平方向在第 3-4 碼
     local vert     = g:sub(1, 1) == "T" or g:sub(1, 1) == "B"
     local corner = (growUp and "BOTTOM" or "TOP") .. (growLeft and "RIGHT" or "LEFT")
+    -- 只有往右長的橫排會置中（同 Elements/Auras.lua 的 AnchorContainer）；沒有 centerOn 鍵的元件 CenterShift 是 0
+    if isRow and not growLeft and not vert and ns.AuraRecords then
+        x0 = x0 - ns.AuraRecords.CenterShift(edb)
+    end
 
     for i = 1, count do
         local b = list[i]
@@ -315,9 +332,12 @@ local function BuildFakeAuras(uf, elementName, edb, countOverride)
             list[i] = b
         end
         b:SetSize(w, h)
+        -- 層級跟真的那顆一樣墊在條上面（真的掛在 holder 12 底下的容器 13、按鈕 14，Elements/Auras.lua）：
+        -- 重要減益、減傷擺在框裡，不墊的話被血條（4）蓋住
+        b:SetFrameLevel(14)
         b:SetBackdrop({ bgFile = "Interface\\BUTTONS\\WHITE8X8" })
         ns.Media.NoSnapBackdrop(b)
-        if elementName == "debuffs" then
+        if ns.AURA_KIND and ns.AURA_KIND[elementName] == "debuff" then
             b:SetBackdropColor(0.8, 0.1, 0.1, 1)
         else
             b:SetBackdropColor(0, 0, 0, 1)      -- 同真實增益：1px 黑框
@@ -371,7 +391,7 @@ local function BuildFakeAuras(uf, elementName, edb, countOverride)
             dy = (growUp and 1 or -1) * row * stepH
         end
         b:ClearAllPoints()
-        b:SetPoint(corner, uf, "TOPLEFT", (edb.x or 0) + dx, (edb.y or 0) + dy)
+        b:SetPoint(corner, uf, "TOPLEFT", x0 + dx, (edb.y or 0) + dy)
         b:Show()
     end
     for i = count + 1, #list do list[i]:Hide() end
@@ -395,8 +415,9 @@ local function SpawnTwin(unitKey, stackIndex)
     ns.ApplyFramePosition(uf)
     ns.BuildElements(uf)
     ns.ApplyTargetHighlight(uf)   -- 第一格示意「選中目標」的邊框
-    BuildFakeAuras(uf, "buffs", uf.db.elements and uf.db.elements.buffs)
-    BuildFakeAuras(uf, "debuffs", uf.db.elements and uf.db.elements.debuffs)
+    for _, name in ipairs(ns.AURA_ELEMENTS) do
+        BuildFakeAuras(uf, name, uf.db.elements and uf.db.elements[name])
+    end
     ns.Refresh(uf, "unitchanged")
     uf:Hide()
     return uf
@@ -501,8 +522,9 @@ function Preview.Rebuild(unitKey)
         ns.ApplyFramePosition(uf)
         ns.BuildElements(uf)
         ns.ApplyTargetHighlight(uf)   -- 第一格示意「選中目標」的邊框
-        BuildFakeAuras(uf, "buffs", uf.db.elements and uf.db.elements.buffs)
-        BuildFakeAuras(uf, "debuffs", uf.db.elements and uf.db.elements.debuffs)
+        for _, name in ipairs(ns.AURA_ELEMENTS) do
+            BuildFakeAuras(uf, name, uf.db.elements and uf.db.elements[name])
+        end
         ns.Refresh(uf, "unitchanged", true)   -- force：設定重建不能被同幀去重吃掉
         if uf.db.enabled then uf:Show() else uf:Hide() end
     end
@@ -627,8 +649,7 @@ local function Tick()
     stateIndex = stateIndex % #STATES + 1
 
     -- 正在調光環 ⇒ 讓數量循環，把生長方向演出來
-    local auraSel = (Preview.selectedElement == "buffs" or Preview.selectedElement == "debuffs")
-                    and Preview.selectedElement or nil
+    local auraSel = ns.AURA_ELEMENT_SET[Preview.selectedElement or ""] and Preview.selectedElement or nil
     if auraSel then auraDemoStep = auraDemoStep + 1 end
 
     EachTwin(function(uf, unitKey)
@@ -658,7 +679,7 @@ local function Tick()
 
         if auraSel then
             local aedb = uf.db.elements and uf.db.elements[auraSel]
-            if aedb then BuildFakeAuras(uf, auraSel, aedb, DemoCount(aedb)) end
+            if aedb then BuildFakeAuras(uf, auraSel, aedb, DemoCount(aedb, auraSel)) end
         end
 
         -- 假施法（有 castbar 的單位）：靜態部分在這裡，填充由 OnUpdate 連續驅動
@@ -684,17 +705,16 @@ end
 
 -- 單位分頁切換元件時呼叫：只有選到施法條才演示假施法
 function Preview.SetElement(elementKey)
-    local wasAura = Preview.selectedElement == "buffs" or Preview.selectedElement == "debuffs"
+    local wasAura = ns.AURA_ELEMENT_SET[Preview.selectedElement or ""] or false
     Preview.selectedElement = elementKey
     if not isOpen then return end
     -- 從光環切走：數量演示停在半途會讓人以為那就是設定值，恢復成固定數量
-    if wasAura and elementKey ~= "buffs" and elementKey ~= "debuffs" then
+    if wasAura and not ns.AURA_ELEMENT_SET[elementKey or ""] then
         auraDemoStep = 0
         EachTwin(function(uf)
             local els = uf.db.elements
             if els then
-                BuildFakeAuras(uf, "buffs", els.buffs)
-                BuildFakeAuras(uf, "debuffs", els.debuffs)
+                for _, name in ipairs(ns.AURA_ELEMENTS) do BuildFakeAuras(uf, name, els[name]) end
             end
         end)
     end

@@ -928,22 +928,40 @@ local function DebugAuras(p)
         local any = false
         for _, unitKey in ipairs(ns.UNITS or {}) do
             local uf = ns.frames[unitKey]
-            for _, name in ipairs({ "buffs", "debuffs" }) do
+            for _, name in ipairs(ns.AURA_ELEMENTS or { "buffs", "debuffs" }) do
                 local entry = uf and uf.auraContainers and uf.auraContainers[name]
                 if entry then
                     if not any then p("  光環容器："); any = true end
                     local c = entry.container
-                    p(("   %-10s %-8s shown=%s visible=%s 重掃=%s"):format(
+                    p(("   %-10s %-10s shown=%s visible=%s 重掃=%s%s"):format(
                         unitKey, name, tostring(c:IsShown()), tostring(c:IsVisible()),
-                        (ns.auraPokeLog and ns.auraPokeLog[unitKey .. "/" .. name]) or "—"))
+                        (ns.auraPokeLog and ns.auraPokeLog[unitKey .. "/" .. name]) or "—",
+                        entry.gateHidden and " |cffff5555身分閘藏|r" or ""))
                     -- ⚠ filter 字串一定要把 `|` 跳脫成 `||`，否則 `|R`（RAID…）會被聊天
                     -- 視窗當色碼吃掉，"HARMFUL|RAID_PLAYER_DISPELLABLE" 印成
                     -- "HARMFULAID_PLAYER_DISPELLABLE"，看起來像壞掉
-                    p(("        filter=%s%s"):format(
-                        tostring(entry.filter or "?"):gsub("|", "||"),
-                        entry.hasCand and " +candidateFilters" or ""))
+                    local recs = entry.records or {}
+                    if #recs > 1 then
+                        -- 多組（重要減益、減傷）：每組一行，含預算與角標
+                        local budgets = ns.AuraRecords and ns.AuraRecords.Budgets(recs,
+                            uf.db and uf.db.elements and uf.db.elements[name] and uf.db.elements[name].num) or {}
+                        for i, rec in ipairs(recs) do
+                            p(("        %-8s ×%s filter=%s%s%s"):format(tostring(rec.key), tostring(budgets[i] or "?"),
+                                (tostring(rec.filter):gsub("|", "||")),
+                                rec.cand and (" cf" .. ns.AuraRecords.Serialize(rec.cand)) or "",
+                                rec.badge and " [!]" or ""))
+                        end
+                    else
+                        p(("        filter=%s%s"):format(
+                            (tostring(entry.filter or "?"):gsub("|", "||")),
+                            entry.hasCand and " +candidateFilters" or ""))
+                    end
                 end
             end
+        end
+        if ns.AuraDispelKey then p("   我能驅散（「+」角標）：" .. (ns.AuraDispelKey() ~= "" and ns.AuraDispelKey() or "（無）")) end
+        if ns.auraGroupErrors and next(ns.auraGroupErrors) then
+            for k, err in pairs(ns.auraGroupErrors) do p("   |cffff5555組被拒|r " .. k .. "：" .. tostring(err)) end
         end
         if ns.aurasLastError then p("   建立失敗：" .. tostring(ns.aurasLastError)) end
         -- 被客戶端拒絕的 filter 字串。被拒 = 那一組靜默全空（容器建得起來、事件也收得到，

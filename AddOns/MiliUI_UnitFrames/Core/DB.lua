@@ -25,6 +25,20 @@ ns.DB = {}
 local DB = ns.DB
 
 ------------------------------------------------------------
+-- 光環元件清單（Elements/Auras.lua 的元件、設定頁、預覽、自動步距、/muf debug 都照這一張走）
+--
+-- 放在這支而不是 Elements/Auras.lua：離線工具（Tests、樣式出圖）只載資料層，自動步距（Core/UnitFrame.lua）
+-- 與樣式也要知道有哪幾列。新的光環元件加在這裡，別在各處另寫一份「buffs／debuffs」。
+--   kind  buff ＝ 增益（1px 黑框）、debuff ＝ 減益（驅散類型色框）
+--   row   一排小圖示（數量 num、可以有好幾組 AuraGroup）；沒有 row 的是舊式的單組多列（maxCount／perRow）
+------------------------------------------------------------
+ns.AURA_ELEMENTS = { "buffs", "debuffs", "important", "defensives" }
+ns.AURA_KIND = { buffs = "buff", debuffs = "debuff", important = "debuff", defensives = "buff" }
+ns.AURA_ROW = { important = true, defensives = true }
+ns.AURA_ELEMENT_SET = {}
+for _, name in ipairs(ns.AURA_ELEMENTS) do ns.AURA_ELEMENT_SET[name] = true end
+
+------------------------------------------------------------
 -- 共用小工具
 ------------------------------------------------------------
 local function black(a) return { r = 0, g = 0, b = 0, a = a or 1 } end
@@ -1351,7 +1365,7 @@ local function UnitPartyDefaults()
                           justifyH = "RIGHT", justifyV = "MIDDLE", color = white(1) },
                 icon  = { x = 4, y = -10, w = 16, h = 16 },
             },
-            -- 光環跟目標框同一套（使用者指定）：減益在框**上方**往上長（預設開）、增益在框**下方**（預設關）。
+            -- 光環跟目標框同一套（使用者指定）：減益在框**上方**往上長（v42 起預設關，位置讓給重要減益）、增益在框**下方**。
             -- 對齊照目標框的規則：減益排對血條（框）、增益排對往左下錯開的能量條。
             -- 兩排都是 8 × 20 ＋ 7 間距 ＝ 167，剛好是條寬 168 減 1px 邊框：
             --   減益 x = 0、y = 4：離框頂 4，右緣 167（血條 0..168）
@@ -1366,13 +1380,40 @@ local function UnitPartyDefaults()
                        stackAnchor = "TOP", stackX = 0, stackY = 4,
                        durationText = false, durationThreshold = 60,
                        onlyMine = true, filterMode = "all" },
-            debuffs = { enabled = true, x = 0, y = 4, w = 20, h = 20,
+            -- 減益列 2026-12-06 起預設關（DB v42，使用者同意遷移）：位置讓給下面的「重要減益」。
+            -- 鍵與數字照舊留著，玩家自己打開就是原本那一排
+            debuffs = { enabled = false, x = 0, y = 4, w = 20, h = 20,
                         maxCount = 8, perRow = 8, growth = "LRBT", spacing = 1,
                         onlyMine = false, filterMode = "bossrole",
                         showStack = true, stackSize = 10,
                         stackAnchor = "TOP", stackX = 0, stackY = 4,
                         durationText = true, durationThreshold = 60,
                         blacklist = satedBlacklist() },
+            -- 重要減益（只有隊伍框有這個鍵 ⇒ 別的單位設定頁不會出現這一頁）：
+            -- 照成熟團隊框中央「重要減益」的做法，五類各一組 AuraGroup、宣告順序＝優先權、組與組互斥
+            -- （Core/AuraRecords.lua 的 ImportantRecords）。num 是第一個有東西的類別的上限，其餘每類各多一顆，
+            -- 五類全開最多 num ＋ 4 顆（AuraRecords.GroupBudget）。
+            -- 位置＝原本減益列的位置（框上方、x 0、y 4、往右長、往上長）。
+            -- centerOn：「以幾顆為準置中」—— 0 ＝ x 就是整排的左緣（跟減益列一樣）；n ≥ 1 ＝ x 是前 n 顆的中點，
+            --   其餘往右長（12.1 讀不到實際顆數，真正的置中做不到，見 Elements/Auras.lua 的 AnchorContainer）。
+            -- growth 只認 LRTB／LRBT：y 是整排的頂緣（往下長）或底緣（往上長）。
+            -- 樣式套用時 x／y／w／h／growth 會對齊那款樣式的減益列（Core/Styles/Assemble.lua 的 PlaceAuraRows）
+            important = { enabled = true, x = 0, y = 4, w = 20, h = 20, num = 3, spacing = 2,
+                          centerOn = 0, growth = "LRBT", border = 2,
+                          cats = { bossRole = true, priority = true, cc = true, raid = true, dispel = true },
+                          short = false, shortSeconds = 8, limit = false, limitSeconds = 60,
+                          bossBadge = true, dispelBadge = true,
+                          showStack = true, stackSize = 10,
+                          stackAnchor = "TOP", stackX = 0, stackY = 4,
+                          durationText = true, durationThreshold = 60 },
+            -- 減傷（預設關）：重大減傷與外部減傷兩組（互斥）。框內右緣、垂直置中、往左長：
+            --   x ＝ 框寬 168 − 2 ＝ 166（往左長 ⇒ x 是整排的右緣）、y ＝ −(36 − 18) / 2 ＝ −9
+            -- 樣式套用時照那款的框大小重算（同上 PlaceAuraRows）
+            defensives = { enabled = false, x = 166, y = -9, w = 12, h = 18, num = 2, spacing = 1,
+                           growth = "RLTB", big = true, ext = true,
+                           showStack = false, stackSize = 10,
+                           stackAnchor = "TOP", stackX = 0, stackY = 4,
+                           durationText = true, durationThreshold = 60 },
             -- 小圖示比照目標框縮小：團標在框上緣正中、隊長在左上角外緣。
             -- 職責圖示（坦／補／輸出）只有隊伍框有這個鍵，在名字左邊（名字的 x 已經讓出來）
             icons = { enabled = true,
@@ -1806,6 +1847,49 @@ end
 -- 通則不變：只動「還是舊預設值」的欄位（值閘），使用者調過的不碰。
 ------------------------------------------------------------
 -- [版本號] = 把一份設定檔補到那個版本要做的事。加條目時 ns.DB_VERSION 一起 bump。
+-- v42 用：隊伍框的減益列（開著的那種）還是不是原廠。判準見 PROFILE_MIGRATIONS[42] 上面的說明
+local function PartyDebuffsStock(party, d)
+    if (d.filterMode ~= nil and d.filterMode ~= "bossrole") or (d.onlyMine ~= nil and d.onlyMine ~= false) then return false end
+    -- 白名單：有任何一個打勾的 ID 就算動過
+    if d.whitelist ~= nil then
+        if type(d.whitelist) ~= "table" then return false end
+        for _, on in pairs(d.whitelist) do
+            if on then return false end
+        end
+    end
+    -- 黑名單：一字不差是原廠那七顆（移除過的會記成 false，見 SATED_DEBUFFS 上面的說明）
+    if d.blacklist ~= nil then
+        if type(d.blacklist) ~= "table" then return false end
+        local stock = satedBlacklist()
+        for id, on in pairs(d.blacklist) do
+            if on ~= true or not stock[id] then return false end
+        end
+        for id in pairs(stock) do
+            if d.blacklist[id] ~= true then return false end
+        end
+    end
+    -- 版面的比較基準
+    local ref
+    local base = type(party.styleBase) == "table" and type(party.styleBase.elements) == "table"
+                 and party.styleBase.elements.debuffs
+    if type(base) == "table" then
+        ref = base
+    elseif type(party.style) == "string" and ns.Styles and ns.Styles.Base then
+        local ok, u = pcall(ns.Styles.Base, "party", party.style, party.styleOpts)
+        ref = ok and type(u) == "table" and type(u.elements) == "table" and u.elements.debuffs or nil
+        if type(ref) ~= "table" then return false end          -- 算不出來就當動過，不碰
+    else
+        ref = { x = 0, y = 4, w = 20, h = 20, maxCount = 8, perRow = 8, growth = "LRBT" }   -- v41 的原廠預設
+    end
+    for _, k in ipairs({ "x", "y", "w", "h", "maxCount", "perRow", "growth" }) do
+        local v, r = d[k], ref[k]
+        if v ~= nil and v ~= r then
+            if not (type(v) == "number" and type(r) == "number" and math.abs(v - r) < 1e-6) then return false end
+        end
+    end
+    return true
+end
+
 local PROFILE_MIGRATIONS = {
 
     -- v13：滑鼠移過的高亮邊框（frame level 20）壓在團隊標記等小圖示上頭 —— 那些圖示
@@ -2839,6 +2923,29 @@ local PROFILE_MIGRATIONS = {
     -- 餵它「還是原廠經典」的設定檔本來就會整份換掉。
     [41] = function(profile)
         if ns.Styles and ns.Styles.AdoptFresh then ns.Styles.AdoptFresh(profile.units) end
+    end,
+
+    -- v42（2026-12-06，使用者同意遷移）：隊伍框新增「重要減益」（預設開、位置就是原本減益列的位置），
+    -- 減益列改成預設關。還是原廠的減益列跟著關掉，免得同一個減益在兩排各出現一次。
+    -- 值閘（全部成立才關）：開著、過濾「首領與職責」、沒勾只看自己的、白名單空、黑名單就是原廠的疲勞名單，
+    -- 而且 x／y／w／h／maxCount／perRow／growth 等於「這個單位樣式基準裡的減益列」（udb.styleBase，見
+    -- Core/Styles/Rebase.lua）；有樣式卻還沒有基準的舊存檔照那款樣式現算一份；沒套過樣式的比 v41 的原廠預設值。
+    -- 缺的鍵算原廠（之後 MergeDefaults 補進來的就是原廠值）。動過任何一項 ⇒ 不動（兩排都顯示是玩家接受的結果）。
+    -- 位置以外的新元件不用寫：重要減益的鍵由 MergeDefaults 補（套過樣式的，啟用設定檔時 Styles.Rebase 先照樣式擺好位置）
+    [42] = function(profile)
+        local party = type(profile.units) == "table" and profile.units.party
+        local els = type(party) == "table" and type(party.elements) == "table" and party.elements
+        local d = els and els.debuffs
+        if type(d) ~= "table" then return end
+        if d.enabled == true and PartyDebuffsStock(party, d) then
+            d.enabled = false
+            return
+        end
+        -- 動過的（含自己把減益列關掉的）：減益列原封不動，而重要減益預設就落在減益列的位置上
+        -- ⇒ 兩排會疊在同一個地方。所以這種存檔的重要減益先關著，玩家要用再自己開（與挪位置）。
+        -- 只寫 enabled：其餘的鍵由 Styles.Rebase（套過樣式的照樣式擺）與 MergeDefaults 補
+        if type(els.important) ~= "table" then els.important = {} end
+        if els.important.enabled == nil then els.important.enabled = false end
     end,
 }
 

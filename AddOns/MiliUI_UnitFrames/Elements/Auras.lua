@@ -1,6 +1,12 @@
 ------------------------------------------------------------
--- 光環（buffs / debuffs）：12.1 路線 A —— AuraContainer intrinsic
+-- 光環（buffs / debuffs / important / defensives）：12.1 路線 A —— AuraContainer intrinsic
 -- 骨架沿用自己寫過的 12.1 轉接層，實戰驗證過
+--
+-- 元件清單在 Core/DB.lua 的 ns.AURA_ELEMENTS；每個元件一份規格（檔尾 ELEMENT_SPECS）：
+--   buffs／debuffs     一個模式一組 AuraGroup（下面「篩選模式」那段說的「單位框天生單選」）
+--   important          重要減益：五類各一組、互斥、預算切給各組（隊伍框才有，Core/AuraRecords.lua）
+--   defensives         減傷：重大／外部兩組
+-- 宣告哪幾組（records）與每組幾顆（預算）是 Core/AuraRecords.lua 的純函式；這支負責建容器與樣式。
 --
 -- 鐵律：
 --   * 樣式只能在 initializeFrame 內做（之後 AuraButton 變 forbidden）
@@ -17,6 +23,7 @@ local _, ns = ...
 local L = ns.L
 
 local Media = ns.Media
+local AR = ns.AuraRecords
 
 ------------------------------------------------------------
 -- 篩選模式
@@ -85,7 +92,11 @@ local MODE_LABELS = {
 -- 設定面板呼叫（Options/Tab_Unit.lua）。模式清單只有這裡一份。
 function ns.AuraFilterItems(elementName)
     local items = {}
-    for _, key in ipairs(MODE_ORDER[elementName] or MODE_ORDER.buffs) do
+    -- 不認得的元件照它的種類（ns.AURA_KIND）給增益或減益那一份
+    local order = MODE_ORDER[elementName]
+        or (ns.AURA_KIND and ns.AURA_KIND[elementName] == "debuff" and MODE_ORDER.debuffs)
+        or MODE_ORDER.buffs
+    for _, key in ipairs(order) do
         items[#items + 1] = { text = MODE_LABELS[key] or key, value = key }
     end
     return items
@@ -336,38 +347,297 @@ local function WarmDurationAlphaCurve(style)
 end
 
 ------------------------------------------------------------
+-- 「我能驅散哪幾種」（重要減益的「+」角標用）
+--
+-- 角標本身不讀光環：四張白貼圖交給 AddDispelTypeTexture，色表把我能驅散的學派畫成白／黑、
+-- 其餘**每一個**學派都列成全透明（漏列的學派會保留引擎自己的學派色 ⇒ 不能驅散的也冒出一個彩色「+」）。
+-- 色表在綁定時複製進按鈕 ⇒ 學派集合是容器簽章的一部分，換專精／天賦（集合真的變了）就脫戰重建。
+--
+-- 正式服：專精固定給的學派 ＋ 天賦節點（照成熟團隊框的對照表，節點 ID 是暴雪天賦樹的 nodeID，
+--   activeRank > 0 ＝ 點了）。術士靠寵物的燒灼魔法（寵物法術書）。
+-- 永恆版：沒有天賦節點，看法術書有沒有那支驅散法術（1.x 的法術 ID）。
+-- 事件一來延一秒合併再算（天賦一次存檔會連發好幾個事件；專業點數也會發 TRAIT_CONFIG_UPDATED，
+-- 所以只有集合真的變了才重建）。
+------------------------------------------------------------
+local DISPEL_NAMES = { "Magic", "Curse", "Disease", "Poison", "Bleed" }
+
+-- [specID] = { [學派] = true（專精固定有）| 天賦 nodeID | { nodeID, … }（任一點了就有） }
+local DISPEL_NODES = {
+    [102]  = { Curse = 82241, Poison = 82241 },                         -- 德魯伊 平衡
+    [103]  = { Curse = 82241, Poison = 82241 },                         -- 德魯伊 野性
+    [104]  = { Curse = 82241, Poison = 82241 },                         -- 德魯伊 守護
+    [105]  = { Curse = true, Magic = true, Poison = true },             -- 德魯伊 恢復
+    [1467] = { Curse = 93294, Disease = 93294, Poison = { 93306, 93294 }, Bleed = 93294 },               -- 喚能師 毀滅
+    [1468] = { Curse = 93294, Disease = 93294, Magic = true, Poison = true, Bleed = 93294 },              -- 喚能師 守護
+    [1473] = { Curse = 93294, Disease = 93294, Poison = { 93306, 93294 }, Bleed = 93294 },               -- 喚能師 增輝
+    [62]   = { Curse = 62116 }, [63] = { Curse = 62116 }, [64] = { Curse = 62116 },                      -- 法師
+    [268]  = { Disease = 101090, Poison = 101090 },                     -- 武僧 釀酒
+    [269]  = { Disease = 101150, Poison = 101150 },                     -- 武僧 御風
+    [270]  = { Disease = 101089, Magic = true, Poison = 101089 },       -- 武僧 織霧
+    [65]   = { Disease = 81508, Magic = true, Poison = 81508, Bleed = 81616 },                           -- 聖騎士 神聖
+    [66]   = { Disease = 81507, Poison = 81507, Bleed = 81616 },        -- 聖騎士 防護
+    [70]   = { Disease = 81507, Poison = 81507, Bleed = 81616 },        -- 聖騎士 懲戒
+    [256]  = { Disease = 82705, Magic = true },                         -- 牧師 戒律
+    [257]  = { Disease = 82705, Magic = true },                         -- 牧師 神聖
+    [258]  = { Disease = 82704, Magic = 82699 },                        -- 牧師 暗影
+    [262]  = { Curse = 103608, Poison = 103599 },                       -- 薩滿 元素
+    [263]  = { Curse = 103608, Poison = 103599 },                       -- 薩滿 增強
+    [264]  = { Curse = 81073, Magic = true, Poison = 103599 },          -- 薩滿 恢復
+}
+-- 永恆版（1.x）：[職業] = { [學派] = { 法術 ID, … } }，學到任一支就算
+local FOREVER_DISPELS = {
+    PRIEST  = { Magic = { 527, 988 }, Disease = { 528, 552 } },
+    PALADIN = { Magic = { 4987 }, Poison = { 1152, 4987 }, Disease = { 1152, 4987 } },
+    DRUID   = { Curse = { 2782 }, Poison = { 8946, 2893 } },
+    SHAMAN  = { Poison = { 526 }, Disease = { 2870 } },
+    MAGE    = { Curse = { 475 } },
+}
+local SINGE_MAGIC = 89808                                   -- 術士寵物：燒灼魔法（正式服）
+local DEVOUR_MAGIC = { 19505, 19731, 19734, 19736, 27276, 27277 }   -- 永恆版地獄獵犬：吞噬魔法各階
+
+local myDispelKey               -- nil ＝ 還沒算過；"" ＝ 不能驅散任何學派；否則 "Curse,Magic" 這種排序過的字串
+
+local function SpellKnown(id, pet)
+    local CSB = C_SpellBook
+    local bank = pet and Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Pet or nil
+    if pet and not bank then return false end
+    if CSB and CSB.IsSpellKnownOrInSpellBook then
+        local ok, v = pcall(CSB.IsSpellKnownOrInSpellBook, id, bank)
+        if ok and v then return true end
+    end
+    if CSB and CSB.IsSpellKnown then
+        local ok, v = pcall(CSB.IsSpellKnown, id, bank)
+        if ok and v then return true end
+    end
+    return false
+end
+
+local function CurrentSpecID()
+    local CSI = C_SpecializationInfo
+    local idx = (CSI and CSI.GetSpecialization and CSI.GetSpecialization())
+        or (GetSpecialization and GetSpecialization())
+    if not idx then return nil end
+    return (CSI and CSI.GetSpecializationInfo and CSI.GetSpecializationInfo(idx))
+        or (GetSpecializationInfo and GetSpecializationInfo(idx))
+end
+
+local function NodeActive(configID, nodeID)
+    if not (C_Traits and C_Traits.GetNodeInfo) then return false end
+    local ok, info = pcall(C_Traits.GetNodeInfo, configID, nodeID)
+    return ok and type(info) == "table" and (tonumber(info.activeRank) or 0) > 0
+end
+
+local function ComputeDispelKey()
+    local set = {}
+    local class = ns.playerClass or (UnitClassBase and UnitClassBase("player"))
+    if ns.IS_FOREVER then
+        for school, ids in pairs(FOREVER_DISPELS[class] or {}) do
+            for _, id in ipairs(ids) do
+                if SpellKnown(id) then set[school] = true; break end
+            end
+        end
+        if class == "WARLOCK" then
+            for _, id in ipairs(DEVOUR_MAGIC) do
+                if SpellKnown(id, true) then set.Magic = true; break end
+            end
+        end
+    elseif class == "WARLOCK" then
+        if SpellKnown(SINGE_MAGIC, true) then set.Magic = true end
+    else
+        local nodes = DISPEL_NODES[CurrentSpecID() or 0]
+        local configID = nodes and C_ClassTalents and C_ClassTalents.GetActiveConfigID
+            and C_ClassTalents.GetActiveConfigID()
+        if nodes and configID then
+            for school, v in pairs(nodes) do
+                if v == true then
+                    set[school] = true
+                elseif type(v) == "number" then
+                    if NodeActive(configID, v) then set[school] = true end
+                elseif type(v) == "table" then
+                    for _, node in ipairs(v) do
+                        if NodeActive(configID, node) then set[school] = true; break end
+                    end
+                end
+            end
+        end
+    end
+    local keys = {}
+    for _, school in ipairs(DISPEL_NAMES) do
+        if set[school] then keys[#keys + 1] = school end
+    end
+    return table.concat(keys, ",")
+end
+
+-- 簽章與樣式用的那一份。第一次問的時候當場算（登入時天賦可能還沒好，那就是 ""，一秒後的事件會補上）
+local function DispelKey()
+    if myDispelKey == nil then
+        local ok, key = pcall(ComputeDispelKey)
+        myDispelKey = ok and key or ""
+    end
+    return myDispelKey
+end
+
+-- 集合真的變了 ⇒ 有重要減益的單位整個重套設定（ns.ApplySettings 自己有戰鬥閘，戰鬥中會排到脫戰）
+local dispelTimer
+local function RecheckDispel()
+    dispelTimer = nil
+    local ok, key = pcall(ComputeDispelKey)
+    if not ok then return end
+    local was = myDispelKey
+    myDispelKey = key
+    if was == nil or was == key or not (ns.db and ns.db.units and ns.ApplySettings) then return end
+    for unitKey, udb in pairs(ns.db.units) do
+        local imp = type(udb) == "table" and udb.enabled and type(udb.elements) == "table" and udb.elements.important
+        if type(imp) == "table" and imp.enabled ~= false and imp.dispelBadge ~= false then
+            ns.ApplySettings(unitKey)
+        end
+    end
+end
+local function QueueDispelCheck()
+    if dispelTimer then dispelTimer:Cancel() end
+    dispelTimer = C_Timer.NewTimer(1, RecheckDispel)
+end
+for _, ev in ipairs({ "PLAYER_ENTERING_WORLD", "TRAIT_CONFIG_UPDATED", "PLAYER_SPECIALIZATION_CHANGED", "SPELLS_CHANGED" }) do
+    ns.Events.Register(ev, "auras_dispel_" .. ev, QueueDispelCheck)
+end
+-- 術士換寵物＝換有沒有燒灼魔法（綁 player token，理由同下面的 auras_repoke_up）
+ns.Events.Register("UNIT_PET", "auras_dispel_pet", function(unit)
+    if unit == "player" then QueueDispelCheck() end
+end, "player")
+ns.AuraDispelKey = DispelKey        -- /muf debug
+
+-- 「+」的兩張色表（外框黑、本體白；不能驅散的學派全透明）。CreateColor 只能在乾淨的插件路徑上建
+-- （initializeFrame 裡建會撞上「被污染時不給存取」的 ColorMixin，見 BuildDurationAlphaCurve 上面那段），
+-- 所以照學派集合快取、由建容器的那條路先建好。建不出來回 nil ⇒ 不畫「+」
+local badgeMapCache = {}
+local function DispelBadgeMaps(key)
+    local hit = badgeMapCache[key]
+    if hit ~= nil then return hit or nil end
+    if not CreateColor then badgeMapCache[key] = false; return nil end
+    local ok, maps = pcall(function()
+        local mine = {}
+        for school in key:gmatch("[^,]+") do mine[school] = true end
+        local clear, ink, white = CreateColor(1, 1, 1, 0), CreateColor(0, 0, 0, 1), CreateColor(1, 1, 1, 1)
+        local inkMap, whiteMap = {}, {}
+        for _, school in ipairs(DISPEL_NAMES) do
+            inkMap[school] = mine[school] and ink or clear
+            whiteMap[school] = mine[school] and white or clear
+        end
+        return { ink = inkMap, white = whiteMap }
+    end)
+    badgeMapCache[key] = ok and maps or false
+    return ok and maps or nil
+end
+
+------------------------------------------------------------
+-- 角標（重要減益）：首領「!」與可驅散「+」
+--
+-- 都是純色貼圖、以實體像素為單位畫（這個尺寸的點陣圖「!」縮放後會糊成一坨）。尺寸以 22 寬的圖示為準、
+-- 跟著圖示等比例（不小於最小值）。貼在 TextFrame 的 ARTWORK 層：圖示之上、倒數文字（OVERLAY）之下。
+-- px ＝ 一個實體像素的 UI 單位，由建容器的那條路照**單位框自己的**有效縮放算好傳進來（不從按鈕讀任何東西）。
+------------------------------------------------------------
+local BADGE_FILL = { 1, 0.82, 0 }       -- 「!」：暴雪 NORMAL_FONT_COLOR 那個黃
+local BADGE_INK  = { 0, 0, 0 }          -- 1px 黑邊
+--               { 基準, 最小 }（實體像素）
+local GLYPH = { inset = { 1, 1 }, edge = { 1, 1 }, w = { 2, 2 }, h = { 6, 4 }, gap = { 1, 1 } }
+local PLUS  = { inset = { 1, 1 }, edge = { 1, 1 }, arm = { 6, 4 }, thick = { 2, 2 } }
+
+local function BadgeTex(host, sub, r, g, b)
+    local t = Media.NoSnap(host:CreateTexture(nil, "ARTWORK", nil, sub))
+    t:SetColorTexture(r, g, b, 1)
+    return t
+end
+
+-- 首領「!」：左上角。只畫在首領職責那一組的按鈕上（那組只裝得到首領／職責減益，不用讀光環）
+local function DrawBossBadge(host, anchorTo, iconSize, px)
+    local k = ((iconSize or 22) / px) / 22
+    local function P(part) return math.max(part[2], math.floor(part[1] * k + 0.5)) * px end
+    local inset, edge, w, h, gap = P(GLYPH.inset), P(GLYPH.edge), P(GLYPH.w), P(GLYPH.h), P(GLYPH.gap)
+    local barEdge = BadgeTex(host, 1, BADGE_INK[1], BADGE_INK[2], BADGE_INK[3])
+    local dotEdge = BadgeTex(host, 1, BADGE_INK[1], BADGE_INK[2], BADGE_INK[3])
+    local bar = BadgeTex(host, 2, BADGE_FILL[1], BADGE_FILL[2], BADGE_FILL[3])
+    local dot = BadgeTex(host, 2, BADGE_FILL[1], BADGE_FILL[2], BADGE_FILL[3])
+    barEdge:SetPoint("TOPLEFT", anchorTo, "TOPLEFT", inset, -inset)
+    barEdge:SetSize(w + 2 * edge, h + 2 * edge)
+    bar:SetPoint("TOPLEFT", barEdge, "TOPLEFT", edge, -edge)
+    bar:SetSize(w, h)
+    -- 兩個外框疊在一起：黃條與黃點之間剛好隔 gap 的黑，不是兩層外框
+    dotEdge:SetPoint("TOPLEFT", barEdge, "TOPLEFT", 0, -(h + gap))
+    dotEdge:SetSize(w + 2 * edge, w + 2 * edge)
+    dot:SetPoint("TOPLEFT", dotEdge, "TOPLEFT", edge, -edge)
+    dot:SetSize(w, w)
+end
+
+-- 可驅散「+」：右上角。四張白貼圖交給引擎依學派上色（色表見 DispelBadgeMaps），引擎自己決定顯不顯示。
+-- 貼圖生來是藏的：萬一綁定被拒，不能變成每顆圖示上一個常駐的白「+」
+local function DrawDispelBadge(auraButton, host, anchorTo, iconSize, px, maps)
+    local E = Enum and Enum.CustomAuraButtonDispelTypeTextureStyle
+    local k = ((iconSize or 22) / px) / 22
+    local function Even(part) return math.max(part[2], 2 * math.floor(part[1] * k / 2 + 0.5)) end
+    local inset = math.max(PLUS.inset[2], math.floor(PLUS.inset[1] * k + 0.5))
+    local edge = math.max(PLUS.edge[2], math.floor(PLUS.edge[1] * k + 0.5))
+    local arm, thick = Even(PLUS.arm), Even(PLUS.thick)
+    if thick >= arm then arm = thick + 2 end
+    local c = (inset + edge + arm / 2) * px
+    local function Piece(sub, w, h, map)
+        local t = Media.NoSnap(host:CreateTexture(nil, "ARTWORK", nil, sub))
+        t:SetColorTexture(1, 1, 1, 1)
+        t:Hide()
+        t:SetPoint("CENTER", anchorTo, "TOPRIGHT", -c, -c)
+        t:SetSize(w * px, h * px)
+        pcall(auraButton.AddDispelTypeTexture, auraButton, t, {
+            style = E and E.PreserveAsset or nil, showIcon = false,
+            showWhenHarmful = true, showWhenHelpful = false, customDispelColorMap = map,
+        })
+    end
+    Piece(3, arm + 2 * edge, thick + 2 * edge, maps.ink)
+    Piece(3, thick + 2 * edge, arm + 2 * edge, maps.ink)
+    Piece(4, arm, thick, maps.white)
+    Piece(4, thick, arm, maps.white)
+end
+
+------------------------------------------------------------
 -- AuraButton 外觀（三層：外框 → 掃描 → 內縮圖示 → 文字）
 -- 只能在 initializeFrame 內呼叫
+-- rec ＝ 這顆按鈕所屬那一組的 record（角標看它：首領「!」只在首領職責那組、「+」不畫在減掉可驅散的那組）
 ------------------------------------------------------------
 local BORDER = 1                              -- 實體像素（ns.P.Pixel）；P.Scale(1) 在 1440p 以上是 2px 以上
 local TRACK_COLOR = { 0, 0, 0, 1 }            -- swipe 底下的黑色軌道
 local SPENT_COLOR = { 0.18, 0.18, 0.18 }      -- 驅散色外框被灰色吃掉
 local BUFF_BORDER_COLOR = { 0, 0, 0, 1 }      -- 1px 黑框（增益不靠顏色分類，跟減益的驅散色區隔）
 
-local function InitAuraButton(auraButton, style, sizeW, sizeH)
+local function InitAuraButton(auraButton, style, sizeW, sizeH, rec)
     sizeH = sizeH or sizeW
     auraButton:SetIgnoringChildrenForBounds(true)
     auraButton:SetSize(sizeW, sizeH)
-    -- 右鍵取消：交給 AuraButton 內建的 OnClick（暴雪安全端呼叫 CancelAuraByInstanceID）。
-    -- 插件只登記「哪個鍵會取消」，碰不到 auraInstanceID（秘密值），也不掛自己的 OnClick。
-    -- 沒開的框維持不收點擊，免得光環圖示吃掉底下的點選。
-    local cancelOn = false
-    if style.cancelClick and auraButton.SetCancelAuraButtons then
-        cancelOn = pcall(auraButton.SetCancelAuraButtons, auraButton, "RightButtonUp")
-    end
-    auraButton:SetMouseClickEnabled(cancelOn)
-    -- 滑鼠提示：光環內容是秘密值，插件畫不出提示——開啟 motion 讓 AuraButton
-    -- 自己顯示暴雪的光環提示（12.1 build 68914 的按鈕 API）
-    if style.tooltips ~= false then
-        pcall(auraButton.SetMouseMotionEnabled, auraButton, true)
-        if auraButton.SetHideTooltipInCombat then
-            pcall(auraButton.SetHideTooltipInCombat, auraButton, false)
-        end
-        if auraButton.SetTooltipAnchorPoint then
-            pcall(auraButton.SetTooltipAnchorPoint, auraButton, "ANCHOR_RIGHT")
-        end
-    else
+    if style.noMouse then
+        -- 蓋在單位框上的光環（重要減益、減傷、收進框內的增益）：吃到滑鼠的話框的滑鼠高亮、提示與點擊
+        -- （補師點框施法）全部失效。三道都下，任一支哪天被鎖住還有另外兩道（同 Elements/DispelHighlight.lua）
+        pcall(auraButton.EnableMouse, auraButton, false)
+        pcall(auraButton.SetMouseClickEnabled, auraButton, false)
         pcall(auraButton.SetMouseMotionEnabled, auraButton, false)
+    else
+        -- 右鍵取消：交給 AuraButton 內建的 OnClick（暴雪安全端呼叫 CancelAuraByInstanceID）。
+        -- 插件只登記「哪個鍵會取消」，碰不到 auraInstanceID（秘密值），也不掛自己的 OnClick。
+        -- 沒開的框維持不收點擊，免得光環圖示吃掉底下的點選。
+        local cancelOn = false
+        if style.cancelClick and auraButton.SetCancelAuraButtons then
+            cancelOn = pcall(auraButton.SetCancelAuraButtons, auraButton, "RightButtonUp")
+        end
+        auraButton:SetMouseClickEnabled(cancelOn)
+        -- 滑鼠提示：光環內容是秘密值，插件畫不出提示——開啟 motion 讓 AuraButton
+        -- 自己顯示暴雪的光環提示（12.1 build 68914 的按鈕 API）
+        if style.tooltips ~= false then
+            pcall(auraButton.SetMouseMotionEnabled, auraButton, true)
+            if auraButton.SetHideTooltipInCombat then
+                pcall(auraButton.SetHideTooltipInCombat, auraButton, false)
+            end
+            if auraButton.SetTooltipAnchorPoint then
+                pcall(auraButton.SetTooltipAnchorPoint, auraButton, "ANCHOR_RIGHT")
+            end
+        else
+            pcall(auraButton.SetMouseMotionEnabled, auraButton, false)
+        end
     end
 
     -- 底層外框
@@ -417,7 +687,9 @@ local function InitAuraButton(auraButton, style, sizeW, sizeH)
     end
 
     -- 上層：內縮圖示（露出底下那層當外框；內縮量對齊實體像素，邊寬才會每邊一致）
-    local b = ns.P.Pixel(BORDER)
+    -- style.border（重要減益的「邊框寬度」，實體像素）＋ style.px（照單位框自己的縮放算的一個實體像素）
+    -- 只有一排式的元件有；增益／減益列照舊 1px、照 UIParent 換算
+    local b = style.border and style.px and (style.border * style.px) or ns.P.Pixel(BORDER)
     local iconFrame = CreateFrame("Frame", nil, auraButton)
     iconFrame:SetPoint("TOPLEFT", auraButton, "TOPLEFT", b, -b)
     iconFrame:SetPoint("BOTTOMRIGHT", auraButton, "BOTTOMRIGHT", -b, b)
@@ -492,6 +764,16 @@ local function InitAuraButton(auraButton, style, sizeW, sizeH)
             auraButton:SetApplicationCount(stack)
         end
     end
+
+    -- 角標（重要減益）。各自隔離：角標畫壞的代價是「少一個記號」，不是後面整顆按鈕沒建完
+    if style.px and style.px > 0 then
+        if rec and rec.badge then
+            pcall(DrawBossBadge, textFrame, auraButton, sizeH, style.px)
+        end
+        if style.dispelMaps and not (rec and rec.noDispelBadge) and auraButton.AddDispelTypeTexture then
+            pcall(DrawDispelBadge, auraButton, textFrame, auraButton, sizeH, style.px, style.dispelMaps)
+        end
+    end
 end
 
 ------------------------------------------------------------
@@ -508,26 +790,31 @@ local GROWTH = {
     BTRL = { vertical = true,  growLeft = true,  growUp = true },
 }
 
+-- ⚠ 每個 setter 各自 pcall：Axis／GrowthDirection 內部會驗列舉值，共用一個 pcall 的話一支出錯，
+-- 後面的（錨點、換行預算）全部靜默沒套上
+-- spec.lineBudget（像素）有給就用它當換行預算（一排式的元件，AuraRecords.LineBudget）；
+-- 沒給照舊「每排顆數 ×（尺寸＋間距）」
 local function ApplyFlowLayout(container, spec)
     if container.SetFlowLayoutAnchorPoint then
         local vertical = spec.growUp and "BOTTOM" or "TOP"
         local horizontal = spec.growLeft and "RIGHT" or "LEFT"
-        container:SetFlowLayoutAnchorPoint(vertical .. horizontal)
+        pcall(container.SetFlowLayoutAnchorPoint, container, vertical .. horizontal)
     end
     if container.SetFlowLayoutAxis and AnchorUtil and AnchorUtil.FlowLayoutAxis then
-        container:SetFlowLayoutAxis(spec.vertical
+        pcall(container.SetFlowLayoutAxis, container, spec.vertical
             and AnchorUtil.FlowLayoutAxis.Vertical
             or AnchorUtil.FlowLayoutAxis.Horizontal)
     end
     if container.SetFlowLayoutGrowthDirection and AnchorUtil and AnchorUtil.FlowDirection then
         local dir = AnchorUtil.FlowDirection
-        container:SetFlowLayoutGrowthDirection(
+        pcall(container.SetFlowLayoutGrowthDirection, container,
             spec.growLeft and dir.Left or dir.Right,
             spec.growUp and dir.Up or dir.Down)
     end
-    if container.SetFlowLayoutMaximumLineSize and spec.perLine then
-        local step = spec.size + spec.spacing
-        container:SetFlowLayoutMaximumLineSize(spec.perLine * step)
+    if container.SetFlowLayoutMaximumLineSize then
+        local budget = spec.lineBudget
+        if not budget and spec.perLine then budget = spec.perLine * (spec.size + spec.spacing) end
+        if budget then pcall(container.SetFlowLayoutMaximumLineSize, container, budget) end
     end
 end
 
@@ -551,8 +838,14 @@ local function ListKey(list)
     return table.concat(blScratch, ",")
 end
 
-local function BuildSignature(edb)
+-- records（Core/AuraRecords.lua）與 style（BuildStyle）都在 AddAuraGroup／initializeFrame 當下烘死：
+--   records  每組的 key／filter／candidateFilters（排序後序列化）／預算／角標 ⇒ AuraRecords.RecordsKey
+--   style    滑鼠全關、邊框寬、可驅散「+」的學派集合（換專精／天賦變了就要重建，見 DispelKey）
+-- 一排式元件的設定鍵（num、centerOn 以外）也全部列進來；centerOn 跟 x／y 一樣只動錨點，不進簽章
+local function BuildSignature(edb, records, style)
     return table.concat({
+        AR.RecordsKey(records), tostring(edb.num), tostring(edb.border),
+        tostring(style.noMouse), tostring(style.dispelKey), tostring(style.px),
         tostring(edb.w), tostring(edb.h),
         tostring(edb.maxCount), tostring(edb.perRow), tostring(edb.growth),
         tostring(edb.spacing), tostring(edb.showStack), tostring(edb.stackSize),
@@ -731,14 +1024,122 @@ ns.AuraKit = {
 
 -- 容器定位：錨點角依生長方向（往上長要用 BOTTOM 邊釘原點）。
 -- 建立時與「簽章相符但位置變了」時共用同一支，兩邊算法不會走鐘。
-local function AnchorContainer(container, uf, edb)
+-- 一排式往右長的元件（重要減益）有「以幾顆為準置中」（centerOn）：x 是前 n 顆的中點，左緣往左推
+-- AuraRecords.CenterShift。⚠ 這不是真的置中：12.1 讀不到現在實際配到幾顆，引擎也不提供置中
+-- （錨點給 CENTER 會被接受，但實際是第一顆對準那個點、其餘往右長，見 wow-121-aura-containers）。
+local function AnchorContainer(container, uf, edb, spec)
     local g = GROWTH[edb.growth or "LRTB"] or GROWTH.LRTB
     local point = (g.growUp and "BOTTOM" or "TOP") .. (g.growLeft and "RIGHT" or "LEFT")
+    local x = edb.x or 0
+    if spec and spec.center and not g.growLeft and not g.vertical then x = x - AR.CenterShift(edb) end
     pcall(container.ClearAllPoints, container)
-    pcall(container.SetPoint, container, point, uf, "TOPLEFT", edb.x or 0, edb.y or 0)
+    pcall(container.SetPoint, container, point, uf, "TOPLEFT", x, edb.y or 0)
 end
 
-local function CreateContainer(uf, elementName, edb, filter, cand, style)
+------------------------------------------------------------
+-- 身分閘（重要減益）
+--
+-- 引擎解析不了的單位（離線、不在你的世界裡——別的位面／分流、開放世界離太遠）會把整份 candidateFilters
+-- 一起丟掉。重要減益的每一組都靠它（首領職責／重要兩組的旗標、下面幾組「減掉上面已認領的」false 旗標），
+-- 丟掉之後五組各自退成近乎裸 HARMFUL ⇒ 同一個減益在這一排畫好幾次（成熟團隊框實際回報過的指紋）。
+-- 所以那種單位的這一排先藏起來：明確的、非秘密的「離線」或「看不見」才藏；拿不準（秘密值、pcall 失敗）一律照顯示。
+-- 回來的那一刻引擎不會自己重掃（光環沒變），要主動彈一次（Bounce，戰鬥中延到脫戰）。
+-- ⚠ 藏的是我們自己包在容器外面的那一層（alpha），不是容器：戰鬥中對 intrinsic 或它的父層下 Hide 會跳封鎖。
+-- 訊號：換人（unitchanged）、UNIT_CONNECTION（death 桶）、UNIT_FLAGS／UNIT_FACTION（reaction 桶，換位面常伴隨）。
+-- 開放世界走遠了沒有事件，要等下一個上面的事件才藏得起來；這個缺口刻意不補（不為它掛輪詢）。
+------------------------------------------------------------
+local function IsSecretValue(v) return issecretvalue ~= nil and issecretvalue(v) end
+
+local function GateHidden(unit)
+    if type(unit) ~= "string" or unit == "player" then return false end
+    local okE, exists = pcall(UnitExists, unit)
+    if not okE or IsSecretValue(exists) or not exists then return false end
+    local okC, conn = pcall(UnitIsConnected, unit)
+    if okC and not IsSecretValue(conn) and conn == false then return true end
+    local okV, vis = pcall(UnitIsVisible, unit)
+    if okV and not IsSecretValue(vis) and vis == false then return true end
+    return false
+end
+
+local function GateFrame(uf, name, holder)
+    uf.auraGates = uf.auraGates or {}
+    local g = uf.auraGates[name]
+    if not g then
+        g = CreateFrame("Frame", nil, holder)
+        g:SetAllPoints(holder)
+        g:SetFrameLevel(holder:GetFrameLevel())
+        uf.auraGates[name] = g
+    end
+    return g
+end
+
+local function ApplyGate(uf, name)
+    local entry = uf.auraContainers and uf.auraContainers[name]
+    local g = uf.auraGates and uf.auraGates[name]
+    if not (entry and g) then return end
+    local hide = GateHidden(uf.unit)
+    local was = entry.gateHidden
+    entry.gateHidden = hide
+    g:SetAlpha(hide and 0 or 1)
+    -- 藏著的那段時間引擎解析的是丟掉 candidateFilters 的結果；回來時重掃一次
+    if was and not hide and IsEnabled(uf, name) then Bounce(entry.container, entry.tag) end
+end
+
+------------------------------------------------------------
+-- 戰後補彈（一排式元件）
+--
+-- 光環秘密的那段時間（整場戰鬥／首領戰／傳奇鑰石），引擎只在光環「有變動」時重新解析；那段時間掉的光環
+-- 偶爾會留一顆圖示到戰後，之後又沒有變動可以修正它（成熟團隊框的實際回報：戰後中央一排卡著一顆控場）。
+-- 脫戰一秒後把看得見的重要減益／減傷彈一次（看不見的會在重新顯示時自己重掃）。只有這次戰鬥裡光環
+-- 曾經是秘密的才做：一般小怪戰光環不秘密，引擎每次變動都重掃，彈了是白做。
+------------------------------------------------------------
+local sawSecretAuras = false
+local function NoteSecret()
+    local fn = C_Secrets and C_Secrets.ShouldAurasBeSecret
+    if not fn then return end
+    local ok, v = pcall(fn)
+    if ok and v == true then sawSecretAuras = true end
+end
+ns.Events.Register("PLAYER_REGEN_DISABLED", "auras_row_secret", NoteSecret)
+ns.Events.Register("ENCOUNTER_START", "auras_row_secret_enc", NoteSecret)
+
+-- 戰鬥中要建的一排式容器（戰鬥中不建容器），脫戰補建：[uf] = { [元件名] = Build }
+local pendingRowBuild = {}
+
+local function SettleRows()
+    if InCombatLockdown() then return end
+    for _, uf in pairs(ns.frames or {}) do
+        local list = uf.auraContainers
+        if list then
+            for name, e in pairs(list) do
+                if ns.AURA_ROW[name] and IsEnabled(uf, name) and not e.gateHidden
+                        and e.container:IsVisible() then
+                    Kick(e.container)
+                end
+            end
+        end
+    end
+end
+
+ns.Events.Register("PLAYER_REGEN_ENABLED", "auras_row_regen", function()
+    -- 先補建戰鬥中被擋下的（用當下的設定；那段時間設定可能又改過）
+    for uf, names in pairs(pendingRowBuild) do
+        pendingRowBuild[uf] = nil
+        for name, build in pairs(names) do
+            local edb = uf.db and uf.db.elements and uf.db.elements[name]
+            if edb and edb.enabled ~= false then xpcall(build, ns.ReportError, uf, edb) end
+        end
+    end
+    NoteSecret()
+    if not sawSecretAuras then return end
+    sawSecretAuras = false
+    C_Timer.After(1, SettleRows)
+end)
+
+------------------------------------------------------------
+-- 建容器
+------------------------------------------------------------
+local function CreateContainer(uf, spec, edb, records, style)
     -- 容器掛中介 holder（不直接依附會被 Hide 的東西；也墊高層級蓋過血條）
     local holder = uf.auraHost
     if not holder then
@@ -747,50 +1148,77 @@ local function CreateContainer(uf, elementName, edb, filter, cand, style)
         holder:SetFrameLevel(12)
         uf.auraHost = holder
     end
+    -- 有身分閘的元件多包一層我們自己的 frame（閘用它的 alpha，見 ApplyGate）
+    local parent = spec.gated and GateFrame(uf, spec.name, holder) or holder
 
+    local w, h, sp = edb.w or 20, edb.h or 20, edb.spacing or 0
     local g = GROWTH[edb.growth or "LRTB"] or GROWTH.LRTB
-    local spec = {
+    local flow = {
         vertical = g.vertical, growLeft = g.growLeft, growUp = g.growUp,
-        size = g.vertical and (edb.h or 20) or (edb.w or 20),
-        spacing = edb.spacing or 0,
+        size = g.vertical and h or w,
+        spacing = sp,
         perLine = edb.perRow or 8,
     }
+    -- 一排式：num 顆剛好一排（多半顆的餘裕），多出來的換到下一排
+    local num = spec.row and (edb.num or 3) or (edb.maxCount or 16)
+    if spec.row then flow.lineBudget = AR.LineBudget(num, flow.size, sp) end
 
-    local container = CreateFrame("AuraContainer", nil, holder, "CustomAuraContainerTemplate")
+    local container = CreateFrame("AuraContainer", nil, parent, "CustomAuraContainerTemplate")
     container:SetSize(1, 1)
     container:SetFrameLevel(holder:GetFrameLevel() + 1)
-    AnchorContainer(container, uf, edb)
+    AnchorContainer(container, uf, edb, spec)
     -- 建立順序：SetUnit 在 AddAuraGroup 之前、SetEnabled 最後。這是在這台機器上實跑過的。
     -- （別處看到的「unit last」順序是配合分階段建構器的，照搬到這裡會壞。）
     container:SetUnit(uf.unit)
-    ApplyFlowLayout(container, spec)
+    ApplyFlowLayout(container, flow)
 
     -- ⚠ 曲線一定要在這裡先建好。initializeFrame 裡呼叫 CreateColor 會撞上
     -- 「被污染時不給存取」的 ColorMixin —— 見 BuildDurationAlphaCurve 上面那段。
     WarmDurationAlphaCurve(style)
 
-    container:AddAuraGroup("main", filter, {
-        maxFrameCount = edb.maxCount or 16,
-        -- 有些篩選概念沒有對應的 filter token，只能走這裡（引擎端求值，不必讀秘密值）。
-        -- nil 就是不過濾，所以模式是 "all" 時直接傳 nil 沒問題。
-        candidateFilters = cand,
-        layout = {
-            elementWidth = edb.w or 20,
-            elementHeight = edb.h or 20,
-            elementSpacing = edb.spacing or 0,
-            lineSpacing = edb.spacing or 0,
-        },
-        initializeFrame = function(auraButton)
-            -- ⚠ 整段要隔離。這個 callback 跑在暴雪 Blizzard_AuraContainerFrameProviders
-            -- 的 CreateFrame → CreateFrameBatch 裡面，錯誤逃出去會把**整批** frame 的
-            -- 建立一起打斷，不是只有這一顆按鈕。而 12.1 一直在追加「被污染時不給存取」
-            -- 的表（ColorMixin 就是一張），初始化裡每個裸的暴雪 API 呼叫都是一顆地雷 ——
-            -- InitAuraButton 裡的 AddDispelTypeTexture / SetDurationCooldown / SetIcon /
-            -- SetApplicationCount 都還是裸的。
-            -- 這道閘的代價是「那顆按鈕外觀不完整」，比「整批光環不出來」便宜太多。
-            xpcall(InitAuraButton, ns.ReportError, auraButton, style, edb.w or 20, edb.h or 20)
-        end,
-    })
+    -- 逐組宣告。某一組被拒（AddAuraGroup 拋錯）⇒ 記下來、跳過，其餘照加：一組做不到不能把整排拖下水。
+    -- 預算照「成功加入的」算（AuraRecords.GroupBudget）：最上面那組被拒的話，下一組接手整份 num
+    local added, flexAdded = 0, 0
+    for _, rec in ipairs(records) do
+        local layout = {
+            elementWidth = w,
+            elementHeight = h,
+            elementSpacing = sp,
+            lineSpacing = sp,
+        }
+        -- 多組時組與組之間不要另外留縫（不給的話引擎用它自己的預設）
+        if spec.row then layout.groupSpacing = 0 end
+        local ok, err = pcall(container.AddAuraGroup, container, rec.key, rec.filter, {
+            -- flexAdded ＋ 1 ＝ 這一組在已成功加入的彈性組裡排第幾（寫死份量的組不看這個數）
+            maxFrameCount = AR.GroupBudget(num, rec, flexAdded + 1, #records),
+            -- 有些篩選概念沒有對應的 filter token，只能走這裡（引擎端求值，不必讀秘密值）。
+            -- nil 就是不過濾，所以模式是 "all" 時直接傳 nil 沒問題。
+            candidateFilters = rec.cand,
+            layout = layout,
+            initializeFrame = function(auraButton)
+                -- ⚠ 整段要隔離。這個 callback 跑在暴雪 Blizzard_AuraContainerFrameProviders
+                -- 的 CreateFrame → CreateFrameBatch 裡面，錯誤逃出去會把**整批** frame 的
+                -- 建立一起打斷，不是只有這一顆按鈕。而 12.1 一直在追加「被污染時不給存取」
+                -- 的表（ColorMixin 就是一張），初始化裡每個裸的暴雪 API 呼叫都是一顆地雷 ——
+                -- InitAuraButton 裡的 AddDispelTypeTexture / SetDurationCooldown / SetIcon /
+                -- SetApplicationCount 都還是裸的。
+                -- 這道閘的代價是「那顆按鈕外觀不完整」，比「整批光環不出來」便宜太多。
+                xpcall(InitAuraButton, ns.ReportError, auraButton, style, w, h, rec)
+            end,
+        })
+        if ok then
+            added = added + 1
+            if not rec.budget then flexAdded = flexAdded + 1 end
+        else
+            ns.auraGroupErrors = ns.auraGroupErrors or {}
+            ns.auraGroupErrors[(uf.unit or "?") .. "/" .. spec.name .. "/" .. tostring(rec.key)] = tostring(err)
+        end
+    end
+    if added == 0 then
+        -- 一組都沒加進去：這顆容器什麼都不會顯示，收起來（刪不掉）、不登記
+        pcall(container.Hide, container)
+        return nil, "no aura group accepted"
+    end
 
     -- ⚠ 絕對不要對 container 掛 script handler：AuraContainer 是 forbidden intrinsic，
     -- `HookScript` 直接丟「cannot replace a forbidden script handler」，而這裡包在 pcall
@@ -828,10 +1256,11 @@ local function CreateContainer(uf, elementName, edb, filter, cand, style)
     return container
 end
 
-
-local function BuildStyle(elementName, edb)
-    if elementName == "debuffs" then
-        return {
+-- 外觀規格：initializeFrame 裡要用的東西全部在這裡（乾淨的插件路徑）先算好，回呼裡只查表
+local function BuildStyle(spec, edb, uf)
+    local s
+    if spec.kind == "debuff" then
+        s = {
             dispelBorder = true,
             showDuration = edb.durationText and true or false,
             showStack = edb.showStack and true or false,
@@ -840,56 +1269,89 @@ local function BuildStyle(elementName, edb)
             durationThreshold = edb.durationThreshold,
             timeFormat = TimeFormatOf(ns.db.global.auraTimeFormat),
         }
+    else
+        s = {
+            borderColor = BUFF_BORDER_COLOR,
+            -- 只有玩家框與目標框的預設值有這個鍵。目標框開著也無妨：取消的是按鈕當下
+            -- 綁的單位，目標是別人時暴雪端自己拒絕，插件不用（也不能）逐次判斷
+            cancelClick = edb.rightClickCancel and true or false,
+            showDuration = edb.durationText and true or false,
+            showStack = edb.showStack and true or false,
+            stackFontSize = edb.stackSize or 10,
+            stackAnchor = edb.stackAnchor, stackX = edb.stackX, stackY = edb.stackY,
+            durationThreshold = edb.durationThreshold,
+            timeFormat = TimeFormatOf(ns.db.global.auraTimeFormat),
+        }
     end
-    return {
-        borderColor = BUFF_BORDER_COLOR,
-        -- 只有玩家框與目標框的預設值有這個鍵。目標框開著也無妨：取消的是按鈕當下
-        -- 綁的單位，目標是別人時暴雪端自己拒絕，插件不用（也不能）逐次判斷
-        cancelClick = edb.rightClickCancel and true or false,
-        showDuration = edb.durationText and true or false,
-        showStack = edb.showStack and true or false,
-        stackFontSize = edb.stackSize or 10,
-        stackAnchor = edb.stackAnchor, stackX = edb.stackX, stackY = edb.stackY,
-        durationThreshold = edb.durationThreshold,
-        timeFormat = TimeFormatOf(ns.db.global.auraTimeFormat),
-    }
+    -- 蓋在框上的一排（重要減益、減傷）一律不收滑鼠；增益／減益列由 noMouse 鍵決定（預設 nil ＝ 照舊）
+    if spec.row or edb.noMouse == true then s.noMouse = true end
+    if spec.row then
+        -- 一個實體像素（照單位框自己的有效縮放：框可以有自己的縮放，見 wow-1px-border-rules 成因 ②）
+        s.px = ns.P.Pixel(1, uf)
+        s.border = math.max(1, math.min(3, math.floor(tonumber(edb.border) or 1)))
+    end
+    -- 可驅散「+」（只有重要減益有這個鍵）：學派集合是空的（這個專精什麼都不能驅散）就不畫
+    if spec.name == "important" and edb.dispelBadge ~= false then
+        local key = DispelKey()
+        if key ~= "" then
+            s.dispelMaps = DispelBadgeMaps(key)
+            if s.dispelMaps then s.dispelKey = key end
+        end
+    end
+    return s
 end
 
-local function MakeElement(elementName, baseFilter)
+local function MakeElement(spec)
+    local elementName = spec.name
+
     local function Build(uf, edb)
         if not Detect().auraContainer then return end
         if uf.isPreview then return end     -- 預覽用靜態假圖示（Preview 模組）
 
         uf.auraContainers = uf.auraContainers or {}
         local entry = uf.auraContainers[elementName]
-        local signature = BuildSignature(edb)
-        local filter, cand = BuildFilter(baseFilter, edb)
+        local records = spec.records(edb)
+        local style = BuildStyle(spec, edb, uf)
+        local signature = BuildSignature(edb, records, style)
 
         if entry and entry.signature == signature then
             -- 位置不在簽章裡，就地重下（見 BuildSignature 上面的說明）。
             -- ApplySettings 本身有戰鬥閘，所以這裡不會在戰鬥中對 intrinsic 動手。
-            AnchorContainer(entry.container, uf, edb)
+            AnchorContainer(entry.container, uf, edb, spec)
             entry.container:Show()
+            if spec.gated then ApplyGate(uf, elementName) end
+            return
+        end
+        -- 一排式的元件守「戰鬥中不建容器」：先記下來，脫戰用當下的設定補建
+        -- （增益／減益列照舊，它們從登入那條路就是這樣建的，行為不動）
+        if spec.row and InCombatLockdown() then
+            pendingRowBuild[uf] = pendingRowBuild[uf] or {}
+            pendingRowBuild[uf][elementName] = Build
             return
         end
         if entry then
             -- 外觀烘死在 AuraButton 裡，簽章變了只能重建（frame 無法銷毀，舊的藏起來）
             entry.container:Hide()
             uf.auraContainers[elementName] = nil
+            uf.elements[elementName] = nil
         end
+        -- 一組都沒有（全部類別關掉、或 filter 全被拒）⇒ 不建：沒有 group 的容器什麼都不畫，
+        -- 卻照樣佔一個 frame（刪不掉）
+        if #records == 0 then return end
 
-        local ok, container = pcall(CreateContainer, uf, elementName, edb, filter, cand,
-                                    BuildStyle(elementName, edb))
+        local ok, container, why = pcall(CreateContainer, uf, spec, edb, records, style)
         if not ok or not container then
-            ns.aurasLastError = tostring(container)
+            ns.aurasLastError = elementName .. "：" .. tostring(ok and why or container)
             return
         end
         -- tag 在這裡算一次就好，Bounce 每次換目標都要用（見 Bounce 的說明）
         uf.auraContainers[elementName] = { container = container, signature = signature,
-                                           filter = filter, hasCand = cand ~= nil,
+                                           filter = records[1].filter, hasCand = records[1].cand ~= nil,
+                                           records = records,
                                            tag = uf.unit .. "/" .. elementName }
         uf.elements[elementName] = container
         container:Show()
+        if spec.gated then ApplyGate(uf, elementName) end
     end
 
     -- 換單位主動彈一次（見上面 Bounce 的說明）
@@ -902,10 +1364,16 @@ local function MakeElement(elementName, baseFilter)
             return
         end
         Bounce(entry.container, entry.tag)
+        if spec.gated then ApplyGate(uf, elementName) end
     end
 
     local function Update(uf, edb, bucket)
-        Repoke(uf)
+        if bucket == "unitchanged" then
+            Repoke(uf)
+        elseif spec.gated then
+            -- 離線／位面這類事件（death、reaction 桶）：只重判身分閘，不彈容器
+            ApplyGate(uf, elementName)
+        end
     end
 
     -- 換人時的事件在上面那張共用對照表（RepokeFrame）
@@ -914,6 +1382,7 @@ local function MakeElement(elementName, baseFilter)
     local function Disable(uf)
         local entry = uf.auraContainers and uf.auraContainers[elementName]
         if entry then Quiet(entry.container) end
+        if pendingRowBuild[uf] then pendingRowBuild[uf][elementName] = nil end
     end
 
     -- 容器建立時就綁死了單位（CreateContainer 的 SetUnit），換載具時要重綁。
@@ -929,12 +1398,14 @@ local function MakeElement(elementName, baseFilter)
             return
         end
         Bounce(entry.container, entry.tag)
+        if spec.gated then ApplyGate(uf, elementName) end
     end
 
     ns.RegisterElement{
         name = elementName,
-        order = elementName == "buffs" and 60 or 61,
-        buckets = {},        -- 容器自驅動；unitchanged 時換單位
+        order = spec.order,
+        -- 容器自驅動；unitchanged 時換單位。有身分閘的另外聽離線／旗標（UNIT_CONNECTION、UNIT_FLAGS…）
+        buckets = spec.gated and { "death", "reaction" } or {},
         build = Build,
         update = Update,
         disable = Disable,
@@ -942,5 +1413,44 @@ local function MakeElement(elementName, baseFilter)
     }
 end
 
-MakeElement("buffs", "HELPFUL")
-MakeElement("debuffs", "HARMFUL")
+------------------------------------------------------------
+-- 元件規格（清單與種類的唯一來源在 Core/DB.lua 的 ns.AURA_ELEMENTS／AURA_KIND／AURA_ROW）
+--   records(edb)  這份設定要宣告的組：{ { key, filter, cand, budget?, badge?, noDispelBadge? }, … }
+--   row           一排式（num 顆、預算切給各組、換行預算 AuraRecords.LineBudget）
+--   center        支援「以幾顆為準置中」（centerOn）
+--   gated         掛身分閘（records 靠 candidateFilters 才互斥的那種，見 ApplyGate）
+------------------------------------------------------------
+local ELEMENT_SPECS = {
+    buffs = {
+        order = 60,
+        records = function(edb)
+            local f, cand = BuildFilter("HELPFUL", edb)
+            return { { key = "main", filter = f, cand = cand } }
+        end,
+    },
+    debuffs = {
+        order = 61,
+        records = function(edb)
+            local f, cand = BuildFilter("HARMFUL", edb)
+            return { { key = "main", filter = f, cand = cand } }
+        end,
+    },
+    important = {
+        order = 62, center = true, gated = true,
+        records = function(edb) return AR.ImportantRecords(edb, ValidFilter) end,
+    },
+    defensives = {
+        order = 63,
+        records = function(edb) return AR.DefensiveRecords(edb, ValidFilter) end,
+    },
+}
+
+for _, name in ipairs(ns.AURA_ELEMENTS) do
+    local spec = ELEMENT_SPECS[name]
+    if spec then
+        spec.name = name
+        spec.kind = ns.AURA_KIND[name]
+        spec.row = ns.AURA_ROW[name] or nil
+        MakeElement(spec)
+    end
+end

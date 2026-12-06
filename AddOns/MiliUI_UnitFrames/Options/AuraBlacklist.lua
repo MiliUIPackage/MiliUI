@@ -101,7 +101,7 @@ end
 local NEVER_SECRET = (Enum.SecrecyLevel and Enum.SecrecyLevel.NeverSecret) or 0
 
 local function Filterable(id)
-    if ctxElement ~= "debuffs" then return true end
+    if not (ns.AURA_KIND and ns.AURA_KIND[ctxElement] == "debuff") then return true end
     if not (ns.AURA_FRIENDLY_ONLY_UNITS and ns.AURA_FRIENDLY_ONLY_UNITS[ctxUnitKey]) then return true end
     if not (C_Secrets and C_Secrets.GetSpellAuraSecrecy) then return true end
     local ok, level = pcall(C_Secrets.GetSpellAuraSecrecy, id)
@@ -200,7 +200,7 @@ Refresh = function()
     local bl = CurrentBlacklist() or {}
 
     -- 左：現在身上有的，扣掉已經在名單裡的
-    local filter = ctxElement == "debuffs" and "HARMFUL" or "HELPFUL"
+    local filter = (ns.AURA_KIND and ns.AURA_KIND[ctxElement] == "debuff") and "HARMFUL" or "HELPFUL"
     local live, seen = {}, {}
     for _, id in ipairs(ScanUnit(UnitToken(ctxUnitKey), filter)) do
         if not bl[id] and not seen[id] then      -- 同一顆疊很多層只列一次

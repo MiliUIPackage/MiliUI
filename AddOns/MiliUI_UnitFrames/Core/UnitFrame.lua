@@ -780,8 +780,25 @@ end)
 -- 光環塊的範圍照 Elements/Auras.lua 的錨點語意：往上長（growth 帶 BT）時 y 是塊的**底**，
 -- 否則 y 是塊的頂；先直後橫（T／B 開頭）時排數與每排顆數對調。
 ------------------------------------------------------------
-local function AuraSpan(e)
+-- 一排式的光環（重要減益、減傷，ns.AURA_ROW）只算一排：顆數讀不到，多出來的換行是少見情況，
+-- 不為它撐大每一格的步距。往左長（RL）的 x 是右緣，但這裡只管上下，不影響
+local function RowSpan(e)
+    local g = e.growth or "LRTB"
+    local first = g:sub(1, 1)
+    local h = tonumber(e.h) or 0
+    if first == "T" or first == "B" then       -- 直排：一排 num 顆往上／往下
+        local n = math.max(1, tonumber(e.num) or 1)
+        local sp = tonumber(e.spacing) or 0
+        h = n * (h + sp) - sp
+    end
+    local y = tonumber(e.y) or 0
+    if g:find("BT", 1, true) then return y + h, y end
+    return y, y - h
+end
+
+local function AuraSpan(e, name)
     if type(e) ~= "table" or e.enabled == false then return nil end
+    if ns.AURA_ROW and ns.AURA_ROW[name] then return RowSpan(e) end
     local n = math.max(1, math.min(tonumber(e.maxCount) or 1, 40))
     local per = math.max(1, tonumber(e.perRow) or n)
     local g = e.growth or "LRTB"
@@ -812,8 +829,9 @@ function ns.AutoStackStep(udb)
     if type(cb) == "table" and cb.enabled ~= false and (tonumber(cb.y) or 0) > 0 then
         top = math.max(top, (tonumber(cb.y) or 0) + math.max(0, tonumber(cb.outline) or 0))
     end
-    for _, name in ipairs({ "buffs", "debuffs" }) do
-        local t, b = AuraSpan(els[name])
+    -- 光環列一律照 ns.AURA_ELEMENTS（Core/DB.lua）：框內的列 max／min 不會撐開，只有凸出框外的才算
+    for _, name in ipairs(ns.AURA_ELEMENTS or { "buffs", "debuffs" }) do
+        local t, b = AuraSpan(els[name], name)
         if t then
             top = math.max(top, t)
             bottom = math.min(bottom, b)

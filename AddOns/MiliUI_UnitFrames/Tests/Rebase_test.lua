@@ -258,5 +258,62 @@ do
     check("怪輸入不拋錯", pcall(Styles.RebaseProfile, nil) and pcall(Styles.RebaseProfile, { units = 3 }))
 end
 
+------------------------------------------------------------
+-- v42：已套樣式的舊存檔（基準裡還沒有重要減益／減傷）第一次啟用時，新元件照那款樣式擺好
+-- （DB.Activate 的順序：遷移 → Rebase → MergeDefaults；這裡照同一個順序演）
+------------------------------------------------------------
+do
+    local bad = {}
+    for _, s in ipairs(Styles.LIST) do
+        for _, opts in ipairs({ false, { castbar = "separate" } }) do
+            opts = opts or nil
+            local u = Applied("party", s.id, opts)
+            -- 演成「v41 的存檔」：單位表與基準都沒有這兩個元件
+            u.elements.important, u.elements.defensives = nil, nil
+            u.styleBase.elements.important, u.styleBase.elements.defensives = nil, nil
+            local p = { global = {}, units = { party = u } }
+            Styles.Rebase(p.units)
+            local d = DB.BuildDefaults()
+            DB.MergeDefaults(p, { global = d.global, units = d.units })
+            local want = Styles.Build("party", s.id, opts).elements
+            local got = p.units.party.elements
+            for _, name in ipairs({ "important", "defensives" }) do
+                local diff = Diff(want[name], got[name])
+                if #diff > 0 then bad[#bad + 1] = s.id .. "/" .. name .. " " .. head(diff) end
+            end
+            if not (got.important and got.important.enabled == true) then bad[#bad + 1] = s.id .. " 重要減益沒開" end
+            if not (u.styleBase.elements.important and u.styleBase.elements.important.enabled == nil) then
+                bad[#bad + 1] = s.id .. " 基準沒補上（或把保留欄位收進基準）"
+            end
+        end
+    end
+    check("v42 套過樣式的舊存檔：重要減益／減傷照樣式就位", #bad == 0, head(bad))
+
+    -- 遷移先寫了 important.enabled = false（減益列動過的存檔）：其餘的格子仍要照樣式擺，開關留著關
+    do
+        local u = Applied("party", "slim")
+        u.elements.important = { enabled = false }
+        u.elements.defensives = nil
+        u.styleBase.elements.important, u.styleBase.elements.defensives = nil, nil
+        local p = { global = {}, units = { party = u } }
+        Styles.Rebase(p.units)
+        local d = DB.BuildDefaults()
+        DB.MergeDefaults(p, { global = d.global, units = d.units })
+        local want = Styles.Build("party", "slim").elements.important
+        local got = p.units.party.elements.important
+        check("v42 只寫了開關的重要減益：位置照樣式、開關留著關",
+            got.enabled == false and got.x == want.x and got.y == want.y and got.w == want.w and got.growth == want.growth)
+    end
+
+    -- 玩家在 v42 之後挪過重要減益：下一次樣式改數字時照樣不動他挪過的
+    local u = Applied("party", "slim")
+    u.elements.important.x = 37
+    u.styleBase.elements.important.y = u.styleBase.elements.important.y + 5     -- 「舊版樣式的 y 不一樣、玩家沒動 y」
+    u.elements.important.y = u.styleBase.elements.important.y
+    Styles.Rebase({ party = u })
+    local now = Styles.Build("party", "slim").elements.important
+    check("重要減益：玩家挪過的 x 不動、沒動的 y 跟上樣式", u.elements.important.x == 37 and u.elements.important.y == now.y)
+end
+
 print(("Rebase_test: %d passed, %d failed"):format(passed, failed))
 os.exit(failed == 0 and 0 or 1)

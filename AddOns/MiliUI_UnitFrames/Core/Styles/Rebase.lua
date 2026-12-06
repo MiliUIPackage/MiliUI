@@ -80,6 +80,10 @@ local function Merge(cur, old, new)
                 end
             elseif type(nv) == "table" and type(ov) == "table" and type(cv) == "table" then
                 n = n + Merge(cv, ov, nv)
+            elseif type(nv) == "table" and ov == nil and type(cv) == "table" then
+                -- 樣式新給的一張子表，存檔卻已經有一部分（遷移先寫了其中幾格，例如 v42 只寫 important.enabled）：
+                -- 舊基準當成空表逐格併——存檔有的那幾格不動，其餘照樣式補上（不然會被 MergeDefaults 補成經典的數字）
+                n = n + Merge(cv, {}, nv)
             elseif Same(cv, ov) then
                 -- 一般的值；也包含「樣式新給的鍵」（存檔與舊基準都沒有）與整張子表原封不動的情況
                 cur[k] = type(nv) == "table" and DeepCopy(nv) or nv

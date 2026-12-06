@@ -189,6 +189,12 @@ local PRESERVE = {
     { "elements", "debuffs", "enabled" },  { "elements", "debuffs", "filterMode" },
     { "elements", "debuffs", "onlyMine" }, { "elements", "debuffs", "blacklist" },
     { "elements", "debuffs", "whitelist" }, { "elements", "debuffs", "rightClickCancel" },
+    -- 重要減益與減傷（只有隊伍框有）：開關、哪幾類、時長條件、兩個角標是「顯示哪些」，不是版面
+    { "elements", "important", "enabled" }, { "elements", "important", "cats" },
+    { "elements", "important", "short" }, { "elements", "important", "shortSeconds" },
+    { "elements", "important", "limit" }, { "elements", "important", "limitSeconds" },
+    { "elements", "important", "bossBadge" }, { "elements", "important", "dispelBadge" },
+    { "elements", "defensives", "enabled" }, { "elements", "defensives", "big" }, { "elements", "defensives", "ext" },
 
     -- 玩家框底下那疊（整組）
     { "elements", "classpower" }, { "elements", "manabar" },
