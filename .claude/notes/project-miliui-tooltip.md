@@ -258,3 +258,12 @@ log 補強：`面板 Restore tip=… 來源：debugstack`（誰拆的）、`面�
   SetUnit 延到 model 看得見的第一幀（OnUpdate），回 false 隔 0.25 秒重試至多 4 次、`PORTRAITS_UPDATED` 還是空的補一次；
   每次試前確認 mouseover 還是同一個 GUID（離開後 SetUnit 會退回畫自己）。**設計上只畫 mouseover**（頭像框／團隊框上不畫），
   不畫的原因都寫進 `/mtip log`（「Model」開頭）。測試 `Tests/Model_test.lua`。這條是照 MUF 的教訓推的，玩家那邊沒確認是不是同一個成因。
+- **2026-12-07 同一位玩家回報兩件事，推翻上一條的一半**：
+  ① 滑過某個角色之後，模型卡在他身上，連任務日誌按鈕這種非單位提示、別的 NPC 提示都掛著他——**「永遠 Show、清空只 ClearModel」不成立**，
+  ClearModel 清不乾淨（為什麼沒抓到；可能 SetUnit 綁的是 "mouseover" token、引擎之後照它重讀）。改回**不畫就 Hide**（Clear、放棄、離開），
+  要畫時 OnUnit 先 `Show` 再等可見幀 SetUnit——「藏著 SetUnit 會落空」那條照樣避開。MUF 頭像沒這個問題是因為它永遠有單位可畫。
+  ② 滑世界單位一半沒模型：世界游標提示的 GetUnit token 是**秘密字串**，Model 一律當「不是 mouseover」不畫（Bar／ReadUnit 早就照
+  [[wow-121-unit-api-secrets]] 的規則換成 "mouseover"，Model 漏了）。改成秘密 token＋mouseover 存在＝mouseover。
+  玩家的 `/mtip logdump` 視窗是空的：W.CreateFrame 建出來就是顯示的，ShowLogWindow 裡 `EditBox:SetText` 一炸，視窗開著但沒字。
+  兩個嫌疑都修了（沒拿到玩家的錯誤訊息確認是哪個）：記錄混進秘密字串（format／tostring 碰到秘密產出秘密，EditBox:SetText 是
+  AllowedWhenUntainted）⇒ ns.Log 統一洗參數；DescribeLine 用 `sub(1, 50)` 切中文留半個字 ⇒ `ns.Utf8Cut`。SetText 另包 pcall，失敗把原因寫進視窗。

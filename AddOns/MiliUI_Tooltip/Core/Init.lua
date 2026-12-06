@@ -38,6 +38,20 @@ end)
 ns.logEnabled = false
 ns.logBuf = {}
 
+-- 截到最多 maxBytes 個位元組，不切在多位元組字元中間（中文一個字 3 位元組，
+-- 直接 sub 會留下半個字＝不合法的 UTF-8，記錄視窗那份文字可能整段顯示不出來）
+function ns.Utf8Cut(s, maxBytes)
+    if #s <= maxBytes then return s end
+    local i = maxBytes
+    -- 下一個位元組是後續位元組（10xxxxxx）＝切在字中間，往前退到字首
+    while i > 0 do
+        local b = s:byte(i + 1)
+        if b < 0x80 or b >= 0xC0 then break end
+        i = i - 1
+    end
+    return s:sub(1, i) .. "…"
+end
+
 -- 值的安全描述：秘密值不讀內容，只標型別
 function ns.Describe(v)
     if v == nil then return "nil" end
@@ -46,10 +60,24 @@ function ns.Describe(v)
     return tostring(v)
 end
 
+-- ⚠ 記錄裡一條秘密字串都不能有：string.format／tostring 碰到秘密值會產出秘密字串（合法、不報錯），
+-- 一條秘密就讓 /mtip logdump 整份 concat 成秘密，記錄視窗的 EditBox:SetText 不收秘密
+-- （AllowedWhenUntainted）⇒ 視窗開了卻是空的（2026-12-07 玩家回報）。所以參數在這裡統一洗，
+-- 呼叫端漏了 ns.Describe 也不會出事
+local unpack = unpack or table.unpack
+local logArgs = {}
 function ns.Log(fmt, ...)
     if not ns.logEnabled then return end
-    local ok, line = pcall(string.format, fmt, ...)
-    tinsert(ns.logBuf, ("[%.2f] %s"):format(GetTime() % 1000, ok and line or fmt))
+    local n = select("#", ...)
+    for i = 1, n do
+        local v = select(i, ...)
+        if issecretvalue and issecretvalue(v) then v = "secret<" .. type(v) .. ">" end
+        logArgs[i] = v
+    end
+    local ok, line = pcall(string.format, fmt, unpack(logArgs, 1, n))
+    for i = 1, n do logArgs[i] = nil end
+    if not ok or (issecretvalue and issecretvalue(line)) then line = fmt end
+    tinsert(ns.logBuf, ("[%.2f] %s"):format(GetTime() % 1000, line))
     -- 行狀態探針一次會吐十幾條，150 條大概只留得住兩次 Apply
     if #ns.logBuf > 400 then tremove(ns.logBuf, 1) end
 end
@@ -101,7 +129,7 @@ function ns.DescribeLine(line)
         desc = "secret<" .. type(text) .. ">"
     elseif type(text) == "string" then
         -- 明文才可以做字串運算
-        desc = '"' .. (#text > 50 and (text:sub(1, 50) .. "…") or text) .. '"'
+        desc = '"' .. ns.Utf8Cut(text, 50) .. '"'
     else
         desc = tostring(text)
     end

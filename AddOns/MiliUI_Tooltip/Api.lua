@@ -129,8 +129,14 @@ local function ShowLogWindow(text)
         close:SetScript("OnClick", function() f:Hide() end)
         logWindow = f
     end
+    -- 塞不進去（例如混進秘密字串，ns.Log 已經洗過、這是最後一道）也要讓視窗照開、把原因寫在裡面，
+    -- 不然玩家看到的就是一扇空白視窗、我們也拿不到記錄
+    local ok, err = pcall(logWindow.box.editBox.SetText, logWindow.box.editBox, text)
+    if not ok then
+        text = "記錄視窗塞不進文字：" .. tostring(ns.Secret.SafeValue(err, "secret"))
+        logWindow.box.editBox:SetText(text)
+    end
     logWindow.text = text
-    logWindow.box.editBox:SetText(text)
     logWindow.box.editBox:SetCursorPosition(0)
     logWindow:Show()
     logWindow:Raise()

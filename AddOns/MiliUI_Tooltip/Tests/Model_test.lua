@@ -5,9 +5,11 @@
 --
 -- 覆蓋（2026-12-06 玩家回報：玩家和 NPC 都勾了顯示 3D 模型，有時候沒有顯示）：
 -- SetUnit 只在 model 看得見時呼叫（第一次指上去 tooltip 還沒顯示 ⇒ 延到第一個可見幀）；
--- 清空只 ClearModel 不 Hide；直接換單位當下就載；SetUnit 回 false 隔一下重試、有上限；
+-- 直接換單位當下就載；SetUnit 回 false 隔一下重試、有上限；
 -- 滑鼠離開後不再 SetUnit（不然會退回畫玩家自己）；不是 mouseover／受限身分不畫且有記錄；
 -- PORTRAITS_UPDATED 時還是空的補一次、只補一次。
+-- 2026-12-07 玩家回報（模型卡在某個角色、掛到非單位提示上；滑世界單位一半沒模型）：
+-- 不畫的時候一律 Hide（Clear、放棄、不畫的分支）；世界游標的秘密 token 當 mouseover 畫。
 ------------------------------------------------------------
 local here = (arg and arg[0] or ""):match("^(.*)[/\\][^/\\]*$") or "."
 local H = dofile(here .. "/helpers.lua")
@@ -120,19 +122,50 @@ do
     eq("首次：載好後不重載", #t.calls, 1)
 end
 
--- 2. 直接換單位：OnTooltipCleared 的 Clear 不藏 model，OnUnit 當下就載
+-- 2. 直接換單位：OnTooltipCleared 的 Clear 清空並藏起來，OnUnit 先 Show 再當下就載
 do
     local t = Setup()
     t.skin.shown = true
     t.Hover()
     eq("換人：第一個當下載", #t.calls, 1)
     t.Clear()
-    eq("換人：Clear 不 Hide", t.state.model.shown, true)
+    eq("換人：Clear 會 Hide", t.state.model.shown, false)
     check("換人：Clear 有清模型", t.state.model.loaded == nil)
     t.u.guid = "Player-1-0002"
     t.Hover()
+    eq("換人：再指上去會 Show", t.state.model.shown, true)
     eq("換人：第二個當下載", #t.calls, 2)
     check("換人：都在看得見時 SetUnit", AllVisible(t.calls))
+end
+
+-- 2b. 指過單位之後換成非單位的提示（任務日誌按鈕）：model 藏著，不會掛著上一個角色
+do
+    local t = Setup()
+    t.skin.shown = true
+    t.Hover()
+    eq("非單位：先載好", #t.calls, 1)
+    t.skin.shown = false          -- 提示藏起來（skin OnHide → Clear）
+    t.Clear()
+    t.skin.shown = true           -- 非單位提示顯示：沒有 OnUnit
+    t.Tick()
+    eq("非單位：model 藏著", t.state.model.shown, false)
+    eq("非單位：不 SetUnit", #t.calls, 1)
+end
+
+-- 2c. 世界游標的提示：unit 是秘密 token ⇒ 當 mouseover 畫；mouseover 不在了才不畫
+do
+    local t = Setup()
+    t.skin.shown = true
+    t.Hover(H.SECRET)
+    eq("秘密 token：當下載", #t.calls, 1)
+    eq("秘密 token：載的是 mouseover", t.calls[1] and t.calls[1].unit, "mouseover")
+    check("秘密 token：有記錄", Logged(t.logs, "秘密 token"))
+
+    local t2 = Setup()
+    t2.skin.shown = true
+    t2.u.exists = false
+    t2.Hover(H.SECRET)
+    eq("秘密 token 沒有 mouseover：不 SetUnit", #t2.calls, 0)
 end
 
 -- 3. SetUnit 回 false：隔一下重試，有上限
@@ -160,6 +193,7 @@ do
     for _ = 1, 20 do t2.Tick(0.3) end
     eq("重試：上限 4 次", #t2.calls, 4)
     check("重試：放棄有記錄", Logged(t2.logs, "放棄"))
+    eq("重試：放棄後藏起來", t2.state.model.shown, false)
 end
 
 -- 4. 延後載入前滑鼠離開：不 SetUnit（不然會退回畫玩家自己）
@@ -171,6 +205,7 @@ do
     t.Tick()
     eq("離開：不 SetUnit", #t.calls, 0)
     check("離開：有記錄", Logged(t.logs, "不是同一個單位"))
+    eq("離開：藏起來", t.state.model.shown, false)
     -- 換成別的單位（GUID 不同）也一樣
     local t2 = Setup()
     t2.Hover()
