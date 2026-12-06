@@ -6,12 +6,20 @@
 --     IsSecret(UnitName(unit))，拿不到就什麼都不畫。
 --   * **PlayerModel 看不見的時候 SetUnit 會落空**，之後 Show 出來是空白。
 --     看不見有兩種：model 自己 Hide 了，或父層（skin＝tooltip）還沒顯示。
---     ⇒ model 建好之後**永遠 Show**，清空一律 ClearModel（空的 model 什麼都不畫，
---       效果等同隱藏）；真正的 SetUnit 延到 model 看得見的那一幀（OnUpdate 只在
+--     ⇒ 要畫的時候先 Show，真正的 SetUnit 延到 model 看得見的那一幀（OnUpdate 只在
 --       看得見時跑）。
 --     2026-12-06 玩家回報「勾了 3D 模型，有時候沒有顯示」：舊寫法每次換單位都先被
 --     OnTooltipCleared 的 Clear 藏起來、再對藏著的 model SetUnit；第一次指上去時
 --     tooltip 本身也還沒顯示。
+--   * **不畫的時候要 Hide，不能只靠 ClearModel**。12-06 一度改成「永遠 Show、清空只
+--     ClearModel」，結果 2026-12-07 玩家回報：滑過某個角色之後，任務日誌按鈕這種非單位的
+--     提示、別的 NPC 的提示上面都掛著那個角色的模型——ClearModel 清不乾淨（為什麼沒抓到，
+--     可能是 SetUnit 綁的是 "mouseover" 這個 token、引擎之後照它重讀）。藏起來就什麼都不會畫；
+--     下一次要畫照上一條先 Show 再等可見幀，不會踩到「藏著 SetUnit」。
+--   * GetUnit 的 token 在世界游標的提示上是**秘密字串**（.claude/notes/wow-121-unit-api-secrets.md）。
+--     世界游標的提示就是 mouseover ⇒ mouseover 存在就當 "mouseover" 畫。
+--     舊寫法把秘密 token 一律當「不是 mouseover」不畫，2026-12-07 玩家回報「滑過 NPC／怪／
+--     玩家有一半沒模型」就是這條。
 --   * SetUnit 回 false（模型還在串流、剛轉場）也算失敗，隔一下再試幾次；
 --     PORTRAITS_UPDATED（頭像資源串流完成）時還是空的再補一次。
 --   * 每次試之前確認 mouseover 還是同一個單位：滑鼠離開後 mouseover 是空的，
@@ -64,6 +72,7 @@ local function Load(state)
     if not S.SafeBool(UnitExists, UNIT) or PlainGuid(UNIT) ~= want.guid then
         Log("放棄：mouseover 已經不是同一個單位")
         state.modelWant = nil
+        model:Hide()
         return
     end
     want.tries = want.tries + 1
@@ -82,6 +91,7 @@ local function Load(state)
     if want.tries >= RETRY_MAX then
         Log("放棄：SetUnit %s，試了 %d 次", pok and "回 false" or "出錯", want.tries)
         state.modelWant = nil
+        model:Hide()
     else
         Log("SetUnit %s（第 %d 次），%.2f 秒後再試", pok and "回 false" or "出錯", want.tries, RETRY_INTERVAL)
         want.nextTry = GetTime() + RETRY_INTERVAL
@@ -95,8 +105,8 @@ local function Ensure(state)
     model:SetSize(100, 100)
     model:SetFacing(-0.25)
     Place(state)
-    -- ⚠ 永遠 Show（見檔頭）。OnUpdate 因此只要 skin 顯示著就會跑，前面先用旗標擋掉
-    model:Show()
+    -- 建好先藏著，OnUnit 要畫才 Show（見檔頭）。OnUpdate 只在 model 顯示＋看得見時跑
+    model:Hide()
     model:SetScript("OnUpdate", function(self, elapsed)
         local want = state.modelWant
         if want and GetTime() >= want.nextTry then
@@ -131,7 +141,12 @@ function Model.OnUnit(tip, state, unit)
         return
     end
     -- ⚠ unit token 本身可能是秘密字串（SetWorldCursor 的世界單位提示走這條），
-    -- 跟明文字面值比較（同型別）會炸——先洗，洗不出明文就當不是 mouseover
+    -- 跟明文字面值比較（同型別）會炸。秘密 token 只會出現在世界游標的提示上，那就是 mouseover
+    -- （Bar.lua、ReadUnit.lua 同一招）；mouseover 已經不在了才當不是
+    if S.IsSecret(unit) and S.SafeBool(UnitExists, UNIT) then
+        Log("unit 是秘密 token（世界游標的提示）⇒ 當 mouseover")
+        unit = UNIT
+    end
     if S.SafeValue(unit) ~= UNIT then
         Log("不畫：unit=%s 不是 mouseover（指在頭像框／團隊框上只畫場景裡的單位）", ns.Describe(unit))
         Model.Clear(tip)
@@ -156,6 +171,7 @@ function Model.OnUnit(tip, state, unit)
     end
 
     local model = Ensure(state)
+    model:Show()      -- 先 Show：SetUnit 要等 model 看得見（見檔頭）
     model:ClearModel()
     state.modelLoaded = nil
     state.modelGuid = nil
@@ -173,8 +189,11 @@ function Model.Clear(tip)
     state.modelWant = nil
     state.modelLoaded = nil
     state.modelGuid = nil
-    -- ⚠ 只清不藏（見檔頭）
-    if state.model then state.model:ClearModel() end
+    -- ⚠ 清完一定要藏：ClearModel 清不乾淨（見檔頭）
+    if state.model then
+        state.model:ClearModel()
+        state.model:Hide()
+    end
 end
 
 -- 頭像資源串流完成：載成功但還是空的（fileID nil）再補一次
