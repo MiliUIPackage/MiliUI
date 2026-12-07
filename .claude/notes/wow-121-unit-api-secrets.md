@@ -107,6 +107,7 @@ curl -sL https://raw.githubusercontent.com/Gethe/wow-ui-source/live/Interface/Ad
 ⚠ **明文的 token 也不代表「游標下」**（2026-12-07 實機記錄）：世界游標的提示，游標下那隻身上有別的 token 就給別的——
 滑世界上的玩家拿到 `"nameplate2"`、滑選為目標的 NPC 拿到 `"target"`，都沒有才是 `"mouseover"`。要問「是不是游標下那一隻」
 就跟 `UnitGUID("mouseover")` 比 GUID，別比字面值（MiliUI_Tooltip 的 3D 模型因此有名條／選為目標的單位全部不畫）。
+但**指在頭像框上時 mouseover 跟提示的單位不一定對得起來**（目標框的提示 "target"，實機比 GUID 比不到）——要的是「畫這個單位」就直接用提示的明文 token，別繞 mouseover。
 
 **事件參數的 unit 也是秘密字串來源**（2026-09-08 實測，Cell 團隊框架 `READY_CHECK` 12 連發）：
 不只 API 回傳值，**事件派送給處理函式的 arg1 一樣可能是秘密的**。已證實的是

@@ -16,19 +16,20 @@
 --     提示、別的 NPC 的提示上面都掛著那個角色的模型——ClearModel 清不乾淨（為什麼沒抓到，
 --     可能是 SetUnit 綁的是 "mouseover" 這個 token、引擎之後照它重讀）。藏起來就什麼都不會畫；
 --     下一次要畫照上一條先 Show 再等可見幀，不會踩到「藏著 SetUnit」。
---   * **GetUnit 的 token 不代表「游標下」**：游標下那一隻身上有別的 token 就給別的——是目標給
---     "target"、有名條給 "nameplateN"、是隊友給 "party1"，都沒有才是 "mouseover"
---     （2026-12-07 實測記錄：滑世界上的玩家拿到 "nameplate2"、滑選為目標的 NPC 拿到 "target"）。
---     ⇒ 判斷「是不是游標下那一隻」要比 GUID（IsMouseover），不能比字面值。8 月起的舊寫法只認
---     字面值 "mouseover"，有名條的、選為目標的全部不畫——玩家回報「滑過 NPC／怪／玩家有一半
---     沒模型」的大宗是這條。比 GUID 之後指在頭像框／團隊框上也會畫（游標下的就是那個單位）——
---     2026-12-07 使用者決定保留，不要再加條件擋掉。
+--   * **畫的是提示自己的 token（DrawToken），不是 "mouseover"**。GetUnit 的 token 不代表游標下：
+--     游標下那一隻身上有別的 token 就給別的——是目標給 "target"、有名條給 "nameplateN"、是隊友給
+--     "party1"，都沒有才是 "mouseover"（2026-12-07 實測記錄：滑世界上的玩家拿到 "nameplate2"、
+--     滑選為目標的 NPC 拿到 "target"）。8 月起的舊寫法只認字面值 "mouseover"，有名條的、選為目標的
+--     全部不畫——玩家回報「滑過 NPC／怪／玩家有一半沒模型」的大宗是這條。
+--     同一天先改成「跟 mouseover 比 GUID」也不行：指在頭像框上時 mouseover 跟框上的單位對不起來
+--     （實測記錄：目標框的提示 "target"，GUID 比不到）。⇒ token 是什麼就 SetUnit 什麼。
+--     頭像框／團隊框上也畫是 2026-12-07 使用者決定的，不要再加條件擋掉。
 --   * token 也可能是**秘密字串**（世界游標的提示，.claude/notes/wow-121-unit-api-secrets.md），
---     比不了 GUID ⇒ mouseover 存在就當游標下那一隻。
+--     不能拿去 SetUnit 也比不了 GUID ⇒ mouseover 存在就畫 "mouseover"（世界游標的提示就是游標下那一隻）。
 --   * SetUnit 回 false（模型還在串流、剛轉場）也算失敗，隔一下再試幾次；
 --     PORTRAITS_UPDATED（頭像資源串流完成）時還是空的再補一次。
---   * 每次試之前確認 mouseover 還是同一個單位：滑鼠離開後 mouseover 是空的，
---     SetUnit 會退回畫玩家自己。
+--   * 每次試之前確認 token 還是同一個 GUID：滑鼠離開後 mouseover 是空的（SetUnit 會退回畫玩家自己）、
+--     名條會被回收給別的單位。
 -- 為什麼沒畫，/mtip log 會記（Log 的「Model」開頭那幾行）。
 ------------------------------------------------------------
 local _, ns = ...
@@ -39,7 +40,7 @@ local Skin = ns.Skin
 ns.Model = {}
 local Model = ns.Model
 
-local UNIT = "mouseover"
+local MOUSEOVER = "mouseover"
 local RETRY_INTERVAL = 0.25   -- SetUnit 失敗後隔多久再試
 local RETRY_MAX = 4           -- 一次滑鼠指向最多試幾次
 local HEAL_MAX = 1            -- 一次滑鼠指向，PORTRAITS_UPDATED 最多補幾次
@@ -55,14 +56,15 @@ local function PlainGuid(unit)
     return g
 end
 
--- 提示的單位是不是游標下那一隻（檔頭：token 不代表游標下，要比 GUID）
-local function IsMouseover(unit)
-    -- ⚠ 秘密 token 跟明文字面值比較（同型別）會炸，先擋。比不了 GUID，mouseover 還在就算
-    -- （Bar.lua、ReadUnit.lua 同一招）
-    if S.IsSecret(unit) then return S.SafeBool(UnitExists, UNIT) end
-    if unit == UNIT then return true end
-    local guid = PlainGuid(unit)
-    return guid ~= nil and guid == PlainGuid(UNIT)
+-- 要拿哪個 token 去 SetUnit（檔頭）：明文的就用它；秘密的（世界游標）換 "mouseover"，mouseover 不在了回 nil
+-- （Bar.lua、ReadUnit.lua 同一招）
+local function DrawToken(unit)
+    if S.IsSecret(unit) then
+        if S.SafeBool(UnitExists, MOUSEOVER) then return MOUSEOVER end
+        return nil
+    end
+    if type(unit) ~= "string" or unit == "" then return nil end
+    return unit
 end
 
 local function FileID(model)
@@ -83,19 +85,20 @@ local function Load(state)
     local model, want = state.model, state.modelWant
     if not (model and want) then return end
     -- 還是同一個單位才載（理由見檔頭）。換了別的單位暴雪會重新 SetUnit → Clear 會先把 want 清掉，
-    -- 這裡擋的是「滑鼠已經離開、提示還在淡出」
-    if not S.SafeBool(UnitExists, UNIT) or PlainGuid(UNIT) ~= want.guid then
-        Log("放棄：mouseover 已經不是同一個單位")
+    -- 這裡擋的是「滑鼠已經離開、提示還在淡出」、名條被回收
+    if not S.SafeBool(UnitExists, want.unit) or PlainGuid(want.unit) ~= want.guid then
+        Log("放棄：%s 已經不是同一個單位", want.unit)
         state.modelWant = nil
         model:Hide()
         return
     end
     want.tries = want.tries + 1
     model:ClearModel()
-    local pok, ret = pcall(model.SetUnit, model, UNIT)
+    local pok, ret = pcall(model.SetUnit, model, want.unit)
     if pok and ret ~= false then
         model:SetFacing(-0.25)
         state.modelWant = nil
+        state.modelUnit = want.unit
         state.modelGuid = want.guid
         state.modelHeals = want.heals
         state.modelLoaded = true
@@ -155,15 +158,14 @@ function Model.OnUnit(tip, state, unit)
         Model.Clear(tip)
         return
     end
-    if not IsMouseover(unit) then
-        Log("不畫：unit=%s 不是游標下那一隻", ns.Describe(unit))
+    local token = DrawToken(unit)
+    if not token then
+        Log("不畫：unit=%s 是秘密 token，mouseover 也不在了", ns.Describe(unit))
         Model.Clear(tip)
         return
     end
-    if S.IsSecret(unit) or unit ~= UNIT then    -- 秘密的不能拿去比字面值，先短路掉
-        Log("unit=%s 就是游標下那一隻 ⇒ 當 mouseover", ns.Describe(unit))
-        unit = UNIT
-    end
+    if S.IsSecret(unit) then Log("unit 是秘密 token（世界游標的提示）⇒ 畫 mouseover") end
+    unit = token
     if not S.SafeBool(UnitExists, unit) or not S.SafeBool(UnitIsVisible, unit) then
         Log("不畫：單位不存在或不可見（太遠）")
         Model.Clear(tip)
@@ -186,8 +188,9 @@ function Model.OnUnit(tip, state, unit)
     model:Show()      -- 先 Show：SetUnit 要等 model 看得見（見檔頭）
     model:ClearModel()
     state.modelLoaded = nil
+    state.modelUnit = nil
     state.modelGuid = nil
-    state.modelWant = { guid = PlainGuid(unit), tries = 0, heals = 0, nextTry = 0 }
+    state.modelWant = { unit = unit, guid = PlainGuid(unit), tries = 0, heals = 0, nextTry = 0 }
     if model:IsVisible() then
         Load(state)
     else
@@ -200,6 +203,7 @@ function Model.Clear(tip)
     if not state then return end
     state.modelWant = nil
     state.modelLoaded = nil
+    state.modelUnit = nil
     state.modelGuid = nil
     -- ⚠ 清完一定要藏：ClearModel 清不乾淨（見檔頭）
     if state.model then
@@ -218,7 +222,7 @@ local function Heal()
     if heals >= HEAL_MAX then return end
     Log("PORTRAITS_UPDATED：模型還是空的，補 SetUnit")
     state.modelLoaded = nil
-    state.modelWant = { guid = state.modelGuid, tries = 0, heals = heals + 1, nextTry = 0 }
+    state.modelWant = { unit = state.modelUnit, guid = state.modelGuid, tries = 0, heals = heals + 1, nextTry = 0 }
     Load(state)
 end
 
