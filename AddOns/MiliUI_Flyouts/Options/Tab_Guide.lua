@@ -85,7 +85,7 @@ local function Step2(y)
         ns.Display.SampleEntry(set.entries[3], SPELLS[2], "3")
     end
     return StepText(y, "2", L["Click to open"],
-        L["Click the button, or press its key, and the menu opens. The button's own action is the first icon. Click again, press Esc, or click elsewhere to close it."], 70)
+        L["Click the button, or press its key, and the menu opens. The button's own action is the first icon. Click again, press Esc, or click elsewhere (out of combat) to close it."], 70)
 end
 
 -- 3. 按數字挑選：鍵位文字、第二顆按下
@@ -98,7 +98,8 @@ local function Step3(y)
         ns.Skin.PaintSample(set)
         ns.Skin.LayoutSample(set, host, 4, RIGHT, { size = 1 })
         ns.Display.SampleEntry(set.entries[1], MAIN, "1")
-        ns.Display.SampleEntry(set.entries[2], SPELLS[1], "2", "mark")
+        -- 按 2 的那一下：實際按下去是壓暗（mfPushed），不是取代目標的白色提亮
+        ns.Display.SampleEntry(set.entries[2], SPELLS[1], "2", "down")
         ns.Display.SampleEntry(set.entries[3], SPELLS[2], "3")
         ns.Display.SampleEntry(set.entries[4], SPELLS[3], "4")
     end
@@ -114,7 +115,6 @@ local function Step4(y)
     host:SetPoint("BOTTOMLEFT", box, "BOTTOMLEFT", 6, 4)
     local set = ns.Skin.Sample(box)
     local float = ns.Skin.Cell(box)
-    float:SetSize(HOST * 0.6, HOST * 0.6)
     painters[#painters + 1] = function()
         ns.Skin.PaintCell(host, host, "icon", MAIN, 1)
         ns.Skin.PaintSample(set)
@@ -122,12 +122,18 @@ local function Step4(y)
         ns.Display.SampleEntry(set.entries[1], MAIN, "1")
         ns.Display.SampleEntry(set.entries[2], SPELLS[1], "2")
         ns.Skin.TailState(set, "hot")
+        -- 浮起的那顆跟實際拖曳一樣大：選單裡一顆圖示 × Move.SHRINK（審查 外觀 11）
+        local size = set.entries[2]:GetWidth() * set.menu:GetEffectiveScale() / box:GetEffectiveScale() * ns.Move.SHRINK
+        float:SetSize(size, size)
         float:ClearAllPoints()
         float:SetPoint("BOTTOMLEFT", set.entries[2], "TOPRIGHT", 6, 8)
         ns.Skin.PaintCell(float, float, "icon", SPELLS[2], 0.9)
     end
+    -- 遊戲預設鎖定快捷列，那時拖圖示要按住「拿起動作」修飾鍵（同提示行的寫法，審查 外觀 二-8）
+    local mod = ns.Bars.PickupModifier()
+    local modText = _G[(mod or "SHIFT") .. "_KEY_TEXT"]
     return StepText(y, "4", L["Drag to rearrange"],
-        L["Drag an icon to move it. Drag it off the menu to remove it. To add more, drop things on the + at the end of the open menu, or between two icons. Right-click the button to change its icon, name and tooltip."], 90)
+        L["Drag an icon to move it (hold %s if your action bars are locked). Drag it off the menu to remove it. To add more, drop things on the + at the end of the open menu, or between two icons. Right-click the button to change its icon, name and tooltip."]:format(type(modText) == "string" and modText or (mod or "Shift")), 90)
 end
 
 local function CanList()

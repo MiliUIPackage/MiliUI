@@ -120,6 +120,8 @@ function Confirm.Build()
     catcher:SetScript("OnEscapePressed", function() Confirm.Cancel() end)
     catcher:SetScript("OnChar", function(self) self:SetText("") end)
     f.catcher = catcher
+    -- 焦點被點走（點到世界）之後 ESC 也要關得掉：登記成 ESC 關的視窗（OnHide 已經當成取消處理，審查 外觀 二-13）
+    if type(UISpecialFrames) == "table" and f:GetName() then table.insert(UISpecialFrames, f:GetName()) end
 
     local ok = W.CreateButton(f, "", "primary", 110, 24)
     ok:SetScript("OnClick", function() Confirm.Accept() end)

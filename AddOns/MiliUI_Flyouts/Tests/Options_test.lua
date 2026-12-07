@@ -103,6 +103,15 @@ eq("自動 flyout 的鍵不收", auto.entries[1].key, nil)
 
 -- 圖示搜尋
 check("檔名比對（不分大小寫）", IW.Match("INV_Misc_Food_15", "food"))
+-- 設定視窗戰鬥中不蓋遮罩的做法（決策 A4-3）靠骨架「有 panel.combatMask 欄位才蓋」：骨架改了這裡就紅，
+-- 比只寫在 DECISIONS 裡容易被看到（審查 外觀 二-10）
+do
+    local f = io.open(here .. "/../Libs/MiliUIWidgets/Window.lua")
+    local src = f and f:read("a") or ""
+    if f then f:close() end
+    check("共用骨架仍以 panel.combatMask 欄位判斷要不要蓋遮罩", src:find("if not panel or not panel.combatMask then return end", 1, true) ~= nil)
+    check("共用骨架仍支援 resolveTab（每次開停在上次的分頁）", src:find("spec.resolveTab(tabId, currentTab)", 1, true) ~= nil)
+end
 check("不符", not IW.Match("Spell_Fire", "food"))
 check("空字串全收", IW.Match(1234, ""))
 check("數字圖示比對編號", IW.Match(1234, "1234"))

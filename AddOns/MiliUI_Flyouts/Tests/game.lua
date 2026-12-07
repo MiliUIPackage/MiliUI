@@ -11,6 +11,16 @@
 --   g.SetCombat(true) / g.RunTimers() / g.Fire("PLAYER_REGEN_ENABLED")
 --
 -- 比遊戲寬鬆：貼圖、字、冷卻這些外觀物件都是「什麼方法都吃、什麼都不回」的空殼；只驗流程不驗畫面。
+--
+-- R1 補的（審查指出底座跟遊戲不同、讓 bug 漏網的地方）：
+--   * 計時器照延遲排：C_Timer.After(d, fn) 記到 g.now + d；g.Advance(dt) 推進時間、只跑到期的（照到期時間、同時到期照登記順序）；
+--     g.RunTimers() 一路推進到沒有排著的（舊測試的「全部跑完」）。GetTime 回 g.now。
+--   * 背包與玩具：g.bag[物品] = 數量（沒寫＝nil＝不知道，當成有）、g.toys[物品] = true；C_Item.GetItemCount／PlayerHasToy／
+--     C_ToyBox 都照這兩張表 ——「隱藏沒有的物品」與玩具的路徑在整合測試裡真的跑得到。
+--   * g.cursor 跟 harness 的 W.cursor 是同一個（片段拖出放上游標的，插件側的 GetCursorInfo 看得到）。
+--   * 暴雪按鈕的點擊：g.casts＝交還給暴雪按鈕的點擊次數（按下放開都算）；g.fired＝真的會施放的那一下
+--     （ActionButtonUseKeyDown 開：按下；關：放開，照 W.keyDownCVar）。
+--   * 寵物對戰：g.petbattle = true 時受限環境的 SecureCmdOptionParse("[petbattle] …") 成立。
 ------------------------------------------------------------
 local here = (arg and arg[0] or ""):match("^(.*)[/\\][^/\\]*$") or "."
 local Env = dofile(here .. "/env.lua")
@@ -76,7 +86,13 @@ function G.New(opts)
     opts = opts or {}
     local W = R.New({ state = {} })
     PatchFrame(W)
-    local g = { W = W, bar = {}, page = 1, keys = {}, cursor = nil, timers = {}, tickers = {}, macros = {} }
+    local g = { W = W, bar = {}, page = 1, keys = {}, timers = {}, tickers = {}, macros = {}, bag = {}, toys = {},
+        now = 0, seq = 0 }
+    -- g.cursor ＝ W.cursor（同一個游標）
+    setmetatable(g, {
+        __index = function(_, k) if k == "cursor" then return W.cursor end end,
+        __newindex = function(t, k, v) if k == "cursor" then W.cursor = v else rawset(t, k, v) end end,
+    })
 
     local env = Env.WoW({ locale = "zhTW" })
     env._G = env
@@ -104,7 +120,10 @@ function G.New(opts)
     end
     env.InCombatLockdown = function() return W.combat end
     env.C_Timer = {
-        After = function(_, fn) g.timers[#g.timers + 1] = fn end,
+        After = function(d, fn)
+            g.seq = g.seq + 1
+            g.timers[#g.timers + 1] = { at = g.now + (tonumber(d) or 0), seq = g.seq, fn = fn }
+        end,
         NewTicker = function(_, fn) local t = { fn = fn }; t.Cancel = function() t.dead = true end; g.tickers[#g.tickers + 1] = t; return t end,
     }
     env.GetTime = function() return g.now or 0 end
@@ -112,6 +131,7 @@ function G.New(opts)
     env.GetBindingKey = function(cmd) local k = g.keys[cmd]; if k then return table.unpack(k) end end
     env.GetBindingText = function(k) return k end
     env.GetActionInfo = function(slot) local a = g.bar[slot]; if a then return a[1], a[2], a[3] end end
+    env.GetActionText = function(slot) local a = g.bar[slot]; return a and a.text or nil end
     env.GetCursorInfo = function() if g.cursor then return table.unpack(g.cursor) end end
     env.ClearCursor = function() g.cursor = nil end
     env.GetMacroInfo = function(i) local m = g.macros[i]; if m then return m[1], m[2], m[3] end end
@@ -130,7 +150,15 @@ function G.New(opts)
         GetSpellTexture = function(id) return 1000 + id end,
         PickupSpell = function(id) g.cursor = { "spell", 1, "spell", id, id } end,
     }
-    env.C_Item = { PickupItem = function(id) g.cursor = { "item", id } end }
+    env.C_Item = {
+        PickupItem = function(id) g.cursor = { "item", id } end,
+        GetItemCount = function(id) return g.bag[id] end,
+    }
+    env.PlayerHasToy = function(id) return g.toys[id] == true end
+    env.C_ToyBox = {
+        IsToyUsable = function(id) return g.toys[id] == true end,
+        PickupToyBoxItem = function(id) g.cursor = { "item", id }; g.pickedToy = id end,
+    }
     env.RAID_CLASS_COLORS = { MAGE = { r = 0.25, g = 0.78, b = 0.92 } }
 
     -- A3：游標位置、游標下的框、提示框、掛勾、EventRegistry、修飾鍵
@@ -194,6 +222,12 @@ function G.New(opts)
     W.api.IsSpellHelpful = function() return false end
     W.api.IsSpellHarmful = function() return false end
     W.api.IsPressHoldReleaseSpell = function() return false end
+    -- 修飾鍵：片段與插件側看同一份（g.mods）
+    W.api.IsModifiedClick = function(what) return env.IsModifiedClick(what) end
+    W.api.SecureCmdOptionParse = function(s)
+        if g.petbattle and s:find("petbattle", 1, true) then return "1" end
+        if g.possess and s:find("possessbar", 1, true) then return "1" end
+    end
 
     -- 暴雪的快捷列按鈕（排成橫列：x 往右、y 固定在下方）
     g.buttons = {}
@@ -207,6 +241,7 @@ function G.New(opts)
         b.TextOverlayContainer = tc
         b.onClick = function(self, button, down)
             g.casts = (g.casts or 0) + 1
+            if (down and W.keyDownCVar) or (not down and not W.keyDownCVar) then g.fired = (g.fired or 0) + 1 end
         end
         env[name] = b
         g.buttons[name] = b
@@ -227,18 +262,52 @@ function G.New(opts)
         for _, t in ipairs(g.tickers) do if not t.dead then t.fn() end end
     end
 
+    -- 游標停在某處 dt 秒（預設 0.2）：先跑一次輪詢、推進時間、再跑一次（「+」格的停留時間）
+    function g.Linger(dt)
+        g.RunTickers()
+        g.Advance(dt or 0.2)
+        g.RunTickers()
+    end
+
     -- 叫某個框某個 script 的掛勾（HookScript 疊起來的）與 SetScript 的本體
     function g.Hook(frame, script, ...)
         if frame.scripts and frame.scripts[script] then frame.scripts[script](frame, ...) end
         for _, fn in ipairs(frame.hooks and frame.hooks[script] or {}) do fn(frame, ...) end
     end
 
+    -- 取出最早到期的一個（同時到期照登記順序）
+    local function NextTimer(limit)
+        local best, bi
+        for i, t in ipairs(g.timers) do
+            if (not limit or t.at <= limit) and (not best or t.at < best.at or (t.at == best.at and t.seq < best.seq)) then
+                best, bi = t, i
+            end
+        end
+        if bi then table.remove(g.timers, bi) end
+        return best
+    end
+
+    -- 推進 dt 秒：只跑這段時間內到期的（跑的時候 GetTime 就是它的到期時間）
+    function g.Advance(dt)
+        local limit = g.now + (dt or 0)
+        local n = 0
+        while n < 500 do
+            local t = NextTimer(limit)
+            if not t then break end
+            if t.at > g.now then g.now = t.at end
+            t.fn()
+            n = n + 1
+        end
+        g.now = limit
+    end
+
+    -- 一路推進到沒有排著的（照到期時間）
     function g.RunTimers()
         local n = 0
-        while #g.timers > 0 and n < 50 do
-            local list = g.timers
-            g.timers = {}
-            for _, fn in ipairs(list) do fn() end
+        while #g.timers > 0 and n < 500 do
+            local t = NextTimer()
+            if t.at > g.now then g.now = t.at end
+            t.fn()
             n = n + 1
         end
     end

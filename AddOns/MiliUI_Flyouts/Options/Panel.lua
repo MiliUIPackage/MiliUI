@@ -5,8 +5,12 @@
 --
 -- 戰鬥中（決策 A4-3）：共用骨架的戰鬥遮罩會蓋住整面；這支插件「戰鬥中能做什麼」本來就是設定頁要講的事，
 -- 所以視窗照樣能開能看，只有會動 secure 狀態的控件反灰（表單 spec 的 requires = Options.PEACE），
--- 頂端一條紅字用共用層語系契約的「戰鬥中無法變更設定」。做法：骨架建完把我們自己面板上的 combatMask 欄位清掉
--- （骨架只在有這個欄位時才蓋遮罩），改聽 PLAYER_REGEN_* 自己重畫各分頁。
+-- 加一條紅字「戰鬥中：反灰的設定要脫離戰鬥才能改」——插件自己的字串（共用層那句「無法變更設定」跟畫面矛盾：
+-- 外觀這些戰鬥中照樣能改）。位置在分頁標題那一列的右側（標題字只佔左邊），不蓋到標題底線與內容（審查 外觀 二-3／4）。
+-- 做法：骨架建完把我們自己面板上的 combatMask 欄位清掉（骨架只在有這個欄位時才蓋遮罩；Options_test 讀骨架原始碼
+-- 確認它還是這樣判斷），改聽 PLAYER_REGEN_* 自己重畫各分頁；骨架的「進戰收下拉」也跟著沒了，這裡自己收。
+--
+-- 每次開 /mfly 停在哪一頁：第一次開是說明頁，之後是上次看的那一頁（db.optionsTab，帳號層；審查 外觀 二-7）
 --
 -- 公開
 --   Options.Open(tabId)；Options.panel；Options.FORM_W
@@ -26,6 +30,7 @@ local PANEL_W, PANEL_H = 700, 500
 local FORM_W = 640
 
 Options.FORM_W = FORM_W
+Options.PANEL_W = PANEL_W
 Options.PEACE = { key = "__peace" }
 Options.BACK = { key = "__back" }
 
@@ -66,9 +71,14 @@ Options.RefreshEverything = RefreshEverything
 
 local banner
 local function SyncCombat()
-    if banner then banner:SetShown(InCombatLockdown()) end
+    local combat = InCombatLockdown()
+    if banner then banner:SetShown(combat) end
+    -- 下拉選單掛在 UIParent 上：進戰時收掉（骨架的遮罩本來會做，遮罩拿掉了這裡補）
+    if combat and W.CloseDropdowns then W.CloseDropdowns() end
     if Options.panel and Options.panel:IsShown() then RefreshEverything() end
 end
+
+local TAB_IDS = { guide = true, general = true, keys = true, auto = true, profiles = true, about = true }
 
 local win = W.CreateOptionsWindow({
     name     = "MiliUIFlyouts_Options",
@@ -85,7 +95,16 @@ local win = W.CreateOptionsWindow({
         { id = "about",    label = L["About"] },
     },
     defaultTab  = "guide",
-    onSelectTab = function(id) ns.Fire("ShowOptionsTab", id) end,
+    resolveTab  = function(id, cur)
+        if id then return id end
+        if cur then return cur end
+        local saved = ns.db and ns.db.optionsTab
+        return TAB_IDS[saved] and saved or "guide"
+    end,
+    onSelectTab = function(id)
+        if ns.db and TAB_IDS[id] then ns.db.optionsTab = id end
+        ns.Fire("ShowOptionsTab", id)
+    end,
     beforeOpen  = function() return ns.db ~= nil and not ns.dormant end,
     onShow = function()
         SyncCombat()
@@ -96,21 +115,22 @@ local win = W.CreateOptionsWindow({
     end,
     onBuilt = function(_, panel)
         Options.panel = panel
-        -- 戰鬥遮罩改成頂端一條紅字（檔頭）
+        -- 戰鬥遮罩改成標題列右側一條紅字（檔頭）
         panel.combatMask = nil
         banner = CreateFrame("Frame", nil, panel)
-        banner:SetPoint("TOPLEFT", 4, -30)
-        banner:SetPoint("TOPRIGHT", -4, -30)
+        banner:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -16, -13)
         banner:SetHeight(20)
         banner:SetFrameLevel(panel:GetFrameLevel() + 150)
         local bg = banner:CreateTexture(nil, "BACKGROUND")
         bg:SetAllPoints()
         bg:SetColorTexture(0.30, 0.05, 0.05, 0.92)
         local text = banner:CreateFontString(nil, "OVERLAY")
-        text:SetFontObject(W.fontNormal)
+        text:SetFontObject(W.fontSmall)
         text:SetTextColor(1, 0.85, 0.85)
         text:SetPoint("CENTER")
-        text:SetText(L["Can't change settings during combat"])
+        text:SetWordWrap(false)
+        text:SetText(L["In combat: greyed-out settings can be changed after combat."])
+        banner:SetWidth(math.min(text:GetStringWidth() + 16, PANEL_W - 200))
         banner:Hide()
         panel:HookScript("OnEvent", function() SyncCombat() end)
     end,

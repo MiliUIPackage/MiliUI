@@ -83,11 +83,15 @@ env.GameFontNormal, env.GameFontHighlight, env.GameFontNormalSmall = Mock(), Moc
 env.STANDARD_TEXT_FONT = "font"
 env.GetCVar = function() return nil end
 env.C_AddOns.GetAddOnMetadata = function() return "1.0.0" end
-env.IconDataProviderMixin = { GetNumIcons = function() return 4 end,
-    GetIconByIndex = function(_, i) return ({ "INV_Misc_QuestionMark", "INV_Misc_Food_15", 12345, "Spell_Fire" })[i] end,
-    Release = function() end }
-env.IconDataProviderExtraType = { Spellbook = 2 }
-env.CreateAndInitFromMixin = function(mixin) return setmetatable({}, { __index = mixin }) end
+-- 圖示清單：不准再借暴雪的 IconDataProviderMixin（會改暴雪檔案層的區域變數，審查 secure H3／決策 R1-4）——
+-- 叫到就丟錯；改走四支 C API
+local mixinUsed = false
+env.IconDataProviderMixin = setmetatable({}, { __index = function() mixinUsed = true; error("不准用 IconDataProviderMixin") end })
+env.CreateAndInitFromMixin = function() mixinUsed = true; error("不准用 CreateAndInitFromMixin") end
+env.GetLooseMacroIcons = function(t) t[#t + 1] = "INV_Misc_Food_15" end
+env.GetLooseMacroItemIcons = function(t) t[#t + 1] = 12345 end
+env.GetMacroIcons = function(t) t[#t + 1] = "Spell_Fire"; t[#t + 1] = "INV_Misc_Food_15" end
+env.GetMacroItemIcons = function(t) t[#t + 1] = "777" end
 env.GetBindingText = function(k) return k end
 env.GameTooltip = setmetatable({}, { __index = function() return function() end end })
 env.CUSTOM_CLASS_COLORS = nil
@@ -138,10 +142,17 @@ Try("圖示視窗", function()
     g.RunTimers()
     ns.IconWindow.Open(1)
 end)
+check("圖示清單沒碰暴雪的 IconDataProvider", not mixinUsed)
+eq("圖示清單：問號＋四支 C API 去重（檔名轉路徑、數字字串轉 fileID）", ns.IconWindow.LoadIcons(), 5)
 Try("圖示視窗：確定", ns.IconWindow.Accept)
 Try("自訂組合的圖示視窗", function()
     ns.Auto.CreateMix({ "food" })
     ns.IconWindow.OpenMix("mix1")
+    local win = ns.IconWindow.Frame()
+    check("自訂組合：右欄的提示輸入框藏著（審查 外觀 二-1）", not win.tipText:IsShown())
+    local any = false
+    for _, r in ipairs(win.keyRows) do if r:IsShown() then any = true end end
+    check("自訂組合：鍵的列一列都不顯示", not any)
     ns.IconWindow.Close()
 end)
 Try("關掉設定視窗", function() ns.Options.panel:Hide() end)

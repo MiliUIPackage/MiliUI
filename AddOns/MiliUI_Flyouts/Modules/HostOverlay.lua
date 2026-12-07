@@ -18,6 +18,11 @@
 --   custom  自訂圖（fly.icon）
 --   nil     原本的（宿主自己的動作；hostIcon="entry" 是真的換了格子，也走這裡）
 -- 疊圖時宿主原生的冷卻、充能冷卻、數量設透明，改畫我們的（顯示的那一顆；自訂圖＝main 的）。
+-- 疊圖層在宿主之上，會蓋掉宿主自己的滑過亮、按下暗（審查 外觀 2）：疊圖上自己畫一層（數值同 Skin 的黑框外觀）——
+--   按下：GLOBAL_MOUSE_DOWN/UP＋疊圖層（我們自己的框）IsMouseOver，戰鬥中也行、不讀宿主；只在有疊圖時聽
+--   滑過：暴雪的按鈕滑過時會叫 GameTooltip:SetAction（Tooltip 的後掛勾已經在聽）→ 亮；提示框藏起來 → 熄。
+--         快捷列提示在戰鬥中被玩家關掉時滑過不會亮（DESIGN §11）
+--   姿態／自動攻擊的勾選框、技能提醒的閃光不補（那些要讀宿主狀態）
 --
 -- 地雷 17：宿主顯示的是「上次用的」那顆時拿起宿主，游標換成畫面上那顆、並讓它成為新的 main（脫戰）。
 --
@@ -66,6 +71,7 @@ end
 ------------------------------------------------------------
 -- 宿主的 region（脫戰記下來；戰鬥中只用記下來的）
 ------------------------------------------------------------
+local seenAll = false
 local regions = {}     -- [按鈕名] = { name, count, cd, charge, icon, level, nameFont = {…}, countFont = {…} }
 local hidden = {}      -- [按鈕名] = { name = true, icon = true }：我們設了透明的
 
@@ -81,6 +87,7 @@ local function Regions(name)
     regions[name] = r
     r.name, r.count, r.cd, r.icon = obj(b.Name), obj(b.Count), obj(b.cooldown), obj(b.icon)
     r.charge = obj(b.chargeCooldown)
+    r.normal = obj(b.NormalTexture) or (type(b.GetNormalTexture) == "function" and obj((b:GetNormalTexture()))) or nil
     r.level = Secret.PlainNumber(b:GetFrameLevel()) or r.level or 1
     if r.name and r.name.GetFont and not r.nameFont then r.nameFont = { r.name:GetFont() } end
     if r.count and r.count.GetFont and not r.countFont then r.countFont = { r.count:GetFont() } end
@@ -116,6 +123,21 @@ end
 ------------------------------------------------------------
 -- 建
 ------------------------------------------------------------
+-- grip「按下」的樣子：所有 flyout 共用一張事件框（效能審查 L8），只在滑過某個箭頭時聽
+local gripHover          -- 目前滑過的那個 part
+local gripWatch = CreateFrame("Frame")
+gripWatch:SetScript("OnEvent", function(w, event)
+    local part = gripHover
+    if event == "GLOBAL_MOUSE_DOWN" then
+        if part and part.hover then part.down = true; HostOverlay.Refresh(part.f) end
+    else
+        for f, pt in pairs(Parts) do
+            if pt.down then pt.down = false; HostOverlay.Refresh(f) end
+        end
+        if not (part and part.hover) then w:UnregisterAllEvents() end
+    end
+end)
+
 local function Build(f, set)
     local grip = set.grip
     local art = Frames.Art(grip)
@@ -140,6 +162,21 @@ local function Build(f, set)
     cd:SetDrawBling(false)
     cd:SetDrawEdge(false)
     cd:SetSwipeColor(0, 0, 0, 0.64)
+    -- 宿主被蓋住的滑過／按下：畫在疊圖層的冷卻之上（冷卻是子框，所以放一張更高一層的普通框上）
+    local fx = CreateFrame("Frame", nil, under)
+    fx:SetAllPoints(under)
+    fx:EnableMouse(false)
+    local hl = P.NoSnap(fx:CreateTexture(nil, "OVERLAY"))
+    hl:SetAllPoints(icon)
+    hl:SetTexture(WHITE)
+    hl:SetBlendMode("ADD")
+    hl:SetVertexColor(1, 1, 1, 0.18)
+    hl:Hide()
+    local push = P.NoSnap(fx:CreateTexture(nil, "OVERLAY", nil, 1))
+    push:SetAllPoints(icon)
+    push:SetTexture(WHITE)
+    push:SetVertexColor(0, 0, 0, 0.35)
+    push:Hide()
     local count = art:CreateFontString(nil, "OVERLAY", ns.Media.COUNT_FONT)
     count:SetJustifyH("RIGHT")
     count:Hide()
@@ -149,40 +186,69 @@ local function Build(f, set)
     nameFS:Hide()
     local plus = { art:CreateLine(nil, "OVERLAY", nil, 7), art:CreateLine(nil, "OVERLAY", nil, 7) }
     for _, l in ipairs(plus) do l:Hide() end
-    local part = { art = art, arrow = { l1, l2 }, ring = ring, side = "TOP",
-        under = under, icon = icon, frameArt = frameArt, cd = cd, count = count, name = nameFS, plus = plus }
+    local part = { f = f, art = art, arrow = { l1, l2 }, ring = ring, side = "TOP",
+        under = under, icon = icon, frameArt = frameArt, cd = cd, count = count, name = nameFS, plus = plus,
+        fx = fx, hl = hl, push = push }
     Parts[f] = part
     -- 按下的樣子不掛 OnMouseDown／OnMouseUp：排在 secure 點擊前面的插件 Lua 會把那次點擊染髒
     -- （.claude/notes/wow-121-addon-code-in-secure-stack.md 入口 7）。改聽全域滑鼠事件，只在滑過箭頭時聽；
     -- 在別處放開也收得到（地雷 40：箭頭卡在按下的樣子）
-    local watch = CreateFrame("Frame")
-    watch:SetScript("OnEvent", function(w, event)
-        if event == "GLOBAL_MOUSE_DOWN" then
-            if part.hover then part.down = true; HostOverlay.Refresh(f) end
-        else
-            part.down = false
-            if not part.hover then w:UnregisterAllEvents() end
-            HostOverlay.Refresh(f)
-        end
-    end)
     grip:HookScript("OnEnter", function()
         part.hover = true
-        watch:RegisterEvent("GLOBAL_MOUSE_DOWN")
-        watch:RegisterEvent("GLOBAL_MOUSE_UP")
+        gripHover = part
+        gripWatch:RegisterEvent("GLOBAL_MOUSE_DOWN")
+        gripWatch:RegisterEvent("GLOBAL_MOUSE_UP")
         HostOverlay.Refresh(f)
     end)
     grip:HookScript("OnLeave", function()
         part.hover = false
-        watch:UnregisterEvent("GLOBAL_MOUSE_DOWN")
-        if not part.down then watch:UnregisterAllEvents() end
+        if gripHover == part then gripHover = nil end
+        gripWatch:UnregisterEvent("GLOBAL_MOUSE_DOWN")
+        if not part.down then gripWatch:UnregisterAllEvents() end
         HostOverlay.Refresh(f)
     end)
+end
+
+------------------------------------------------------------
+-- 疊圖上的「按下」與「滑過」（宿主自己的被疊圖蓋住了）
+------------------------------------------------------------
+local fxEv = CreateFrame("Frame")
+fxEv:SetScript("OnEvent", function(_, event)
+    local down = event == "GLOBAL_MOUSE_DOWN"
+    for _, part in pairs(Parts) do
+        if part.under:IsShown() then
+            part.push:SetShown(down and part.under:IsMouseOver())
+        else
+            part.push:Hide()
+        end
+    end
+end)
+
+local function SyncFx()
+    local any = false
+    for _, part in pairs(Parts) do
+        if part.under:IsShown() then any = true; break end
+    end
+    if any then
+        fxEv:RegisterEvent("GLOBAL_MOUSE_DOWN")
+        fxEv:RegisterEvent("GLOBAL_MOUSE_UP")
+    else
+        fxEv:UnregisterAllEvents()
+    end
+end
+
+-- Tooltip 的 SetAction 後掛勾叫：f＝滑到的那顆宿主的 flyout（nil＝提示框藏了／換人了）
+function HostOverlay.SetHover(f)
+    for g, part in pairs(Parts) do
+        part.hl:SetShown(g == f and part.under:IsShown())
+    end
 end
 
 local function LayoutRing(part, host)
     host = host or (part.host and _G[part.host])
     if not host then return end
     local px = P.Pixel(1, part.art)
+    part.ringPx = px
     local t, b, l, r = part.ring[1], part.ring[2], part.ring[3], part.ring[4]
     t:ClearAllPoints(); t:SetPoint("BOTTOMLEFT", host, "TOPLEFT", -px, 0); t:SetPoint("BOTTOMRIGHT", host, "TOPRIGHT", px, 0); t:SetHeight(px)
     b:ClearAllPoints(); b:SetPoint("TOPLEFT", host, "BOTTOMLEFT", -px, 0); b:SetPoint("TOPRIGHT", host, "BOTTOMRIGHT", px, 0); b:SetHeight(px)
@@ -229,11 +295,10 @@ local function DrawArrow(part, w, h)
         l:SetShown(hint)
     end
     local lit = part.hover or part.open or hint
+    -- 外圈：黑框／原生用金色，職業色邊用職業色——跟選單邊框同一份顏色（Skin.Colors 先看自訂職業色）
     local cr, cg, cb = 1, 0.82, 0
-    if ns.profile and ns.profile.skin == "class" then
-        local cc = RAID_CLASS_COLORS and RAID_CLASS_COLORS[ns.playerClass]
-        if cc then cr, cg, cb = cc.r, cc.g, cc.b end
-    end
+    local skin, r, g, b = ns.Skin.Colors()
+    if skin == "class" then cr, cg, cb = r, g, b end
     for _, t in ipairs(part.ring) do
         t:SetVertexColor(cr, cg, cb, 0.9)
         t:SetShown(lit and part.host ~= nil)
@@ -279,13 +344,14 @@ end
 -- 名稱與疊圖
 ------------------------------------------------------------
 local pending = {}     -- [fly] = entry：戰鬥中選的「換成選單裡某一顆」
+local pickArgs = {}
 local function CharRecord()
     local mgr = ns.Profiles.mgr
     return mgr and mgr:Char()
 end
 
 local function LastOf(fly, char)
-    local last = char and char.last and char.last[Model.FlyKey(fly)]
+    local last = char and type(char.last) == "table" and char.last[ns.Layout.FlyKey(fly)]
     if type(last) ~= "table" or not Model.Valid(last) then return nil, false end
     return last, Model.Find(fly.entries, last, A.BaseSpell) ~= nil
 end
@@ -297,8 +363,10 @@ function HostOverlay.Want(fly, p, char, empty)
     if showLast == nil then showLast = p.showLast end
     local icon = fly.icon
     if (type(icon) ~= "number" and type(icon) ~= "string") or icon == "" then icon = nil end
-    local kind = HostOverlay.Pick({ empty = empty, pending = pending[fly], showLast = showLast,
-        mode = fly.hostIcon, last = last, lastIn = lastIn, icon = icon })
+    -- Pick 的參數表重用（每次施放、每次重畫都會走到，效能審查 L1）
+    local o = pickArgs
+    o.empty, o.pending, o.showLast, o.mode, o.last, o.lastIn, o.icon = empty, pending[fly], showLast, fly.hostIcon, last, lastIn, icon
+    local kind = HostOverlay.Pick(o)
     if kind == "last" then return kind, last end
     if kind == "entry" then return kind, pending[fly] end
     if kind == "custom" then return kind, icon end
@@ -330,6 +398,8 @@ end
 
 local function Unpaint(part, name)
     part.under:Hide()
+    part.hl:Hide()
+    part.push:Hide()
     part.count:Hide()
     part.name:Hide()
     part.kind, part.what, part.entry = nil, nil, nil
@@ -368,6 +438,7 @@ function HostOverlay.Paint(f)
         part.count:Hide()
         part.entry = nil
         SetNative(name, "icon", true)
+        SyncFx()
         return
     end
     local under = part.under
@@ -394,7 +465,9 @@ function HostOverlay.Paint(f)
         end
         icon:SetTexCoord(0, 1, 0, 1)
         part.frameArt:ClearAllPoints()
-        part.frameArt:SetAllPoints(host)
+        -- 照抄宿主自己那張框的位置與大小（暴雪的是 46×45、錨在左上，不是鋪滿；脫戰記在 Regions）——
+        -- 鋪滿的話兩張框差一格，右邊會出現兩條框線（審查 外觀 8）
+        if r and r.normal then part.frameArt:SetAllPoints(r.normal) else part.frameArt:SetAllPoints(host) end
         part.frameArt:SetAtlas(FRAME_ATLAS)
         part.frameArt:Show()
     else
@@ -402,7 +475,13 @@ function HostOverlay.Paint(f)
     end
     local cd = part.cd
     cd:ClearAllPoints()
-    cd:SetAllPoints(icon)
+    if atlasOK then
+        -- 照暴雪自己的冷卻範圍（圖示內縮 3，45 的按鈕），方角才不會露在圓角外
+        cd:SetPoint("TOPLEFT", icon, "TOPLEFT", 3, -3)
+        cd:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", -3, 3)
+    else
+        cd:SetAllPoints(icon)
+    end
     cd:SetFrameLevel(under:GetFrameLevel() + 1)
     part.count:ClearAllPoints()
     part.count:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", -2, 2)
@@ -411,8 +490,10 @@ function HostOverlay.Paint(f)
     PaintCooldown(part, entry)
     part.count:Show()
     under:Show()
+    part.fx:SetFrameLevel(cd:GetFrameLevel() + 1)
     SetNative(name, "icon", false)
     HostOverlay.Watch()
+    SyncFx()
 end
 
 function HostOverlay.PaintAll()
@@ -446,7 +527,7 @@ function HostOverlay.DropHint(on)
     if dropHint == on then return end
     dropHint = on
     for f, part in pairs(Parts) do
-        part.full = (Root.Get("count" .. f) or 0) >= Model.MAX or Root.Get("auto" .. f) and true or false
+        part.full = (ns.Drop and ns.Drop.IsFull(f)) or Root.Get("auto" .. f) and true or false
         HostOverlay.Refresh(f)
     end
 end
@@ -545,15 +626,40 @@ end
 ------------------------------------------------------------
 ns.RegisterCallback("FramesCreated", "HostOverlay", function(f, set) Build(f, set) end)
 
-ns.RegisterCallback("Laid", "HostOverlay", function()
+-- 佈置完：整套就全部重畫（記 region 只記掛著的宿主）；單一 flyout（"one"）只畫它自己（效能審查 M4）。
+-- 設定檔切換走整套佈置的這一條，不另外訂 ProfileChanged（效能審查 L4）
+ns.RegisterCallback("Laid", "HostOverlay", function(reason, f)
+    if reason == "one" and f then
+        local part = Parts[f]
+        if part and part.host and not InCombatLockdown() then Regions(part.host) end
+        HostOverlay.Paint(f)
+        HostOverlay.Watch()
+        return
+    end
     if not InCombatLockdown() then
-        ns.Bars.Each(function(_, name) Regions(name) end)
+        -- 名單上每顆的 region 第一次（與編輯模式結束後）全記：戰鬥中換頁掛到從沒掛過的按鈕也要能藏它的原生字；
+        -- 之後只記掛著的宿主（level 可能變）
+        if not seenAll or reason == "editmode" then
+            seenAll = true
+            ns.Bars.Each(function(_, name) Regions(name) end)
+        else
+            for _, part in pairs(Parts) do if part.host then Regions(part.host) end end
+        end
         SwapCarried()
     end
     HostOverlay.PaintAll()
     HostOverlay.Watch()
 end)
-ns.RegisterCallback("ProfileChanged", "HostOverlay", function() HostOverlay.PaintAll() end)
+
+-- UI 縮放變了：外圈的 1px 照新的縮放重算（常駐的東西要自己聽，.claude/notes/wow-1px-border-rules.md 成因 ③）
+local scaleEv = CreateFrame("Frame")
+scaleEv:RegisterEvent("UI_SCALE_CHANGED")
+scaleEv:RegisterEvent("DISPLAY_SIZE_CHANGED")
+scaleEv:SetScript("OnEvent", function()
+    for _, part in pairs(Parts) do
+        if part.host then LayoutRing(part) end
+    end
+end)
 
 ns.OnStart("secure", function()
     Root.On("OnHome", function(f, name)
@@ -589,11 +695,17 @@ ns.OnStart("secure", function()
         local part = Parts[f]
         if part then part.open = false; HostOverlay.Refresh(f) end
     end)
-    -- 上次用的換了：只畫圖（戰鬥中也可以）
-    Root.On("OnPicked", function(f) HostOverlay.Paint(f) end)
+    -- 上次用的換了：只畫圖（戰鬥中也可以）；這個 flyout 根本不顯示上次用的就不必畫（效能審查 L1）
+    Root.On("OnPicked", function(f)
+        local fly = ns.Layout.rt.fly[f]
+        if not fly then return end
+        local showLast = fly.showLast
+        if showLast == nil then showLast = ns.profile and ns.profile.showLast end
+        if showLast or fly.hostIcon == "last" then HostOverlay.Paint(f) end
+    end)
     Root.On("OnChanged", function(f)
         local part = Parts[f]
-        if part then part.full = (Root.Get("count" .. f) or 0) >= Model.MAX end
+        if part then part.full = ns.Drop and ns.Drop.IsFull(f) or false end
         HostOverlay.Paint(f)
         HostOverlay.Refresh(f)
     end)

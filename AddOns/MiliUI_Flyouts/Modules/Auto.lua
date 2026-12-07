@@ -183,8 +183,11 @@ local function ItemInfo(id)
     return c
 end
 
+-- 背包掃描用的兩張表重用（每次撿東西、喝藥都會跑，效能審查 M7）；回傳的 ids 只在這次重整內用
+local bagIds, bagSeen = {}, {}
 local function BagItems()
-    local ids, seen = {}, {}
+    local ids, seen = bagIds, bagSeen
+    wipe(ids); wipe(seen)
     if not (C_Container and C_Container.GetContainerNumSlots) then return ids end
     local last = NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4
     for bag = 0, last do
@@ -243,20 +246,23 @@ local function ByPart(bag, lv)
     return by
 end
 
-local function Content(code, bag, lv)
+-- by：這次重整已經分好類的背包（ByPart；同一次重整的每個自動 flyout 共用，不各自重分類，效能審查 M7）
+local function Content(code, bag, lv, by)
     local list
     if R.IsMage(code) then
         list = MageSpells(code)
     elseif R.IsMix(code) then
         local m = MixOf(code)
         if not m then return nil end
-        local by = ByPart(bag, lv)
+        local base = by or ByPart(bag, lv)
+        local mine = {}
+        for k, v in pairs(base) do mine[k] = v end
         for _, p in ipairs(m.parts) do
-            if R.IsMage(p) and ns.playerClass == "MAGE" then by[p] = MageSpells(p) end
+            if R.IsMage(p) and ns.playerClass == "MAGE" then mine[p] = MageSpells(p) end
         end
-        list = R.Deal(m.parts, by, Model.MAX)
+        list = R.Deal(m.parts, mine, Model.MAX)
     else
-        list = (ByPart(bag, lv)[code]) or {}
+        list = ((by or ByPart(bag, lv))[code]) or {}
     end
     local out = {}
     for i = 1, math.min(#list, Model.MAX) do out[i] = { kind = list[i].kind or "item", id = list[i].id } end
@@ -311,8 +317,19 @@ local function TakenNames()
     return t
 end
 
+-- 巨集視窗開著時不動巨集：CreateMacro／EditMacro／DeleteMacro 可能當場派送 UPDATE_MACROS，暴雪的巨集視窗收到就重排、
+-- 改選取，那條處理會跑在我們的呼叫底下（.claude/notes/wow-macroframe-select-taint.md；審查 secure M5）
+function Auto.MacroWindowOpen()
+    if MacroFrame and MacroFrame.IsShown and MacroFrame:IsShown() then
+        ns.Warn(L["Close the macro window first."])
+        return true
+    end
+    return false
+end
+
 local function CreateHostMacro(code)
     if InCombatLockdown() or not CreateMacro then return nil end
+    if Auto.MacroWindowOpen() then return nil end
     local acc, char, maxAcc, maxChar = MacroRange()
     local name = R.MacroName(Auto.Name(code), TakenNames())
     local perChar
@@ -330,6 +347,7 @@ local function CreateHostMacro(code)
         ns.Warn(L["Couldn't create the macro for this flyout's button."])
         return nil
     end
+    A.InvalidateMacros()
     return idx
 end
 
@@ -423,12 +441,13 @@ end
 
 function Auto.DeleteMix(code)
     if InCombatLockdown() then ns.Warn(L["Can't change settings during combat"]); return false end
+    if Auto.MacroWindowOpen() then return false end
     local list = ns.db.mixes.list
     for i = #list, 1, -1 do
         if list[i].id == code then table.remove(list, i) end
     end
     local idx = Auto.MacroOf(code)
-    if idx and DeleteMacro then pcall(DeleteMacro, idx) end
+    if idx and DeleteMacro then pcall(DeleteMacro, idx); A.InvalidateMacros() end
     ForEveryProfile(function(prof)
         for i = #prof.flyouts, 1, -1 do
             if prof.flyouts[i].auto == code then table.remove(prof.flyouts, i) end
@@ -441,6 +460,7 @@ end
 -- 改名換圖（圖示視窗「確定」時）：巨集一起改，所有設定檔裡認這支巨集的 flyout 的 main 跟著換
 function Auto.SetLook(code, name, icon)
     if InCombatLockdown() then return false end
+    if Auto.MacroWindowOpen() then return false end
     -- 圖示表給的是「INTERFACE\ICONS\名稱」或 fileID；巨集存名稱就好（跟暴雪巨集視窗存檔的形狀一樣）
     if type(icon) == "string" then icon = icon:gsub("^[Ii][Nn][Tt][Ee][Rr][Ff][Aa][Cc][Ee]\\[Ii][Cc][Oo][Nn][Ss]\\", "") end
     if R.IsMix(code) then
@@ -458,6 +478,7 @@ function Auto.SetLook(code, name, icon)
             return t
         end)())
         pcall(EditMacro, idx, macroName, icon or Auto.Icon(code))
+        A.InvalidateMacros()
     end
     Auto.SyncMacros()
     return true
@@ -483,8 +504,21 @@ local function Rewrite(e, edits)
     return false
 end
 
+-- 有沒有任何設定檔用到巨集（巨集 entry 或自動 flyout）：都沒有就不必拍快照、不必掃（效能審查 L9）
+local function AnyMacroUse()
+    for _, prof in pairs(ns.db and ns.db.profiles or {}) do
+        for _, fly in ipairs(type(prof) == "table" and type(prof.flyouts) == "table" and prof.flyouts or {}) do
+            if fly.auto or (fly.main and fly.main.kind == "macro") then return true end
+            for _, e in ipairs(fly.entries or {}) do if e.kind == "macro" then return true end end
+        end
+    end
+    return false
+end
+
 function Auto.SyncMacros()
     local changed = false
+    -- 沒人用巨集：丟掉快照（之後第一次有人用時重拍，那一次不比對——新加進來的巨集本來就是最新的內文）
+    if not AnyMacroUse() then snapshot = nil; return false end
     local now = TakeSnapshot()
     if snapshot then
         local edits = R.MacroEdits(snapshot, now)
@@ -534,15 +568,17 @@ local function PaintEmpty()
     end
 end
 
-local function Apply(changedAny)
-    if changedAny then ns.Layout.All("auto") else PaintEmpty() end
+local function Apply(changedAny, noLayout)
+    if changedAny and not noLayout then ns.Layout.All("auto") else PaintEmpty() end
 end
 
-function Auto.Refresh(reason)
+-- noLayout：呼叫端接著自己會整套重排（切設定檔：Layout 的 ProfileChanged 就排在後面），不重排第二次（效能審查 L4）
+function Auto.Refresh(reason, noLayout)
     local p = ns.profile
     if not p or ns.dormant then return end
     wipe(debt)
     local bag, lv = BagItems(), PlayerLevel()
+    local by
     local changedAny = false
     -- 組合被刪掉了、還指著它的記錄：清掉（對照表 §6.4）
     for i = #p.flyouts, 1, -1 do
@@ -554,7 +590,8 @@ function Auto.Refresh(reason)
         end
     end
     EachAutoFly(p, function(fly)
-        local new = Content(fly.auto, bag, lv) or {}
+        if not by and not R.IsMage(fly.auto) then by = ByPart(bag, lv) end
+        local new = Content(fly.auto, bag, lv, by) or {}
         empty[fly] = (#new == 0) and Auto.Texture(fly.auto) or nil
         if not SameEntries(new, fly.entries) then
             if InCombatLockdown() then
@@ -571,7 +608,7 @@ function Auto.Refresh(reason)
     elseif not next(debt) then
         ev:UnregisterEvent("GET_ITEM_INFO_RECEIVED")
     end
-    if InCombatLockdown() then PaintEmpty() else Apply(changedAny) end
+    if InCombatLockdown() then PaintEmpty() else Apply(changedAny, noLayout) end
     if ns.DEBUG then ns.Debug("auto refresh " .. tostring(reason) .. " changed=" .. tostring(changedAny)) end
 end
 
@@ -604,9 +641,11 @@ local function Listen()
 end
 
 local macroQueued = false
+local bagInCombat = false      -- 戰鬥中背包變過（脫戰才重整一次；什麼都沒變就不重整，效能審查 M3）
 ev:SetScript("OnEvent", function(_, event, arg1)
     if ns.dormant or not ns.started then return end
     if event == "UPDATE_MACROS" then
+        A.InvalidateMacros()
         -- 巨集視窗存檔時派送：當下只記，下一幀讀（.claude/notes/wow-121-addon-code-in-secure-stack.md 入口 2）
         if macroQueued then return end
         macroQueued = true
@@ -623,6 +662,7 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         level = tonumber(arg1) or level
         Soon()
     else
+        if InCombatLockdown() then bagInCombat = true end
         Soon()
     end
 end)
@@ -635,14 +675,18 @@ ns.OnStart("ui", function()
     if HasAuto(false) then Auto.Refresh("login") end
 end)
 
+-- 切設定檔：這裡先跑（檔案載入時就登記，比 Layout 的早），只算內容不重排；Layout 的 ProfileChanged 接著整套重排
 ns.RegisterCallback("ProfileChanged", "Auto", function()
     Listen()
-    Auto.Refresh("profile")
+    Auto.Refresh("profile", true)
 end)
 ns.RegisterCallback("Laid", "Auto", function()
     Listen()
     PaintEmpty()
 end)
-ns.RegisterCallback("CombatEnded", "Auto", function()
-    if HasAuto(false) then Soon() end
+ns.RegisterCallback("CombatEnded", "Auto", function(flushed)
+    local had = bagInCombat
+    bagInCombat = false
+    if flushed and flushed.auto then return end   -- 戰鬥中算出新內容排的待辦剛跑過
+    if had and HasAuto(false) then Soon() end
 end)

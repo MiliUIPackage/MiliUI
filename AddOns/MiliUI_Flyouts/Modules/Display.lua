@@ -8,9 +8,12 @@
 --
 -- 成本（DESIGN §7）：
 --   * 冷卻類高頻事件**只在有選單開著時註冊**，關了就取消；事件不直接畫，標記後下一幀合併畫一次
---     （按鍵的施法會同步派送事件，直接在 OnEvent 裡畫等於跑在暴雪的 secure 堆疊裡，入口 2）
+--     （按鍵的施法會同步派送事件，直接在 OnEvent 裡畫等於跑在暴雪的 secure 堆疊裡，入口 2）。
+--     只有宿主疊圖（選單關著）時只聽疊圖用得到的那幾個（冷卻、充能、背包冷卻與數量；效能審查 M6）
 --   * 射程 0.2 秒一次，掛在 ns.Metro 上、跟選單可見度綁在一起（沒開就沒有 ticker）
---   * 熱路徑（Update／Range）不配置 table、不做字串格式化
+--   * 熱路徑（Update／Range）不配置 table、不做字串格式化；一顆圖示一次只解析一次「代表的法術／物品」
+--     （巨集要查巨集表，效能審查 H1）
+--   * 關著的選單不畫：掛上、內容變了只記「過期」，打開時（OnOpen 本來就整組重畫）才畫（效能審查 M4）
 --
 -- 戰鬥中不讀宿主：這裡只碰自己的框與動作的資料（Actions），選單上有什麼看 entry 的屬性（Layout.EntryAt）。
 --
@@ -71,7 +74,9 @@ local function Build(e)
     -- 文字在美術層（冷卻轉圈之上）
     local art = Frames.Art(e)
     art:SetFrameLevel(e:GetFrameLevel() + 3)
+    -- 鍵位文字與數量放在 OVERLAY 最上層（7）：原生外觀的框（6）與「取代」標記的白色薄膜（5）不會壓到字（審查 外觀 3）
     local hk = art:CreateFontString(nil, "OVERLAY", ns.Media.HOTKEY_FONT)
+    hk:SetDrawLayer("OVERLAY", 7)
     hk:SetPoint("TOPRIGHT", art, "TOPRIGHT", -1, -2)
     hk:SetPoint("TOPLEFT", art, "TOPLEFT", 1, -2)
     hk:SetJustifyH("RIGHT")
@@ -80,6 +85,7 @@ local function Build(e)
     e.mfHotkey = hk
 
     local count = art:CreateFontString(nil, "OVERLAY", ns.Media.COUNT_FONT)
+    count:SetDrawLayer("OVERLAY", 7)
     count:SetPoint("BOTTOMRIGHT", art, "BOTTOMRIGHT", -1, 2)
     count:SetJustifyH("RIGHT")
     e.mfCount = count
@@ -147,15 +153,17 @@ local function SetCooldown(cd, how, a, b, c)
     cd:Clear()
 end
 
-local function Paint(e, hideLacking)
+local function Paint(e)
     local entry = e.mfEntry
     if not entry then return end
-    SetCooldown(e.mfCooldown, A.Cooldown(entry))
-    local ch = A.Charges(entry)
+    -- 這顆代表的法術／物品先解析一次，四個狀態查詢共用（false＝沒有，nil 才會叫 Actions 自己算）
+    local sp, it = A.SpellOf(entry) or false, A.ItemOf(entry) or false
+    SetCooldown(e.mfCooldown, A.Cooldown(entry, sp, it))
+    local ch = A.Charges(entry, sp)
     if ch then SetCooldown(e.mfCharge, "duration", ch) else e.mfCharge:Clear() end
-    local text = A.Count(entry)
+    local text = A.Count(entry, sp)
     if text == nil or not pcall(e.mfCount.SetText, e.mfCount, text) then e.mfCount:SetText("") end
-    local usable, noMana = A.Usable(entry)
+    local usable, noMana = A.Usable(entry, sp, it)
     local have = A.Have(entry)
     e.mfHave, e.mfUsable, e.mfNoMana = have, usable, noMana
     Display.Tint(e)
@@ -186,7 +194,7 @@ function Display.Range(f)
         local e = set.entries[i]
         local entry = e.mfEntry
         if entry then
-            local inRange = A.InRange(entry, "target")
+            local inRange = A.InRange(entry, "target", A.SpellOf(entry) or false, A.ItemOf(entry) or false)
             local hk = e.mfHotkey
             local oor = (inRange == false)
             if oor ~= (e.mfOOR or false) then
@@ -211,10 +219,13 @@ local HOT_EVENTS = {
     "SPELL_UPDATE_COOLDOWN", "SPELL_UPDATE_USABLE", "SPELL_UPDATE_CHARGES", "SPELL_UPDATE_USES",
     "BAG_UPDATE_COOLDOWN", "BAG_UPDATE_DELAYED", "ACTIONBAR_UPDATE_COOLDOWN", "PLAYER_TARGET_CHANGED",
 }
+-- 只有宿主疊圖（選單關著）時：疊圖只畫冷卻與數量
+local WATCH_EVENTS = { SPELL_UPDATE_COOLDOWN = true, SPELL_UPDATE_CHARGES = true, BAG_UPDATE_COOLDOWN = true, BAG_UPDATE_DELAYED = true }
 
 local open
+local stale = {}             -- [f] = true：關著的時候內容／鍵變了，打開時要整組重畫（OnOpen 本來就會）
 local dirty, rangeDirty, scheduled = false, false, false
-local poll = ns.Metro.New(0.1, ns.ReportError)
+local poll = ns.Metro.New(0.2, ns.ReportError)
 local watch = {}
 
 local function Flush()
@@ -234,34 +245,44 @@ ev:SetScript("OnEvent", function(_, event)
     end
 end)
 
-local listening = false
-local function Listen(on)
-    on = (on or open ~= nil or next(watch) ~= nil) and true or false
-    if on == listening then return end
-    listening = on
+-- 要聽的那一組：選單開著＝全部；只有疊圖＝WATCH_EVENTS；都沒有＝不聽
+local listening = "none"
+local function Listen()
+    local want = (open ~= nil and "all") or (next(watch) ~= nil and "watch") or "none"
+    if want == listening then return end
+    listening = want
     for _, e in ipairs(HOT_EVENTS) do
+        local on = want == "all" or (want == "watch" and WATCH_EVENTS[e])
         if on then pcall(ev.RegisterEvent, ev, e) else pcall(ev.UnregisterEvent, ev, e) end
     end
 end
 
 function Display.SetWatch(key, on)
     watch[key] = on and true or nil
-    Listen(false)
+    Listen()
 end
+
+local function RangeTick() if open then Display.Range(open) end end
 
 local function OnOpen(f)
     open = f
+    stale[f] = nil
     Display.Refresh(f)
     Display.Range(f)
-    Listen(true)
-    poll.Add("range", 0.2, function() if open then Display.Range(open) end end)
+    Listen()
+    poll.Add("range", 0.2, RangeTick)
 end
 
 local function OnShut(f)
     if open ~= f then return end
     open = nil
-    Listen(false)
+    Listen()
     poll.Remove("range")
+end
+
+-- 開著的才畫，關著的記過期
+local function Touch(f)
+    if open == f then Display.Refresh(f) else stale[f] = true end
 end
 
 ns.RegisterCallback("FramesCreated", "Display", function(_, set)
@@ -271,14 +292,16 @@ end)
 ns.OnStart("secure", function()
     Root.On("OnOpen", OnOpen)
     Root.On("OnShut", OnShut)
-    -- 內容或鍵變了：重畫（片段回呼在戰鬥中也會來，這裡只畫自己的框）
-    Root.On("OnChanged", function(f) Display.Refresh(f) end)
-    Root.On("OnHome", function(f) Display.Refresh(f) end)
+    -- 內容或鍵變了：開著的重畫、關著的記過期（片段回呼在戰鬥中也會來，這裡只畫自己的框；戰鬥中換頁掛上
+    -- 不會把關著的選單整組白畫一遍）
+    Root.On("OnChanged", Touch)
+    Root.On("OnHome", Touch)
     -- 片段 place 把 entry 墊到 520 以上；冷卻是普通子框，跟著對齊（不然會掉到圖示底下看不到）
     Root.On("OnPlaced", function(f)
         local set = Frames.Get(f)
         if not set then return end
-        for i = 1, MAX do
+        local n = Root.Get("count" .. f) or 0
+        for i = 1, math.min(n + 1, MAX) do
             local e = set.entries[i]
             local lv = e:GetFrameLevel()
             e.mfCooldown:SetFrameLevel(lv + 1)
@@ -299,14 +322,16 @@ local function SameList(a, b)
     return true
 end
 
+-- 自動 flyout 不在這裡算：它的內容整份由 Auto 依背包重算（同一個事件 Auto 也在聽），兩邊各排一次重排是白工
+-- （效能審查 M7）
 local function CheckLacking()
     bagQueued = false
     local p = ns.profile
-    if not p then return end
+    if not (p and p.hideLacking) then return end
     local rt = Layout.rt
     for f = 1, rt.nfly do
         local fly = rt.fly[f]
-        if fly and (p.hideLacking or fly.auto) then
+        if fly and not fly.auto then
             local vis = ns.Model.Visible(fly, A.Have, true)
             if not SameList(vis, rt.vis[f] or {}) then
                 -- 戰鬥中 Root.Guard 記成 pending（脫戰結算）；灰掉留著的樣子 Paint 已經畫了
@@ -327,10 +352,9 @@ end)
 -- 有沒有 flyout 會因為背包變動而改變可見清單（有「隱藏沒有的」或自動，而且裡面有物品）
 local function NeedsBag()
     local p = ns.profile
-    if not p then return false end
+    if not (p and p.hideLacking) then return false end
     for _, fly in ipairs(p.flyouts) do
-        if p.hideLacking or fly.auto then
-            if fly.auto then return true end
+        if not fly.auto then
             for _, e in ipairs(fly.entries) do
                 if e.kind == "item" then return true end
             end
@@ -339,8 +363,13 @@ local function NeedsBag()
     return false
 end
 
-ns.RegisterCallback("Laid", "Display", function()
+-- 佈置完：開著的重畫、其餘記過期；單一 flyout（"one"）只碰它自己（效能審查 M4）
+ns.RegisterCallback("Laid", "Display", function(reason, f)
     local rt = Layout.rt
-    for f = 1, rt.nfly do Display.Refresh(f) end
+    if reason == "one" and f then
+        Touch(f)
+    else
+        for g = 1, rt.nfly do Touch(g) end
+    end
     if NeedsBag() then bagEv:RegisterEvent("BAG_UPDATE_DELAYED") else bagEv:UnregisterEvent("BAG_UPDATE_DELAYED") end
 end)

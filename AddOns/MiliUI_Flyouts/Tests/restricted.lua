@@ -25,6 +25,11 @@
 --   * Lua 5.1 語法掃描：goto、//、位元運算子、<const>／<close> 擋下（本機 Lua 5.5 編得過，遊戲裡是語法錯誤）。
 --   * 戰鬥中插件 Lua 對保護框做 SetAttribute／SetFrameRef／Execute／WrapScript／Show／Hide／SetPoint
 --     記一筆 W.violations 並且不執行。
+--   * CallMethod 的接收者（插件 Lua）在片段執行中途又同步 Execute（Root.Run／Root.Sub）＝重入：丟錯（記進
+--     W.softErrors 與 W.reentry）。DESIGN §3.7 明令接收者要延一幀，這裡讓違反的測試直接紅。
+-- 跟遊戲對齊的地方（R1 補）：
+--   * 拖放前置回「種類, 值」放上游標時照 GetCursorInfo 的形狀放（法術五個值、物品／巨集兩個），拖出後原樣放回測得到。
+--   * 蓄力法術（pressAndHoldAction）：按下施放、放開走「放開」路徑（W.actions 記 release = true）。
 -- 比遊戲寬鬆的地方：handle 是 table（遊戲是 userdata）；字串 metatable 沒有換掉；沒有 taint 概念。
 ------------------------------------------------------------
 local R = {}
@@ -171,6 +176,8 @@ function R.New(opts)
         cursor = nil,          -- { kind, value, … }
         mouse = {},            -- frame → { x, y }（GetMousePosition 的回傳，0..1）
         state = {},
+        reentry = {},          -- CallMethod 接收者裡同步 Execute 的記錄
+        inMethod = 0,
     }, World)
     for _, name in ipairs(opts.state or {}) do W.state[name] = true end
     W.api.PlayerInCombat = function() return W.combat end
@@ -217,7 +224,9 @@ function World:Env(header)
             local f = W.api[name]
             if not f then return nil end
             if name == "GetActionInfo" then
+                -- 照暴雪 scrubActionInfo：一鍵輔助給「目前建議的法術」（W.assistedSpell，會變）、safe 種類照給、其他只給種類
                 local kind, id, sub = f(...)
+                if kind == "spell" and sub == "assistedcombat" then return kind, W.assistedSpell, sub end
                 if kind and not R.SAFE_ACTION_TYPES[kind] then return kind end
                 return kind, id, sub
             end
@@ -342,6 +351,11 @@ end
 
 function Frame:Execute(body)
     if not self.header then error("Execute 只有 SecureHandler 模板才有") end
+    if self.W.inMethod > 0 then
+        local msg = "CallMethod 接收者裡同步 Execute（要延一幀）：" .. tostring(body):sub(1, 60)
+        self.W.reentry[#self.W.reentry + 1] = msg
+        error(msg, 2)
+    end
     if not guarded(self, "Execute") then return end
     return self.W:Exec(self, self, self.W:Handle(self), "self", body)
 end
@@ -352,6 +366,9 @@ function Frame:WrapScript(target, script, pre, post)
     if not target.protected then error("WrapScript 的對象必須是保護框") end
     target.wraps[script] = target.wraps[script] or {}
     table.insert(target.wraps[script], { header = self, pre = pre, post = post })
+    -- 遊戲：包上之後那個 script 換成暴雪的包裝函式（每次新的閉包）；Root.Wrap 拿它確認包成功
+    target.scripts = target.scripts or {}
+    target.scripts[script] = function() end
 end
 
 function Frame:Show() if guarded(self, "Show") then self.shown = true end end
@@ -550,7 +567,9 @@ function H:CallMethod(method, ...)
         W.softErrors[#W.softErrors + 1] = "Invalid method '" .. method .. "'"
         return
     end
+    W.inMethod = W.inMethod + 1
     local ok, err = pcall(fn, f, table.unpack(args, 1, args.n))
+    W.inMethod = W.inMethod - 1
     if not ok then W.softErrors[#W.softErrors + 1] = tostring(err) end
 end
 
@@ -560,15 +579,20 @@ end
 -- SecureActionButton 照屬性施放（只記錄）。
 -- 哪一下施放照暴雪 SecureActionButton_OnClick：插件的按鈕拿不到「這是滑鼠」的旗標，所以
 -- useOnKeyDown 屬性（沒設就看 CVar ActionButtonUseKeyDown，W.keyDownCVar，預設開）對滑鼠鍵盤一樣生效；
--- pressAndHoldAction 強制按下施放
+-- pressAndHoldAction 強制按下施放；放開時走 releasePressAndHoldAction（照 typerelease 再做一次，記 release = true）
 local function DefaultClick(W, f, button, down)
     local t = f.attrs.type
     local onDown = f.attrs.useOnKeyDown
     if onDown == nil then onDown = W.keyDownCVar end
-    if f.attrs.pressAndHoldAction then onDown = true end
+    local hold = f.attrs.pressAndHoldAction
+    if hold then onDown = true end
     if t and ((down and onDown) or (not down and not onDown)) then
         W.actions[#W.actions + 1] = { frame = f.name, button = button, down = down, type = t,
-            spell = f.attrs.spell, item = f.attrs.item, macro = f.attrs.macro, macrotext = f.attrs.macrotext, toy = f.attrs.toy }
+            spell = f.attrs.spell, item = f.attrs.item, macro = f.attrs.macro, macrotext = f.attrs.macrotext, toy = f.attrs.toy,
+            unit = f.attrs.unit, selfcast = f.attrs.checkselfcast }
+    elseif t and hold and not down then
+        W.actions[#W.actions + 1] = { frame = f.name, button = button, down = false, type = f.attrs.typerelease or t,
+            spell = f.attrs.spell, release = true }
     end
     if f.onClick then f.onClick(f, button, down) end
 end
@@ -622,7 +646,10 @@ local function pickupAny(W, kind, target, ...)
         return pickupAny(W, target, ...)
     end
     if kind == nil then return end
-    W.cursor = { kind, target, ... }
+    -- 遊戲的 PickupAny 照種類拿起來，之後 GetCursorInfo 是那個種類自己的形狀
+    if kind == "spell" then W.cursor = { "spell", 1, "spell", target, target }
+    elseif kind == "item" or kind == "macro" then W.cursor = { kind, target }
+    else W.cursor = { kind, target, ... } end
 end
 
 -- script＝"OnDragStart"|"OnReceiveDrag"；游標內容在 W.cursor = { kind, value, … }

@@ -42,17 +42,18 @@ SUB.setentry = [[
         e:SetAttribute("type", "spell")
         e:SetAttribute("spell", id)
         if base and base ~= id then e:SetAttribute("alias", "spell:" .. tostring(base)) end
-        e:SetAttribute("help", IsSpellHelpful(id) and true or nil)
-        e:SetAttribute("harm", IsSpellHarmful(id) and true or nil)
-        if IsPressHoldReleaseSpell(id) then
+        -- 白名單裡的函式在某些版本可能不存在（受限環境讀不存在的全域回 nil）：先問在不在
+        e:SetAttribute("help", IsSpellHelpful and IsSpellHelpful(id) and true or nil)
+        e:SetAttribute("harm", IsSpellHarmful and IsSpellHarmful(id) and true or nil)
+        if IsPressHoldReleaseSpell and IsPressHoldReleaseSpell(id) then
             e:SetAttribute("typerelease", "spell")
             e:SetAttribute("pressAndHoldAction", true)
         end
     elseif kind == "item" then
         e:SetAttribute("type", "item")
         e:SetAttribute("item", "item:" .. tostring(id))
-        e:SetAttribute("help", IsHelpfulItem(id) and true or nil)
-        e:SetAttribute("harm", IsHarmfulItem(id) and true or nil)
+        e:SetAttribute("help", IsHelpfulItem and IsHelpfulItem(id) and true or nil)
+        e:SetAttribute("harm", IsHarmfulItem and IsHarmfulItem(id) and true or nil)
     else
         e:SetAttribute("type", "macro")
         e:SetAttribute("macro", id)
@@ -94,10 +95,11 @@ SUB.changed = [[
 ]]
 
 -- insert(f, pos, kind, id, base) → true | "full"
+--   上限看 cap<f>：「隱藏沒有的物品」藏著的那幾顆也佔存檔的位子（脫戰會放回原位），看得到的只能到 12 減掉它們
 SUB.insert = [[
     local f, pos, kind, id, base = ...
     local n = owner:GetAttribute("count" .. f) or 0
-    if n >= 12 then return "full" end
+    if n >= (owner:GetAttribute("cap" .. f) or 12) then return "full" end
     if pos < 1 then pos = 1 end
     if pos > n + 1 then pos = n + 1 end
     for k = n, pos, -1 do owner:RunAttribute("sub-copy", f, k, k + 1) end
@@ -172,12 +174,16 @@ SUB.drop = [[
     if base and base ~= id then alias = "spell:" .. tostring(base) end
     local n = owner:GetAttribute("count" .. f) or 0
     local outf, outi, outid = owner:GetAttribute("st-outf"), owner:GetAttribute("st-outi"), owner:GetAttribute("st-outid")
+    local outkey = owner:GetAttribute("st-outkey")
     owner:SetAttribute("st-outf", nil)
     owner:SetAttribute("st-outi", nil)
     owner:SetAttribute("st-outid", nil)
+    owner:SetAttribute("st-outkey", nil)
+    local back = (outf == f and outid == ident)
     if where == "center" and i >= 1 and i <= n then
         local e = owner:GetFrameRef("e" .. f .. "_" .. i)
         local eid, eal = e:GetAttribute("ident"), e:GetAttribute("alias")
+        local ek = e:GetAttribute("ekey")
         if eid == ident or (alias and (eal == alias or eid == alias)) or (eal and eal == ident) then
             return "clear"
         end
@@ -194,15 +200,20 @@ SUB.drop = [[
         if pk ~= "spell" and pk ~= "item" and pk ~= "macro" then
             return owner:RunAttribute("sub-refuse", f, "combat")
         end
-        if outf == f and outid == ident and outi then
+        -- 鍵跟著圖示走（對照表 §2.4）：互換＝兩顆各帶自己的鍵；取代＝新的接手那一格的鍵（同脫戰的 Model.Replace）
+        if back and outi then
             local obase
             if eal then obase = tonumber(strmatch(eal, ":(%d+)$")) end
             owner:RunAttribute("sub-setentry", f, i, k2, id, base)
+            e:SetAttribute("ekey", outkey)
             owner:RunAttribute("sub-insert", f, outi, pk, tonumber(pid), obase)
+            local o = owner:GetFrameRef("e" .. f .. "_" .. outi)
+            if o then o:SetAttribute("ekey", ek) end
             owner:RunAttribute("sub-changed", f, "swap")
             return "clear"
         end
         owner:RunAttribute("sub-setentry", f, i, k2, id, base)
+        e:SetAttribute("ekey", ek)
         owner:RunAttribute("sub-changed", f, "replace")
         return "clear", pk, tonumber(pid)
     end
@@ -210,10 +221,17 @@ SUB.drop = [[
     if strfind(holds, ";" .. ident .. ";", 1, true) or (alias and strfind(holds, ";" .. alias .. ";", 1, true)) then
         return owner:RunAttribute("sub-refuse", f, "dupe")
     end
-    if n >= 12 then return owner:RunAttribute("sub-refuse", f, "full") end
+    if n >= (owner:GetAttribute("cap" .. f) or 12) then return owner:RunAttribute("sub-refuse", f, "full") end
     local pos = n + 1
     if where == "before" then pos = i elseif where == "after" then pos = i + 1 end
+    if pos < 1 then pos = 1 end
+    if pos > n + 1 then pos = n + 1 end
     owner:RunAttribute("sub-insert", f, pos, k2, id, base)
+    -- 剛從這個選單拖出去的放回來：帶回它自己的鍵
+    if back and outkey then
+        local o = owner:GetFrameRef("e" .. f .. "_" .. pos)
+        if o then o:SetAttribute("ekey", outkey) end
+    end
     owner:RunAttribute("sub-changed", f, "add")
     return "clear"
 ]]
@@ -237,11 +255,13 @@ SUB.dragout = [[
         end
         return owner:RunAttribute("sub-refuse", f, "combat")
     end
+    local ek = e:GetAttribute("ekey")
     local r = owner:RunAttribute("sub-remove", f, i)
     if r == "removed" then
         owner:SetAttribute("st-outf", f)
         owner:SetAttribute("st-outi", i)
         owner:SetAttribute("st-outid", id)
+        owner:SetAttribute("st-outkey", ek)
         owner:RunAttribute("sub-changed", f, "remove")
     end
     return "clear", pk, tonumber(pid)
@@ -252,7 +272,10 @@ SUB.dragout = [[
 ------------------------------------------------------------
 -- OnClick 前置（self, button, down）
 --   * 放下東西後放開滑鼠那一下：吃掉（只吃放開；真的新點擊一定先有按下，按下就把記號清掉）
---   * 有 flyout 被拿在手上（戰鬥中）：點擊交還給遊戲，後置再判斷是不是放下了（地雷 20）
+--   * 寵物對戰中：交還給遊戲（那時快捷列藏在對戰介面底下，不開選單）
+--   * 有 flyout 被拿在手上（戰鬥中）：點擊交還給遊戲，後置再判斷是不是放下了（地雷 20）。
+--     但**有 flyout 的宿主**的「按下」吃掉：拿在手上的其實常常已經丟到地上了（沒有任何框收得到「丟掉」），
+--     這時按下交還會把這顆宿主的技能施放出去（預設「按下施放」）；放開照樣交還，後置判斷有沒有放下、沒有就清記號
 --   * 游標上有東西（脫戰）：交還給遊戲（原生的放下／交換）
 --   * 快速鍵位綁定模式：左右鍵以外的滑鼠鍵交還給遊戲（那是在設宿主自己的鍵）
 --   * 右鍵：不施法、不開選單，放開時通知插件（脫戰開圖示視窗；戰鬥中插件不開）
@@ -264,7 +287,11 @@ S.HOST_CLICK_PRE = [[
         owner:SetAttribute("st-setdown", nil)
         if sd == name and not down then return false end
     end
-    if owner:GetAttribute("st-carry") then return nil, "place" end
+    if owner:GetAttribute("petbattle") then return end
+    if owner:GetAttribute("st-carry") then
+        if down and owner:GetAttribute("host-" .. name) then return false end
+        return nil, "place"
+    end
     local f = owner:GetAttribute("host-" .. name)
     if not f then return end
     if owner:GetAttribute("carrying") then return end
@@ -345,11 +372,15 @@ S.GRIP_CLICK_PRE = [[
         if open == f then
             owner:RunAttribute("sub-shut", f)
         else
-            owner:RunAttribute("sub-show", f)
+            -- 先記「按住」再開：show 最後那一次重綁就會跳過按住的這個鍵，不必再綁一次
             owner:SetAttribute("st-held", f)
             owner:SetAttribute("st-hkey", button)
             owner:SetAttribute("st-picked", nil)
-            owner:RunAttribute("sub-bind")
+            owner:RunAttribute("sub-show", f)
+            if owner:GetAttribute("open") ~= f then
+                owner:SetAttribute("st-held", nil)
+                owner:SetAttribute("st-hkey", nil)
+            end
         end
     elseif owner:GetAttribute("st-held") == f and owner:GetAttribute("st-hkey") == button then
         owner:SetAttribute("st-held", nil)
@@ -388,12 +419,15 @@ S.TAIL_CLICK_PRE = [[
 -- 殼：entry（選單裡的一格）
 ------------------------------------------------------------
 -- OnClick 前置（self, button, down）
---   鍵盤（按鍵名 "Key"）：按下就施放（useOnKeyDown＝true）；放開時照常交給按鈕（按住施放的法術要收得到放開）
+--   鍵盤（按鍵名 "Key"／"KeyMod"）：按下就施放（useOnKeyDown＝true）；放開時照常交給按鈕（按住施放的法術要收得到放開）。
+--     "KeyMod"＝自動補的修飾鍵版本：不做自我／專注施法的修飾鍵判斷（玩家按著修飾鍵是因為宿主的鍵帶著它）
 --   滑鼠：按下不施放（才能從按下轉成拖曳，地雷 33）、記 armed；放開時 armed 對得上才施放（useOnKeyDown＝false）
 --     ⚠ 插件的 SecureActionButton 拿不到「這是滑鼠」的旗標，useOnKeyDown 對滑鼠一樣生效，所以每次都要設
+--   蓄力法術（pressAndHoldAction，喚能師）＋滑鼠：按下就施放、放開交給按鈕（遊戲照 typerelease 放開蓄力，決策 R1-6）；
+--     這幾顆不能從按下直接拖，要按住「拿起動作」修飾鍵（按著修飾鍵的點擊不施放）
 --   滑鼠指向施法：遊戲設定開著、游標下有單位、（沒設修飾鍵或正按著）→ 增益對可協助、傷害對可攻擊、
---     兩種都是或都不是的一律對游標下；巨集不介入
---   游標上有東西（脫戰）：不施放，通知插件（點一下＝取代，A3）
+--     兩種都是的看游標下能打還是能幫；兩種都不是（自我增益、地面法術、多數消耗品）不改目標，跟暴雪的快捷列一樣；巨集不介入
+--   游標上有東西（脫戰）：滑鼠點＝取代（通知插件，A3）；鍵盤照常施放（手上拿著東西順手按 2 不該把第 2 格換掉）
 S.ENTRY_CLICK_PRE = [[
     local name = self:GetName()
     local sd = owner:GetAttribute("st-setdown")
@@ -402,14 +436,23 @@ S.ENTRY_CLICK_PRE = [[
         if sd == name and not down then return false end
     end
     local f = self:GetAttribute("fly")
-    if owner:GetAttribute("carrying") then
+    local key = (button == "Key" or button == "KeyMod")
+    if owner:GetAttribute("carrying") and not key then
         if not down then owner:CallMethod("OnEntryPlace", f, self:GetAttribute("idx")) end
         return false
     end
-    local key = (button == "Key")
     if not key and owner:GetAttribute("binding") and button ~= "LeftButton" and button ~= "RightButton" then return false end
     if key and not down then return nil, "ku" end
-    if not key then
+    local hold = self:GetAttribute("pressAndHoldAction")
+    if hold and not key then
+        if IsModifiedClick("PICKUPACTION") then
+            owner:SetAttribute("st-armed", nil)
+            return false
+        end
+        if not down then return nil, "hu" end
+        owner:SetAttribute("st-armed", nil)
+        self:SetAttribute("useOnKeyDown", true)
+    elseif not key then
         if down then
             self:SetAttribute("useOnKeyDown", false)
             owner:SetAttribute("st-armed", name)
@@ -421,6 +464,9 @@ S.ENTRY_CLICK_PRE = [[
     else
         self:SetAttribute("useOnKeyDown", true)
     end
+    local plain = (button ~= "KeyMod")
+    self:SetAttribute("checkselfcast", plain)
+    self:SetAttribute("checkfocuscast", plain)
     local unit
     local t = self:GetAttribute("type")
     if t ~= "macro" and owner:GetAttribute("mousecast") and UnitExists("mouseover")
@@ -430,12 +476,13 @@ S.ENTRY_CLICK_PRE = [[
             if PlayerCanAssist("mouseover") then unit = "mouseover" end
         elseif harm and not help then
             if PlayerCanAttack("mouseover") then unit = "mouseover" end
-        else
-            unit = "mouseover"
+        elseif help and harm then
+            if PlayerCanAttack("mouseover") or PlayerCanAssist("mouseover") then unit = "mouseover" end
         end
     end
     self:SetAttribute("unit", unit)
     if key then return nil, "kd" end
+    if hold then return nil, "hd" end
     return nil, "mu"
 ]]
 
@@ -445,19 +492,21 @@ S.ENTRY_CLICK_PRE = [[
 S.ENTRY_CLICK_POST = [[
     local f = self:GetAttribute("fly")
     local held = owner:GetAttribute("st-held") == f
-    if message == "kd" or message == "mu" then
+    if message == "kd" or message == "mu" or message == "hd" then
         owner:SetAttribute("lastid" .. f, self:GetAttribute("ident"))
         if held then owner:SetAttribute("st-picked", true) end
         owner:CallMethod("OnPicked", f, self:GetAttribute("idx"))
         if message == "mu" and not held then owner:RunAttribute("sub-shut", f) end
-    elseif message == "ku" then
+    elseif message == "ku" or message == "hu" then
         if not held and owner:GetAttribute("open") == f then owner:RunAttribute("sub-shut", f) end
     end
 ]]
 
 -- OnDragStart：拖出選單（戰鬥中由這裡做）。脫戰且 plugindrag：通知插件（Move 的浮起、讓位、拖出）
+-- 蓄力法術：按下那一下已經開始施放了，要按住「拿起動作」修飾鍵才拖得動（決策 R1-6）
 S.ENTRY_DRAG_PRE = [[
     owner:SetAttribute("st-armed", nil)
+    if self:GetAttribute("pressAndHoldAction") and not IsModifiedClick("PICKUPACTION") then return false end
     if not PlayerInCombat() and owner:GetAttribute("plugindrag") then
         owner:CallMethod("OnDragRequest", self:GetAttribute("fly"), self:GetAttribute("idx"))
         return false
@@ -493,6 +542,7 @@ S.PAGER_STATE = [[
 ]]
 
 -- 狀態驅動器的條件字串：值本身不重要，只要每一種會換頁的狀況值都不同（頁碼在子程序裡用 API 算）
-S.PAGER_DRIVER = "[vehicleui] v; [overridebar] o; [possessbar] p; [shapeshift] s; "
+-- [petbattle] 排第一：寵物對戰時頁碼不變，但要讓 page 子程序收掉宿主的鍵（決策 R1-5）
+S.PAGER_DRIVER = "[petbattle] pb; [vehicleui] v; [overridebar] o; [possessbar] p; [shapeshift] s; "
     .. "[bar:2] 2; [bar:3] 3; [bar:4] 4; [bar:5] 5; [bar:6] 6; "
     .. "[bonusbar:1] b1; [bonusbar:2] b2; [bonusbar:3] b3; [bonusbar:4] b4; [bonusbar:5] b5; 1"

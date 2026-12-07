@@ -145,13 +145,20 @@ local function clampPos(pos, n)
     return pos
 end
 
+-- main 不在清單裡時要先補回第一格（地雷 9）：先判斷 dupe／full（把要補的 main 也算進去）再動清單——
+-- 失敗時清單原封不動；補回之後玩家指定的位置往後挪一格（預覽上的「2、3 之間」補完還是 2、3 之間；審查 邏輯 低-2）
 function Model.Add(fly, e, pos, opts)
     local base = opts and opts.base
     if not Model.Valid(e) then return false, "invalid" end
     if fly.auto then return false, "auto" end
-    Model.EnsureMain(fly, base)
     if Model.Find(fly.entries, e, base) then return false, "dupe" end
-    if #fly.entries >= Model.MAX then return false, "full" end
+    local needMain = Model.Valid(fly.main) and not Model.Find(fly.entries, fly.main, base)
+    if needMain and Model.Same(fly.main, e, base) then return false, "dupe" end
+    if #fly.entries + (needMain and 1 or 0) >= Model.MAX then return false, "full" end
+    if needMain then
+        Model.EnsureMain(fly, base)
+        if type(pos) == "number" then pos = pos + 1 end
+    end
     local at = clampPos(pos, #fly.entries)
     tinsert(fly.entries, at, Model.Copy(e))
     return true, nil, at
@@ -279,8 +286,15 @@ function Model.Normalize(fly)
     if type(fly.entries) ~= "table" then return false end
     if not Model.Valid(fly.main) then return false end
     fly.main = Model.Copy(fly.main)
+    -- 手改壞的存檔可能有洞（{ nil, e }）：照數字鍵排序收，不用 ipairs（遇到洞就停，審查 邏輯 低-6）
+    local keys = {}
+    for k in pairs(fly.entries) do
+        if type(k) == "number" and k >= 1 and k % 1 == 0 then keys[#keys + 1] = k end
+    end
+    tsort(keys)
     local clean = {}
-    for _, e in ipairs(fly.entries) do
+    for _, k in ipairs(keys) do
+        local e = fly.entries[k]
         if Model.Valid(e) and #clean < Model.MAX then
             local c = Model.Copy(e, true)
             if type(c.key) ~= "string" or c.key == "" then c.key = nil end

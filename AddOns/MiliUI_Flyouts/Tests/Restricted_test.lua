@@ -218,7 +218,7 @@ eq("回 nil：照常", dropped, 2)
 root:WrapScript(host, "OnDragStart", [[ return "clear", "spell", 133 ]])
 W.cursor = { "item", 1 }
 W:Drag(host, "OnDragStart")
-check("回 clear＋新種類：換成新東西", W.cursor and W.cursor[1] == "spell" and W.cursor[2] == 133)
+check("回 clear＋新種類：換成新東西（游標照遊戲的法術形狀）", W.cursor and W.cursor[1] == "spell" and W.cursor[4] == 133)
 
 ------------------------------------------------------------
 -- 9. 狀態驅動器（換頁）

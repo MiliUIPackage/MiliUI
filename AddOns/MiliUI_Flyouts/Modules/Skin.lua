@@ -21,7 +21,7 @@
 --   Skin.Cell(parent) → cell   一顆普通框的「格」（A3）：「+」放置格、拖曳中的浮起圖示、讓位的預覽殘影都用它
 --   Skin.PaintCell(holder, sizeFrame, state, icon?, alpha?)
 --        state："plus"|"hot"|"bad"|"icon"（顯示 icon 這張圖）；holder 是帶 mf* 欄位的那張表（cell 自己或 tail）
---   Skin.Mark(e, on)           選單裡某顆圖示的「取代／互換的目標」標記（白色 ADD 薄膜＋亮邊）
+--   Skin.Mark(e, on)           選單裡某顆圖示的「取代／互換的目標」標記（白色 ADD 薄膜）
 --   Skin.Colors()              目前外觀的幾個顏色（給握把、grip 上的「+」等小東西共用）
 ------------------------------------------------------------
 local _, ns = ...
@@ -200,8 +200,24 @@ function Skin.Relayout(f)
     if set then RelayoutSet(set, f) end
 end
 
+-- 冷卻轉圈的範圍：原生外觀照暴雪快捷列的比例內縮（45 的圖示內縮 3、充能 2 ⇒ 選單裡 30 的圖示內縮 2／1.33），
+-- 不然方角會露在圓角遮罩外（審查 外觀 9）；其他外觀鋪滿直角的圖示
+local function CooldownInset(e, inset)
+    for _, cd in ipairs({ e.mfCooldown, e.mfCharge }) do
+        cd:ClearAllPoints()
+        if inset > 0 then
+            local k = (cd == e.mfCharge) and inset * 2 / 3 or inset
+            cd:SetPoint("TOPLEFT", e, "TOPLEFT", k, -k)
+            cd:SetPoint("BOTTOMRIGHT", e, "BOTTOMRIGHT", -k, k)
+        else
+            cd:SetAllPoints(e)
+        end
+    end
+end
+
 local function ApplyEntry(e, skin, r, g, b)
     local icon = e.mfIcon
+    if e.mfCooldown and e.mfCharge then CooldownInset(e, skin == "blizzard" and 2 or 0) end
     if skin == "blizzard" then
         ColorBorder(e.mfBorder, 0, 0, 0, 0)
         if icon then
@@ -243,15 +259,16 @@ local function PaintSet(set, key)
     local alpha = p.backAlpha or 1
     local menu = set.menu
     local r, g, b = ClassColor()
+    -- 透明度只乘在底色上；1px 邊固定 α1（套組 HUD 皮：邊是不透明的線，審查 外觀 6）。要連邊都不要＝關掉背景
     if skin == "class" then
         menu.mfBg:SetVertexColor(0.102, 0.102, 0.102, 0.80 * alpha)
-        ColorBorder(menu.mfBorder, r, g, b, back and alpha or 0)
+        ColorBorder(menu.mfBorder, r, g, b, back and 1 or 0)
     elseif skin == "blizzard" then
         menu.mfBg:SetVertexColor(0, 0, 0, 0.55 * alpha)
         ColorBorder(menu.mfBorder, 0, 0, 0, 0)
     else
         menu.mfBg:SetVertexColor(0.06, 0.06, 0.06, 0.85 * alpha)
-        ColorBorder(menu.mfBorder, 0, 0, 0, back and alpha or 0)
+        ColorBorder(menu.mfBorder, 0, 0, 0, back and 1 or 0)
     end
     menu.mfBg:SetShown(back)
     for i = 1, MAX do ApplyEntry(set.entries[i], skin, r, g, b) end
@@ -466,8 +483,8 @@ end)
 ns.OnStart("secure", function()
     Root.On("OnPlaced", function(f) Skin.Relayout(f) end)
 end)
+-- 設定檔切換走整套佈置的 Laid，不另外訂 ProfileChanged（效能審查 L4）
 ns.RegisterCallback("Laid", "Skin", function(reason) if reason ~= "one" then Skin.ApplyAll() end end)
-ns.RegisterCallback("ProfileChanged", "Skin", function() Skin.ApplyAll() end)
 
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("CURSOR_CHANGED")

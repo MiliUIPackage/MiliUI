@@ -2,8 +2,13 @@
 -- 圖示視窗（對照表 §7）：宿主右鍵（脫戰）開；名稱、宿主圖示的來源、圖片、提示、開啟方向、各顆圖示的鍵
 --
 -- ⚠ 自己的框：**不用暴雪的圖示選擇範本、不叫它任何處理器、不用 StaticPopup**（決策 D10；地雷 51：同類做法用了
---   範本的顯示／隱藏處理器，之後戰鬥中從列上拖技能被擋並點名插件）。圖示清單借暴雪的 IconDataProviderMixin 當
---   **資料來源**（純工具 mixin，不碰任何框；跟巨集視窗共用同一份圖示表，關窗 Release 釋放）。
+--   範本的顯示／隱藏處理器，之後戰鬥中從列上拖技能被擋並點名插件）。
+-- ⚠ 圖示清單也不借暴雪的 IconDataProviderMixin（決策 R1-4）：它的 Init／Release 會改暴雪檔案層的區域變數
+--   （引用計數與共用圖示表），從插件呼叫＝那兩個變數之後是我們寫的值，巨集視窗開圖示選擇器時讀到它們（審查 secure H3）。
+--   改成直接叫底下那四支 C API 填自己的表（GetLooseMacroIcons／GetLooseMacroItemIcons／GetMacroIcons／GetMacroItemIcons），
+--   法術書的圖照暴雪那支 mixin 的覆寫自己掃；關窗就丟。
+-- 搜尋：數字＝法術／物品編號；文字＝這個 flyout 各顆、法術書、背包裡的名稱，再加圖示檔名（檔名只有舊式的字串圖示有，
+--   近幾版多半是 fileID，所以名稱才是主要的找法）。找不到時格子中間寫「找不到符合的圖示」。
 --   圖片格是捲動重用的固定一組按鈕（幾千張圖只建一屏的按鈕）。
 --
 -- 確定才套用、取消全部還原（含鍵）：視窗裡的改動全部寫在 draft，不碰存檔；按「確定」才 IconWindow.Commit 一次寫回
@@ -21,6 +26,7 @@
 --   IconWindow.Open(f) / IconWindow.OpenMix(code) / IconWindow.Close()
 --   ★IconWindow.Draft(fly, vis?) → d；★IconWindow.Commit(fly, d) → ops = { useEntry = i?, layout = bool, restore = bool }
 --   ★IconWindow.Match(icon, query) → bool（圖示檔名比對）
+--   IconWindow.LoadIcons() → 張數（測試用；開窗時自己叫）
 ------------------------------------------------------------
 local _, ns = ...
 
@@ -102,61 +108,158 @@ end
 ------------------------------------------------------------
 -- 遊戲端
 ------------------------------------------------------------
-local W
+local W, P
 local win, draft, target
 local COLS, ROWS, CELL, GAP = 9, 6, 34, 4
-local provider
+local loaded = false
 local all, shown = {}, {}
+local names                 -- 名稱搜尋的索引 { { 小寫名稱, 圖示 }… }：第一次打字才建，關窗丟
 local cells = {}
 local LAST_ICON = "Interface\\Icons\\INV_Misc_PocketWatch_01"
+local QUESTION = "Interface\\Icons\\INV_Misc_QuestionMark"
+local CHECK_TEX = "Interface\\AddOns\\MiliUI_Flyouts\\Libs\\MiliUIWidgets\\Media\\check-outline.tga"
+local TOP = 24              -- 標題放進標題列之後，內容整片往上挪的量
 
 local function Tex(icon)
     if type(icon) == "string" and not icon:find("\\", 1, true) then return "Interface\\Icons\\" .. icon end
     return icon
 end
 
--- 圖示表：第一次開窗才建，關窗釋放（暴雪的圖示表是共用的、有引用計數）
-local function LoadIcons()
-    if provider or not (IconDataProviderMixin and CreateAndInitFromMixin) then return end
-    local extra = IconDataProviderExtraType and IconDataProviderExtraType.Spellbook
-    local ok, p = pcall(CreateAndInitFromMixin, IconDataProviderMixin, extra)
-    if not ok or not p then return end
-    provider = p
-    wipe(all)
-    local n = p:GetNumIcons() or 0
-    for i = 1, n do
-        local icon = p:GetIconByIndex(i)
-        if icon then all[#all + 1] = icon end
+------------------------------------------------------------
+-- 圖示表：第一次開窗才建，關窗丟（自己的表，不碰暴雪的共用圖示表）
+------------------------------------------------------------
+local Safe, PlainText, IsSecret = ns.Secret.SafeCall, ns.Secret.PlainText, ns.Secret.IsSecret
+
+local function Plain(icon)
+    if icon == nil or IsSecret(icon) then return nil end
+    return icon
+end
+
+-- 法術書（含 flyout 裡學會的）：同暴雪 Mainline 的 IconDataProvider 覆寫那一套，只是填我們自己的表
+local function EachBookSpell(fn)
+    local SB = C_SpellBook
+    if not (SB and SB.GetNumSpellBookSkillLines and SB.GetSpellBookSkillLineInfo and SB.GetSpellBookItemType) then return end
+    local bank = Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player
+    for line = 1, Safe(SB.GetNumSpellBookSkillLines) or 0 do
+        local info = Safe(SB.GetSpellBookSkillLineInfo, line)
+        if type(info) == "table" then
+            for i = 1, info.numSpellBookItems or 0 do
+                local index = (info.itemIndexOffset or 0) + i
+                local kind, id = Safe(SB.GetSpellBookItemType, index, bank)
+                if kind ~= "FUTURESPELL" then
+                    local tex = SB.GetSpellBookItemTexture and Plain(Safe(SB.GetSpellBookItemTexture, index, bank))
+                    local name = SB.GetSpellBookItemName and PlainText((Safe(SB.GetSpellBookItemName, index, bank)))
+                    if tex then fn(tex, name) end
+                end
+                if kind == "FLYOUT" and GetFlyoutInfo and GetFlyoutSlotInfo then
+                    local _, _, slots, known = Safe(GetFlyoutInfo, id)
+                    if known and slots then
+                        for k = 1, slots do
+                            local sp, _, slotKnown = Safe(GetFlyoutSlotInfo, id, k)
+                            if slotKnown and sp then
+                                local tex = C_Spell and C_Spell.GetSpellTexture and Plain(Safe(C_Spell.GetSpellTexture, sp))
+                                local name = C_Spell and C_Spell.GetSpellName and PlainText((Safe(C_Spell.GetSpellName, sp)))
+                                if tex then fn(tex, name) end
+                            end
+                        end
+                    end
+                end
+            end
+        end
     end
+end
+
+local function BaseTexture(v)
+    if type(v) == "number" then return v end
+    local n = tonumber(v)
+    if n then return n end
+    if type(v) == "string" and v ~= "" then return "INTERFACE\\ICONS\\" .. v end
+end
+
+function IconWindow.LoadIcons()
+    if loaded then return #all end
+    loaded = true
+    wipe(all)
+    local seen = {}
+    local function add(icon)
+        if icon ~= nil and not seen[icon] then seen[icon] = true; all[#all + 1] = icon end
+    end
+    add(QUESTION)
+    EachBookSpell(function(tex) add(tex) end)
+    local t = {}
+    for _, fn in ipairs({ GetLooseMacroIcons, GetLooseMacroItemIcons, GetMacroIcons, GetMacroItemIcons }) do
+        if type(fn) == "function" then
+            wipe(t)
+            pcall(fn, t)
+            for _, v in ipairs(t) do add(BaseTexture(v)) end
+        end
+    end
+    return #all
 end
 
 local function ReleaseIcons()
-    if provider then pcall(provider.Release, provider) end
-    provider = nil
+    loaded = false
     wipe(all)
     wipe(shown)
+    names = nil
+end
+
+-- 名稱索引：法術書＋背包（第一次用名稱搜尋時才建，同一次開窗重用）
+local function NameIndex()
+    if names then return names end
+    names = {}
+    local seen = {}
+    local function add(name, icon)
+        if type(name) == "string" and name ~= "" and icon ~= nil and not seen[name] then
+            seen[name] = true
+            names[#names + 1] = { name:lower(), icon }
+        end
+    end
+    EachBookSpell(function(tex, name) add(name, tex) end)
+    local CC = C_Container
+    if CC and CC.GetContainerNumSlots and CC.GetContainerItemID and C_Item and C_Item.GetItemNameByID then
+        for bag = 0, NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4 do
+            for slot = 1, ns.Secret.PlainNumber(Safe(CC.GetContainerNumSlots, bag)) or 0 do
+                local id = ns.Secret.PlainNumber(Safe(CC.GetContainerItemID, bag, slot))
+                if id then
+                    add(PlainText((Safe(C_Item.GetItemNameByID, id))), C_Item.GetItemIconByID and Plain(Safe(C_Item.GetItemIconByID, id)))
+                end
+            end
+        end
+    end
+    return names
 end
 
 local function Filter(query)
-    wipe(shown)
     query = (query or ""):lower():match("^%s*(.-)%s*$")
+    -- 空查詢：格子直接用整張表，不複製（效能審查 L10）
+    if query == "" then shown = all; return end
+    shown = {}
+    local seen = {}
+    local function add(icon)
+        if icon ~= nil and not seen[icon] then seen[icon] = true; shown[#shown + 1] = icon end
+    end
     -- 數字：當成法術編號與物品編號，那兩張圖排最前面
     local id = tonumber(query)
     if id then
-        local sp = C_Spell and C_Spell.GetSpellTexture and ns.Secret.SafeCall(C_Spell.GetSpellTexture, id)
-        local it = C_Item and C_Item.GetItemIconByID and ns.Secret.SafeCall(C_Item.GetItemIconByID, id)
-        if sp and not ns.Secret.IsSecret(sp) then shown[#shown + 1] = sp end
-        if it and not ns.Secret.IsSecret(it) and it ~= sp then shown[#shown + 1] = it end
+        add(C_Spell and C_Spell.GetSpellTexture and Plain(Safe(C_Spell.GetSpellTexture, id)))
+        add(C_Item and C_Item.GetItemIconByID and Plain(Safe(C_Item.GetItemIconByID, id)))
     end
-    -- 這個 flyout 裡各顆的名稱對得上：那顆的圖
-    if target and target.fly and query ~= "" then
+    -- 名稱：這個 flyout 各顆 → 法術書與背包
+    if target and target.fly then
         for _, e in ipairs(target.fly.entries) do
-            local name = ns.Secret.PlainText(ns.Actions.Name(e))
-            if name and name:lower():find(query, 1, true) then shown[#shown + 1] = ns.Actions.Icon(e) end
+            local name = PlainText(ns.Actions.Name(e))
+            if name and name:lower():find(query, 1, true) then add(ns.Actions.Icon(e)) end
         end
     end
+    if not id then
+        for _, it in ipairs(NameIndex()) do
+            if it[1]:find(query, 1, true) then add(it[2]) end
+        end
+    end
+    -- 檔名（舊式的字串圖示）
     for _, icon in ipairs(all) do
-        if IconWindow.Match(icon, query) then shown[#shown + 1] = icon end
+        if type(icon) == "string" and IconWindow.Match(icon, query) then add(icon) end
     end
 end
 
@@ -164,12 +267,35 @@ local function SelectedIcon()
     return draft and draft.source == "custom" and draft.icon or nil
 end
 
+-- 選中的狀態：職業色邊＋右上角的勾（顏色以外的第二個訊號，技能 miliui-menu-design）
+local function SetSelected(b, on)
+    if on then b:SetBackdropBorderColor(W.Accent(1)) else b:SetBackdropBorderColor(0, 0, 0, 1) end
+    if b.check then b.check:SetShown(on and true or false) end
+end
+
+local function AddCheck(b)
+    local t = b:CreateTexture(nil, "OVERLAY", nil, 7)
+    t:SetTexture(CHECK_TEX)
+    t:SetSize(12, 12)
+    t:SetPoint("TOPRIGHT", 2, 2)
+    t:SetVertexColor(W.Accent(1))
+    t:Hide()
+    b.check = t
+end
+
+-- 圖示貼在 1px 邊框內：內縮跟邊框同一個 P.Pixel（UI 縮放 0.64 之類時不多出半像素的縫，審查 外觀 7）
+local function InsetIcon(b)
+    local px = P.Pixel(1, b)
+    b.icon:ClearAllPoints()
+    b.icon:SetPoint("TOPLEFT", px, -px)
+    b.icon:SetPoint("BOTTOMRIGHT", -px, px)
+end
+
 local function PaintCell(c, icon)
     c.icon:SetTexture(Tex(icon))
     c.value = icon
     local sel = SelectedIcon()
-    -- 選中的那張：邊換成職業色（只換明暗與邊，技能 miliui-color-states）
-    if sel ~= nil and sel == icon then c:SetBackdropBorderColor(W.Accent(1)) else c:SetBackdropBorderColor(0, 0, 0, 1) end
+    SetSelected(c, sel ~= nil and sel == icon)
 end
 
 local function UpdateGrid()
@@ -188,6 +314,7 @@ local function UpdateGrid()
             if icon then PaintCell(cell, icon); cell:Show() else cell:Hide() end
         end
     end
+    win.empty:SetShown(#shown == 0)
 end
 
 local Repaint
@@ -209,7 +336,7 @@ local function PaintSources()
         b.item = item
         b.icon:SetTexture(Tex(item.icon))
         local on = (item.kind == "last" and draft.source == "last") or (item.kind == "entry" and draft.source == "entry" and draft.entry == item.i)
-        if on then b:SetBackdropBorderColor(W.Accent(1)) else b:SetBackdropBorderColor(0, 0, 0, 1) end
+        SetSelected(b, on)
         b:Show()
     end
 end
@@ -276,7 +403,7 @@ end
 function Repaint()
     if not (win and draft) then return end
     local fly, mix = target.fly, target.mix
-    win.title:SetText(mix and L["Name and icon"] or L["Button: name, icon and tooltip"])
+    if win.bar and win.bar.title then win.bar.title:SetText(mix and L["Name and icon"] or L["Button: name, icon and tooltip"]) end
     win.name:SetText(draft.name or "")
     PaintSources()
     UpdateGrid()
@@ -288,16 +415,22 @@ function Repaint()
         win.tipText:SetText(draft.tip or "")
         win.shapeDD:SetItems(Shapes())
         win.shapeDD:SetSelectedValue(draft.shape and ns.Shape.Id(draft.shape) or "auto")
+        win.shapeWarn:SetShown(draft.shapeWarn and true or false)
         win.keysNote:SetText(fly.auto and L["Keys in this flyout follow the slot."] or L["Left-click a key to set this icon's own key, right-click to go back to the slot key."])
         PaintKeys()
+    else
+        -- 自訂組合（從「自動」頁開）：只有名稱與圖片，右欄的提示輸入框、方向的紅字、鍵的列一個都不留（審查 外觀 二-1）
+        win.tipText:Hide()
+        win.shapeWarn:Hide()
+        for _, r in ipairs(win.keyRows) do r:Hide() end
     end
     win.restore:SetShown(not mix)
     win.ok:SetEnabled(not InCombatLockdown())
 end
 
 local function Build()
-    W = ns.W
-    local f = W.CreateFrame("MiliUIFlyouts_IconWindow", UIParent, 720, 470)
+    W, P = ns.W, ns.P
+    local f = W.CreateFrame("MiliUIFlyouts_IconWindow", UIParent, 720, 470 - TOP)
     f:Hide()
     f:SetFrameStrata("DIALOG")
     f:SetFrameLevel(120)
@@ -307,38 +440,50 @@ local function Build()
     f:SetBackdropBorderColor(W.Accent(0.8))
     f:SetPoint("CENTER")
     W.CloseOnEscape(f)
-    W.CreateTitleBar(f, "", nil)
-    f.title = f:CreateFontString(nil, "OVERLAY")
-    f.title:SetFontObject(W.fontTitle)
-    f.title:SetPoint("TOPLEFT", 16, -34)
+    -- 標題放進標題列（套組其他視窗的樣子）；標題列寬度照建立時的字算，所以用比較長的那一句建
+    f.bar = W.CreateTitleBar(f, L["Button: name, icon and tooltip"], nil)
+    -- 右上角紅色關閉鈕（同共用骨架：貼圖不用「×」字，中文字型可能沒這個字形）
+    local close = W.CreateButton(f, "", "red", 20, 20)
+    close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -3, -3)
+    close:SetFrameLevel(f:GetFrameLevel() + 20)
+    local x = close:CreateTexture(nil, "OVERLAY")
+    x:SetTexture("Interface\\Buttons\\UI-StopButton")
+    x:SetSize(12, 12)
+    x:SetPoint("CENTER")
+    x:SetVertexColor(1, 0.85, 0.85)
+    close:SetScript("OnClick", function() IconWindow.Close() end)
 
     -- 左欄：名稱、來源、搜尋、圖片格
     local lx = 16
     local label = W.CreateGroupLabel(f, L["Name"])
-    label:SetPoint("TOPLEFT", lx, -60)
+    label:SetPoint("TOPLEFT", lx, -60 + TOP)
     f.name = W.CreateEditBox(f, 200, 22)
-    f.name:SetPoint("TOPLEFT", lx, -76)
+    f.name:SetPoint("TOPLEFT", lx, -76 + TOP)
     f.name:SetMaxLetters(ns.DB.NAME_MAX)
     f.name:SetScript("OnTextChanged", function(self) if draft then draft.name = self:GetText() end end)
     f.name:SetScript("OnEnterPressed", function() IconWindow.Accept() end)
     f.name:SetScript("OnEscapePressed", function() IconWindow.Close() end)
+    -- 說明字限在左欄裡換行（右欄從 x=400 開始；歐語那句一行會壓過去，審查 外觀 二-5）
+    local NOTE_W = 400 - (lx + 200 + 8) - 12
     local nameNote = f:CreateFontString(nil, "OVERLAY")
     nameNote:SetFontObject(W.fontSmall)
-    nameNote:SetPoint("LEFT", f.name, "RIGHT", 8, 0)
+    nameNote:SetPoint("TOPLEFT", f.name, "TOPRIGHT", 8, 0)
+    nameNote:SetWidth(NOTE_W)
+    nameNote:SetJustifyH("LEFT")
     nameNote:SetText(L["Shown on the button. Up to 16 characters."])
 
     local src = W.CreateGroupLabel(f, L["Button icon"])
-    src:SetPoint("TOPLEFT", lx, -108)
+    src:SetPoint("TOPLEFT", lx, -108 + TOP)
     f.sources = {}
     for k = 1, Model.MAX + 1 do
         local b = CreateFrame("Button", nil, f, "BackdropTemplate")
         b:SetSize(26, 26)
         W.Stylize(b, { 0, 0, 0, 1 })
-        b.icon = b:CreateTexture(nil, "ARTWORK")
-        b.icon:SetPoint("TOPLEFT", 1, -1)
-        b.icon:SetPoint("BOTTOMRIGHT", -1, 1)
+        b.icon = P.NoSnap(b:CreateTexture(nil, "ARTWORK"))
+        InsetIcon(b)
         b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-        b:SetPoint("TOPLEFT", lx + (k - 1) * 28, -124)
+        AddCheck(b)
+        b:SetPoint("TOPLEFT", lx + (k - 1) * 28, -124 + TOP)
         b:SetScript("OnClick", function(self)
             local it = self.item
             if it.kind == "last" then draft.source = "last" else draft.source, draft.entry = "entry", it.i end
@@ -347,7 +492,7 @@ local function Build()
         b:SetScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
             if self.item.kind == "last" then
-                GameTooltip:SetText(L["The last one used"], 1, 1, 1)
+                ns.TipText(GameTooltip, L["The last one used"], 1, 1, 1)
                 GameTooltip:AddLine(L["The button shows whichever one you used last."], 0.8, 0.8, 0.8, true)
             else
                 ns.Actions.Tooltip(GameTooltip, self.item.e)
@@ -360,12 +505,12 @@ local function Build()
     end
 
     local search = W.CreateEditBox(f, 200, 22)
-    search:SetPoint("TOPLEFT", lx, -162)
+    search:SetPoint("TOPLEFT", lx, -162 + TOP)
     search:SetMaxLetters(40)
     local hint = search:CreateFontString(nil, "OVERLAY")
     hint:SetFontObject(W.fontSmall)
     hint:SetPoint("LEFT", 6, 0)
-    hint:SetText(L["Search icons"])
+    hint:SetText(L["Search: spell or item name, or ID"])
     local searchQueued = false
     search:SetScript("OnTextChanged", function(self)
         hint:SetShown(self:GetText() == "")
@@ -381,24 +526,33 @@ local function Build()
     f.search = search
     local gridNote = f:CreateFontString(nil, "OVERLAY")
     gridNote:SetFontObject(W.fontSmall)
-    gridNote:SetPoint("LEFT", search, "RIGHT", 8, 0)
-    gridNote:SetText(L["Click a picture to lay it over the button."])
+    gridNote:SetPoint("TOPLEFT", search, "TOPRIGHT", 8, 0)
+    gridNote:SetWidth(NOTE_W)
+    gridNote:SetJustifyH("LEFT")
+    gridNote:SetText(L["Click an icon to show it on the button."])
 
     local holder = CreateFrame("Frame", nil, f)
-    holder:SetPoint("TOPLEFT", lx, -192)
+    holder:SetPoint("TOPLEFT", lx, -192 + TOP)
     holder:SetSize(COLS * (CELL + GAP) + 22, ROWS * (CELL + GAP))
     local scroll = W.CreateScrollFrame(holder)
     scroll:SetScript("OnVerticalScroll", function() UpdateGrid() end)
     f.scroll = scroll
+    -- 找不到：格子中間一行灰字（不然只是一片空白，看不出是沒結果還是還沒載入）
+    f.empty = holder:CreateFontString(nil, "OVERLAY")
+    f.empty:SetFontObject(W.fontNormal)
+    f.empty:SetTextColor(0.6, 0.6, 0.6)
+    f.empty:SetPoint("CENTER", holder, "CENTER", -11, 0)
+    f.empty:SetText(L["No icons match."])
+    f.empty:Hide()
     for r = 0, ROWS do
         for c = 1, COLS do
             local cell = CreateFrame("Button", nil, scroll.child, "BackdropTemplate")
             cell:SetSize(CELL, CELL)
             W.Stylize(cell, { 0, 0, 0, 1 })
-            cell.icon = cell:CreateTexture(nil, "ARTWORK")
-            cell.icon:SetPoint("TOPLEFT", 1, -1)
-            cell.icon:SetPoint("BOTTOMRIGHT", -1, 1)
+            cell.icon = P.NoSnap(cell:CreateTexture(nil, "ARTWORK"))
+            InsetIcon(cell)
             cell.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+            AddCheck(cell)
             local hl = cell:CreateTexture(nil, "HIGHLIGHT")
             hl:SetAllPoints(cell.icon)
             hl:SetColorTexture(1, 1, 1, 0.18)
@@ -414,7 +568,7 @@ local function Build()
     local rx = 400
     f.advanced = {}
     local function adv(o) f.advanced[#f.advanced + 1] = o; return o end
-    adv(W.CreateGroupLabel(f, L["Tooltip"])):SetPoint("TOPLEFT", rx, -60)
+    adv(W.CreateGroupLabel(f, L["Tooltip"])):SetPoint("TOPLEFT", rx, -60 + TOP)
     f.tipDD = adv(W.CreateDropdown(f, 300, {
         { text = L["The spell or item itself"], value = "spell" },
         { text = L["Only the name"], value = "name" },
@@ -423,34 +577,46 @@ local function Build()
         draft.tipMode = (v ~= "spell") and v or nil
         Repaint()
     end))
-    f.tipDD:SetPoint("TOPLEFT", rx, -76)
+    f.tipDD:SetPoint("TOPLEFT", rx, -76 + TOP)
+    -- 自訂文字：顯示與否由 Repaint 決定（提示選「名稱＋自訂文字」才出現），不放進 advanced 讓它被一起打開
     f.tipText = W.CreateEditBox(f, 300, 22)
-    f.tipText:SetPoint("TOPLEFT", rx, -102)
+    f.tipText:SetPoint("TOPLEFT", rx, -102 + TOP)
+    f.tipText:Hide()
     f.tipText:SetMaxLetters(ns.DB.TIP_MAX)
     f.tipText:SetScript("OnTextChanged", function(self) if draft then draft.tip = self:GetText() end end)
     f.tipText:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
 
-    adv(W.CreateGroupLabel(f, L["Opens toward"])):SetPoint("TOPLEFT", rx, -134)
+    adv(W.CreateGroupLabel(f, L["Opens toward"])):SetPoint("TOPLEFT", rx, -134 + TOP)
     f.shapeDD = adv(W.CreateDropdown(f, 300, {}, function(v)
         local items = Shapes()
         for _, it in ipairs(items) do
-            if it.value == v and it.off then Repaint(); return end   -- 會出界的：不收
+            -- 會出界的：不收，並在下拉旁邊說為什麼（共用下拉沒有「停用的選項」，審查 外觀 二-15）
+            if it.value == v and it.off then draft.shapeWarn = true; Repaint(); return end
         end
+        draft.shapeWarn = nil
         draft.shape = (v ~= "auto") and ns.Shape.FromId(v) or nil
         Repaint()
     end))
-    f.shapeDD:SetPoint("TOPLEFT", rx, -150)
+    f.shapeDD:SetPoint("TOPLEFT", rx, -150 + TOP)
+    f.shapeWarn = f:CreateFontString(nil, "OVERLAY")
+    f.shapeWarn:SetFontObject(W.fontSmall)
+    f.shapeWarn:SetTextColor(1, 0.3, 0.3)
+    f.shapeWarn:SetPoint("LEFT", f.shapeDD, "RIGHT", 6, 0)
+    f.shapeWarn:SetPoint("RIGHT", f, "RIGHT", -12, 0)
+    f.shapeWarn:SetJustifyH("LEFT")
+    f.shapeWarn:SetText(L["That direction would run off the screen."])
+    f.shapeWarn:Hide()
     local shapeNote = adv(f:CreateFontString(nil, "OVERLAY"))
     shapeNote:SetFontObject(W.fontSmall)
-    shapeNote:SetPoint("TOPLEFT", rx, -176)
+    shapeNote:SetPoint("TOPLEFT", rx, -176 + TOP)
     shapeNote:SetWidth(300)
     shapeNote:SetJustifyH("LEFT")
     shapeNote:SetText(L["Greyed-out directions would run off the screen. You can also drag the handle at the far end of the open menu."])
 
-    adv(W.CreateGroupLabel(f, L["Keys"])):SetPoint("TOPLEFT", rx, -210)
+    adv(W.CreateGroupLabel(f, L["Keys"])):SetPoint("TOPLEFT", rx, -210 + TOP)
     f.keysNote = adv(f:CreateFontString(nil, "OVERLAY"))
     f.keysNote:SetFontObject(W.fontSmall)
-    f.keysNote:SetPoint("TOPLEFT", rx, -226)
+    f.keysNote:SetPoint("TOPLEFT", rx, -226 + TOP)
     f.keysNote:SetWidth(300)
     f.keysNote:SetJustifyH("LEFT")
     f.keyRows = {}
@@ -458,7 +624,7 @@ local function Build()
         local r = CreateFrame("Frame", nil, f)
         r:SetSize(146, 24)
         local col, row = (i - 1) % 2, math.floor((i - 1) / 2)
-        r:SetPoint("TOPLEFT", rx + col * 152, -252 - row * 26)
+        r:SetPoint("TOPLEFT", rx + col * 152, -252 + TOP - row * 26)
         r.icon = r:CreateTexture(nil, "ARTWORK")
         r.icon:SetSize(20, 20)
         r.icon:SetPoint("LEFT")
@@ -468,10 +634,11 @@ local function Build()
         r.btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         r.btn:HookScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            GameTooltip:SetText(self.tipText or "", 1, 1, 1, 1, true)
+            ns.TipText(GameTooltip, self.tipText or "", 1, 1, 1, true)
             GameTooltip:Show()
         end)
         r.btn:HookScript("OnLeave", function(self) if GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
+        r:Hide()
         f.keyRows[i] = r
     end
 
@@ -513,7 +680,7 @@ local function Show(t)
     else
         draft = IconWindow.Draft(t.fly, ns.Layout.rt.vis[t.f])
     end
-    LoadIcons()
+    IconWindow.LoadIcons()
     win.search:SetText("")
     Filter("")
     win:Show()
@@ -537,6 +704,8 @@ end
 function IconWindow.Close()
     if win then win:Hide() end
 end
+
+function IconWindow.Frame() return win end      -- 測試用
 
 function IconWindow.Accept()
     if not (draft and target) or InCombatLockdown() then return end

@@ -37,8 +37,9 @@ local function Apply()
     if key and COSMETIC[key] then
         Cosmetic()
     else
+        -- 整套佈置的 Laid 已經重畫外觀、疊圖、開著的選單：只差通知預覽（效能審查 L4）
         ns.Layout.All("options")
-        Cosmetic()
+        ns.Fire("SkinChanged")
     end
     RefreshAll()
 end
@@ -69,12 +70,13 @@ local function BuildMatch(parent, x, y)
     return 28, function() b:SetEnabled(not InCombatLockdown()) end
 end
 
--- 外觀的小預覽：一組示意選單（三顆＋宿主），畫法走 Skin 的實際那一套，切外觀立刻跟著變
+-- 外觀的小預覽：一組示意選單（三顆＋宿主），畫法走 Skin 的實際那一套，切外觀立刻跟著變。
+-- 高度照最大的 200% 留（宿主 36 → 選單縮放 1.6，圖示＋上下邊約 58），大小拉到底也不會壓到下一列（審查 外觀 14）
 local SAMPLE_ICONS = { 135808, 135812, 136075 }
 local function BuildPreview(parent, x, y)
     local box = CreateFrame("Frame", nil, parent)
     box:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y - 4)
-    box:SetSize(220, 52)
+    box:SetSize(260, 62)
     local host = ns.Skin.Cell(box)
     host:SetSize(36, 36)
     host:SetPoint("LEFT", box, "LEFT", 4, 0)
@@ -87,7 +89,7 @@ local function BuildPreview(parent, x, y)
         for i = 1, 3 do ns.Display.SampleEntry(set.entries[i], SAMPLE_ICONS[i], tostring(i)) end
     end
     ns.RegisterCallback("SkinChanged", "generalPreview", function() if box:IsVisible() then Paint() end end)
-    return 60, Paint
+    return 70, Paint
 end
 
 local CONTROLS = {
@@ -101,11 +103,11 @@ local CONTROLS = {
     { type = "slider", key = "backAlpha", label = L["Background opacity"], min = 0, max = 1, step = 0.05, scale = 100, requires = Options.BACK },
 
     { type = "header", label = L["Behavior"] },
-    { type = "toggle", key = "twice", label = L["Press the key again for the last one"], requires = Options.PEACE },
+    { type = "toggle", key = "twice", label = L["Press the key again to use the last one"], requires = Options.PEACE },
     { type = "text",   label = L["While a menu is open, pressing its button's key again uses the one you picked last time."] },
     { type = "toggle", key = "showLast", label = L["Show the last one used on the button"] },
     { type = "text",   label = L["The action button shows the icon, cooldown and count of the one you used last. Clicking it still opens the menu."] },
-    { type = "toggle", key = "hideLacking", label = L["Hide items you have none of"], requires = Options.PEACE },
+    { type = "toggle", key = "hideLacking", label = L["Hide items you're out of"], requires = Options.PEACE },
     { type = "text",   label = L["Off: items you're out of stay in place, greyed out. On: they leave the menu and come back to the same spot when you get more."] },
     { type = "toggle", key = "closeOutside", label = L["Click outside to close"] },
     { type = "text",   label = L["Clicking anywhere else closes an open menu. Out of combat only: in combat the game doesn't let add-ons close it, so use its key, Esc, or the button."] },
@@ -130,7 +132,7 @@ local function Init()
         -- 「再按一次用上次的」：開之前先確認（副作用講清楚），取消就維持關
         if spec.key == "twice" and value and not (ns.profile and ns.profile.twice) then
             ns.Confirm.Show({
-                text = L["Turn on \"Press the key again for the last one\"?"],
+                text = L["Turn on \"Press the key again to use the last one\"?"],
                 note = L["Use Esc or click the button to close a menu instead."],
                 warn = L["Once this is on, a button's key no longer closes its menu: pressing it again uses the last one instead."],
                 accept = L["Turn on"],

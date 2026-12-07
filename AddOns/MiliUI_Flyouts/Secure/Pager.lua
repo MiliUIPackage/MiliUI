@@ -7,7 +7,8 @@
 -- 所以狀態全在 root。
 --
 -- 公開函式
---   Pager.Init()       建 pager、註冊驅動器（secure 階段，只能脫戰）
+--   Pager.Init()       建 pager、註冊驅動器（只能脫戰）。第一次佈置出 ≥1 個 flyout 時由 Layout 叫（決策 R1-3：
+--                      沒建任何 flyout 的玩家不掛驅動器）；驅動器另外追寵物對戰（決策 R1-5）
 --   Pager.Refresh()    脫戰重算一次（佈置的最後叫）
 ------------------------------------------------------------
 local _, ns = ...
@@ -35,4 +36,3 @@ function Pager.Refresh()
     return Root.Sub("page")
 end
 
-ns.OnStart("secure", Pager.Init)

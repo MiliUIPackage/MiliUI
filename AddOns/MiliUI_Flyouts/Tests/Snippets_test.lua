@@ -327,8 +327,9 @@ do
     check("按 1 開", set.menu.shown)
     local b = W:BindingsOf(root)
     check("按住期間 1 不是挑選鍵（還綁在 grip）", b:find("1>MiliUIFlyoutsGrip1:1", 1, true) ~= nil, b)
-    check("修飾鍵版本：SHIFT-1 SHIFT-2", b:find("SHIFT-1>MiliUIFlyoutsEntry1_1:Key", 1, true) and b:find("SHIFT-2>MiliUIFlyoutsEntry1_2:Key", 1, true), b)
-    check("SHIFT-3 是挑選鍵（蓋過宿主的鍵）", b:find("SHIFT-3>MiliUIFlyoutsEntry1_3:Key", 1, true), b)
+    check("修飾鍵版本：SHIFT-1 SHIFT-2（按鍵名 KeyMod：不做自我施法判斷）", b:find("SHIFT-1>MiliUIFlyoutsEntry1_1:KeyMod", 1, true) and b:find("SHIFT-2>MiliUIFlyoutsEntry1_2:KeyMod", 1, true), b)
+    check("SHIFT-3 是挑選鍵（蓋過宿主的鍵）", b:find("SHIFT-3>MiliUIFlyoutsEntry1_3:KeyMod", 1, true), b)
+    check("本來的鍵仍是 Key", b:find("2>MiliUIFlyoutsEntry1_2:Key ", 1, true), b)
     W:Press("2", true); W:Press("2", false)
     W:Press("3", true); W:Press("3", false)
     eq("按住中連挑兩顆", #W.actions, 2)
@@ -445,7 +446,7 @@ do
     W.cursor = { "spell", 11, "spell", 116, 116 }
     W:Drag(set.entries[3], "OnReceiveDrag")
     eq("取代第 3 格", set.entries[3].attrs.ident, "spell:116")
-    eq("舊的回到游標", W.cursor and (W.cursor[1] .. ":" .. tostring(W.cursor[2])), "spell:133")
+    eq("舊的回到游標（遊戲的游標形狀：法術五個值）", W.cursor and (W.cursor[1] .. ":" .. tostring(W.cursor[4])), "spell:133")
     eq("數量不變", root.attrs.count1, 5)
     -- 放在自己那一格：只清游標
     W.cursor = { "spell", 11, "spell", 116, 116 }
@@ -493,7 +494,7 @@ do
     W:SetCombat(true)
     X.root.attrs.open = nil
     W:Drag(set.entries[2], "OnDragStart")
-    eq("拖出的到游標上", W.cursor and (W.cursor[1] .. ":" .. tostring(W.cursor[2])), "spell:133")
+    eq("拖出的到游標上", W.cursor and (W.cursor[1] .. ":" .. tostring(W.cursor[4])), "spell:133")
     eq("數量 3", root.attrs.count1, 3)
     eq("後面的遞補", set.entries[2].attrs.ident, "spell:2061")
     eq("鍵跟著格位（Q 跟著拿走的那顆走）", root.attrs.ek1_2, "2")
@@ -638,14 +639,17 @@ do
     eq("page 對照", root.attrs["page-5"], 2)
     -- flyout 1 現在在 B（沒有鍵）；A 的 F 跟著格子留在 A，不跟 flyout 走
     eq("綁定跟著新宿主的鍵", W:BindingsOf(root), "5>MiliUIFlyoutsGrip2:5")
-    -- 拿在手上但丟掉了（游標其實空了）：點宿主會先交還一次，之後自我修復
+    -- 拿在手上但丟掉了（游標其實空了）：點**有 flyout 的**宿主，按下吃掉（不施放它的技能，審查 邏輯 中-1），
+    -- 放開交還給遊戲（預設按下施放，放開不施放），之後自我修復
     W:Drag(X.frames.ActionButton5, "OnDragStart")
     eq("又拿起來", root.attrs["st-carry"], 2)
     X.cursorPlace = nil
     local n0 = #X.casts
     W:Click(B, "LeftButton", true)
+    eq("按下被吃掉：宿主的技能沒施放", #X.casts, n0)
     W:Click(B, "LeftButton", false)
-    eq("拿在手上期間點宿主交還給遊戲（施放一次）", #X.casts, n0 + 2)
+    eq("放開交還給遊戲", #X.casts, n0 + 1)
+    check("交還的是放開那一下", (X.casts[#X.casts] or ""):find(":false$") ~= nil)
     eq("沒有放下任何東西：清掉 st-carry", root.attrs["st-carry"], nil)
     W:Click(B, "LeftButton", true)
     W:Click(B, "LeftButton", false)

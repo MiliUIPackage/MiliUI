@@ -3,8 +3,9 @@
 --
 -- 戰鬥中的換掛由片段做（Snippets 的 settle／page）；這裡管脫戰，以及脫戰結算時把戰鬥中的結果收尾。
 -- 全事件驅動，沒有常駐 ticker（DESIGN §7）：
---   ACTIONBAR_SLOT_CHANGED  只有「變的那格是宿主」「有 flyout 拿在手上」「變成某個失聯 flyout 的 main」才排一次
---                           0.1 秒後的整理（滑鼠指向巨集每換一個單位就觸發一次，地雷 49，不能每次都掃）
+--   ACTIONBAR_SLOT_CHANGED  只有「變的那格是宿主而且身分真的換了」「有 flyout 拿在手上」「變成某個失聯 flyout 的 main」
+--                           才排一次 0.1 秒後的整理（滑鼠指向巨集每換一個單位就觸發一次、編號跟著變，地雷 49：
+--                           比的是便宜的身分 Layout.SlotSig——種類＋編號、巨集看名稱——不是「有沒有事件」，效能審查 H2）
 --   CURSOR_CHANGED          拿在手上的 main 離開游標 → 0.2 秒後判定：放到列上了（掛過去）還是丟掉了（刪除，地雷 13）
 --   PLAYER_REGEN_ENABLED    由 Layout 的結算整套重佈置（這裡的 Resolve 會收尾戰鬥中拿在手上的）
 --
@@ -19,7 +20,9 @@
 --   Follow.Pick(cands, current, exclude, taken) → cand|nil      ★純函式
 --   Follow.AfterDrop(cands, exclude, hostHidden, taken) → cand|nil  ★純函式：nil＝丟棄
 --   Follow.Scan() → { [key] = { cand… } }        cand = { name, shown, paged, slot, bar }
---   Follow.Resolve(fly, scan, taken) → name|nil, why, cand
+--   Follow.Resolve(fly, scan, taken, remembered) → name|nil, why, cand, moved
+--        remembered＝這個角色記下的上次宿主框名（chars.hosts，決策 R1-1）：執行期沒有 hostOf 時（剛重載、剛建）當目前的宿主
+--        moved＝這次的結果算不算「玩家把它搬了」（拿在手上放下、或原本就知道它在哪）：Layout 只在這時改共用存檔的格號
 --   Follow.carry[fly]                            拿在手上的記錄 { exclude, hidden, t, combat }（以 flyout 表為鍵：
 --                                                刪除會讓編號位移）
 --   Follow.DISCARD_DELAY = 0.2、Follow.SLOT_DELAY = 0.1
@@ -127,11 +130,11 @@ local function HostHidden(name)
     return b ~= nil and not b:IsVisible()
 end
 
--- → 宿主名 | nil, 原因（"asleep"|"carried"|"lost"|"discard"）, cand
-function Follow.Resolve(fly, scan, taken)
+-- → 宿主名 | nil, 原因（"asleep"|"carried"|"lost"|"discard"）, cand, moved
+function Follow.Resolve(fly, scan, taken, remembered)
     local key = Follow.KeyOf(fly.main)
     local rt = ns.Layout.rt
-    local current = rt.hostOf[fly]
+    local current = rt.hostOf[fly] or remembered
     local carry = Follow.carry[fly]
 
     -- 拿在手上：游標上還是它就繼續等；離開游標了就判定放到哪
@@ -141,7 +144,7 @@ function Follow.Resolve(fly, scan, taken)
         local c = Follow.AfterDrop(scan[key], carry.exclude, carry.hidden, taken)
         Follow.carry[fly] = nil
         if not c then return nil, "discard" end
-        return c.name, nil, c
+        return c.name, nil, c, true
     end
 
     if fly.slot then
@@ -171,7 +174,7 @@ function Follow.Resolve(fly, scan, taken)
     end
 
     local c = Follow.Pick(scan[key], current, nil, taken)
-    if c then return c.name, nil, c end
+    if c then return c.name, nil, c, current ~= nil end
     return nil, "lost"
 end
 
@@ -197,14 +200,17 @@ local function Interesting(slot)
     local rt = ns.Layout.rt
     if next(Follow.carry) then return true end
     if not slot or slot == 0 then return true end
-    if rt.hostSlot[slot] then return true end
+    -- 宿主格、主列 flyout 認的格：身分真的換了才算（滑鼠指向巨集換圖示不算）
+    if rt.hostSlot[slot] or rt.pageSlot[slot] then
+        local old = rt.slotSig[slot]
+        return old == nil or ns.Layout.SlotSig(slot) ~= old
+    end
     if next(rt.lostKeys) then
         local e = A.FromAction(slot)
         local k = e and Follow.KeyOf(e)
         if k and rt.lostKeys[k] then return true end
     end
-    -- 宿主是主快捷列、而且 flyout 綁的是別頁的格號：那一格被改了也要看
-    return rt.pageSlot[slot] ~= nil
+    return false
 end
 
 -- ⚠ 動作格與游標事件可能在暴雪的 secure 流程裡同步派送（拿起動作、放下動作）：處理器裡一行都不做事，
@@ -234,7 +240,14 @@ end
 local ev = CreateFrame("Frame")
 ev:SetScript("OnEvent", function(_, event, arg1)
     if ns.dormant or not ns.profile or #ns.profile.flyouts == 0 then return end
-    if InCombatLockdown() then return end
+    if InCombatLockdown() then
+        -- 戰鬥中宿主那格變了（片段當場跟過去了）：記一筆，脫戰時整套結算（效能審查 M3 的旗標）
+        local rt = ns.Layout.rt
+        if event == "ACTIONBAR_SLOT_CHANGED" and (not arg1 or arg1 == 0 or rt.hostSlot[arg1] or rt.pageSlot[arg1]) then
+            rt.combatDirty = true
+        end
+        return
+    end
     if event == "ACTIONBAR_SLOT_CHANGED" then
         slots[arg1 or 0] = true
         if not slotsQueued then

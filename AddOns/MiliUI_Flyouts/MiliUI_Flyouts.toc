@@ -2,9 +2,9 @@
 ## Title: MiliUI Flyouts
 ## Title-zhTW: |cff0099FF[彈出]|r 米利的彈出快捷列
 ## Title-zhCN: |cff0099FF[弹出]|r 米利的弹出动作条
-## Notes: Stack several spells, items, toys, mounts or macros on one action button: click the button (or press its key) to open a small menu, then press 1, 2, 3 to pick. Opens, casts and takes new entries in combat too. Drag things onto the + beside a button to build one; automatic flyouts fill themselves with your food, drink, potions, flasks, bandages or mage portals. Three styles, per-icon keys, profiles.|n|nInspired by Fallen's Flyouts by justawower. Written from scratch: it contains none of that add-on's code, text or art.|n|n|cffffd200Usage: |r/mfly opens settings and a step-by-step guide.
-## Notes-zhTW: MiliUI Flyouts|n|n米利的彈出快捷列。|n|n把好幾個技能、物品、玩具、坐騎或巨集疊在同一顆快捷列按鈕上：點按鈕（或按它的快捷鍵）展開小選單，再按 1、2、3 挑選。戰鬥中照樣能開、能施放、能加入新的。把東西拖到按鈕旁的「+」就能建立；自動彈出列會自己填入背包裡的食物、飲料、藥水、精煉藥劑、繃帶或法師的傳送門。三種外觀、每顆圖示可設自己的鍵、設定檔。|n|n構想受 Fallen's Flyouts（作者 justawower）啟發；本插件從頭重寫，不含它的任何程式碼、文字或美術。|n|n|cffffd200使用方法: |r/mfly 開啟設定與圖文說明。
-## Notes-zhCN: MiliUI Flyouts|n|n米利的弹出动作条。|n|n把好几个技能、物品、玩具、坐骑或宏叠在同一个动作条按钮上：点按钮（或按它的快捷键）展开小菜单，再按 1、2、3 挑选。战斗中照样能开、能施放、能加入新的。把东西拖到按钮旁的“+”就能创建；自动弹出条会自己填入背包里的食物、饮料、药水、合剂、绷带或法师的传送门。三种外观、每个图标可设置自己的按键、配置文件。|n|n构想受 Fallen's Flyouts（作者 justawower）启发；本插件从头重写，不含它的任何代码、文字或美术。|n|n|cffffd200使用方法: |r/mfly 打开设置与图文说明。
+## Notes: Stack several spells, items, toys, mounts or macros on one action button: click the button (or press its key) to open a small menu, then press 1, 2, 3 to pick. Opens, casts and takes new entries in combat too. Drag things onto the + beside a button to build one; automatic flyouts fill themselves with your food, drink, potions, elixirs, flasks, scrolls, bandages or mage portals. Three styles, per-icon keys, profiles.|n|nInspired by Fallen's Flyouts by justawower. Written from scratch: it contains none of that add-on's code, text or art.|n|n|cffffd200Usage: |r/mfly opens settings and a step-by-step guide.
+## Notes-zhTW: MiliUI Flyouts|n|n米利的彈出快捷列。|n|n把好幾個技能、物品、玩具、坐騎或巨集疊在同一顆快捷列按鈕上：點按鈕（或按它的快捷鍵）展開小選單，再按 1、2、3 挑選。戰鬥中照樣能開、能施放、能加入新的。把東西拖到按鈕旁的「+」就能建立；自動彈出列會自己填入背包裡的食物、飲料、藥水、藥劑、精煉藥劑、卷軸、繃帶或法師的傳送門。三種外觀、每顆圖示可設自己的鍵、設定檔。|n|n構想受 Fallen's Flyouts（作者 justawower）啟發；本插件從頭重寫，不含它的任何程式碼、文字或美術。|n|n|cffffd200使用方法: |r/mfly 開啟設定與圖文說明。
+## Notes-zhCN: MiliUI Flyouts|n|n米利的弹出动作条。|n|n把好几个技能、物品、玩具、坐骑或宏叠在同一个动作条按钮上：点按钮（或按它的快捷键）展开小菜单，再按 1、2、3 挑选。战斗中照样能开、能施放、能加入新的。把东西拖到按钮旁的“+”就能创建；自动弹出条会自己填入背包里的食物、饮料、药水、药剂、合剂、卷轴、绷带或法师的传送门。三种外观、每个图标可设置自己的按键、配置文件。|n|n构想受 Fallen's Flyouts（作者 justawower）启发；本插件从头重写，不含它的任何代码、文字或美术。|n|n|cffffd200使用方法: |r/mfly 打开设置与图文说明。
 ## Category: Action Bars
 ## Category-zhTW: 快捷列
 ## Category-zhCN: 动作条
@@ -58,6 +58,7 @@ Secure\Pager.lua
 
 # Modules：Layout 在檔案層就拿 Root／Frames；Display／Skin／HostOverlay 在檔案層拿 Layout
 Modules\Layout.lua
+Modules\Layout_Events.lua
 Modules\Follow.lua
 Modules\Display.lua
 Modules\Skin.lua

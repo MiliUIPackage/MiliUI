@@ -13,11 +13,12 @@
 --   Root.Init()                        建 root、裝子程序（secure 階段；只能脫戰）
 --   Root.frame                         root 框（MiliUIFlyoutsRoot）
 --   Root.Set(name, value) → bool       值沒變不寫；戰鬥中回 false
+--   Root.writes                        真的寫進屬性的次數（佈置用它判斷「這次有沒有東西變」，沒變就不重排）
 --   Root.Get(name)                     讀屬性（讀自己的框，戰鬥中也可以）
 --   Root.Ref(label, frame) → bool      SetFrameRef（同一個框只設一次）
 --   Root.Run(body) → bool, ...         root:Execute
---   Root.Sub(name, ...) → bool         脫戰呼叫子程序（參數只收數字／字串／布林／nil）
---   Root.Wrap(frame, script, pre, post) → ok   pcall 包住並記成敗（Root.wraps[名字:script]）
+--   Root.Sub(name, ...) → bool         脫戰呼叫子程序（參數只收數字／字串／布林／nil，最多 4 個）
+--   Root.Wrap(frame, script, pre, post) → ok   包住並記成敗（Root.wraps[名字:script]）
 --   Root.Guard(key, fn) → bool         脫戰立刻跑回 true；戰鬥中記 pending 回 false
 --   Root.Pending() → { key… }          給 /mfly dump
 --   Root.On(method, fn)                片段 owner:CallMethod(method, …) 的接收者（可多個，逐一 xpcall）
@@ -33,6 +34,7 @@ local format = string.format
 
 Root.wraps = {}
 Root.frame = nil
+Root.writes = 0
 
 ------------------------------------------------------------
 -- 片段回呼：owner:CallMethod("OnXxx", …) → root.OnXxx(root, …)
@@ -76,7 +78,10 @@ end
 function Root.Set(name, value)
     local f = Root.frame
     if not f or InCombatLockdown() then return false end
-    if f:GetAttribute(name) ~= value then f:SetAttribute(name, value) end
+    if f:GetAttribute(name) ~= value then
+        f:SetAttribute(name, value)
+        Root.writes = Root.writes + 1
+    end
     return true
 end
 
@@ -98,7 +103,7 @@ function Root.Run(body)
     return true
 end
 
--- 參數照受限片段的字面量寫進 Execute 的字串（%q 會跳脫引號與換行；這裡只會有按鈕名、鍵名、形狀代號）
+-- 參數照受限片段的字面量（%q 會跳脫引號與換行；這裡只會有按鈕名、鍵名、形狀代號）——/mfly debug 印參數用
 local function Literal(v)
     local t = type(v)
     if v == nil then return "nil" end
@@ -109,22 +114,44 @@ local function Literal(v)
 end
 Root.Literal = Literal
 
+-- 子程序名與參數寫進 root 的固定屬性，再 Execute **同一條**字串：受限環境照字串快取編譯結果，
+-- 參數拼進字串的話每一組（子程序, 參數）都是新字串、每次都要重編一次（效能審查 L5）
+local CALL_BODY = [[
+    local o = owner
+    o:RunAttribute(o:GetAttribute("rs-call"), o:GetAttribute("rs-a1"), o:GetAttribute("rs-a2"),
+        o:GetAttribute("rs-a3"), o:GetAttribute("rs-a4"))
+]]
+local ARG_TYPES = { number = true, string = true, boolean = true, ["nil"] = true }
+local ARG_NAMES = { "rs-a1", "rs-a2", "rs-a3", "rs-a4" }
+
 function Root.Sub(name, ...)
+    local f = Root.frame
+    if not f or InCombatLockdown() then return false end
     local n = select("#", ...)
-    local args = ""
-    for i = 1, n do
-        args = args .. ", " .. Literal((select(i, ...)))
+    if n > #ARG_NAMES then error("Root.Sub: too many arguments", 2) end
+    f:SetAttribute("rs-call", "sub-" .. name)
+    for i = 1, #ARG_NAMES do
+        local v = nil
+        if i <= n then v = (select(i, ...)) end
+        if not ARG_TYPES[type(v)] then error("Root.Sub: unsupported argument type " .. type(v), 2) end
+        if f:GetAttribute(ARG_NAMES[i]) ~= v then f:SetAttribute(ARG_NAMES[i], v) end
     end
-    return Root.Run("owner:RunAttribute(" .. Literal("sub-" .. name) .. args .. ")")
+    f:Execute(CALL_BODY)
+    return true
 end
 
 ------------------------------------------------------------
--- WrapScript：pcall 包住並記成敗（暴雪的框在別的插件手上可能被改過，包不上就不包）
+-- WrapScript：包住並記成敗（暴雪的框在別的插件手上可能被改過，包不上就不包）
+-- ⚠ pcall 只抓得到參數檢查：真正的檢查（有沒有那個 script、對象是不是保護框…）在暴雪的屬性變動處理器裡丟錯，
+--   錯誤交給錯誤處理器、不會傳回這裡。所以再看一次結果：包成功時那個 script 會換成暴雪的包裝函式
+--   （每次包都是新的閉包），沒換＝沒包上。讀自己記下的舊值比對，不寫暴雪的框
 ------------------------------------------------------------
 function Root.Wrap(frame, script, pre, post)
     local f = Root.frame
     if not f or not frame or InCombatLockdown() then return false end
+    local before = frame.GetScript and frame:GetScript(script)
     local ok = pcall(f.WrapScript, f, frame, script, pre, post)
+    if ok and frame.GetScript then ok = frame:GetScript(script) ~= before end
     local name = frame.GetName and frame:GetName()
     Root.wraps[(name or "?") .. ":" .. script] = ok and true or false
     return ok
@@ -170,6 +197,7 @@ end
 ------------------------------------------------------------
 -- 建立
 ------------------------------------------------------------
+-- ⚠ 戰鬥中 /reload 時登入序會延到脫戰才跑（Core/Init.lua），這裡一定是脫戰
 function Root.Init()
     if Root.frame then return Root.frame end
     local f = CreateFrame("Frame", S.ROOT, UIParent, "SecureHandlerBaseTemplate")

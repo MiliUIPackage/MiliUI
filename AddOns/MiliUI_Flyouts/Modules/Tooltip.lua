@@ -100,7 +100,8 @@ function Tooltip.Entry(e)
         local n = Root.Get("count" .. f) or 0
         AddGrey(GameTooltip, Tooltip.Hints({
             auto = Root.Get("auto" .. f) and true or false,
-            locked = Root.Get("barslocked") and true or false,
+            -- 蓄力法術（喚能師）按下就開始施放，要按住拿起修飾鍵才拖得動（決策 R1-6）：提示照「鎖定快捷列」那句寫
+            locked = (Root.Get("barslocked") or e:GetAttribute("pressAndHoldAction")) and true or false,
             mod = ModName(ns.Bars.PickupModifier()),
             last = n <= 2 and i ~= nil,
         }))
@@ -160,11 +161,19 @@ local function HookHost()
     hooksecurefunc(GameTooltip, "SetAction", function(tip)
         if ns.dormant then return end
         local f = hostFrame[tip:GetOwner()]
+        -- 宿主上的疊圖蓋住了它自己的滑過亮：暴雪的按鈕滑過時叫 SetAction，這裡順手點亮我們的（先點亮，
+        -- Tooltip.Host 若把提示框藏起來，OnHide 會再熄掉）
+        if ns.HostOverlay and ns.HostOverlay.SetHover then ns.HostOverlay.SetHover(f) end
         if f then
             local ok, err = pcall(Tooltip.Host, tip, f)
             if not ok and ns.DEBUG then ns.Debug("host tooltip: " .. tostring(err)) end
         end
     end)
+    if GameTooltip.HookScript then
+        GameTooltip:HookScript("OnHide", function()
+            if ns.HostOverlay and ns.HostOverlay.SetHover then ns.HostOverlay.SetHover(nil) end
+        end)
+    end
 end
 
 ------------------------------------------------------------

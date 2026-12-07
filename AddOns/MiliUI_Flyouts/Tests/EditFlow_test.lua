@@ -52,6 +52,8 @@ Cursor(133)
 check("游標有東西才有輪詢", #g.tickers > tick0)
 g.focus = B1
 g.RunTickers()
+check("剛滑到按鈕上：「+」格還沒出現（停 0.15 秒才出，決策 R1-2）", not (Drop.plate and Drop.plate.shown))
+g.Linger()
 local plate = Drop.plate
 check("「+」格出現", plate and plate.shown)
 eq("跟快捷鍵一樣大", plate.width, 45)
@@ -72,22 +74,23 @@ check("游標空了：沒有預覽", not Drop.Active())
 -- 「+」格：加在最後／被拒
 ------------------------------------------------------------
 Cursor(2061)
-g.RunTickers()
+g.Linger()
 check("已有 flyout：仍有「+」", plate.shown)
 Drop.CommitPlate()
 g.RunTimers()
 eq("加在最後", ids(fly), "100,133,2061")
 Cursor(133)
-g.RunTickers()
+g.Linger()
 Drop.CommitPlate()
 eq("重複：不收", ids(fly), "100,133,2061")
 check("重複：游標還在", g.cursor ~= nil)
 Cursor(200)
 g.focus = B2
-g.RunTickers()
+g.Linger()
 check("沒 flyout 的按鈕放它自己：不建", plate.shown)
 Drop.CommitPlate()
 eq("一樣的不建", #p.flyouts, 1)
+eq("放它自己＝只清游標（審查 邏輯 低-8）", g.cursor, nil)
 g.focus = nil
 Cursor(nil)
 

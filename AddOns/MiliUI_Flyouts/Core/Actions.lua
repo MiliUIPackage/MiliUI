@@ -26,18 +26,20 @@
 --   A.ItemOf(e) → itemID|nil
 --   A.Icon(e) → 圖示（永遠有值，拿不到給問號）
 --   A.Name(e) → 名稱|nil                 可能是秘密字串：只交給 SetText，不比較
---   A.Cooldown(e) → "duration", obj | "time", start, duration, modRate | nil
---   A.Charges(e) → durationObj|nil       充能的回復冷卻（只有法術）
---   A.Count(e) → text|nil                右下角數字（可能是秘密：交給 SetText，外面包 pcall）
---   A.Usable(e) → usable, noMana         nil＝不知道（呼叫端當可用）
---   A.InRange(e, unit) → true|false|nil
+--   A.Cooldown(e, sp?, it?) → "duration", obj | "time", start, duration, modRate | nil
+--   A.Charges(e, sp?) → durationObj|nil       充能的回復冷卻（只有法術）
+--   A.Count(e, sp?) → text|nil                右下角數字（可能是秘密：交給 SetText，外面包 pcall）
+--   A.Usable(e, sp?, it?) → usable, noMana    nil＝不知道（呼叫端當可用）
+--   A.InRange(e, unit, sp?, it?) → true|false|nil
+--     sp／it：呼叫端先算好的 SpellOf／ItemOf（false＝沒有；nil＝這裡自己算）——一顆圖示一次重畫只解析一次（效能審查 H1）
 --   A.Have(e) → true|false|nil           背包裡有沒有（「隱藏沒有的物品」用；玩具＝擁有就算有）
 --   A.Rank(e) → group|nil, rank|nil      Model.SortRanks 的 rankOf
 --   A.Tooltip(tip, e) → bool
 --   A.Pickup(e) → bool                   拿到游標上（脫戰；寵物在戰鬥中本來就拿不起來）
 --   A.Attributes(e) → { 屬性名 = 值 }     entry 的 secure 施法屬性（type 與對應的值）
 --   A.ATTRS                              Attributes 可能寫的全部屬性名（換內容前要先全部清掉）
---   A.MacroIndex(e) → index|nil, unique  依名稱＋內文找巨集；unique＝這個名字只有一支
+--   A.MacroIndex(e) → index|nil, unique  依名稱＋內文找巨集；unique＝這個名字只有一支（查表，見下）
+--   A.InvalidateMacros()                 巨集表變了（UPDATE_MACROS、我們自己建／改／刪巨集之後）
 --   A.RejectText(reason) → 給玩家看的句子
 ------------------------------------------------------------
 local _, ns = ...
@@ -198,6 +200,11 @@ end
 
 ------------------------------------------------------------
 -- 巨集
+--
+-- 巨集索引快取（效能審查 H1）：原本每次查詢都把帳號＋角色共 150 格逐一 GetMacroInfo（每格兩條字串），
+-- 一顆巨集圖示一次重畫要查 4～6 次 ⇒ 改成第一次用到時掃一次、建「名稱＋內文 → 編號」與「名稱 → 編號清單」，
+-- 之後查表。UPDATE_MACROS（玩家在巨集視窗改了，Layout_Events 與 Auto 收到就清）與我們自己建／改／刪巨集之後清掉；另外每次查都順手比一次
+-- 巨集數量（一次 C 呼叫），數量變了也重建——不依賴事件一定先到
 ------------------------------------------------------------
 local function MacroSlots()
     local acc, char = 0, 0
@@ -206,19 +213,36 @@ local function MacroSlots()
     return acc or 0, char or 0, maxAcc
 end
 
-function A.MacroIndex(e)
+local macroCache        -- { acc, char, byBody = { [名稱 \0 內文] = 編號 }, byName = { [名稱] = { 編號… } } }
+
+function A.InvalidateMacros() macroCache = nil end
+
+local function MacroTable()
     local acc, char, maxAcc = MacroSlots()
-    local found, sameName = nil, 0
-    local function check(i)
+    local c = macroCache
+    if c and c.acc == acc and c.char == char then return c end
+    c = { acc = acc, char = char, byBody = {}, byName = {} }
+    local function add(i)
         local name, _, body = MacroInfo(i)
-        if name == e.id then
-            sameName = sameName + 1
-            if not found and (body or "") == (e.text or "") then found = i end
+        if name then
+            local key = name .. "\0" .. (body or "")
+            if not c.byBody[key] then c.byBody[key] = i end
+            local list = c.byName[name]
+            if not list then list = {}; c.byName[name] = list end
+            list[#list + 1] = i
         end
     end
-    for i = 1, acc do check(i) end
-    for i = maxAcc + 1, maxAcc + char do check(i) end
-    return found, sameName == 1
+    for i = 1, acc do add(i) end
+    for i = maxAcc + 1, maxAcc + char do add(i) end
+    macroCache = c
+    return c
+end
+
+function A.MacroIndex(e)
+    if type(e.id) ~= "string" then return nil, false end
+    local c = MacroTable()
+    local list = c.byName[e.id]
+    return c.byBody[e.id .. "\0" .. (e.text or "")], list ~= nil and #list == 1
 end
 
 -- 動作格上的巨集是哪一支（A2 修正）。
@@ -235,18 +259,13 @@ function A.MacroIndexOfAction(slot, id, sub)
     elseif GetActionText then text = SafeCall(GetActionText, slot) end
     text = Plain(text)
     if not text then return id end
-    local acc, char, maxAcc = MacroSlots()
-    local first, bySpell
-    local function check(i)
-        local name = MacroInfo(i)
-        if name == text then
-            first = first or i
-            if not bySpell and id and GetMacroSpell and PlainNum((SafeCall(GetMacroSpell, i))) == id then bySpell = i end
-        end
+    local list = MacroTable().byName[text]
+    if not list then return id end
+    if #list == 1 or not (id and GetMacroSpell) then return list[1] end
+    for _, i in ipairs(list) do
+        if PlainNum((SafeCall(GetMacroSpell, i))) == id then return i end
     end
-    for i = 1, acc do check(i) end
-    for i = maxAcc + 1, maxAcc + char do check(i) end
-    return bySpell or first or id
+    return list[1]
 end
 
 local function MacroSpell(e)
@@ -397,19 +416,23 @@ local function ItemCooldown(id)
     end
 end
 
-function A.Cooldown(e)
-    local sp = A.SpellOf(e)
+-- 呼叫端給的 sp／it：false＝沒有、nil＝自己算
+local function SP(e, sp) if sp == nil then return A.SpellOf(e) end return sp or nil end
+local function IT(e, it) if it == nil then return A.ItemOf(e) end return it or nil end
+
+function A.Cooldown(e, sp, it)
     if e.kind == "item" then return ItemCooldown(e.id) end
+    sp = SP(e, sp)
     if sp then return SpellCooldown(sp) end
     if e.kind == "macro" then
-        local it = MacroItem(e)
+        it = IT(e, it)
         if it then return ItemCooldown(it) end
     end
     -- 寵物、套裝、外觀不畫冷卻
 end
 
-function A.Charges(e)
-    local sp = (e.kind == "spell" or e.kind == "macro") and A.SpellOf(e)
+function A.Charges(e, sp)
+    sp = (e.kind == "spell" or e.kind == "macro") and SP(e, sp)
     if sp and has(C_Spell, "GetSpellChargeDuration") then
         return SafeCall(C_Spell.GetSpellChargeDuration, sp)
     end
@@ -425,19 +448,19 @@ local function ItemShowsCount(id)
     return false
 end
 
-function A.Count(e)
+function A.Count(e, sp)
     if e.kind == "item" and not A.IsToy(e) then
         if not ItemShowsCount(e.id) or not has(C_Item, "GetItemCount") then return end
         -- 可能是秘密：不比較、不 > 999 換星號（那要讀值），原樣交給 SetText
         return SafeCall(C_Item.GetItemCount, e.id, false, true)
     end
-    local sp = (e.kind == "spell" or e.kind == "macro") and A.SpellOf(e)
+    sp = (e.kind == "spell" or e.kind == "macro") and SP(e, sp)
     if sp and has(C_Spell, "GetSpellDisplayCount") then
         return SafeCall(C_Spell.GetSpellDisplayCount, sp)
     end
 end
 
-function A.Usable(e)
+function A.Usable(e, sp, it)
     local k = e.kind
     local usable, noMana
     if k == "item" then
@@ -447,11 +470,11 @@ function A.Usable(e)
             usable, noMana = SafeCall(C_Item.IsUsableItem, e.id)
         end
     elseif k == "spell" or k == "macro" then
-        local sp = A.SpellOf(e)
+        sp = SP(e, sp)
         if sp and has(C_Spell, "IsSpellUsable") then
             usable, noMana = SafeCall(C_Spell.IsSpellUsable, sp)
         elseif k == "macro" then
-            local it = MacroItem(e)
+            it = IT(e, it)
             if it and has(C_Item, "IsUsableItem") then usable, noMana = SafeCall(C_Item.IsUsableItem, it) end
         end
     elseif k == "mount" then
@@ -471,13 +494,13 @@ function A.Usable(e)
     return Secret.ToBool(usable), Secret.ToBool(noMana)
 end
 
-function A.InRange(e, unit)
+function A.InRange(e, unit, sp, it)
     unit = unit or "target"
-    local sp = (e.kind == "spell" or e.kind == "macro") and A.SpellOf(e)
+    sp = (e.kind == "spell" or e.kind == "macro") and SP(e, sp)
     if sp and has(C_Spell, "IsSpellInRange") then
         return Secret.ToBool((SafeCall(C_Spell.IsSpellInRange, sp, unit)))
     end
-    local it = A.ItemOf(e)
+    it = IT(e, it)
     -- 物品射程戰鬥中不查（受保護）
     if it and not InCombatLockdown() and has(C_Item, "IsItemInRange") then
         return Secret.ToBool((SafeCall(C_Item.IsItemInRange, it, unit)))
@@ -531,10 +554,10 @@ function A.Tooltip(tip, e)
         local it = MacroItem(e)
         if it then return call("SetItemByID", it) end
     end
-    -- 其餘（外觀、拿不到資料的）：只寫名稱
+    -- 其餘（外觀、拿不到資料的）：只寫名稱（ClearLines＋AddLine，戰鬥中也會走到這裡，ns.TipText）
     local name = A.Name(e)
-    if name and type(tip.SetText) == "function" then
-        tip:SetText(name)
+    if name and type(tip.AddLine) == "function" then
+        ns.TipText(tip, name, 1, 1, 1)
         return true
     end
     return false

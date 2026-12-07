@@ -5,7 +5,8 @@
 -- 片段裡的狀態）不進存檔，所以登出時不必「還原」任何東西。
 --
 -- 層次
---   帳號層  dbVersion, profiles, chars, moved, hints, mixes, seen, optionsWindow
+--   帳號層  dbVersion, profiles, chars, moved, hints, mixes, seen, optionsWindow, optionsTab（上次看的設定分頁，R1）
+--   chars[角色鍵]  profile, name, laid, last, hosts（R1：每個 flyout 上次掛在哪顆，[FlyKey][第幾個同身分的] = 按鈕名）
 --   設定檔  DB.ProfileDefaults() 的形狀（flyouts 與外觀／行為選項）
 --   角色    chars[角色鍵] = { profile, name, laid, last }（Core/Profiles.lua 管）
 --
@@ -154,6 +155,36 @@ function DB.Init()
     -- 子表被手改或別的插件寫壞時，nil-merge 補不回來（值不是 nil）
     for _, key in ipairs({ "profiles", "chars", "moved" }) do
         if type(db[key]) ~= "table" then db[key] = {} end
+    end
+    -- 每角色的執行期記錄（上次的方向與縮放、上次用的、宿主框名）：型別不對的丟掉，就緒前的佈置才不會
+    -- 讀到數字當表索引（審查 邏輯 低-6）
+    for key, rec in pairs(db.chars) do
+        if type(rec) ~= "table" then
+            db.chars[key] = nil
+        else
+            if type(rec.laid) ~= "table" then rec.laid = nil else
+                for name, l in pairs(rec.laid) do
+                    if type(name) ~= "string" or type(l) ~= "table" or (l.scale ~= nil and type(l.scale) ~= "number")
+                        or (l.way ~= nil and type(l.way) ~= "string") then
+                        rec.laid[name] = nil
+                    end
+                end
+            end
+            if type(rec.last) ~= "table" then rec.last = nil else
+                for k, e in pairs(rec.last) do
+                    if type(k) ~= "string" or not ns.Model.Valid(e) then rec.last[k] = nil end
+                end
+            end
+            if type(rec.hosts) ~= "table" then rec.hosts = nil else
+                for k, list in pairs(rec.hosts) do
+                    if type(k) ~= "string" or type(list) ~= "table" then rec.hosts[k] = nil else
+                        for i, name in pairs(list) do
+                            if type(i) ~= "number" or type(name) ~= "string" then list[i] = nil end
+                        end
+                    end
+                end
+            end
+        end
     end
     if type(db.mixes) ~= "table" or type(db.mixes.list) ~= "table" then
         db.mixes = { list = {}, next = 1 }

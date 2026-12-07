@@ -102,7 +102,7 @@ function KeybindMode.EntryTip(e)
     local entry = fly.entries[orig]
     GameTooltip:SetOwner(e, "ANCHOR_RIGHT")
     local name = ns.Actions.Name(entry)
-    if name == nil or not pcall(GameTooltip.SetText, GameTooltip, name, 1, 1, 1) then GameTooltip:SetText(" ") end
+    ns.TipText(GameTooltip, name, 1, 1, 1)
     local key = Root.Get("ek" .. f .. "_" .. (e:GetAttribute("idx") or 0))
     if key then
         local text = ns.Display.KeyText(key)

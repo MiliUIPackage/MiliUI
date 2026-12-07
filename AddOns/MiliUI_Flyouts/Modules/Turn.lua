@@ -16,7 +16,7 @@
 --   Turn.Step(st, candId, candD2, curD2, now, hold?) → 要換成的形狀 id | nil   （st＝{ cur, pend, since }）
 --   Turn.HOLD = 0.08、Turn.LINGER = 0.4
 --   遊戲端：
---   Turn.Cancel()；Turn.Active() → bool（拖曳中）
+--   Turn.Cancel()；Turn.Active() → bool（拖曳中）；Turn.IsMouseOver() → bool（「點選單外面就關閉」排除握把用）
 ------------------------------------------------------------
 local _, ns = ...
 
@@ -79,9 +79,15 @@ local function Paint(hot)
         end
     end
     local bg = hot and 0.25 or 0.12
-    handle.bg:SetVertexColor(bg, bg, bg, 0.9)
     local er, eg, eb, ea = 0, 0, 0, 1
     if skin == "class" then er, eg, eb, ea = r, g, b, hot and 1 or 0.55 end
+    if skin == "blizzard" then
+        -- 原生外觀：跟選單底一樣只鋪半透明黑、不畫邊（審查 外觀 10）；滑過亮一階
+        handle.bg:SetVertexColor(hot and 0.15 or 0, hot and 0.15 or 0, hot and 0.15 or 0, 0.55)
+        ea = 0
+    else
+        handle.bg:SetVertexColor(bg, bg, bg, 0.9)
+    end
     for _, t in ipairs(handle.edge) do t:SetVertexColor(er, eg, eb, ea) end
     -- 三條短線（≡）＝「這裡可以抓著拖」；線粗是圖記（P.Scale），閒置 0.75、滑過／拖著 1
     local th = P.Scale(1.5)
@@ -126,6 +132,10 @@ end
 
 local function Hide()
     if handle and not drag then handle:Hide() end
+end
+
+function Turn.IsMouseOver()
+    return handle ~= nil and handle:IsShown() and handle:IsMouseOver() or false
 end
 
 local function Tick()
@@ -223,7 +233,7 @@ local function Build()
         Paint(true)
         if ns.db and ns.db.hints then
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            GameTooltip:SetText(ns.L["Drag to turn the flyout."], 1, 1, 1, 1, true)
+            ns.TipText(GameTooltip, ns.L["Drag to turn the flyout."], 1, 1, 1, true)
             GameTooltip:Show()
         end
     end)

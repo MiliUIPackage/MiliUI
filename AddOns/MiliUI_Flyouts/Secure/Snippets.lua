@@ -19,10 +19,16 @@
 --
 -- 屬性命名（root 上；完整表在 DESIGN.md §5.2）
 --   全域    open size twice mousecast mousemod barslocked carrying binding plugindrag nfly
---           defkeys（";1;2;…"）ckeys（";ESCAPE;"）spot<i> mlevel page
---   flyout  host<f> count<f> shape<f> lead<f> auto<f> slot<f> gone<f> holds<f> lastid<f>
---           side<f> run<f> ek<f>_<i>（第 i 顆的鍵）pk<f>_<j>／pe<f>_<j>／pkn<f>（挑選鍵計畫）
---   按鈕    host-<名> slot-<名> paged-<名> bkeys-<名> bw-<名> bh-<名> way-<名>   frameref b-<名>
+--           defkeys（";1;2;…"）ckeys（";ESCAPE;"）spot<i> mlevel page petbattle nobars
+--           rs-call rs-a1..rs-a4（Root.Sub 的固定呼叫口：同一條 Execute 字串，參數走屬性）
+--   flyout  host<f> count<f> cap<f>（戰鬥中最多能有幾顆看得到：12 減掉藏著的） shape<f> lead<f> auto<f>
+--           slot<f> gone<f> holds<f> lastid<f> side<f> run<f> ek<f>_<i>（第 i 顆的鍵）
+--           pk<f>_<j>／pe<f>_<j>／pkn<f>（挑選鍵計畫）pkb<f>（計畫裡前幾條是本來的鍵，之後是補的修飾鍵版本）
+--   按鈕    host-<名> slot-<名> paged-<名> bkeys-<名> bw-<名> bh-<名> way-<名>
+--           gw-<名> gh-<名>（宿主自己單位的寬高）bs-<名> bl-<名>（strata／level）   frameref b-<名>
+--           ⚠ 片段不讀宿主 handle 的任何「讀取」方法（寬高、strata、level）：12.2 的存取限制一旦反映在
+--             handle 上，讀取會把這次執行碰過的框全部設成 forbidden。脫戰由插件發佈成屬性，宿主 handle
+--             只拿來當 SetPoint／SetParent 的相對框（那兩個不經存取檢查）
 --   格號    page-<絕對格號>（主快捷列的 flyout 認格號）
 --   框參照  menu<f> grip<f> tail<f> e<f>_<i>
 -- entry 自己身上：fly idx ident alias ekey help harm ＋ 施放屬性（type spell item toy macro …）
@@ -32,7 +38,8 @@
 --   st-picked 按住期間挑過沒                   st-armed  滑鼠按下時記的 entry 名（放開對得上才施放）
 --   st-carry  宿主的動作被拿起、還沒放回的 flyout（戰鬥中）
 --   st-setdown 剛在哪顆框上放下東西（放開滑鼠那一下的點擊要吃掉，地雷 54）
---   st-outf／st-outi／st-outid  戰鬥中剛拖出去的那顆（放回同一個選單的正中＝互換）
+--   st-outf／st-outi／st-outid／st-outkey  戰鬥中剛拖出去的那顆與它自己的鍵（放回同一個選單：正中＝互換、
+--             之間＝放回；鍵跟著圖示走）
 ------------------------------------------------------------
 local _, ns = ...
 
@@ -43,7 +50,7 @@ ns.Snippets = S
 S.STATE = {}
 
 -- 跨呼叫狀態屬性：reset 清掉的就是這張
-S.ST = { "st-held", "st-hkey", "st-picked", "st-armed", "st-carry", "st-setdown", "st-outf", "st-outi", "st-outid" }
+S.ST = { "st-held", "st-hkey", "st-picked", "st-armed", "st-carry", "st-setdown", "st-outf", "st-outi", "st-outid", "st-outkey" }
 
 -- 框名（片段裡用字串常數拼，插件 Lua 也從這裡拿，兩邊不會對不上）
 S.MENU, S.GRIP, S.TAIL, S.ENTRY, S.ROOT, S.PAGER =
@@ -67,24 +74,38 @@ SUB.reset = [[
 
 ------------------------------------------------------------
 -- ident(slot) → 動作格的身分字串（受限版 GetActionInfo）
---   法術／物品／外觀等有編號的："kind:id"；巨集只認種類（帶 spell 子類型時 id 是法術編號，會隨條件變）；
---   坐騎、寵物、套裝在受限環境只給種類（地雷 12）。空格回 nil。
+--   ⚠ 這套規則跟插件側的 Layout.LeadOf 是**同一套**（測試逐案比對）；插件發佈的 lead<f> 照它算，兩邊才對得上：
+--   * 受限環境只對 spell／companion／item／macro／flyout／outfit 給編號，其他（坐騎、寵物、套裝…）只給種類（地雷 12）
+--   * 一鍵輔助（spell＋子類型 assistedcombat）的編號是「目前建議的法術」，一直在變 ⇒ 只認 "assistedcombat"
+--   * 巨集：沒有子類型時編號是巨集編號（穩定）⇒ "macro:<編號>"；帶子類型（spell／item）時編號會隨條件變 ⇒ 只認 "macro"
+--   空格回 nil。
 ------------------------------------------------------------
 SUB.ident = [[
     local slot = ...
     if not slot then return end
-    local k, id = GetActionInfo(slot)
+    local k, id, sub = GetActionInfo(slot)
     if not k then return end
-    if k == "macro" or id == nil then return k end
+    if sub == "assistedcombat" then return "assistedcombat" end
+    if k == "macro" then
+        if id ~= nil and (sub == nil or sub == "") then return "macro:" .. tostring(id) end
+        return "macro"
+    end
+    if id == nil then return k end
     return k .. ":" .. tostring(id)
 ]]
 
 -- match(f, id) → 這個身分是不是 f 的 main
+--   巨集：只要有一邊只知道「是巨集」（帶子類型、或 main 不在列上），就當成同一支（分不出來寧可不卸）；
+--   兩邊都有巨集編號時才比編號
 SUB.match = [[
     local f, id = ...
     local lead = owner:GetAttribute("lead" .. f)
     if not lead or not id then return false end
-    return lead == id
+    if lead == id then return true end
+    if strmatch(lead, "^macro") and strmatch(id, "^macro") then
+        return lead == "macro" or id == "macro"
+    end
+    return false
 ]]
 
 -- find(f, ident) → 選單裡哪一格是這個身分（1..count）
@@ -101,8 +122,9 @@ SUB.find = [[
 ------------------------------------------------------------
 -- 開合
 ------------------------------------------------------------
+-- shut(f?, nobind)：nobind＝呼叫端接著自己會重綁（show 換開另一個時），省一次整份重綁
 SUB.shut = [[
-    local f = ...
+    local f, nobind = ...
     f = f or owner:GetAttribute("open")
     if not f then return end
     local m = owner:GetFrameRef("menu" .. f)
@@ -114,16 +136,18 @@ SUB.shut = [[
     end
     owner:SetAttribute("st-picked", nil)
     owner:SetAttribute("st-armed", nil)
-    owner:RunAttribute("sub-bind")
+    if not nobind then owner:RunAttribute("sub-bind") end
     owner:CallMethod("OnShut", f)
 ]]
 
+-- show(f)：寵物對戰中不開（那時宿主的鍵要讓給寵物技能，決策 R1-5）
 SUB.show = [[
     local f = ...
     if not f or not owner:GetAttribute("host" .. f) then return end
+    if owner:GetAttribute("petbattle") then return end
     local cur = owner:GetAttribute("open")
     if cur == f then return end
-    if cur then owner:RunAttribute("sub-shut", cur) end
+    if cur then owner:RunAttribute("sub-shut", cur, true) end
     owner:SetAttribute("open", f)
     local m = owner:GetFrameRef("menu" .. f)
     m:Show()
@@ -140,16 +164,26 @@ SUB.show = [[
 --      b. 挑選鍵（含修飾鍵版本）→ 各顆 entry（按鍵名 "Key"）；按住中的那個鍵先不綁（地雷 24）
 --      c. 關閉鍵 → grip（按鍵名＝鍵名）
 --   後綁的同一個鍵蓋掉先綁的，所以順序就是優先序：挑選鍵 > 連按兩次 > 開關
+--   修飾鍵版本（為了「按住 ALT-Q 時 ALT-1 也能挑」自動補的）按鍵名是 "KeyMod"：殼看到它就不做自我／專注施法的
+--   修飾鍵判斷（玩家按著 ALT 是因為宿主的鍵帶 ALT，不是要對自己放）
+--   寵物對戰（petbattle）：一個都不綁 —— 主快捷列的 1–6 要讓給寵物技能（決策 R1-5）
+--   載具／覆蓋列／附身（nobars）：不分頁的列上、grip 看不到（列被藏了）的宿主不綁，免得按鍵開出一個錨在藏起來的按鈕上的選單
 ------------------------------------------------------------
 SUB.bind = [[
     owner:ClearBindings()
+    if owner:GetAttribute("petbattle") then return end
     local n = owner:GetAttribute("nfly") or 0
     local open = owner:GetAttribute("open")
     local held = owner:GetAttribute("st-held")
     local hkey = owner:GetAttribute("st-hkey")
+    local nb = owner:GetAttribute("nobars")
     for g = 1, n do
         local host = owner:GetAttribute("host" .. g)
         local keys = host and owner:GetAttribute("bkeys-" .. host)
+        if keys and nb and not owner:GetAttribute("paged-" .. host) then
+            local gh = owner:GetFrameRef("grip" .. g)
+            if not (gh and gh:IsVisible()) then keys = nil end
+        end
         if keys then
             local grip = "]] .. S.GRIP .. [[" .. g
             for k in gmatch(keys, "[^;]+") do
@@ -170,11 +204,14 @@ SUB.bind = [[
         end
     end
     local pn = owner:GetAttribute("pkn" .. open) or 0
+    local pb = owner:GetAttribute("pkb" .. open) or pn
     for j = 1, pn do
         local k = owner:GetAttribute("pk" .. open .. "_" .. j)
         local i = owner:GetAttribute("pe" .. open .. "_" .. j)
         if k and i and not (held == open and k == hkey) then
-            owner:SetBindingClick(true, k, prefix .. i, "Key")
+            local btn = "Key"
+            if j > pb then btn = "KeyMod" end
+            owner:SetBindingClick(true, k, prefix .. i, btn)
         end
     end
     local ck = owner:GetAttribute("ckeys")
@@ -237,6 +274,7 @@ SUB.keys = [[
             used[k] = true
         end
     end
+    owner:SetAttribute("pkb" .. f, j)
     local host = owner:GetAttribute("host" .. f)
     local hk = host and owner:GetAttribute("bkeys-" .. host)
     if hk then
@@ -350,7 +388,7 @@ SUB.place = [[
     menu:SetWidth(r - l)
     menu:SetHeight(t - b)
     local mlevel = owner:GetAttribute("mlevel") or 520
-    menu:SetFrameStrata(host:GetFrameStrata() or "MEDIUM")
+    menu:SetFrameStrata(owner:GetAttribute("bs-" .. name) or "MEDIUM")
     menu:SetFrameLevel(mlevel)
     for k = 1, 13 do
         local e
@@ -370,7 +408,8 @@ SUB.place = [[
     end
     local grip = owner:GetFrameRef("grip" .. f)
     if grip then
-        local w, h = host:GetWidth() or 36, host:GetHeight() or 36
+        local w = owner:GetAttribute("gw-" .. name) or 36
+        local h = owner:GetAttribute("gh-" .. name) or w
         grip:ClearAllPoints()
         if dx == 0 then
             grip:SetWidth(w * 0.6)
@@ -380,7 +419,7 @@ SUB.place = [[
             grip:SetHeight(h * 0.6)
         end
         grip:SetPoint("CENTER", host, side, 0, 0)
-        grip:SetFrameLevel(max((host:GetFrameLevel() or 0) + 10, 510))
+        grip:SetFrameLevel(max((owner:GetAttribute("bl-" .. name) or 0) + 10, 510))
     end
     owner:SetAttribute("side" .. f, side)
     owner:SetAttribute("run" .. f, run)
@@ -428,8 +467,16 @@ SUB.unhome = [[
 --   頁碼判定順序跟 Bars.PageFor 一樣：載具 → 覆蓋 → 暫時變形 → 額外列（只在第 1 頁）→ 一般頁碼。
 --   每一頁是獨立的列（地雷 18）：ActionButton1..12 的 slot-<名> 改成這一頁的絕對格號，
 --   page-<格號> 有 flyout、而且那格現在的動作還是它的 main 才掛；原本掛著的不屬於這頁就讓它睡著。
+--   另外記兩個旗標（變了就重綁）：petbattle（寵物對戰：bind 一個都不綁、show 不開，開著的關掉）、
+--   nobars（載具／覆蓋列／附身：不分頁的列若被藏起來，它們的宿主鍵不綁）。
 ------------------------------------------------------------
 SUB.page = [[
+    local pb = SecureCmdOptionParse("[petbattle] 1") and true or nil
+    local nb = (HasVehicleActionBar() or HasOverrideActionBar() or SecureCmdOptionParse("[possessbar] 1")) and true or nil
+    local rebind = (pb ~= owner:GetAttribute("petbattle")) or (nb ~= owner:GetAttribute("nobars"))
+    owner:SetAttribute("petbattle", pb)
+    owner:SetAttribute("nobars", nb)
+    if pb and owner:GetAttribute("open") then owner:RunAttribute("sub-shut", nil, true) end
     local p
     if HasVehicleActionBar() then p = GetVehicleBarIndex()
     elseif HasOverrideActionBar() then p = GetOverrideBarIndex()
@@ -456,7 +503,7 @@ SUB.page = [[
             end
         end
     end
-    if changed then owner:RunAttribute("sub-bind") end
+    if changed or rebind then owner:RunAttribute("sub-bind") end
 ]]
 
 ------------------------------------------------------------

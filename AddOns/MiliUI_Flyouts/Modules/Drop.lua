@@ -5,6 +5,8 @@
 --   脫戰、選單關著   滑到名單上的按鈕（格子裡有可當宿主的動作）→ 旁邊出現一顆跟快捷鍵一樣大的「+」格（普通框）。
 --                    放上去＝新建〔原動作, 新的〕或加在最後；放在按鈕本身仍是遊戲原生的替換。同時間只有一顆，
 --                    從按鈕移到「+」的路上不消失（按鈕∪格的範圍＋0.25 秒寬限）。滿了／重複／自動的變紅並說明。
+--                    兩道防誤放（決策 R1-2）：游標在按鈕上停 0.15 秒才出現（拖著東西掃過一排按鈕時沿路不閃）；
+--                    預設那一側會蓋住另一顆看得到的動作按鈕時換到對側（兩側都會蓋住才留在預設側）。
 --   選單開著（脫戰） 滑進選單：空位跟著游標在圖示之間移動（Gap，讓位動畫），放下＝插在那裡；停在某顆正中＝取代
 --                    （舊的回到游標）；尾端「+」＝加在最後。
 --   戰鬥中           片段做拖放（grip／tail／entry 的殼）；這裡只畫提示：選單關著時 grip 變成「+」（HostOverlay.DropHint）
@@ -18,6 +20,8 @@
 --   ★純函式（Tests/Edit_test.lua）：
 --   Drop.Verdict(fly, e, main, base?) → "new"|"add"|"full"|"dupe"|"auto"|"same"|"invalid"
 --   Drop.PlateAt(x, y, w, h, side, hosted, sw, sh) → cx, cy, side   「+」格的中心（UIParent 座標）；出界就換到對面
+--   Drop.PlateAvoid(x, y, w, h, side, hosted, sw, sh, rects) → cx, cy, side   同上，再避開別的按鈕（rects＝{ {x,y,w,h}… } 中心＋尺寸）
+--   Drop.Overlaps(cx, cy, w, h, rects) → bool
 --   Drop.InUnion(ax, ay, aw, ah, bx, by, bw, bh, x, y, pad) → bool   兩個中心＋尺寸的矩形的外接框（寬限用）
 --   Drop.FromSnippet(where, i) → where, i                            片段的落點（before／after／center／tail）換成 Gap 的說法
 --   遊戲端：
@@ -26,7 +30,7 @@
 --   Drop.Active() → bool          有沒有在預覽（Tooltip 用：預覽中不出圖示提示）
 --   Drop.CommitPlate()            放到「+」格上
 --   Drop.CommitMenu(f, where, i)  放到開著的選單上（where／i 是片段算的；有預覽時以預覽為準）
---   Drop.GRACE／GAP_DWELL／CENTER_DWELL
+--   Drop.GRACE／GAP_DWELL／CENTER_DWELL／PLATE_DWELL
 ------------------------------------------------------------
 local _, ns = ...
 
@@ -41,6 +45,7 @@ local max = math.max
 Drop.GRACE = 0.25          -- 離開按鈕∪「+」之後多留多久
 Drop.GAP_DWELL = 0.08      -- 空位跟著游標移動前要停多久（太短會沿路抖）
 Drop.CENTER_DWELL = 0.15   -- 停在某顆正中多久才亮起「取代」
+Drop.PLATE_DWELL = 0.15    -- 游標在按鈕上停多久「+」格才出現（決策 R1-2）
 
 ------------------------------------------------------------
 -- ★純函式
@@ -87,6 +92,24 @@ function Drop.PlateAt(x, y, w, h, side, hosted, sw, sh)
     return cx, cy, side
 end
 
+-- 兩個中心＋尺寸的矩形重不重疊（各縮 2 單位：剛好貼齊的鄰居不算）
+function Drop.Overlaps(cx, cy, w, h, rects)
+    for _, r in ipairs(rects or {}) do
+        if math.abs(cx - r[1]) < (w + r[3]) / 2 - 2 and math.abs(cy - r[2]) < (h + r[4]) / 2 - 2 then return true end
+    end
+    return false
+end
+
+function Drop.PlateAvoid(x, y, w, h, side, hosted, sw, sh, rects)
+    local cx, cy, s = Drop.PlateAt(x, y, w, h, side, hosted, sw, sh)
+    if not Drop.Overlaps(cx, cy, w, h, rects) then return cx, cy, s end
+    local o = OPPOSITE[s] or "BOTTOM"
+    local ox, oy = PlateCenter(x, y, w, h, o, false)
+    local inside = ox - w / 2 >= 0 and oy - h / 2 >= 0 and ox + w / 2 <= sw and oy + h / 2 <= sh
+    if inside and not Drop.Overlaps(ox, oy, w, h, rects) then return ox, oy, o end
+    return cx, cy, s
+end
+
 function Drop.InUnion(ax, ay, aw, ah, bx, by, bw, bh, x, y, pad)
     pad = pad or 0
     local l = math.min(ax - aw / 2, bx - bw / 2) - pad
@@ -113,6 +136,8 @@ local target = {}           -- { name, f, slot, main, verdict, x, y, w, h, grace
 local ms                    -- 選單預覽 { f, sess, dw, gap, hi, where, i, grace }
 local btnName, gripOf = {}, {}
 local slotCache = {}        -- 這一次拿起期間：按鈕名 → main（false＝不能當宿主）
+local rectCache             -- 這一次拿起期間：看得到的動作按鈕 { [名] = {x,y,w,h} }（「+」格避開別的按鈕用）
+local pend = {}             -- 「+」格的停留：{ name, since }
 
 local function Now() return GetTime() end
 
@@ -178,11 +203,11 @@ local function PlateTip()
     GameTooltip:SetOwner(plate, "ANCHOR_RIGHT")
     local bad = BAD_TEXT[v]
     if bad then
-        GameTooltip:SetText(bad(), 1, 0.3, 0.3, 1, true)
+        ns.TipText(GameTooltip, bad(), 1, 0.3, 0.3, true)
     elseif v == "new" then
-        GameTooltip:SetText(L["Drop here to start a flyout on this button."], 1, 1, 1, 1, true)
+        ns.TipText(GameTooltip, L["Drop here to start a flyout on this button."], 1, 1, 1, true)
     else
-        GameTooltip:SetText(L["Drop here to add it to the end."], 1, 1, 1, 1, true)
+        ns.TipText(GameTooltip, L["Drop here to add it to the end."], 1, 1, 1, true)
     end
     GameTooltip:Show()
 end
@@ -221,6 +246,22 @@ local function MainOf(name, b)
     return m or nil
 end
 
+-- 別的看得到的動作按鈕（不含這一顆）：一次拿起只量一次
+local function OtherRects(name)
+    if not rectCache then
+        rectCache = {}
+        Bars.Each(function(b, n)
+            if b:IsVisible() then
+                local x, y, w, h = Bars.Center(b)
+                if x then rectCache[n] = { x, y, w, h } end
+            end
+        end)
+    end
+    local out = {}
+    for n, r in pairs(rectCache) do if n ~= name then out[#out + 1] = r end end
+    return out
+end
+
 local function ShowPlate(name)
     local b = _G[name]
     if not (b and b:IsVisible()) then return false end
@@ -237,7 +278,7 @@ local function ShowPlate(name)
         local s = Shape.FromId(Root.Get("way-" .. name))
         side = s and s.side or "TOP"
     end
-    local cx, cy = Drop.PlateAt(x, y, w, h, side, f ~= nil, UIParent:GetWidth(), UIParent:GetHeight())
+    local cx, cy = Drop.PlateAvoid(x, y, w, h, side, f ~= nil, UIParent:GetWidth(), UIParent:GetHeight(), OtherRects(name))
     local p = EnsurePlate()
     -- 跟宿主同 strata、level 跟選單一樣（蓋過相鄰按鈕的鍵位文字層，又會被蓋在列上的視窗遮住；地雷 37）
     p:SetFrameStrata(b:GetFrameStrata() or "MEDIUM")
@@ -295,8 +336,7 @@ local function TrackMenu(f, now)
     if not set then return end
     if ms and ms.f ~= f then EndMenu(true) end
     if not ms then
-        ms = { f = f, dw = {}, grace = 0,
-            full = (Root.Get("count" .. f) or 0) >= Model.MAX, auto = Root.Get("auto" .. f) and true or false }
+        ms = { f = f, dw = {}, grace = 0, full = Drop.IsFull(f), auto = Root.Get("auto" .. f) and true or false }
         Skin.TailState(f, (ms.auto or ms.full) and "bad" or "plus")
     end
     if ms.sess and Gap.sess == ms.sess then return end   -- 進行中：每幀的 MenuUpdate 在跑
@@ -315,12 +355,19 @@ end
 ------------------------------------------------------------
 -- 輪詢（只在游標上有可收的東西、而且脫戰時存在）
 ------------------------------------------------------------
+-- 選單上看得到的已經到上限（cap＝12 減掉「隱藏沒有的物品」藏著的）
+function Drop.IsFull(f)
+    return (Root.Get("count" .. f) or 0) >= (Root.Get("cap" .. f) or Model.MAX)
+end
+
 local function Deactivate()
     Drop.cur = nil
     poll.Remove("hover")
     HidePlate()
     EndMenu(true)
     wipe(slotCache)
+    rectCache = nil
+    pend.name = nil
 end
 
 local function Tick()
@@ -339,7 +386,16 @@ local function Tick()
     end
     local name = UnderMouse()
     if name and name ~= target.name then
-        if ShowPlate(name) then target.grace = now + Drop.GRACE; return end
+        -- 停一下才出現：拖著東西掃過一排按鈕時沿路不閃、不攔走要放到隔壁列的（決策 R1-2）
+        if pend.name ~= name then
+            pend.name, pend.since = name, now
+        elseif now - pend.since >= Drop.PLATE_DWELL and ShowPlate(name) then
+            pend.name = nil
+            target.grace = now + Drop.GRACE
+            return
+        end
+    elseif not name then
+        pend.name = nil
     end
     if target.name then
         if name == target.name then target.grace = now + Drop.GRACE; return end
@@ -355,6 +411,8 @@ end
 local function Activate(e)
     Drop.cur = e
     wipe(slotCache)
+    rectCache = nil
+    pend.name = nil
     HidePlate()                           -- 換了一樣東西：收不收要重新判斷
     BuildMaps()
     poll.Add("hover", 0.05, Tick)
@@ -377,6 +435,8 @@ function Drop.CommitPlate()
     local b = _G[name]
     local main = b and MainOf(name, b)
     local v = Verdicts(fly, e, main)
+    -- 放到它自己（宿主本來就是這一個）＝什麼都不做、只清游標（對照表 §2.3，同選單裡的「放自己」）
+    if v == "same" then ClearCursor(); HidePlate(); return end
     if BAD_TEXT[v] then ns.Warn(BAD_TEXT[v]()); return end
     if v == "new" then
         local new = Model.New(main, e, A.BaseSpell)
@@ -384,6 +444,8 @@ function Drop.CommitPlate()
         if Bars.IsPaged(name) then new.slot = Bars.Slot(b) end
         local list = ns.profile.flyouts
         list[#list + 1] = new
+        -- 掛在玩家放的那一顆：同一個技能放在兩顆按鈕時，不能讓 Follow 挑列順序第一顆（審查 邏輯 高-2）
+        Layout.rt.hostOf[new] = name
         ClearCursor()
         HidePlate()
         Layout.All("new")
@@ -473,7 +535,7 @@ ns.RegisterCallback("FramesCreated", "Drop", function(f, set)
     -- 尾端「+」：滑入提亮（我們自己的框，OnEnter／OnLeave 不在 secure 點擊的路上）
     set.tail:HookScript("OnEnter", function()
         if ms and ms.f == f then return end   -- 預覽中由 MenuUpdate 決定
-        local full = (Root.Get("count" .. f) or 0) >= Model.MAX or Root.Get("auto" .. f)
+        local full = Drop.IsFull(f) or Root.Get("auto" .. f)
         Skin.TailState(f, full and "bad" or "hot")
     end)
     set.tail:HookScript("OnLeave", function()
@@ -483,12 +545,14 @@ ns.RegisterCallback("FramesCreated", "Drop", function(f, set)
     -- 戰鬥中游標上有東西、選單關著：grip 是備用落點（HostOverlay 把箭頭換成「+」），滑上去說清楚會放哪
     set.grip:HookScript("OnEnter", function(self)
         if not (InCombatLockdown() and A.CursorKind()) or Root.Get("open") == f then return end
+        -- ⚠ 只在戰鬥中跑：用 ClearLines＋AddLine，不用 SetText（12.2 把 GameTooltip:SetText 標成保護函式，審查 secure M7）
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        local bad = (Root.Get("count" .. f) or 0) >= Model.MAX and BAD_TEXT.full or (Root.Get("auto" .. f) and BAD_TEXT.auto)
+        GameTooltip:ClearLines()
+        local bad = Drop.IsFull(f) and BAD_TEXT.full or (Root.Get("auto" .. f) and BAD_TEXT.auto)
         if bad then
-            GameTooltip:SetText(bad(), 1, 0.3, 0.3, 1, true)
+            GameTooltip:AddLine(bad(), 1, 0.3, 0.3, true)
         else
-            GameTooltip:SetText(L["Drop here to add it to the end."], 1, 1, 1, 1, true)
+            GameTooltip:AddLine(L["Drop here to add it to the end."], 1, 1, 1, true)
             GameTooltip:AddLine(L["Open the menu first to put it somewhere else."], 0.6, 0.6, 0.6, true)
         end
         GameTooltip:Show()

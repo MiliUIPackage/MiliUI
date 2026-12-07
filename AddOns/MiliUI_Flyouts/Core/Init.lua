@@ -57,6 +57,13 @@ function ns.Warn(text)
     end
 end
 
+-- 提示框的第一行：一律 ClearLines＋AddLine，不用 SetText（12.2 把 GameTooltip:SetText 標成保護函式，
+-- 戰鬥中從插件呼叫會出事；審查 secure M7）。text 可能是秘密字串：AddLine 包 pcall，失敗就留空白一行
+function ns.TipText(tip, text, r, g, b, wrap)
+    tip:ClearLines()
+    if text == nil or not pcall(tip.AddLine, tip, text, r or 1, g or 1, b or 1, wrap) then tip:AddLine(" ") end
+end
+
 ------------------------------------------------------------
 -- 錯誤收集與封鎖動作攔截 —— 共用層 Libs/MiliUIWidgets/Errors.lua
 --
@@ -122,14 +129,14 @@ end
 ------------------------------------------------------------
 -- 啟動
 ------------------------------------------------------------
+-- ⚠ 戰鬥中 /reload：登入時可能已經在鎖定中，secure 階段的 SetAttribute／SetFrameRef 會被擋，而 Root.Init 只跑一次
+--   ⇒ 整個啟動序延到脫戰（PLAYER_REGEN_ENABLED）才跑（審查 secure M3）。這段期間 ns.started 是 false，
+--   各模組的事件處理器都會早退；玩家看到的是「這場戰鬥結束前 flyout 還沒出來」
 local boot = CreateFrame("Frame")
 boot:RegisterEvent("PLAYER_LOGIN")
-boot:SetScript("OnEvent", function(self)
-    self:UnregisterEvent("PLAYER_LOGIN")
+
+local function Start(self)
     local L = ns.L
-
-    ns.DB.Init()
-
     local other = FindConflict()
     if other then
         ns.dormant = true
@@ -150,6 +157,20 @@ boot:SetScript("OnEvent", function(self)
             ns.Print(L["Drag a spell onto the + beside an action button to start a flyout. Type /mfly for help."])
         end)
     end
+end
+
+boot:SetScript("OnEvent", function(self, event)
+    if event == "PLAYER_LOGIN" then
+        self:UnregisterEvent("PLAYER_LOGIN")
+        ns.DB.Init()
+        if InCombatLockdown() then
+            self:RegisterEvent("PLAYER_REGEN_ENABLED")
+            return
+        end
+    else
+        self:UnregisterEvent("PLAYER_REGEN_ENABLED")
+    end
+    Start(self)
 end)
 
 _G.MiliUIFlyouts = ns

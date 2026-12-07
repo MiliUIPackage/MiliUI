@@ -1,8 +1,8 @@
 ------------------------------------------------------------
 -- 「關於」分頁：聲明、版本、指令、/mfly debug 的全文（可全選複製，回報問題用）
 --
--- 聲明照 DESIGN 開頭：受 Fallen's Flyouts（作者 justawower）啟發，本插件不含它的程式碼、文字或美術。
--- （TOC Notes、README、這一頁是套組慣例裡唯一可以寫出第三方名字的地方。）
+-- 聲明的原文在 DESIGN.md 開頭（啟發來源、不含它的程式碼／文字／美術）；顯示的句子在語系檔。
+-- 程式註解不點名第三方插件（套組慣例），聲明只出現在給玩家看的字串、TOC Notes 與 README。
 ------------------------------------------------------------
 local _, ns = ...
 
@@ -14,12 +14,12 @@ local tab, box
 local function Init()
     if tab then return end
     tab = Options.NewTabFrame()
-    local title = W.CreateSectionTitle(tab, L["About"], 700 - 32)
+    local title = W.CreateSectionTitle(tab, L["About"], Options.PANEL_W - 32)
     title:SetPoint("TOPLEFT", 16, -14)
     local text = tab:CreateFontString(nil, "OVERLAY")
     text:SetFontObject(W.fontNormal)
     text:SetPoint("TOPLEFT", 24, -48)
-    text:SetWidth(700 - 48)
+    text:SetWidth(Options.PANEL_W - 48)
     text:SetJustifyH("LEFT")
     text:SetSpacing(5)
     text:SetText(table.concat({
@@ -32,15 +32,15 @@ local function Init()
         L["Author: Mili (MiliUI package)"],
     }, "\n"))
     local y = -48 - text:GetStringHeight() - 18
-    local label = W.CreateGroupLabel(tab, L["Report for bug reports"])
+    local label = W.CreateGroupLabel(tab, L["Bug report details"])
     label:SetPoint("TOPLEFT", 16, y)
     local note = tab:CreateFontString(nil, "OVERLAY")
     note:SetFontObject(W.fontSmall)
     note:SetPoint("TOPLEFT", 24, y - 18)
-    note:SetWidth(700 - 48)
+    note:SetWidth(Options.PANEL_W - 48)
     note:SetJustifyH("LEFT")
     note:SetText(L["Select all and copy it when reporting a problem. It has no character or realm names."])
-    box = W.CreateCopyBox(tab, 700 - 48, 150, function()
+    box = W.CreateCopyBox(tab, Options.PANEL_W - 48, 150, function()
         return ns.Diag and table.concat(ns.Diag.Lines(), "\n") or ""
     end, L["Select all"])
     box:SetPoint("TOPLEFT", 24, y - 40)

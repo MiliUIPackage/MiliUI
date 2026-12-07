@@ -95,7 +95,17 @@ end
 check("原始碼用到的 key 不少", used > 150, used)
 eq("原始碼用到的 key 在 zhTW 都有", #missing, 0, missing[1])
 eq("精煉藥劑（官方譯名）", base["Flasks"], "精煉藥劑")
-eq("快捷列用語", base["Match the action button"], "跟快捷鍵一樣大")
+eq("快捷列用語（「鍵」在按鍵頁指按鍵，這裡寫按鈕，審查 語系 3）", base["Match the action button"], "跟快捷列按鈕一樣大")
+-- R1：官方名稱以 GlobalStrings 為準（審查 語系 1、2）
+check("zhTW 快速按鍵設定模式（QUICK_KEYBIND_MODE）", base["Only Blizzard's own action bars can hold flyouts. Keys for each icon: the Keys tab, or Blizzard's Quick Keybind mode (hover an icon and press a key). Type /mfly help for chat commands."]:find("快速按鍵設定模式", 1, true) ~= nil)
+eq("zhTW 造型設定（TRANSMOG_OUTFIT_*）", base["Clear outfit"], "清除造型設定")
+do
+    local all = {}
+    for k, v in pairs(base) do all[#all + 1] = v end
+    local joined = table.concat(all, "\n")
+    check("zhTW 不再出現「外觀方案」", not joined:find("外觀方案", 1, true))
+    check("zhTW 不再出現「快速鍵位綁定」", not joined:find("快速鍵位綁定", 1, true))
+end
 local cn = LoadFor("zhCN")
 eq("簡中：合劑", cn["Flasks"], "合剂")
 eq("簡中：配置文件", cn["Profiles"], "配置文件")
