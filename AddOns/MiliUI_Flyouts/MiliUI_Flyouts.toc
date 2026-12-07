@@ -61,6 +61,13 @@ Modules\Follow.lua
 Modules\Display.lua
 Modules\Skin.lua
 Modules\HostOverlay.lua
+# A3 編輯體驗：Gap（讓位引擎）在檔案層拿 Skin；Drop／Move 在檔案層拿 Gap
+Modules\Gap.lua
+Modules\Drop.lua
+Modules\Move.lua
+Modules\Turn.lua
+Modules\Tooltip.lua
+Modules\KeybindMode.lua
 
 # 共用設定介面：Env 讀語系／字型／職業色，排在 Core 之後；Widgets 檔案層就建字型
 Libs\MiliUIWidgets\Env.lua

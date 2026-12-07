@@ -266,6 +266,9 @@ local publishedPages = {}
 local function PublishFly(f, fly, p)
     local set = Frames.Ensure(f)
     if not set then return end
+    -- 同一法術的各等級維持等級順序（只在它們佔的格位之間調；對照表 §9.1、地雷 7）。
+    -- 只有永恆版有多等級：正式服的子標題不是等級，排了反而會打亂玩家自己的順序（決策 A3-11）
+    if p.keepRanks and ns.IS_FOREVER and not fly.auto then Model.SortRanks(fly, A.Rank) end
     local hide = HideLacking(p, fly)
     local vis = Model.Visible(fly, A.Have, hide)
     rt.vis[f] = vis
@@ -623,12 +626,13 @@ ns.OnStart("secure", function()
             char.last[Model.FlyKey(fly)] = Model.Copy(e)
         end
     end)
-    Root.On("OnDropRequest", function(f, where, i) Later(Layout.DropFromCursor, f, where, i) end)
-    Root.On("OnEntryPlace", function(f, i) Later(Layout.DropFromCursor, f, "center", i) end)
+    -- A3 的 Drop／Move 接手後（Layout.takeover）這四個讓開，避免同一次放下做兩次
+    Root.On("OnDropRequest", function(f, where, i) if not Layout.takeover then Later(Layout.DropFromCursor, f, where, i) end end)
+    Root.On("OnEntryPlace", function(f, i) if not Layout.takeover then Later(Layout.DropFromCursor, f, "center", i) end end)
     Root.On("OnTailClick", function(f)
-        if A.CursorKind() then Later(Layout.DropFromCursor, f, "tail", 0) end
+        if not Layout.takeover and A.CursorKind() then Later(Layout.DropFromCursor, f, "tail", 0) end
     end)
-    Root.On("OnDragRequest", function(f, i) Later(Layout.TakeOut, f, i) end)
+    Root.On("OnDragRequest", function(f, i) if not Layout.takeover then Later(Layout.TakeOut, f, i) end end)
 end)
 
 ------------------------------------------------------------

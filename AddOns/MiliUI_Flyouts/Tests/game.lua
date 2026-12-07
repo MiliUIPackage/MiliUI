@@ -52,7 +52,15 @@ local function PatchFrame(W)
     F.CreateFontString = function() return Region() end
     F.CreateLine = function() return Region() end
     F.CreateMaskTexture = function() return Region() end
-    F.HookScript = function(self, k, fn) self.hooks = self.hooks or {}; self.hooks[k] = fn end
+    -- HookScript 照遊戲疊起來（同一個 script 可以有好幾個掛勾）；g.Hook(frame, script, …) 依序叫
+    F.HookScript = function(self, k, fn)
+        self.hooks = self.hooks or {}
+        local list = self.hooks[k] or {}
+        self.hooks[k] = list
+        list[#list + 1] = fn
+    end
+    F.GetScript = function(self, k) return self.scripts and self.scripts[k] end
+    F.EnableMouseWheel = function(self, on) self.wheel = on and true or false end
     F.SetScript = function(self, k, fn) self.scripts = self.scripts or {}; self.scripts[k] = fn end
     F.RegisterEvent = function(self, e) self.events = self.events or {}; self.events[e] = true end
     F.UnregisterEvent = function(self, e) if self.events then self.events[e] = nil end end
@@ -125,6 +133,57 @@ function G.New(opts)
     env.C_Item = { PickupItem = function(id) g.cursor = { "item", id } end }
     env.RAID_CLASS_COLORS = { MAGE = { r = 0.25, g = 0.78, b = 0.92 } }
 
+    -- A3：游標位置、游標下的框、提示框、掛勾、EventRegistry、修飾鍵
+    g.mx, g.my = 0, 0
+    env.GetCursorPosition = function() return g.mx, g.my end
+    env.GetMouseFoci = function() return { g.focus } end
+    env.IsModifiedClick = function(what) return g.mods and g.mods[what] or false end
+    env.IsAltKeyDown = function() return g.alt or false end
+    env.IsControlKeyDown = function() return g.ctrl or false end
+    env.IsShiftKeyDown = function() return g.shift or false end
+    env.IsMetaKeyDown = function() return false end
+    env.SHIFT_KEY_TEXT = "Shift"
+    env.PlaceAction = function(slot)
+        local c = g.cursor
+        local old = g.bar[slot]
+        if c then g.bar[slot] = { c[1] == "spell" and "spell" or c[1], c[1] == "spell" and c[4] or c[2] } end
+        g.cursor = old and (old[1] == "spell" and { "spell", 1, "spell", old[2], old[2] } or { old[1], old[2] }) or nil
+    end
+    env.hooksecurefunc = function(t, name, fn)
+        if type(t) == "string" then t, name, fn = env, t, name end
+        local orig = t[name]
+        t[name] = function(...)
+            local r = table.pack(orig(...))
+            fn(...)
+            return table.unpack(r, 1, r.n)
+        end
+    end
+    local tip = { lines = {}, shown = false }
+    function tip:SetOwner(owner) self.owner = owner; self.lines = {}; self.shown = false end
+    function tip:GetOwner() return self.owner end
+    function tip:IsOwned(o) return self.owner == o end
+    function tip:SetText(t) self.lines = { t } end
+    function tip:AddLine(t) self.lines[#self.lines + 1] = t end
+    function tip:ClearLines() self.lines = {} end
+    function tip:Show() self.shown = true end
+    function tip:Hide() self.shown = false; self.owner = nil end
+    function tip:IsShown() return self.shown end
+    function tip:SetSpellByID(id) self.lines = { "spell:" .. id }; return true end
+    function tip:SetItemByID(id) self.lines = { "item:" .. id }; return true end
+    function tip:SetAction(slot) local a = g.bar[slot]; self.lines = { a and (a[1] .. ":" .. tostring(a[2])) or "" }; return a ~= nil end
+    env.GameTooltip = tip
+    g.tip = tip
+    local registry = {}
+    env.EventRegistry = {
+        RegisterCallback = function(_, event, fn, owner)
+            registry[event] = registry[event] or {}
+            table.insert(registry[event], { fn = fn, owner = owner })
+        end,
+        TriggerEvent = function(_, event, ...)
+            for _, c in ipairs(registry[event] or {}) do c.fn(c.owner, ...) end
+        end,
+    }
+
     -- 受限環境那一側的 API 跟插件側看到同一份資料
     W.api.GetActionInfo = env.GetActionInfo
     W.api.GetActionBarPage = function() return g.page end
@@ -162,6 +221,17 @@ function G.New(opts)
     end
 
     function g.SetCombat(on) W:SetCombat(on) end
+
+    -- 跑一次所有還活著的 ticker（Metro）
+    function g.RunTickers()
+        for _, t in ipairs(g.tickers) do if not t.dead then t.fn() end end
+    end
+
+    -- 叫某個框某個 script 的掛勾（HookScript 疊起來的）與 SetScript 的本體
+    function g.Hook(frame, script, ...)
+        if frame.scripts and frame.scripts[script] then frame.scripts[script](frame, ...) end
+        for _, fn in ipairs(frame.hooks and frame.hooks[script] or {}) do fn(frame, ...) end
+    end
 
     function g.RunTimers()
         local n = 0

@@ -19,6 +19,14 @@
 --   Display.Update(f)          冷卻／明暗／數量（狀態變了）
 --   Display.Range(f)           射程
 --   Display.KeyText(key) → s   鍵的短名（遊戲的 GetBindingText 短版）
+--   Display.SetWatch(key, on)  A3：選單關著也要聽冷卻類事件的理由（"host"＝有宿主在疊「上次用的」）；全部沒有才取消
+--
+-- A3：
+--   * 超出射程整顆染色（profile.rangeTint，預設關）：射程本來就在輪詢，染色只是多一個 SetVertexColor。
+--     **不偷看快捷列按鈕的顏色**（同類做法會去讀列上按鈕的圖示顏色來模仿）：那要在戰鬥中讀暴雪按鈕的狀態，
+--     正是 12.2 會拒絕、我們整支插件都避開的事（決策 A3-9）
+--   * 「隱藏沒有的物品」執行期：背包變了（BAG_UPDATE_DELAYED，只在有 flyout 會受影響時註冊）重算可見清單，
+--     有變的那幾個 Layout.One；戰鬥中改不了選單 → 灰掉留著，脫戰結算時整套重排（Layout 的 CombatEnded）
 ------------------------------------------------------------
 local _, ns = ...
 
@@ -33,6 +41,7 @@ local MAX = ns.Model.MAX
 local USABLE   = { 1, 1, 1 }
 local NO_MANA  = { 0.5, 0.5, 1 }
 local UNUSABLE = { 0.4, 0.4, 0.4 }
+local OUT_OF_RANGE = { 0.8, 0.1, 0.1 }
 local RANGE_DOT = RANGE_INDICATOR or "●"
 
 ------------------------------------------------------------
@@ -131,12 +140,18 @@ local function Paint(e, hideLacking)
     if text == nil or not pcall(e.mfCount.SetText, e.mfCount, text) then e.mfCount:SetText("") end
     local usable, noMana = A.Usable(entry)
     local have = A.Have(entry)
-    local col = USABLE
-    if have == false then col = UNUSABLE
-    elseif noMana then col = NO_MANA
-    elseif usable == false then col = UNUSABLE end
-    e.mfIcon:SetVertexColor(col[1], col[2], col[3])
+    e.mfHave, e.mfUsable, e.mfNoMana = have, usable, noMana
+    Display.Tint(e)
     e.mfIcon:SetDesaturated(have == false)
+end
+
+-- 明暗：沒有／不可用 > 超出射程（開了整顆染色才有）> 缺能量 > 可用
+function Display.Tint(e)
+    local col = USABLE
+    if e.mfHave == false or e.mfUsable == false then col = UNUSABLE
+    elseif e.mfOOR and ns.profile and ns.profile.rangeTint then col = OUT_OF_RANGE
+    elseif e.mfNoMana then col = NO_MANA end
+    e.mfIcon:SetVertexColor(col[1], col[2], col[3])
 end
 
 function Display.Update(f)
@@ -156,6 +171,11 @@ function Display.Range(f)
         if entry then
             local inRange = A.InRange(entry, "target")
             local hk = e.mfHotkey
+            local oor = (inRange == false)
+            if oor ~= (e.mfOOR or false) then
+                e.mfOOR = oor
+                Display.Tint(e)
+            end
             if inRange == false then
                 if not e.mfKey then hk:SetText(RANGE_DOT) end
                 hk:SetTextColor(1, 0.1, 0.1)
@@ -178,10 +198,12 @@ local HOT_EVENTS = {
 local open
 local dirty, rangeDirty, scheduled = false, false, false
 local poll = ns.Metro.New(0.1, ns.ReportError)
+local watch = {}
 
 local function Flush()
     scheduled = false
-    if not open then return end
+    if next(watch) and dirty and ns.HostOverlay then ns.HostOverlay.UpdateCooldowns() end
+    if not open then dirty, rangeDirty = false, false; return end
     if dirty then dirty = false; Display.Update(open) end
     if rangeDirty then rangeDirty = false; Display.Range(open) end
 end
@@ -195,10 +217,19 @@ ev:SetScript("OnEvent", function(_, event)
     end
 end)
 
+local listening = false
 local function Listen(on)
+    on = (on or open ~= nil or next(watch) ~= nil) and true or false
+    if on == listening then return end
+    listening = on
     for _, e in ipairs(HOT_EVENTS) do
         if on then pcall(ev.RegisterEvent, ev, e) else pcall(ev.UnregisterEvent, ev, e) end
     end
+end
+
+function Display.SetWatch(key, on)
+    watch[key] = on and true or nil
+    Listen(false)
 end
 
 local function OnOpen(f)
@@ -239,7 +270,60 @@ ns.OnStart("secure", function()
     end)
 end)
 
+------------------------------------------------------------
+-- 「隱藏沒有的物品」執行期（A3）
+------------------------------------------------------------
+local bagEv = CreateFrame("Frame")
+local bagQueued = false
+
+local function SameList(a, b)
+    if #a ~= #b then return false end
+    for i = 1, #a do if a[i] ~= b[i] then return false end end
+    return true
+end
+
+local function CheckLacking()
+    bagQueued = false
+    local p = ns.profile
+    if not p then return end
+    local rt = Layout.rt
+    for f = 1, rt.nfly do
+        local fly = rt.fly[f]
+        if fly and (p.hideLacking or fly.auto) then
+            local vis = ns.Model.Visible(fly, A.Have, true)
+            if not SameList(vis, rt.vis[f] or {}) then
+                -- 戰鬥中 Root.Guard 記成 pending（脫戰結算）；灰掉留著的樣子 Paint 已經畫了
+                Layout.One(f)
+            end
+        end
+    end
+end
+
+bagEv:SetScript("OnEvent", function()
+    if open then dirty = true end
+    if not bagQueued then
+        bagQueued = true
+        C_Timer.After(0.2, CheckLacking)
+    end
+end)
+
+-- 有沒有 flyout 會因為背包變動而改變可見清單（有「隱藏沒有的」或自動，而且裡面有物品）
+local function NeedsBag()
+    local p = ns.profile
+    if not p then return false end
+    for _, fly in ipairs(p.flyouts) do
+        if p.hideLacking or fly.auto then
+            if fly.auto then return true end
+            for _, e in ipairs(fly.entries) do
+                if e.kind == "item" then return true end
+            end
+        end
+    end
+    return false
+end
+
 ns.RegisterCallback("Laid", "Display", function()
     local rt = Layout.rt
     for f = 1, rt.nfly do Display.Refresh(f) end
+    if NeedsBag() then bagEv:RegisterEvent("BAG_UPDATE_DELAYED") else bagEv:UnregisterEvent("BAG_UPDATE_DELAYED") end
 end)

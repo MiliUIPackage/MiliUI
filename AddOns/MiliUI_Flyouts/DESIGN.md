@@ -83,6 +83,7 @@ MiliUI_Flyouts/
 │   ├── Display.lua         圖示狀態：冷卻、明暗、數量、射程、鍵位文字；事件的註冊／取消
 │   ├── Skin.lua            三種外觀
 │   ├── HostOverlay.lua     宿主上的箭頭、名稱、自訂圖、「上次用的」
+│   ├── Gap.lua             選單內的讓位：幾何（選單單位）、在畫出來的樣子上判斷落點、每幀的讓位動畫（Drop／Move 共用）
 │   ├── Tooltip.lua         圖示與宿主的提示、底部提示行
 │   ├── Drop.lua            游標上有東西時：「+」格、預覽、落點
 │   ├── Move.lua            選單內拖曳重排、拖出移除
@@ -241,9 +242,36 @@ Display.Refresh(f)；Display.Update(f)；Display.Range(f)；Display.KeyText(key)
   每顆 entry 上：mfIcon mfCooldown mfCharge mfHotkey mfCount mfEntry mfKey
 Skin.Apply(f)；Skin.ApplyAll()；Skin.Current()；Skin.Relayout(f)；Skin.ShowTail(on)
   每顆 entry 上：mfBorder mfHover mfPushed mfFrame mfMask；menu：mfBg mfBorder；tail：mfBg mfBorder mfPlus
-HostOverlay.Parts[f] = { art, arrow, ring, side, host, open, hover, down }；HostOverlay.Refresh(f)
-  A3 的名稱／自訂圖／上次用的：在 Parts[f] 加欄位、畫在 grip 的美術層、錨到宿主（不寫暴雪按鈕的欄位）
+HostOverlay.Parts[f] = { art, arrow, ring, side, host, open, hover, down, under, icon, cd, count, name, plus, kind, what, entry, empty }
+HostOverlay.Refresh(f)（箭頭、外圈、戰鬥中的「+」）；HostOverlay.Paint(f)／PaintAll()（名稱與疊圖）
+  ★HostOverlay.Pick({ empty, pending, showLast, mode, last, lastIn, icon }) → "empty"|"entry"|"last"|"custom"|nil
+  HostOverlay.Want(fly, p?, char?, empty?) → kind, entry|icon；HostOverlay.Shown(f) → kind, entry|icon
+  HostOverlay.DropHint(on)；HostOverlay.SetEmpty(f, icon|nil)（A4 的 Auto 叫）
+  HostOverlay.UseEntry(f, i) → bool（真的換格；戰鬥中先換圖、Root.Guard 脫戰補做）；HostOverlay.RestoreFirst(f) → bool
+  HostOverlay.Watch()／UpdateCooldowns()（Display 的高頻事件閘）
+Display.SetWatch(key, on)（選單關著也要聽冷卻類事件的理由）；Display.Tint(e)
 ```
+
+### 3.9 Modules（A3 定案）
+```
+Gap.M；Gap.Geom(f) → g｜nil（脫戰讀 root 屬性）
+  ★Gap.Cell(g, k)、Gap.Rect(g, count)、Gap.Hit(g, n, gap, x, y) → "between"|"center"|"tail"|nil, i
+  ★Gap.Dwell(st, where, i, now, delay)、Gap.Order(n, skip, gap)
+  Gap.Begin(f, { skip, update = fn(sess, now), onDrop = fn(f) }) → sess；Gap.Target(sess, gap, hi, icon?, alpha?)
+  Gap.Mouse(sess) → x, y；Gap.CellOnScreen(sess, k)；Gap.End(restore, deferred)；Gap.Step(elapsed)；Gap.sess
+Drop.cur；Drop.plate；Drop.Active()；Drop.CommitPlate()；Drop.CommitMenu(f, where?, i?)；Drop.GRACE／GAP_DWELL／CENTER_DWELL
+  ★Drop.Verdict(fly, e, main, base?) → "new"|"add"|"full"|"dupe"|"auto"|"same"|"invalid"
+  ★Drop.PlateAt(x, y, w, h, side, hosted, sw, sh) → cx, cy, side；★Drop.InUnion(…)；★Drop.FromSnippet(where, i)
+Move.Start(f, i)；Move.Cancel(deferred)；Move.Active()；Move.LAND／GAP_DWELL／CENTER_DWELL／SHRINK
+  ★Move.Result(n, from, gap, hi) → 新的顯示順序；★Move.Outside(g, n, x, y, margin)
+Turn.Active()；Turn.Cancel()；★Turn.Step(st, candId, candD2, curD2, now, hold?)；Turn.HOLD = 0.08、LINGER = 0.4
+Tooltip.Entry(e)；Tooltip.Host(tip, f)
+  ★Tooltip.Hints({ auto, locked, mod, last })、Tooltip.HostHints(combat)、Tooltip.Anchor(side, run, rightHalf)
+KeybindMode.Active()；KeybindMode.EntryTip(e)；KeybindMode.Key(input)
+  ★KeybindMode.Compose(input, alt, ctrl, shift, meta) → 鍵｜"clear"｜nil；★Snapshot(snap, fly)；★Restore(snap)
+Layout.takeover（A3 接手脫戰拖放：Layout 的最小版讓開）
+```
+各模組自己的 `PLAYER_REGEN_DISABLED`（`CombatStarting`）收尾都是同步的：Gap 排回原位、Drop 收預覽、Move 取消、Turn 還原形狀、KeybindMode 收滾輪與輪詢。
 
 ## 4. 資料模型
 
@@ -263,6 +291,7 @@ MiliUI_Flyouts_DB = {
       }, … },
       size = 1, background = true, backAlpha = 1, skin = "black"|"class"|"blizzard",
       hideLacking = false, keepRanks = true, twice = false, showLast = false, closeOutside = true,
+      rangeTint = false,                  -- A3：超出射程整顆染紅（預設只染鍵位文字，跟暴雪快捷列一樣）
       spotKeys = { [1..12] = 鍵名 }?,     -- 沒有＝預設 1 2 3 4 5 6 7 8 9 0 - =
   } },
   chars  = { [角色鍵] = { profile = 名稱, name = 顯示名, laid = { [宿主名] = { way, scale } }, last = { [flyout 身分] = entry } } },
@@ -277,6 +306,11 @@ MiliUI_Flyouts_DB = {
 - **不存 `host` 框名**：宿主由 `main`（＋`slot`）每次算出來；上次所在的按鈕只當「就緒前先用」的提示，放 `chars[…].laid`。
 - 「隱藏沒有的物品」不改存檔：`entries` 永遠是完整清單，可見子集在執行期算（Model.Visible）。
 - 「上次用的」是每角色的執行期狀態，存 `chars`，不進設定檔。
+- 宿主的自訂（A3 讀、A4 的圖示視窗寫）：`name`（宿主上的名稱，蓋在原生巨集名稱的位置）、`icon`（自訂圖；疊圖不換動作）、
+  `tipMode`＝`"name"`（只顯示名稱，沒取名＝不出提示）｜`"text"`（名稱＋`tip`）｜`nil`（技能本身；疊著上次用的就是那一顆）、
+  `hostIcon`＝`"last"`（＝這個 flyout 的 showLast 開）｜`"entry"`（宿主格**真的換成**選單裡某一顆，原本的 main 記在 `first`）｜`"custom"`｜`nil`。
+  優先序（HostOverlay.Pick）：空了的灰圖 → 戰鬥中選的那顆（待補做）→ 上次用的（還在選單裡才算）→ 自訂圖 → 原本的。
+  選「自訂圖」時 A4 要順手把 `showLast` 設成 false（不然全域開著時上次用的會蓋過它）。
 - 角色鍵：GUID；拿不到或是秘密值時用「名字-伺服器」。`chars[…].name` 是顯示名（設定檔頁列「還有誰在用」；只在本機 SV，`/mfly debug` 不印）。
 - `flyouts[].shape` 存檔形狀同 `Shape`（`{ side, run, mid }`）；存檔裡的鍵一律是 `Keys.Normalize` 過的。
 - 圖示種類：`spell`／`item`（玩具執行期判斷）／`macro`（名稱＋內文）／`mount`／`battlepet`／`equipmentset`／`outfit`。
@@ -353,7 +387,7 @@ MiliUI_Flyouts_DB = {
 - 所有會碰屬性／WrapScript／SetFrameRef／Execute／保護框幾何的函式走 `Root.Guard`：戰鬥中記 pending 回 false，脫戰結算。
 - `PLAYER_REGEN_DISABLED`（鎖定前最後窗口，同步）：清 `carrying`／`binding`、tail 開滑鼠、排著還沒跑的跟隨整理當場做完（A3：收拖曳／預覽／轉向／等待按鍵）。
 - `PLAYER_REGEN_ENABLED`：`reset` → pending 結算 → `CombatEnded` → Layout 整套重排（讀回戰鬥中改過的內容、拿在手上的判定）。
-- 對暴雪按鈕：只 `WrapScript`（`pcall` 並記成敗）；**不 SetScript、不 HookScript、不寫欄位、不 SetAttribute**（A2 一個 HookScript 都沒掛）；
+- 對暴雪按鈕：只 `WrapScript`（`pcall` 並記成敗）；**不 SetScript、不 HookScript、不寫欄位、不 SetAttribute**（A2、A3 都一個 HookScript 都沒掛）；
   `P.Size`／`P.Point` 會寫欄位，不准用在暴雪框上。我們的框錨到宿主、grip 掛成宿主的子框（單向，不讓暴雪的框多受限制）。
 - **戰鬥中插件 Lua 不讀宿主**（12.2 的 `DenyTaintedAccessInCombatLockdown`）：戰鬥中的外觀只用片段 CallMethod 傳來的資料與自己的框。
 - ⚠ **會在暴雪 secure 流程裡同步派送的事件**（`CURSOR_CHANGED`、`ACTIONBAR_SLOT_CHANGED`、`PLAYER_TARGET_CHANGED`、冷卻類、格線、`CVAR_UPDATE`）：
@@ -362,6 +396,14 @@ MiliUI_Flyouts_DB = {
 - ⚠ 我們自己的優先覆蓋綁定（每次開合都重綁）也會觸發 `UPDATE_BINDINGS`：用 `GetBindingKey`（只看一般綁定）跟已發佈的 `bkeys-*` 比，有變才重排。
 - grip「按下」的樣子不掛 `OnMouseDown`／`OnMouseUp`（排在 secure 點擊前面的插件 Lua 會染髒那次點擊，入口 7），改聽 `GLOBAL_MOUSE_DOWN/UP`（只在滑過箭頭時聽）。
 - 包裝範圍：就緒前（第一次佈置）對名單上每顆按鈕包一次（`OnClick`／`OnDragStart`／`OnReceiveDrag`），不論有沒有 flyout（戰鬥中補不了）。
+- **A3 碰到暴雪物件的地方（全部清單）**：`hooksecurefunc(GameTooltip, "SetAction")`（宿主提示改寫，A3-6）、
+  `QuickKeybindFrame:HookScript("OnKeyDown")`＋`hooksecurefunc(QuickKeybindFrame, "CancelBinding")`（快速鍵位綁定，A3-7）、
+  宿主的 `Name`／`Count`／`cooldown`／`chargeCooldown` 這幾個 region 的 `SetAlpha(0／1)`（脫戰記下 region、可還原，A3-8）、
+  `PlaceAction`（宿主換成選單裡某一顆，脫戰，A3-15）。暴雪**動作按鈕**本身仍然一個掛勾都沒有。
+- **plugindrag 登入後一直開著**（Drop 的 ui 階段）：脫戰時 entry／tail／grip 的拖放殼只 `CallMethod`（`OnDropRequest`／`OnDragRequest`）並吃掉事件，
+  `st-setdown` 照記（放開那一下照樣吃掉）；Drop／Move 做預覽與存檔，Layout 的最小版讓開（`Layout.takeover`）。戰鬥中照舊全由片段做。
+- 我們自己的 secure 框上 A3 掛的：entry／tail／grip 的 `OnEnter`／`OnLeave`（HookScript）、menu 的 `OnReceiveDrag`（SetScript；接住落在縫裡的放下）、
+  快速鍵位綁定模式期間 entry 的 `OnMouseWheel`。**沒有** `OnMouseDown`／`OnMouseUp`／`PreClick`（會排在 secure 點擊前面）。
 
 ## 6. 行為
 
@@ -381,13 +423,39 @@ MiliUI_Flyouts_DB = {
 - 只在選單開著時以優先覆蓋綁定存在。宿主的鍵帶修飾鍵時，一併綁修飾鍵版本。宿主的鍵同時是挑選鍵時的按住處理（對照表 §3.2、地雷 24）。
 - 設定：設定視窗「按鍵」頁（按鍵擷取控件照 `MiliUI_Focus` 的 `BuildHotkeyRow`）＋暴雪快速鍵位綁定模式（滑鼠停在圖示上按鍵）。
 
-### 6.3 「+」放置格
+### 6.3 「+」放置格（A3 實作：Drop.lua＋Gap.lua）
 - **脫戰、選單關著**：游標上有可收的東西、滑到名單上的按鈕（格子裡有可當宿主的動作）時，在它旁邊（flyout 會開出去的那一側，貼齊、同尺寸）顯示「+」格（普通框，`Modules/Drop.lua`）。同時間只顯示一顆（目前滑到的那顆）；滑鼠從按鈕移到「+」格途中不消失（按鈕∪格的聯集範圍＋0.25 秒寬限）。
   放上去：按鈕沒有 flyout＝以現有動作為 main 新建〔原動作, 新的〕；已有 flyout＝**加在最後**。放在按鈕本身仍是遊戲原生的替換。
 - **選單開著（脫戰或戰鬥中）**：選單尾端外側一格就是「+」（`tail` 框，secure，parent menu）。游標上有東西時畫出來（只動貼圖 alpha，戰鬥中可做）；放上去＝加在最後。要插在特定位置就放在兩顆圖示之間（對照表 §2.2）。
   tail 格平時不吃滑鼠（脫戰由插件依游標狀態開關；`PLAYER_REGEN_DISABLED` 時一律打開，脫戰再照游標狀態收回）。
 - **戰鬥中、選單關著**：不能新建。grip 是備用落點（放上去＝加在最後）；提示行告知「先點開選單，再放到尾端的 +」。
 - 「+」的樣子：跟目前外觀同一套框（黑框／職業色邊／原生），中央用 `CreateLine` 畫十字（線粗 `P.Scale`），滑入時提亮；滿了變紅並提示。層級跟宿主同 strata，不穿透蓋在列上的視窗。
+- A3 定案的細節：
+  - 「+」格貼在 flyout 會開出去那側（有 flyout 看 `side<f>`，沒有看 `way-<名>`），間距 2；已有 flyout 的再讓開 grip 露在外面的那一截（宿主寬 × 0.15）；出界就換到對面。
+    滑入時底亮一階、十字換成游標那顆的圖（預覽）；`full`／`dupe`／`auto`／`same`（放它自己）變紅，提示說明原因；放下被拒時紅字。
+  - 開著的選單（脫戰）：游標滑進選單＝讓位預覽（Gap）。空位停 0.08 秒才移動、停在某顆正中 0.15 秒亮起「取代」；空位兩側都算「留在原地」（不來回跳）。
+    放下＝插在空位（空位上的殘影格與選單底都接得住）／正中＝取代、舊的回游標／尾端「+」＝加在最後。滿了不讓位、尾端紅；自動 flyout 全紅。
+  - 戰鬥中游標上有可收的東西（法術／物品／巨集）：所有掛著、沒滿、不是自動的 grip 把箭頭換成「+」、外圈亮；滑上去的提示寫「放在這裡加到最後面；要放在別的位置，先點開選單」。
+
+### 6.3.1 選單內拖曳（A3：Move.lua）
+- 脫戰拖選單裡的圖示：浮起（TOOLTIP strata、0.9 倍）跟著游標，其餘讓位；停在兩顆之間 0.12 秒空位移過去、停在正中 0.2 秒＝互換（目標亮起、空位顯示它的半透明殘影）；
+  放開後浮起的圖示滑 0.12 秒到落點才寫存檔（畫面不跳）。拖出選單（含尾端與空位的範圍再寬半顆）＝**當下**從選單拿掉、真的拿到游標上，
+  之後交給 Drop（放到快捷列、放回選單照落點加回、放在空地＝就此移除）；只剩一顆就解散。
+- 「鎖定快捷列」時要按住「拿起動作」修飾鍵（提示行跟著寫「Shift-拖曳」）；自動 flyout 不能拖。
+
+### 6.3.2 轉向握把（A3：Turn.lua）
+- 脫戰、選單開著、滑鼠在選單／宿主／grip／握把附近（離開多留 0.4 秒）、游標空、沒在拖或預覽、不在快速鍵位綁定模式時，選單遠端外面出現一顆小握把（≡）。
+- 按住拖：取離游標最近且整條不出界的形狀；要「距離平方 < 目前 × 0.6」而且同一個候選停 0.08 秒才換。拖的過程只改 `shape<f>`＋片段 place；放開才寫存檔
+  （`Shape.Normalize`：直直往外＋等於自動方向＝清成 nil）。進戰同步還原原本的形狀。
+
+### 6.3.3 提示（A3：Tooltip.lua）
+- 圖示：原生提示＋灰字提示行（`db.hints`，帳號層）：「（Shift-）拖曳可以移動，拖出選單就移除」；倒數第二顆另寫「拿掉這一顆，這個彈出列就會解散」；自動的只寫「內容會自動填入」。
+  提示放在不擋住其他圖示的那一側（橫排放上下、直排放左右）。游標上有東西、拖曳／預覽／轉向中不出。
+- 宿主：照 `tipMode` 改寫；疊著上次用的＝那一顆的提示；底部灰字「右鍵：圖示、名稱與滑鼠提示」（戰鬥中不寫）「提示可以在 /mfly 關掉」。
+
+### 6.3.4 快速鍵位綁定模式（A3：KeybindMode.lua）
+- 照對照表 §8.3：滑過宿主自動開選單；滑到圖示上按鍵（含修飾鍵、側鍵、中鍵、滾輪）＝這顆自己的鍵；Backspace／Delete＝還原成格位鍵；
+  取消＝這次改過的全部還原（第一次改某個 flyout 前快照）；自動 flyout 的鍵跟著格位，不收。
 
 ### 6.4 外觀（`Modules/Skin.lua`）
 - `black`（預設）：選單底 0.06 灰、alpha 0.85、1px 純黑邊；圖示直角、`SetTexCoord(0.08, 0.92, 0.08, 0.92)`、1px 純黑邊；滑過＝白色 ADD 薄膜（明暗），按下＝壓暗；不用職業色。
@@ -423,8 +491,12 @@ MiliUI_Flyouts_DB = {
 |---|---|
 | 閒置（沒有選單開著、游標空） | **零 OnUpdate、零 ticker**。事件只有：`ACTIONBAR_SLOT_CHANGED`（有 flyout 才處理，0.1 秒合併）、`UPDATE_BINDINGS`（合併）、`CURSOR_CHANGED`、`PLAYER_REGEN_*`、`UPDATE_MACROS`、背包類（只在有自動 flyout 或有物品圖示時） |
 | 選單開著 | 冷卻類事件註冊中；射程 0.2 秒一次（Metro，掛在選單可見度上） |
-| 游標上有東西 | 「+」格的滑入偵測；層級對齊 0.1 秒 |
-| 拖曳／轉向中 | 每幀 |
+| 游標上有東西 | 「+」格的滑入偵測（0.05 秒 Metro＋`GetMouseFoci` 查表，不走訪按鈕）；選單預覽時每幀（Gap） |
+| 拖曳／轉向中 | 每幀（Gap／Turn 的 OnUpdate 只在這段期間掛上） |
+| 選單開著（脫戰） | 再加轉向握把的附近偵測 0.1 秒 |
+| 快速鍵位綁定模式（脫戰） | 「滑過宿主就開」0.1 秒；`GLOBAL_MOUSE_DOWN`（側鍵） |
+| 有宿主在疊圖（上次用的／自訂圖） | 冷卻類事件照樣註冊（Display.SetWatch），只更新那幾顆宿主 |
+| 「隱藏沒有的」或自動 flyout 有物品 | `BAG_UPDATE_DELAYED`（0.2 秒合併）重算可見清單 |
 | 登入 | 就緒重試最多 3 秒（0.25 秒一次，成功就停），之後不再輪詢 |
 
 - 沒有任何 flyout 時，除 `CURSOR_CHANGED`（要顯示「+」）外的處理全部早退。
@@ -448,6 +520,10 @@ MiliUI_Flyouts_DB = {
   `Tests/game.lua`＝整合底座：`CreateFrame` 建出 harness 的框、補插件側的 widget 方法（外觀物件是空殼），`g.Boot()` 照 TOC 載入並送 PLAYER_LOGIN。
   `Init_test` 不再載 `Secure/`、`Modules/`（它的假 frame 撐不住；那兩層由 `Layout_test` 照 TOC 載入）。
   harness 擴充：`DefaultClick` 照 `useOnKeyDown`（沒設看 `W.keyDownCVar`，預設開）決定哪一下施放。
+- A3 另加：`Edit_test`（純函式：Gap.Hit／Dwell／Order、Move.Result／Outside、Drop.Verdict／PlateAt／InUnion、Turn.Step、Tooltip.Hints／Anchor、
+  KeybindMode.Compose／Snapshot／Restore、HostOverlay.Pick）、`EditFlow_test`（整合：「+」新建／加在最後／被拒、片段落點、讓位插入、拖出移除、
+  移到最後、互換、解散、進戰取消、戰鬥中尾端加入後寫回、快速鍵位綁定設鍵／取消還原、宿主名稱與提示、上次用的、地雷 17、換成選單裡某一顆／還原）。
+  `game.lua` 擴充：HookScript 疊起來（`g.Hook`）、`g.RunTickers`、GameTooltip／hooksecurefunc／EventRegistry／游標位置／游標下的框／PlaceAction 的假實作。
 - A1 另加：`Actions_test`（假 API：游標／動作格 → entry、秘密值、施放屬性、Bars 純函式）、`Init_test`（照 TOC 載入、送 PLAYER_LOGIN：階段順序、衝突閘、首次提示、斜線指令）、`Restricted_test`（用假片段走一遍 harness 每一項能力）。
 
 **harness（`Tests/restricted.lua`）用法**——A2 的 `Snippets_test` 照這個寫：
@@ -481,7 +557,7 @@ R.Check(body, signature)                               -- 單純檢查片段編�
 |---|---|---|
 | A1 ✅ 2026-12-08 | 骨架、vendor 共用層、DB／Profiles、★純邏輯三支、Actions／Bars、測試 harness 與純邏輯測試、語系骨架 | check-all 通過；純邏輯測試全綠 |
 | A2 ✅ 2026-12-08（未實機） | Secure 引擎（Snippets／Root／Frames／Pager）、Layout、Follow、Display、Skin、HostOverlay 的箭頭；片段測試；暫時指令 `/mfly new｜skin｜dump` | 可開合、施法、戰鬥中加入／拖出／換頁 |
-| A3 | Drop（「+」格、預覽）、Move、Turn、Tooltip、HostOverlay 其餘、KeybindMode | 編輯體驗完整 |
+| A3 ✅ 2026-12-08（未實機） | Gap（讓位引擎）、Drop（「+」格、預覽）、Move、Turn、Tooltip、HostOverlay 其餘、KeybindMode、射程整顆染色、隱藏沒有的執行期、等級排序 | 編輯體驗完整 |
 | A4 | Auto、Options 全部、IconWindow、Diag、Api、九語系、README／Roster／檢查腳本登記 | 功能對照表逐項打勾 |
 | R1…Rn | 多面向審查（secure 正確性／效能／慣例與外觀／對照表覆蓋）→ 修正 → 再審，直到沒有實質問題 | 審查記錄進 DECISIONS.md |
 
@@ -519,3 +595,21 @@ A2 記下的（全部未實機）：
 - **12.2**：`DenyTaintedAccessInCombatLockdown` 若掛到動作按鈕，片段的 handle 方法不受影響（受限環境），插件 Lua 戰鬥中本來就不讀宿主。
 - 「點選單外面就關閉」用 `GLOBAL_MOUSE_DOWN`＋`IsMouseOver`；點到其他宿主時先關舊的、放開才開新的。
 
+A3 記下的（全部未實機）：
+- **「+」格的偵測**：`GetMouseFoci()` 在游標拿著技能時回的第一個是不是那顆快捷列按鈕（格線顯示時按鈕之上有沒有別的框）；回的是新表（20 次／秒，只在拿著東西期間）。
+- **一整格大小的「+」會蓋住隔壁**：上下疊兩條列時，「+」可能正好蓋在另一條列的按鈕上；從宿主滑進「+」的途中想放到被蓋住的那顆，要先離開兩者 0.25 秒再回來（A3-4）。
+- **拖放的落點**：放在選單底（圖示之間的縫、讓位出來的空位）靠 menu 的 `OnReceiveDrag`（SetScript）與空位殘影格接；「點一下放下」在空位上靠殘影格的 `OnMouseUp`。
+  游標是用點的拿起（不是拖著）時，遊戲會不會對普通框送 `OnReceiveDrag` 未驗。
+- **Move 的拖出**：`OnDragStart` 回 false 之後按著滑鼠，插件 `PickupSpell` 等把東西放上游標，放開在快捷列按鈕上會不會走那顆的 `OnReceiveDrag`（照常放上去）；
+  放在空地時游標上的東西會留著還是消失（我們在拖出當下就已經從選單拿掉，兩種結果都不會壞）。拖曳結束後那一下放開不應該送 OnClick（就算送了，armed 已清，不會施放）。
+- **讓位動畫移動保護框**：脫戰每幀 SetPoint entry／tail／menu、SetWidth／SetHeight menu；`PLAYER_REGEN_DISABLED` 同步 `place` 排回。
+- **宿主提示**：`hooksecurefunc(GameTooltip, "SetAction")` 後 `ClearLines`／`SetSpellByID`／`Show`；跟套組提示插件的重繪面板一起時，我們加的行會不會被收進「其他」區、會不會閃。
+- **快速鍵位綁定模式**：`QuickKeybindFrame` 的 OnKeyDown 在滑鼠不在快捷列按鈕上時不做事（照原始碼讀的）；`HookScript` 在它後面收鍵；
+  側鍵走 `GLOBAL_MOUSE_DOWN` 的按鈕名（"Button4"／"MiddleButton"）；滾輪靠模式期間在 entry 上 `EnableMouseWheel`＋`SetScript("OnMouseWheel")`。
+  按下「取消」走 `CancelBinding`（ESC 也是）；「確定」不還原。
+- **宿主疊圖**：疊圖層（grip 的子框）`SetFrameLevel(宿主＋2)`＋`SetFixedFrameLevel(true)`——子框 level 低於父框（grip ≥ 510）是否照畫、grip 換 level 時會不會被帶上去；
+  遮罩與框用 `UI-HUD-ActionBar-IconFrame(-Mask)`：換過皮的快捷列（別的外觀插件）會對不齊。原生 `Name`／`Count`／`cooldown`／`chargeCooldown` 的 SetAlpha(0) 會不會被暴雪改回來
+  （暴雪只 SetText／Show／Hide，看起來不會）。戰鬥中換宿主時對記下來的 region SetAlpha 是否被 12.2 的 DenyTaintedAccessInCombatLockdown 擋（pcall 包著）。
+- **PlaceAction**：脫戰從插件呼叫把游標上的動作放進格子（交換）不會被擋；坐騎、玩具、外觀的拿起都走 Actions.Pickup。
+- **地雷 17 的游標交換**：拿起宿主（還按著滑鼠拖著）時 `ClearCursor`＋`Pickup` 換成上次用的那顆，拖曳是否照常延續。
+- **轉向握把**：普通框掛在選單美術層（選單的子孫），`OnMouseDown`／`OnMouseUp` 在它身上；拖曳中 `Bars.Center(宿主)` 每幀讀（脫戰）。

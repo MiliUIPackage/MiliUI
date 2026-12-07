@@ -9,7 +9,8 @@
 --
 -- 戰鬥中只收法術／物品／巨集（受限環境查得到身分與施放方式的三種，地雷 12）；
 -- 脫戰時其餘種類交給插件做（CallMethod "OnDropRequest"／"OnDragRequest"）。
--- 「plugindrag」旗標：A3 的 Move／Drop 接手脫戰的拖放時打開，這裡的脫戰路徑就讓出來。
+-- 「plugindrag」旗標：A3 的 Move／Drop 接手脫戰的拖放（登入後一直開著）：脫戰時殼只 CallMethod 通知插件
+--   （OnDropRequest／OnDragRequest）並吃掉事件，戰鬥中照舊由片段做。
 --
 -- 殼（WrapScript 的前置／後置、狀態驅動器）：
 --   HOST_CLICK_PRE/POST   宿主 OnClick       HOST_DRAG_PRE/POST    宿主 OnDragStart
@@ -362,12 +363,16 @@ S.GRIP_CLICK_PRE = [[
     return false
 ]]
 
--- grip／tail 的 OnReceiveDrag：加在最後（戰鬥中選單關著時 grip 是備用落點，DESIGN §6.3）
+-- grip／tail 的 OnReceiveDrag：加在最後（戰鬥中選單關著時 grip 是備用落點，DESIGN §6.3）。
+-- 脫戰且 plugindrag：只通知插件（Drop 有預覽、知道游標上是什麼），放開那一下的點擊照樣吃掉
 S.GRIP_DROP_PRE = [[
     local f = self:GetAttribute("fly")
     if not f or not owner:GetAttribute("host" .. f) then return false end
-    if not PlayerInCombat() and owner:GetAttribute("plugindrag") then return end
     owner:SetAttribute("st-setdown", self:GetName())
+    if not PlayerInCombat() and owner:GetAttribute("plugindrag") then
+        owner:CallMethod("OnDropRequest", f, "tail", 0)
+        return false
+    end
     return owner:RunAttribute("sub-drop", f, "tail", 0, kind, value, ...)
 ]]
 
@@ -450,17 +455,20 @@ S.ENTRY_CLICK_POST = [[
     end
 ]]
 
--- OnDragStart：拖出選單（戰鬥中由這裡做；脫戰在 A3 由插件接手，plugindrag 旗標）
+-- OnDragStart：拖出選單（戰鬥中由這裡做）。脫戰且 plugindrag：通知插件（Move 的浮起、讓位、拖出）
 S.ENTRY_DRAG_PRE = [[
-    if not PlayerInCombat() and owner:GetAttribute("plugindrag") then return end
     owner:SetAttribute("st-armed", nil)
+    if not PlayerInCombat() and owner:GetAttribute("plugindrag") then
+        owner:CallMethod("OnDragRequest", self:GetAttribute("fly"), self:GetAttribute("idx"))
+        return false
+    end
     return owner:RunAttribute("sub-dragout", self:GetAttribute("fly"), self:GetAttribute("idx"))
 ]]
 
--- OnReceiveDrag：放到某一格上。沿排列方向外側四分之一＝之間（插入），中間一半＝正中（取代）
+-- OnReceiveDrag：放到某一格上。沿排列方向外側四分之一＝之間（插入），中間一半＝正中（取代）。
+-- 脫戰且 plugindrag：把算好的落點通知插件（Drop 有讓位預覽時以預覽為準）
 S.ENTRY_DROP_PRE = [[
     local f, i = self:GetAttribute("fly"), self:GetAttribute("idx")
-    if not PlayerInCombat() and owner:GetAttribute("plugindrag") then return end
     owner:SetAttribute("st-setdown", self:GetName())
     local where = "center"
     local x, y = self:GetMousePosition()
@@ -469,6 +477,10 @@ S.ENTRY_DROP_PRE = [[
         local t = 1 - y
         if run == "RIGHT" then t = x elseif run == "LEFT" then t = 1 - x elseif run == "TOP" then t = y end
         if t < 0.25 then where = "before" elseif t > 0.75 then where = "after" end
+    end
+    if not PlayerInCombat() and owner:GetAttribute("plugindrag") then
+        owner:CallMethod("OnDropRequest", f, where, i)
+        return false
     end
     return owner:RunAttribute("sub-drop", f, where, i, kind, value, ...)
 ]]

@@ -58,6 +58,7 @@ function DB.ProfileDefaults()
         twice = false,           -- 開著時再按一次宿主的鍵＝用上次那顆
         showLast = false,        -- 宿主顯示上次用的那顆
         closeOutside = true,     -- 點選單外面就關（只在脫戰有效；決策 D8）
+        rangeTint = false,       -- 超出射程時整顆圖示染紅（A3；預設跟暴雪快捷列一樣只染鍵位文字）
         -- spotKeys = nil：沒設＝預設 1 2 3 … - =（Keys.DEFAULT）
     }
 end
@@ -75,7 +76,7 @@ function DB.NormalizeProfile(p)
         p[key] = Snap(p[key], lim[1], lim[2], lim[3]) or def[key]
     end
     if not DB.SKINS[p.skin] then p.skin = def.skin end
-    for _, key in ipairs({ "background", "hideLacking", "keepRanks", "twice", "showLast", "closeOutside" }) do
+    for _, key in ipairs({ "background", "hideLacking", "keepRanks", "twice", "showLast", "closeOutside", "rangeTint" }) do
         if type(p[key]) ~= "boolean" then p[key] = def[key] end
     end
 

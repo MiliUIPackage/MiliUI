@@ -17,6 +17,12 @@
 --   Skin.Current() → "black"|"class"|"blizzard"（blizzard 的 atlas 不在時回 "black"）
 --   Skin.Relayout(f)     1px 粗細重算（縮放變了）
 --   Skin.ShowTail(on)    尾端「+」格看不看得到（游標上有東西時）
+--   Skin.TailState(f, state)   尾端「+」格的狀態："plus"（閒置）|"hot"（滑入）|"bad"（滿了／拒收）
+--   Skin.Cell(parent) → cell   一顆普通框的「格」（A3）：「+」放置格、拖曳中的浮起圖示、讓位的預覽殘影都用它
+--   Skin.PaintCell(holder, sizeFrame, state, icon?, alpha?)
+--        state："plus"|"hot"|"bad"|"icon"（顯示 icon 這張圖）；holder 是帶 mf* 欄位的那張表（cell 自己或 tail）
+--   Skin.Mark(e, on)           選單裡某顆圖示的「取代／互換的目標」標記（白色 ADD 薄膜＋亮邊）
+--   Skin.Colors()              目前外觀的幾個顏色（給握把、grip 上的「+」等小東西共用）
 ------------------------------------------------------------
 local _, ns = ...
 
@@ -105,22 +111,49 @@ local function BuildEntry(e)
     frame:SetAllPoints(e)
     frame:Hide()
     e.mfFrame = frame
+    -- 「放開就換掉這顆／跟這顆互換」的目標標記（A3 的 Drop／Move）：只換明暗，不換色相
+    local mark = P.NoSnap(art:CreateTexture(nil, "OVERLAY", nil, 5))
+    mark:SetAllPoints(e)
+    mark:SetTexture(WHITE)
+    mark:SetBlendMode("ADD")
+    mark:SetVertexColor(1, 1, 1, 0.3)
+    mark:Hide()
+    e.mfMark = mark
+end
+
+------------------------------------------------------------
+-- 「格」：尾端「+」、+ 放置格、浮起圖示、預覽殘影共用的一套貼圖
+--   holder 上的欄位：mfBg mfIcon mfFrame mfBorder mfPlus（＋blizzard 外觀才建的 mfMask）
+--   十字是圖記不是髮絲線：CreateLine，線粗 P.Scale（跟著按鈕縮放，.claude/notes/wow-1px-border-rules.md 第 6 點）
+------------------------------------------------------------
+local function BuildCell(art, h)
+    local bg = P.NoSnap(art:CreateTexture(nil, "BACKGROUND"))
+    bg:SetAllPoints(art)
+    bg:SetTexture(WHITE)
+    h.mfBg = bg
+    local icon = P.NoSnap(art:CreateTexture(nil, "ARTWORK"))
+    icon:SetAllPoints(art)
+    icon:Hide()
+    h.mfIcon = icon
+    local frame = P.NoSnap(art:CreateTexture(nil, "OVERLAY", nil, 6))
+    frame:SetAllPoints(art)
+    frame:Hide()
+    h.mfFrame = frame
+    h.mfBorder = NewBorder(art)
+    h.mfPlus = { art:CreateLine(nil, "OVERLAY", nil, 7), art:CreateLine(nil, "OVERLAY", nil, 7) }
+    h.mfArtOf = art
 end
 
 local function BuildTail(t)
     local art = Frames.Art(t)
-    local bg = P.NoSnap(art:CreateTexture(nil, "BACKGROUND"))
-    bg:SetAllPoints(t)
-    bg:SetTexture(WHITE)
-    t.mfBg = bg
-    t.mfBorder = NewBorder(art)
-    -- 「+」：CreateLine 畫十字，線粗跟著按鈕縮放（圖記，不是髮絲線：P.Scale）
-    local h = art:CreateLine(nil, "OVERLAY")
-    local v = art:CreateLine(nil, "OVERLAY")
-    h:SetStartPoint("CENTER", art, -8, 0); h:SetEndPoint("CENTER", art, 8, 0)
-    v:SetStartPoint("CENTER", art, 0, -8); v:SetEndPoint("CENTER", art, 0, 8)
-    t.mfPlus = { h, v }
+    BuildCell(art, t)
     art:SetAlpha(0)
+end
+
+function Skin.Cell(parent)
+    local c = CreateFrame("Frame", nil, parent)
+    BuildCell(c, c)
+    return c
 end
 
 local function Build(set)
@@ -139,6 +172,7 @@ end
 -- 套用
 ------------------------------------------------------------
 local lastPx = {}
+local tailState = {}
 
 function Skin.Relayout(f)
     local set = Frames.Get(f)
@@ -159,9 +193,8 @@ function Skin.Relayout(f)
         local e = set.entries[i]
         LayoutBorder(e.mfBorder, Frames.Art(e), px)
     end
-    LayoutBorder(set.tail.mfBorder, Frames.Art(set.tail), px)
-    local th = P.Scale(2)
-    for _, l in ipairs(set.tail.mfPlus) do l:SetThickness(th) end
+    set.tail.mfPx = nil
+    Skin.PaintCell(set.tail, set.tail, tailState[f] or "plus")
 end
 
 local function ApplyEntry(e, skin, r, g, b)
@@ -220,13 +253,114 @@ function Skin.Apply(f)
     end
     menu.mfBg:SetShown(back)
     for i = 1, MAX do ApplyEntry(set.entries[i], skin, r, g, b) end
-    -- 「+」格：同一套框；底比選單亮一階、十字白
-    local t = set.tail
-    t.mfBg:SetVertexColor(0.15, 0.15, 0.15, 0.9)
-    if skin == "class" then ColorBorder(t.mfBorder, r, g, b, 1) else ColorBorder(t.mfBorder, 0, 0, 0, 1) end
-    for _, l in ipairs(t.mfPlus) do l:SetColorTexture(1, 1, 1, 0.9) end
+    -- 「+」格：同一套框；底比選單亮一階、十字白（Skin.PaintCell）
     lastPx[f] = nil
     Skin.Relayout(f)
+end
+
+------------------------------------------------------------
+-- 「格」的上色（A3）
+--   plus  閒置：底比選單亮一階（0.15）、白十字；黑框／原生外觀邊是黑的、職業色邊外觀邊是職業色 ×0.55
+--   hot   滑入：底再亮一階（0.25）、十字全亮、職業色邊全亮（只換明暗，色相不動；技能 miliui-color-states）
+--   bad   滿了／拒收：底與十字偏紅（狀態本身就是「錯」，紅色是語意不是裝飾）
+--   icon  顯示一張圖（浮起的圖示、預覽殘影）：不畫底與十字，alpha 由呼叫端給
+--   ⚠ 1px 邊照框自己的有效縮放換算（選單被 SetScale 過），跟上次不同才重設
+------------------------------------------------------------
+local BAD = { 0.9, 0.2, 0.2 }
+
+function Skin.Colors()
+    local skin = Skin.Current()
+    local r, g, b = ClassColor()
+    return skin, r, g, b
+end
+
+function Skin.PaintCell(h, sizeFrame, state, icon, alpha)
+    local art = h.mfArtOf
+    if not art then return end
+    local skin, r, g, b = Skin.Colors()
+    local px = P.Pixel(1, sizeFrame)
+    if h.mfPx ~= px then
+        h.mfPx = px
+        LayoutBorder(h.mfBorder, art, px)
+    end
+    local w = sizeFrame:GetWidth() or 30
+    local arm = w * 0.27
+    local plus = h.mfPlus
+    plus[1]:SetStartPoint("CENTER", art, -arm, 0); plus[1]:SetEndPoint("CENTER", art, arm, 0)
+    plus[2]:SetStartPoint("CENTER", art, 0, -arm); plus[2]:SetEndPoint("CENTER", art, 0, arm)
+    local th = P.Scale(2)
+    plus[1]:SetThickness(th); plus[2]:SetThickness(th)
+
+    local showIcon = (state == "icon" or state == "hot") and icon ~= nil
+    if showIcon then
+        h.mfIcon:SetTexture(icon)
+        h.mfIcon:SetDesaturated(false)
+        h.mfIcon:SetVertexColor(1, 1, 1)
+        h.mfIcon:SetAlpha(alpha or 1)
+        h.mfIcon:Show()
+    else
+        h.mfIcon:Hide()
+    end
+    -- 原生外觀：圓角遮罩＋快捷列的框；其餘：裁邊直角
+    if skin == "blizzard" then
+        if not h.mfMask then
+            h.mfMask = art:CreateMaskTexture()
+            h.mfMask:SetAllPoints(art)
+            h.mfMask:SetAtlas(ATLAS.mask, false)
+            h.mfIcon:AddMaskTexture(h.mfMask)
+            h.mfBg:AddMaskTexture(h.mfMask)
+        end
+        h.mfIcon:SetTexCoord(0, 1, 0, 1)
+        h.mfFrame:SetAtlas(ATLAS.frame)
+        h.mfFrame:Show()
+    else
+        h.mfIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        h.mfFrame:Hide()
+    end
+    if h.mfMask and skin ~= "blizzard" then
+        -- 從原生外觀切回來：遮罩拿掉（建過就留著，下次切回去再掛）
+        h.mfIcon:RemoveMaskTexture(h.mfMask)
+        h.mfBg:RemoveMaskTexture(h.mfMask)
+        h.mfMask = nil
+    end
+
+    local bgr, bga = 0.15, 0.9
+    local cross, ca = 1, 0.8
+    local br, bg2, bb, ba = 0, 0, 0, 1
+    if skin == "class" then br, bg2, bb, ba = r, g, b, 0.55 end
+    if state == "hot" then
+        bgr, ca = 0.25, 1
+        if skin == "class" then ba = 1 end
+    elseif state == "bad" then
+        ca = 1
+        if skin == "class" then br, bg2, bb, ba = BAD[1], BAD[2], BAD[3], 1 end
+    end
+    if skin == "blizzard" then ba = 0 end
+    if state == "bad" then
+        h.mfBg:SetVertexColor(0.30, 0.05, 0.05, 0.92)
+        for i = 1, 2 do plus[i]:SetColorTexture(BAD[1], BAD[2], BAD[3], ca) end
+    else
+        h.mfBg:SetVertexColor(bgr, bgr, bgr, bga)
+        for i = 1, 2 do plus[i]:SetColorTexture(cross, cross, cross, ca) end
+    end
+    local iconOnly = (state == "icon")
+    h.mfBg:SetShown(not iconOnly)
+    -- 滑入時預覽圖示蓋在十字上：十字收起來，看得到「放下去會是這顆」
+    plus[1]:SetShown(not showIcon); plus[2]:SetShown(not showIcon)
+    ColorBorder(h.mfBorder, br, bg2, bb, iconOnly and ba * (alpha or 1) or ba)
+end
+
+function Skin.Mark(e, on)
+    if e and e.mfMark then e.mfMark:SetShown(on and true or false) end
+end
+
+-- 尾端「+」格的狀態（滑入、滿了）。tail 的美術層 alpha 另外由 ShowTail 管（游標上有沒有東西）
+function Skin.TailState(f, state)
+    state = state or "plus"
+    if tailState[f] == state then return end
+    tailState[f] = state
+    local set = Frames.Get(f)
+    if set then Skin.PaintCell(set.tail, set.tail, state) end
 end
 
 function Skin.ApplyAll()

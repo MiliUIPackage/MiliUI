@@ -262,3 +262,107 @@
 
 ### A2-22 宿主右鍵在 A2 只通知
 - **選**：片段吃掉右鍵（不施法、不開選單），放開時 `OnHostMenu(f)`；A2 沒有接收者，A4 的圖示視窗接（戰鬥中不開）。
+
+### A3-1 讓位另立一支 Gap.lua，Drop 與 Move 共用；動的是保護框本身
+- **問題**：「+」放進開著的選單（插入預覽）與拖曳重排都要「留一格空位、其餘滑開」，而且落點要跟畫面一致。
+- **選**：`Modules/Gap.lua` 一支引擎：幾何用片段 place 同一套數字（選單單位，`Shape.Layout` 已證明逐格一致）、落點在「畫出來的樣子」上判斷、
+  每幀把 entry／tail 往目標指數趨近（速度 18 ≈ 0.12 秒走完九成）、選單底跟著伸縮；結束時叫片段 `place` 排回原位。脫戰才做，`CombatStarting` 同步排回。
+- **為什麼**：移動 entry 框本身，冷卻、鍵位文字、滑過薄膜、滑鼠熱區全部一起走；只搬貼圖要搬八樣東西，熱區還停在原地（滑過的高亮會亮錯顆）。
+- **沒選**：在 Drop／Move 各寫一份（兩份讓位一定會漂）；只移美術層。
+
+### A3-2 plugindrag 登入後一直開著；片段的脫戰拖放改成「通知插件＋吃掉事件」
+- **問題**：A2 的設計是 plugindrag 時殼 `return`（讓原 handler 跑），但 entry／tail／grip 沒有原生的 `OnReceiveDrag`／`OnDragStart`，
+  讓出來之後插件得在自己的 secure 框上 HookScript 才收得到。
+- **選**：`ENTRY_DRAG_PRE`／`ENTRY_DROP_PRE`／`GRIP_DROP_PRE` 在脫戰且 plugindrag 時 `CallMethod("OnDragRequest"|"OnDropRequest", …)` 並回 false；
+  放下仍先記 `st-setdown`（放開那一下照樣吃掉——不然 tail 的 `OnTailClick` 會在同一次放下再加一次）；`ENTRY_DRAG_PRE` 先清 `st-armed`。
+  Drop 在 ui 階段 `Root.Set("plugindrag", true)`、`Layout.takeover = true`（Layout 的最小版四個接收者讓開）。
+- **為什麼**：CallMethod 這條路 A2 已經有，不必在 secure 框上多掛腳本；脫戰／戰鬥兩條路的分界只在殼的第一行。Snippets_test 原有的「plugindrag：片段不動」照樣過。
+- **沒選**：HookScript entry 的 OnReceiveDrag／OnDragStart（多一個在 secure 拖放後面跑的插件 Lua 接觸面）。
+
+### A3-3 「+」格的偵測：游標有東西才存在的 0.05 秒 Metro＋GetMouseFoci 查表
+- **選**：`CURSOR_CHANGED`（排下一幀）→ 游標上是收得了的東西且脫戰 → 掛 `hover` 項目；每次問「游標下是哪個框」，用登入後建一次的「框 → 按鈕名」表對（grip 對回它的宿主）。
+  停留判斷：按鈕∪「+」格的外接框（＋2）內都算，離開後 0.25 秒寬限。
+- **為什麼**：不掛暴雪按鈕的 OnEnter、不走訪 96 顆；游標空了連 ticker 都不存在（DESIGN §7）。
+- **代價**：`GetMouseFoci()` 每次回一張新表（只在拿著東西期間、每秒 20 次）。
+- **沒選**：每 tick 對 96 顆 `IsMouseOver`（不配置但 2000 次 C 呼叫／秒）；Hook 按鈕 OnEnter（違反硬規矩）。
+
+### A3-4 「+」格的位置、換邊與已知取捨
+- **選**：貼在 flyout 會開出去那一側（有 flyout 看片段算好的 `side<f>`——轉過向的也對，地雷 42；沒有看 `way-<名>`），間距 2；已有 flyout 的再讓開 grip 露在外面的
+  那一截（宿主寬 × 0.15，地雷 41 的同一件事）；出界就換到對面。strata 跟宿主、level 用選單的 `mlevel`（蓋過鍵位文字層、會被蓋在列上的視窗遮住，地雷 36／37）。
+  顯示當下設一次 strata／level（每次換按鈕都重設），不另外 0.1 秒對齊。
+- **已知取捨**：使用者指定一整格（U2），上下疊兩條列時會蓋在另一條列的按鈕上；從宿主滑進「+」途中想改放被蓋住的那顆，要先離開 0.25 秒再回來。
+- **沒選**：自動挑不蓋到其他按鈕的那一側（列的排法太多，判斷成本與誤判都不划算；先看實機再說）。
+
+### A3-5 選單預覽：在畫出來的樣子上判斷落點＋停留遲滯；正中放開一律＝取代
+- **選**：`Gap.Hit` 把空位當成畫面上的一格：游標在空位或貼著空位兩側＝留在原地；其餘照 `Shape.HitTest` 的四分之一規則。
+  停留：空位移動 0.08 秒、正中亮起 0.15 秒（拖曳重排是 0.12／0.2 秒）。正中放開＝取代（舊的回游標），亮起只是提示。
+- **為什麼**：在原始版面上判斷的話，空位一打開圖示就移位，游標底下換了一顆，會在兩格之間來回跳。取代不看停留時間：戰鬥中片段沒有時間概念，
+  兩邊要一致（落在正中一半＝取代）。
+- **沒選**：照對照表「停 0.2 秒才算取代、沒停滿算插入」。
+
+### A3-6 宿主提示只掛 hooksecurefunc(GameTooltip, "SetAction")
+- **選**：後掛勾裡比對 `GetOwner()` 跟我們記下的宿主框（OnHome／OnUnhome 維護，不讀宿主），再依 `tipMode` 改寫、加灰字提示行、`Show()`。
+- **為什麼**：暴雪快捷列的提示只走這一條（UpdateTooltip 每 0.2 秒也重跑同一條，所以改寫不會被洗掉）；後掛勾跑在原函式之後、自己的不安全執行裡，
+  不把 taint 帶回暴雪的呼叫端（project-miliui-tooltip 的接觸面規矩）；套組的提示插件也掛同一個點，下一幀對帳會把我們的行收進「其他」區。
+- **沒選**：TooltipDataProcessor 的 post-call（ProcessInfo 中途，要整份改寫得在中途 ClearLines，跟提示插件搶同一個時間點）；HookScript 宿主的 OnEnter（違反硬規矩）。
+
+### A3-7 快速鍵位綁定模式：在 QuickKeybindFrame 的 OnKeyDown 後面收鍵
+- **選**：模式開關聽 EventRegistry 的 `QuickKeybindFrame.QuickKeybindModeEnabled/Disabled`；`QuickKeybindFrame:HookScript("OnKeyDown")`
+  （滑鼠在我們的圖示上才收）；取消用 `hooksecurefunc(QuickKeybindFrame, "CancelBinding")`（取消鈕與 ESC 都走它）；側鍵／中鍵用 `GLOBAL_MOUSE_DOWN`；
+  滾輪在模式期間對 entry `EnableMouseWheel`＋`SetScript("OnMouseWheel")`；「滑過宿主就開」用模式期間的 0.1 秒 Metro 問 `IsMouseOver`。
+- **為什麼**：查了原始碼——模式期間鍵盤在 QuickKeybindFrame 手上（DIALOG、吃鍵盤、不轉發），滑鼠不在快捷列按鈕上時 `KeybindListener:ProcessInput`
+  直接回 false，什麼都不綁；所以在它後面接是唯一不必自己開鍵盤擷取的方法（wow-keyboard-capture-blocks-bindings）。
+- **沒選**：自己的鍵盤覆蓋層（會跟 QuickKeybindFrame 搶鍵盤、ESC 會失效）；Hook 暴雪按鈕的 OnEnter 判斷滑過宿主。
+- 自動 flyout 的圖示不收自己的鍵（內容會換，鍵跟著格位；提示寫明）。
+
+### A3-8 宿主疊圖：固定 level 的子框、脫戰記下 region、只 SetAlpha
+- **選**：疊圖（上次用的／自訂圖／空了的灰圖）畫在 grip 的子框 `under`，level 釘在宿主＋2（在宿主圖示之上、快捷鍵文字層 500 之下，宿主的鍵位文字不會被蓋）；
+  名稱、數量畫在 grip 的美術層。宿主原生的 `Name`／`Count`／`cooldown`／`chargeCooldown` 在 `Laid`（脫戰）時記下 region，要藏只對記下的 `SetAlpha(0)`、
+  拿掉時 `SetAlpha(1)`；我們自己畫顯示那一顆的冷卻與數量（自訂圖＝main 的）。冷卻類事件透過 `Display.SetWatch("host")` 只在有疊圖時註冊。
+  圓角照預設快捷列：`UI-HUD-ActionBar-IconFrame-Mask`＋`-IconFrame`（atlas 先問存在）。
+- **為什麼**：戰鬥中換宿主也要能換疊圖，而 12.2 戰鬥中可能拒絕插件讀宿主；疊在美術層（level ≥ 513）會把宿主的鍵位文字蓋掉。
+- **代價**：換過皮的快捷列（別的外觀插件）圓角／邊框會對不齊。
+
+### A3-9 「超出射程整顆染色」不偷看快捷列，改成自己的選項
+- **問題**：對照表的做法是讀列上按鈕的圖示顏色來模仿（列被染了，選單也染）。
+- **選**：不讀；新增設定檔選項 `rangeTint`（預設關）：射程本來就 0.2 秒輪詢，開著時超出射程整顆染紅（0.8, 0.1, 0.1），優先序在「沒有／不可用」之後、「缺能量」之前。
+  A4 的一般頁加開關。
+- **為什麼**：模仿要在戰鬥中讀暴雪按鈕的貼圖顏色——正是 12.2 會拒絕、這支插件整個避開的事；而且讀到的可能是秘密值。自己的選項便宜而且穩。
+
+### A3-10 地雷 17 只對「上次用的」做，而且只在脫戰
+- **選**：`Laid` 之後看 `Follow.carry`：拿起的那個 flyout 宿主正顯示「上次用的」X、游標上是 main → `ClearCursor`＋拿起 X，X 變成新的 main。
+- **為什麼**：自訂圖不是一個動作，換不了；`hostIcon="entry"` 本來就是真的換了格子（游標上就是畫面那顆）。戰鬥中要動游標得靠插件 Lua，做不到。
+
+### A3-11 等級排序只在永恆版
+- **選**：佈置時 `keepRanks` 開著而且 `ns.IS_FOREVER` 才 `Model.SortRanks(fly, A.Rank)`。
+- **為什麼**：正式服沒有法術等級，`A.Rank` 退回用法術編號排——同名的不同法術（或巨集施放同一個法術）會被照編號重排，打亂玩家自己的順序。
+
+### A3-12 拖出選單＝當下就從選單拿掉並放上游標
+- **選**：游標離開「選單＋空位＋尾端」的範圍再寬半顆，立刻 `Model.Remove`＋`Actions.Pickup`＋重佈置（只剩一顆就解散）；之後游標上的東西交給 Drop
+  （放回選單照落點加回、放到快捷列照常、放在空地就此移除）。
+- **為什麼**：跟戰鬥中片段的 dragout 同一個語意；不用另外判斷「放開時有沒有落在哪裡」（插件收不到放在世界上的事件）。
+- **沒選**：等放開才決定（對照表的說法）——放開在空地時插件沒有事件可接。
+
+### A3-13 轉向握把是普通框、掛在選單美術層；拖曳中只改屬性
+- **選**：握把（16×16 選單單位、≡ 三條線、照外觀上色）掛在 menu 的美術層（跟著縮放與顯示、不吃保護），`OnMouseDown` 開始、每幀 `Shape.Nearest`＋`Turn.Step`
+  （`Shape.ShouldSwitch` 的 0.6 ＋ 停 0.08 秒）；換形狀只 `Root.Set("shape<f>")`＋片段 `place`，放開才寫存檔並 `Layout.One`。進戰同步還原原形狀。
+- **為什麼**：每換一次都整個 Layout.One（重寫 12 顆 entry 的屬性）太重；只有 place 是必要的。
+
+### A3-14 落位動畫
+- **選**：放開時浮起的圖示用 ease-out 滑 0.12 秒到落點（互換＝目標原本的格、插入＝空位），然後才寫存檔、Layout.One；讓位的其他圖示那時已經在最終位置，畫面不跳。
+
+### A3-15 宿主換成選單裡某一顆：PlaceAction 真換格；戰鬥中先換圖
+- **選**：`HostOverlay.UseEntry(f, i)`：脫戰 `Actions.Pickup(那顆)`→`PlaceAction(宿主格)`（交換）→`ClearCursor`；`first` 記原本的 main、`main` 換人、`hostIcon="entry"`。
+  戰鬥中先記 pending、疊圖換成那一顆，`Root.Guard("hostentry")` 脫戰補做。`RestoreFirst(f)`：把 `first` 放回格子、清自訂圖與 showLast 覆寫。
+  游標上本來有東西時不做（不能把玩家手上的東西丟掉）。A4 的圖示視窗呼叫這兩支。
+
+### A3-16 選單底與空位接住放下
+- **選**：`menu:SetScript("OnReceiveDrag")`（我們自己的 SecureHandler 框，沒有 secure 點擊）＋空位上的殘影格（普通框，`OnReceiveDrag`＋`OnMouseUp`）都轉給 `Drop.CommitMenu`。
+- **為什麼**：讓位出來的空位底下沒有任何 entry，不接的話放在玩家「看到要放的地方」會什麼都沒發生。
+
+### A3-17 圖示提示不設 UpdateTooltip
+- **選**：entry 不設 `UpdateTooltip`（GameTooltip 的 OnUpdate 每 0.2 秒會叫它）。
+- **代價**：提示裡的冷卻剩餘時間不會即時跑（重新滑入才更新）。**為什麼**：不讓暴雪提示框的 OnUpdate 定期叫進我們的 Lua。
+
+### A3-18 新增語系字串 15 條、九語都補
+- 「+」格三條、轉向一條、提示行五條、快速鍵位綁定五條、「先點開選單」一條。zhTW 用「彈出列」「格位鍵」「滑鼠提示」「快捷列」；歐語、韓、日照英文原句翻，未經母語校對。
