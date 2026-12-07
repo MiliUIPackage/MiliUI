@@ -31,6 +31,12 @@ local function BuildControls(kind)
         { type = "text", label = L["Portrait with a level plate, then the target and details below a divider. When the game keeps a unit's details secret (in combat inside instances, for example), that tooltip uses the classic layout instead."] },
         { type = "toggle", root = "panel", key = "unitWatermark", label = L["Faction crest and elite dragon watermark"] },
 
+        -- 兩個槽各自一個開關，可以只開一個或兩個都開（2026-12-07 使用者選的方案 B；Modules/Model.lua 檔頭）
+        { type = "header", label = L["3D model"] },
+        { type = "toggle", key = "showModel", label = L["Full-body model at the top right"] },
+        { type = "toggle", key = "portraitModel", label = L["3D portrait"], requires = { key = "panel" } },
+        { type = "text", label = L["Only the new layout has a square portrait, so this is grayed out while the new layout is off. If the model can't be loaded (too far away, or the game keeps the unit's details secret), the regular portrait stays."] },
+
         { type = "header", label = L["Coloring"] },
         { type = "dropdown", key = "coloredBorder", label = L["Border tint"], items = Specs.BORDER_COLOR_ITEMS },
         { type = "dropdown", sub = "background", key = "colorfunc", label = L["Background tint"], items = Specs.BG_COLOR_ITEMS },
@@ -40,7 +46,6 @@ local function BuildControls(kind)
         { type = "header", label = L["Behavior"] },
         { type = "toggle", key = "showTarget", label = L["Show their target"] },
         { type = "toggle", key = "showTargetBy", label = L["Show teammates targeting them"] },
-        { type = "toggle", key = "showModel", label = L["Show 3D model"] },
         { type = "toggle", key = "grayForDead", label = L["Gray out when dead"] },
         { type = "toggle", sub = "elements", sub2 = "factionBig", key = "enable", label = L["Big faction watermark"] },
         { type = "toggle", key = "modifierShowAll", label = L["Modifier key reveals everything"] },

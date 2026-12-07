@@ -26,6 +26,9 @@ local highlightChip
 local enabled = false   -- 只有樣式／玩家／NPC／物品與ID 分頁有預覽
 
 local PREVIEW_ITEM_ID = 19019   -- 雷霆之怒（橙裝，看得出品質邊框）
+-- 假 NPC「訓練假人」的 3D 範例模型：生物 109595 Training Dummy 的 displayID（wago.tools Creature 表，2026-12-07）。
+-- 用 NPC 的 displayID 才有貼圖（ChrModel 的是白色剪影，.claude/notes/wow-playermodel-race-sample-textures.md）
+local TRAINING_DUMMY_DISPLAY = 16074
 
 -- 法術預覽用「玩家自己職業」的代表技能（跟自己最相關；沒對到就退爐石術）
 local CLASS_SPELLS = {
@@ -78,6 +81,8 @@ local function NpcPanel()
     if not state then return end
     local model = ns.Panel.UnitPreviewModel(FakeNpcRaw(), config, "Interface\\Icons\\Achievement_Character_Human_Male")
     ns.Panel.ShowModel(tip, state, "unit", model)
+    -- 3D 模型（全身／頭像）：假資料沒有單位可 SetUnit ⇒ 畫訓練假人的範例模型（Modules/Model.lua 的 ShowSample）
+    if ns.Model and ns.Model.ShowSample then ns.Model.ShowSample(tip, config, TRAINING_DUMMY_DISPLAY) end
 end
 
 local function RenderPlayer()

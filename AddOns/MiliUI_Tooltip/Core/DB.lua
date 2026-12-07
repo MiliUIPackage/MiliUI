@@ -68,7 +68,8 @@ local function BuildDefaults()
                 anchor = DefaultAnchor(true),
                 showTarget = true,
                 showTargetBy = true,
-                showModel = false,
+                showModel = false,         -- 3D 全身（提示右上角）
+                portraitModel = false,     -- 3D 頭像（新版排版的方形頭像改畫 3D 頭部特寫；Modules/Model.lua 的 face 槽）
                 grayForDead = false,
                 modifierShowAll = true,    -- 按住 Alt／Ctrl 連關掉的元素也顯示（物品／法術那兩個開關的同款）
                 panel = true,              -- 以面板重繪（Panel/ReadUnit.lua）；關掉＝舊樣式（就地改寫暴雪的行）
@@ -120,6 +121,7 @@ local function BuildDefaults()
                 showTarget = true,
                 showTargetBy = true,
                 showModel = false,
+                portraitModel = false,
                 grayForDead = true,
                 modifierShowAll = true,
                 panel = true,

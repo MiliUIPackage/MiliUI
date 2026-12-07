@@ -189,6 +189,15 @@ function Skin.RaiseAccents(tip)
     -- 貼在重繪面板上時（面板 = tip + 5，Panel.SyncLevel）再往上一層
     if state.bar then state.bar:SetFrameLevel(level + (state.barHost and 6 or 1)) end
     if state.model then state.model:SetFrameLevel(level + (state.modelHost and 6 or 1)) end
+    -- 新版排版頭像上的 3D（Modules/Model.lua 的 face 槽）：底色框蓋過面板的頭像（面板 +5），模型再高一層
+    -- （3D 模型不吃同層的貼圖順序，底色要在模型的下一層）
+    local face = state.modelFace
+    if face then
+        face:SetFrameLevel(level + 6)
+        local slots = state.modelSlots
+        local model = slots and slots.face and slots.face.model
+        if model then model:SetFrameLevel(level + 7) end
+    end
 end
 
 ------------------------------------------------------------

@@ -11,6 +11,8 @@
 -- 2026-12-07 玩家回報（模型卡在某個角色、掛到非單位提示上；滑世界單位一半沒模型）：
 -- 不畫的時候一律 Hide（Clear、放棄、不畫的分支）；世界游標的秘密 token 當 mouseover 畫；
 -- GetUnit 給的是 "target"／"nameplate2" 這類別的 token 時就用那個 token 畫（頭像框上 mouseover 對不起來）。
+-- 2026-12-07 加頭像槽（face，新版排版的方形頭像改畫 3D）：只在有面板（host）時畫、底色載好才顯示、
+-- 放棄或面板退場就藏起來露出 2D 頭像；跟全身各自開關。設定頁預覽的假 NPC 走 ShowSample（範例模型）。
 ------------------------------------------------------------
 local here = (arg and arg[0] or ""):match("^(.*)[/\\][^/\\]*$") or "."
 local H = dofile(here .. "/helpers.lua")
@@ -55,6 +57,11 @@ local function Setup()
             f.shown = true
             f.facing = 0
             f.SetFacing = function(self, v) self.facing = v end
+            f.SetPortraitZoom = function(self, z) self.zoom = z end
+            f.SetDisplayInfo = function(self, id)
+                calls[#calls + 1] = { display = id, visible = Visible(self) }
+                self.loaded = "display:" .. id
+            end
             f.GetFacing = function(self) return self.facing end
             f.IsVisible = function(self) return Visible(self) end
             f.ClearModel = function(self) self.loaded = nil; self.clears = (self.clears or 0) + 1 end
@@ -92,12 +99,18 @@ local function Setup()
     H.Load(env, ns, "Modules/Model.lua")
     local function Tick(dt)
         env.now = env.now + (dt or 0.016)
-        local m = state.model
-        if m and Visible(m) and m.scripts.OnUpdate then m.scripts.OnUpdate(m, dt or 0.016) end
+        for _, m in ipairs(models) do
+            if Visible(m) and m.scripts.OnUpdate then m.scripts.OnUpdate(m, dt or 0.016) end
+        end
     end
+    -- 新版排版的面板（host）：只要有 icon 讓頭像槽貼
+    local panel = H.Region("Frame", env.UIParent)
+    panel.shown = true            -- OnUnit／ShowSample 跑的時候面板已經顯示了（Panel/Try.lua 先 Show 再 HostAccents）
+    panel.icon = H.Region("Texture", panel)
+    local function Face() return state.modelSlots and state.modelSlots.face end
     return {
         env = env, ns = ns, u = u, calls = calls, state = state, skin = skin, logs = logs,
-        watcher = watcher, Tick = Tick,
+        watcher = watcher, Tick = Tick, panel = panel, Face = Face, models = models,
         Hover = function(unit) ns.Model.OnUnit(env.GameTooltip, state, unit or "mouseover") end,
         Clear = function() ns.Model.Clear(env.GameTooltip) end,
     }
@@ -313,6 +326,101 @@ do
     t2.Hover()
     t2.watcher.scripts.OnEvent(t2.watcher, "PORTRAITS_UPDATED")
     eq("補畫：已載好不動", #t2.calls, 1)
+end
+
+-- 8. 頭像槽：只開頭像、有面板 ⇒ 疊在面板頭像上畫；底色載好才顯示；SetUnit 的單位跟全身一樣
+do
+    local t = Setup()
+    t.skin.shown = true
+    t.ns.db.unit.player.showModel = false
+    t.ns.db.unit.player.portraitModel = true
+    t.ns.Model.SetHost(t.env.GameTooltip, t.panel)
+    t.Hover()
+    local face = t.Face()
+    check("頭像：建了槽", face and face.model ~= nil)
+    eq("頭像：當下載", #t.calls, 1)
+    eq("頭像：全身沒建", t.state.model, nil)
+    check("頭像：貼在面板的頭像上", face and face.holder.points[1] and face.holder.points[1][2] == t.panel.icon)
+    eq("頭像：掛在面板底下", face and face.holder.parent, t.panel)
+    eq("頭像：底色框顯示", face and face.holder.shown, true)
+    eq("頭像：載好後底色顯示", face and face.bg.shown, true)
+    eq("頭像：特寫鏡頭", face and face.model.zoom, 1)
+    t.Clear()
+    eq("頭像：Clear 藏起來", face.holder.shown, false)
+end
+
+-- 9. 頭像槽：沒有面板（舊版排版）不畫；面板退場（SetHost nil）就藏
+do
+    local t = Setup()
+    t.skin.shown = true
+    t.ns.db.unit.player.showModel = false
+    t.ns.db.unit.player.portraitModel = true
+    t.Hover()
+    eq("沒面板：不 SetUnit", #t.calls, 0)
+
+    local t2 = Setup()
+    t2.skin.shown = true
+    t2.ns.db.unit.player.portraitModel = true      -- 全身也開著
+    t2.ns.Model.SetHost(t2.env.GameTooltip, t2.panel)
+    t2.Hover()
+    eq("兩個都開：載兩次", #t2.calls, 2)
+    eq("兩個都開：全身顯示", t2.state.model.shown, true)
+    eq("兩個都開：頭像顯示", t2.Face().holder.shown, true)
+    t2.ns.Model.SetHost(t2.env.GameTooltip, nil)
+    eq("面板退場：頭像藏起來", t2.Face().holder.shown, false)
+    eq("面板退場：全身照舊", t2.state.model.shown, true)
+end
+
+-- 10. 頭像槽：SetUnit 一直失敗 ⇒ 放棄後整個藏起來（露出 2D 頭像）；試的期間底色不蓋
+do
+    local t = Setup()
+    t.skin.shown = true
+    t.ns.db.unit.player.showModel = false
+    t.ns.db.unit.player.portraitModel = true
+    t.ns.Model.SetHost(t.env.GameTooltip, t.panel)
+    t.u.setUnitRet = false
+    t.Hover()
+    local face = t.Face()
+    eq("頭像重試：底色還沒蓋", face.bg.shown, false)
+    for _ = 1, 20 do t.Tick(0.3) end
+    eq("頭像重試：上限 4 次", #t.calls, 4)
+    eq("頭像重試：放棄後藏起來", face.holder.shown, false)
+end
+
+-- 11. NPC 只開頭像、玩家只開全身：照單位類型挑
+do
+    local t = Setup()
+    t.skin.shown = true
+    t.u.isPlayer = false
+    t.ns.db.unit.player.showModel = true
+    t.ns.db.unit.npc.showModel = false
+    t.ns.db.unit.npc.portraitModel = true
+    t.ns.Model.SetHost(t.env.GameTooltip, t.panel)
+    t.Hover()
+    eq("NPC 頭像：載一次", #t.calls, 1)
+    eq("NPC 頭像：全身沒建", t.state.model, nil)
+    eq("NPC 頭像：頭像顯示", t.Face().holder.shown, true)
+end
+
+-- 12. 預覽的假 NPC：ShowSample 照設定畫範例模型（SetDisplayInfo），沒有單位也不驗單位
+do
+    local t = Setup()
+    t.skin.shown = true
+    t.u.exists = false                               -- 游標下沒東西也照畫
+    local cfg = { showModel = true, portraitModel = true }
+    t.ns.Model.SetHost(t.env.GameTooltip, t.panel)
+    t.ns.Model.ShowSample(t.env.GameTooltip, cfg, 16074)
+    eq("範例：兩個槽各載一次", #t.calls, 2)
+    eq("範例：全身是範例模型", t.calls[1] and t.calls[1].display, 16074)
+    eq("範例：全身顯示", t.state.model.shown, true)
+    eq("範例：頭像顯示", t.Face().holder.shown, true)
+    eq("範例：頭像底色顯示", t.Face().bg.shown, true)
+    eq("範例：沒 SetUnit", t.calls[1] and t.calls[1].unit, nil)
+
+    local t2 = Setup()
+    t2.skin.shown = true
+    t2.ns.Model.ShowSample(t2.env.GameTooltip, { showModel = false, portraitModel = true }, 16074)
+    eq("範例沒面板：頭像不畫", #t2.calls, 0)
 end
 
 H.finish("Model_test")
