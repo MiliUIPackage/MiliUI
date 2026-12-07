@@ -26,11 +26,13 @@
 -- 共通：sub / sub2 / index 決定 ctx 取值路徑；ctx = { get, set, apply }
 --   maxW = 數字              控件欄最多多寬（從控件起點算）：說明文字在這個寬度裡換行、下拉與輸入框
 --                             不撐過它。預設＝表單剩下的寬度；列被宿主框在比表單窄的卡片裡時用
---   requires = { key, ... }   （目前只有 toggle 支援）依賴另一個勾選：那一個沒勾時
---                             這一列變暗、點不動。表本身就是一條 spec，照 ctx.get 解析，
+--   requires = { key, ... }   （toggle／slider／dropdown／text 支援）依賴另一個勾選：那一個沒勾時
+--                             這一列變暗、點不動（text 只變暗）。表本身就是一條 spec，照 ctx.get 解析，
 --                             所以 root／sub 這些路徑欄位跟一般 spec 寫法相同。
+--                             invert = true 反過來：那一個**勾著**時停用（「開了 X 之後這項沒作用」）。
 --                             依賴只看值、不改值：母選項取消時子選項保留原本的勾，
 --                             重新勾回來就恢復（判斷要不要生效是宿主的事，不是表單的事）。
+--                             閘只在勾選被點之後重跑：母選項一定要是 toggle。
 --
 -- ⚠ 共用層：這支可以逐字複製到其他 MiliUI 插件，宿主專屬的東西一律走
 --   ns.WidgetsEnv（見 Libs/MiliUIWidgets/Env.lua）。改這裡時不要引進新的 ns.* 依賴——
@@ -154,6 +156,29 @@ function Controls.Build(parent, controls, ctx, startX, startY, width)
     local function RunGates()
         for _, g in ipairs(gates) do g() end
     end
+    -- 停用只換明暗（不換色），標籤跟控件一起暗，看得出是同一列。
+    -- dims：要一起變暗的物件；setEnabled(on)：控件自己怎麼停用（nil＝只變暗）
+    local function AddGate(spec, dims, setEnabled)
+        if not spec.requires then return end
+        local function gate()
+            local on = ctx.get(spec.requires) and true or false
+            if spec.requires.invert then on = not on end
+            if setEnabled then setEnabled(on) end
+            for _, d in ipairs(dims) do d:SetAlpha(on and 1 or 0.4) end
+        end
+        tinsert(gates, gate)
+        tinsert(refreshers, gate)
+    end
+    -- 沒有自己的停用狀態的控件（滑桿、下拉）：停用時蓋一層只擋點擊的透明框。
+    -- ⚠ 不開 EnableMouseWheel：滾輪要穿過去捲設定頁（這兩個控件本來就不吃沒焦點的滾輪）
+    local function ClickBlocker(control)
+        local b = CreateFrame("Frame", nil, control)
+        b:SetAllPoints(control)
+        b:SetFrameLevel(control:GetFrameLevel() + 10)
+        b:EnableMouse(true)
+        b:Hide()
+        return function(on) b:SetShown(not on) end
+    end
 
     -- 控件欄可用寬：表單剩下的寬度，spec.maxW 再收窄
     local function Avail(spec)
@@ -186,6 +211,7 @@ function Controls.Build(parent, controls, ctx, startX, startY, width)
             fs:SetWidth(Avail(spec))
             fs:SetJustifyH("LEFT")
             fs:SetText(spec.label)
+            AddGate(spec, { fs })
             y = y - math.max(ROW_H, fs:GetStringHeight() + 10)
 
         elseif spec.type == "toggle" then
@@ -205,24 +231,14 @@ function Controls.Build(parent, controls, ctx, startX, startY, width)
             tinsert(refreshers, function()
                 cb:SetChecked(ctx.get(spec) and true or false)
             end)
-            if spec.requires then
-                -- 停用只換明暗（不換色），標籤跟勾選框一起暗，看得出是同一列
-                local function gate()
-                    local on = ctx.get(spec.requires) and true or false
-                    cb:SetEnabled(on)
-                    cb:SetAlpha(on and 1 or 0.4)
-                    labelFS:SetAlpha(on and 1 or 0.4)
-                end
-                tinsert(gates, gate)
-                tinsert(refreshers, gate)
-            end
+            AddGate(spec, { cb, labelFS }, function(on) cb:SetEnabled(on) end)
             y = y - rowH
 
         elseif spec.type == "slider" then
             -- spec.scale：顯示值 = 實際值 × scale（例如模型偏移實際是 0~1，
             -- 顯示成 0~100 才好調）。min/max/step 都用「顯示單位」寫
             local scale = spec.scale or 1
-            local rowH = MakeLabel(parent, spec.label, x0, y, ROW_H_TALL)
+            local rowH, labelFS = MakeLabel(parent, spec.label, x0, y, ROW_H_TALL)
             local s = W.CreateSlider(parent, spec.min or 0, spec.max or 100, CONTROL_W,
                 spec.step or 1,
                 nil,
@@ -235,6 +251,7 @@ function Controls.Build(parent, controls, ctx, startX, startY, width)
                 local raw = tonumber(ctx.get(spec))
                 s:SetValue(raw and (raw * scale) or spec.min or 0)
             end)
+            if spec.requires then AddGate(spec, { s, labelFS }, ClickBlocker(s)) end
             y = y - rowH
 
         elseif spec.type == "number" then
@@ -297,7 +314,7 @@ function Controls.Build(parent, controls, ctx, startX, startY, width)
             y = y - rowH
 
         elseif spec.type == "dropdown" then
-            local rowH = MakeLabel(parent, spec.label, x0, y, ROW_H_TALL)
+            local rowH, labelFS = MakeLabel(parent, spec.label, x0, y, ROW_H_TALL)
             -- items 可以是函式：清單要到開分頁那一刻才算得準的（材質／字型要等
             -- LibSharedMedia 與其他插件註冊完）就傳函式，別在檔案層先算好
             local items = spec.items
@@ -314,6 +331,7 @@ function Controls.Build(parent, controls, ctx, startX, startY, width)
             tinsert(refreshers, function()
                 dd:SetSelectedValue(ctx.get(spec))
             end)
+            if spec.requires then AddGate(spec, { dd, labelFS }, ClickBlocker(dd)) end
             y = y - rowH
 
         elseif spec.type == "button" then
