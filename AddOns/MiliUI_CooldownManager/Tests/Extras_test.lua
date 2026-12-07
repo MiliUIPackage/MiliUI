@@ -2981,6 +2981,63 @@ do
     DB.SetOverride(bid, "hideIcon", nil)
 end
 
+-- 冷卻格也收隱藏圖示（2026-12-07）：整套 Apply ⇒ 貼圖熄掉、轉圈兩段都透明、不畫邊緣、就緒閃光熄；取消 ⇒ 全部還原
+do
+    -- 假框：只有「動詞開頭」的鍵才是方法（Bar／Applications 這類欄位照舊是 nil）；Create* 回另一顆假框
+    local Stub
+    local VERBS = { "Set", "Clear", "Show", "Hide", "Hook", "Register", "Unregister", "Enable", "Add", "Remove", "Stop", "Play" }
+    function Stub()
+        return setmetatable({}, { __index = function(t, k)
+            if type(k) ~= "string" then return nil end
+            local f
+            if k:match("^Create") then f = function() return Stub() end
+            elseif k:match("^GetNum") then f = function() return 0 end
+            elseif k:match("^Get") or k:match("^Is") or k:match("^Has") then f = function() return nil end
+            else
+                for _, v in ipairs(VERBS) do
+                    if k:sub(1, #v) == v then f = function() end break end
+                end
+            end
+            if f then rawset(t, k, f) end
+            return f
+        end })
+    end
+    local savedCreate = env.CreateFrame
+    env.CreateFrame = function() return Stub() end
+    ns.Media.Texture = ns.Media.Texture or function() return "white" end
+    ns.Media.BorderInset = ns.Media.BorderInset or function() return 1 end
+    local icon, flash, cd = Stub(), Stub(), Stub()
+    function icon:SetAlpha(a) self.alpha = a end
+    function flash:SetAlpha(a) self.alpha = a end
+    function cd:SetSwipeColor(r, g, b, a) self.swipeA = a end
+    function cd:SetDrawEdge(v) self.edge = v end
+    local item = Stub()
+    item.Icon, item.Cooldown, item.CooldownFlash = icon, cd, flash
+    local hid = 4471
+    local rec = { cooldownID = hid, barKey = "essential" }
+    DB.SetOverride(hid, "hideIcon", true)
+    DB.SetOverride(hid, "colorDuration", true)
+    local ok, err = pcall(D.Apply, item, rec, "essential", 30, 30)
+    check("冷卻格隱藏圖示：Apply 不報錯 " .. tostring(err), ok)
+    eq("冷卻格隱藏圖示：貼圖 alpha 0", icon.alpha, 0)
+    eq("冷卻格隱藏圖示：記著要還原", rec.iconHidden, true)
+    eq("冷卻格隱藏圖示：轉圈透明", rec.style and rec.style.swipe[4], 0)
+    eq("冷卻格隱藏圖示：增益那一段不換背景色", rec.style and rec.style.durSwipe, nil)
+    eq("冷卻格隱藏圖示：不畫邊緣", rec.style and rec.style.drawEdge, false)
+    eq("冷卻格隱藏圖示：當場寫透明轉圈", cd.swipeA, 0)
+    eq("冷卻格隱藏圖示：當場關邊緣", cd.edge, false)
+    eq("冷卻格隱藏圖示：就緒閃光熄掉", flash.alpha, 0)
+    DB.SetOverride(hid, "hideIcon", nil)
+    ok, err = pcall(D.Apply, item, rec, "essential", 30, 30)
+    check("取消隱藏：Apply 不報錯 " .. tostring(err), ok)
+    eq("取消隱藏：貼圖還回 1", icon.alpha, 1)
+    eq("取消隱藏：旗標清掉", rec.iconHidden, nil)
+    eq("取消隱藏：就緒閃光還回 1", flash.alpha, 1)
+    check("取消隱藏：轉圈色回來", rec.style and rec.style.swipe[4] ~= 0)
+    DB.SetOverride(hid, "colorDuration", nil)
+    env.CreateFrame = savedCreate
+end
+
 ------------------------------------------------------------
 -- 暴雪的觸發發光框照格子尺寸重設（D.ApplyProcAlert／D.SizeProcAlert，2026-10-24／25）：
 -- 暴雪只在建框時照 item 當時的尺寸定 ×1.4，之後不跟 ⇒ 我們每次 Apply 都補；入場爆光圖等比；同尺寸不重寫；Masque 的格不碰；

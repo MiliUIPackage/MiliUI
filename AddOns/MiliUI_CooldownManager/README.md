@@ -1970,6 +1970,11 @@ ID 框有焦點時收 Shift 點天賦樹）＋灰字。跟一般分頁那個決�
   `drawEdge` false：`AfterCooldown` 每次刷新照這包蓋回去，所以暴雪重寫轉圈色也擋得住）。不交給 Masque（皮的外框會留一圈）。
   留下的：倒數時間、層數、自訂文字、發光。進 `Signature`。預覽格（`ApplyPreview`，`cell.aura`）同一套。
 - 小窗「圖示」分頁第一列「隱藏圖示」勾選框＋灰字（`Pop.HideIconWhen`：kind nil、增益類、條不是長條也不是圓環）。
+- **2026-12-07 放寬到暴雪的冷卻格**（玩家要求：只看 CD／持續時間的數字）：`Apply` 拿掉 `AURA_KIND` 那個條件、`Pop.HideIconWhen`
+  只看 kind nil＋條不是長條／圓環；預覽格拿掉 `cell.aura`。冷卻格多藏三樣：增益那一段的轉圈背景色（`rec.style.durSwipe` 清掉，
+  所以透明那一包要在兩段顏色都決定**之後**才寫）、回充的邊緣（`ApplyChargeLook` 的邊緣本來就跟 `drawEdge` 取交集）、
+  轉好那一下的方形閃光（`DimReadyFlash`）。zhTW／zhCN 的顯示名改成「不顯示圖示」（key 仍是 `Hide icon`）。
+  自訂法術／物品格還沒接（回充是另一顆 `.ChargeCooldown`）。
 
 ### 長條：逐法術的名字覆寫（2026-10-07，玩家要求）
 
