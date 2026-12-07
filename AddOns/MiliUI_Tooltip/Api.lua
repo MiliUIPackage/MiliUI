@@ -177,3 +177,27 @@ SlashCmdList.MILIUITIP = function(msg)
         ns.OpenOptions()
     end
 end
+
+------------------------------------------------------------
+-- 另一支插件也在改寫單位提示
+--
+-- Leatrix Plus 的提示增強直接改寫 GameTooltipTextLeft1／2／等級行／最後一行，還對
+-- 提示框設縮放、搶預設錨點；我們的單位面板是讀那幾行重畫的，所以兩邊同時開
+-- 會掉職業列。它的掛勾登入時掛上就拆不掉，我們也不替玩家改它的設定——只提醒。
+-- 它那個選項要重新載入才生效，所以登入當下的 LeaPlusDB 就是實際狀態；
+-- 玩家關掉之後這句就不再出現。（套組已不內附它，玩家自己裝回來才有 LeaPlusDB。）
+------------------------------------------------------------
+do
+    local f = CreateFrame("Frame")
+    f:RegisterEvent("PLAYER_LOGIN")
+    f:SetScript("OnEvent", function(self)
+        self:UnregisterEvent("PLAYER_LOGIN")
+        local db = _G.LeaPlusDB
+        if type(db) ~= "table" or db.TipModEnable ~= "On" then return end
+        -- 延後幾秒，不然會淹在登入時的一堆插件訊息裡
+        C_Timer.After(8, function()
+            print("|cff4DD2FF[" .. ns.L["MiliUI Tooltip"] .. "]|r |cffff9900"
+                .. ns.L["Leatrix Plus has \"Enhance tooltip\" switched on. It rewrites the same tooltip lines this addon reads, so unit tooltips can lose their class line or show the wrong text. Open Leatrix Plus (/ltp), go to Interface, untick \"Enhance tooltip\" and reload."] .. "|r")
+        end)
+    end)
+end
