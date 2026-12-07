@@ -493,13 +493,13 @@ local function Init(kind)
     hint:SetWidth(width - 20)
     hint:SetJustifyH("LEFT")
     hint:SetText(L["One strip per tooltip line. Drag a block to reorder it, move it to another line, or drop it below to start a new line; drop it on \"Hidden\" (or just click it) to toggle it off."])
-    -- 新版排版照方塊的開關（與顯示條件）畫，分列和順序是面板自己排的（Panel/ViewUnit.lua）
+    -- 新版排版只認顯示／不顯示（含顯示條件），分列和順序是面板自己排的（Panel/ViewUnit.lua）
     local hintPanel = content:CreateFontString(nil, "OVERLAY")
     hintPanel:SetFontObject(W.fontSmall)
     hintPanel:SetPoint("TOPLEFT", hint, "BOTTOMLEFT", 0, -4)
     hintPanel:SetWidth(width - 20)
     hintPanel:SetJustifyH("LEFT")
-    hintPanel:SetText(L["The new layout only follows which blocks are on, not the lines or order set here; it arranges them itself."])
+    hintPanel:SetText(L["With the new layout, only showing or hiding items here takes effect; the new layout decides which line each item goes on and in what order."])
     local boardTop = formH + 32 + hint:GetStringHeight() + 4 + hintPanel:GetStringHeight() + 10
 
     local board
