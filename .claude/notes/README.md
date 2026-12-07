@@ -58,6 +58,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [wow-12x-addon-restrictions.md](wow-12x-addon-restrictions.md) | AddOnRestrictionType 六型別；**ChallengeMode 整趟鑰石都算**、聊天封鎖時連填聊天輸入框都被擋、狀態事件派送當下讀不到終值 |
 | [wow-1215-api-changes.md](wow-1215-api-changes.md) | 12.1.5：相容層全拔（`GetItemInfo` 等舊全域變 nil、`X and X()` 靜默失效）、`SetAuraBorder` 刪除→`AddDispelTypeTexture`、小地圖新座標框要 Hide、`GetInventoryItemCooldown` 第 4 回傳、保護 Cooldown 不能 SetCooldown；Cell 本來就走 AddDispelTypeTexture；Ketho＋wow-ui-source 比對步驟 |
 | [wow-1217-api-changes.md](wow-1217-api-changes.md) | 12.1.7 API 變動與套組受影響清單（PTR）：GUID spawnID 混淆、TOC `[Game]` 整行跳過、74 個全域改 mixin、GetFrameStrata 新秘密 aspect |
+| [wow-122-api-changes.md](wow-122-api-changes.md) | 12.2 API 變動與套組受影響清單（PTR 快照，上線前重比）：秘密值 Quantity 標記、LUA_WARNING 移除、冷卻管理器框戰鬥中拒絕存取、編輯模式列舉位移 |
 | [wow-forever-vs-retail-api.md](wow-forever-vs-retail-api.md) | 《魔獸世界：永恆》（camelot／forever，Interface 16001）vs 正式服：API 文件是超集、差在哪些 Blizzard 插件不載入（冒險指南、LFG、M+、首領時間軸）與哪些面板被 Camelot 版整檔取代（角色、天賦、觀察）；**全域 `GetSpecialization` 系列在 Forever 是 nil**；結論不另外打造，正式服專屬插件用 `## AllowLoadGameType: standard` 閘掉；wow-ui-source `forever` 分支比對法 |
 | [wow-121-setdesaturation-acegui.md](wow-121-setdesaturation-acegui.md) | 移除的 FrameXML 全域：SetDesaturation（AceConfig 面板全空白）、AnimateTexCoords（按鈕發光每幀報錯） |
 | [wow-121-chat-reply-secret-taint.md](wow-121-chat-reply-secret-taint.md) | **插件開聊天輸入框只能走超連結**（`|Hchannel:…|h` ＋ propagate 給 ChatFrameTemplate 框，2026-09-16 根治）；前半是密語回覆在秘密名字下的死路史，鏡射／`/r` 降級全是治標 |
@@ -268,7 +269,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-tinyinspect-secret-guid.md](project-tinyinspect-secret-guid.md) | TinyInspect 秘密 GUID —— 讀不到就退回比對 unit token |
 
 <!-- notes-index:start -->
-## 全部筆記（自動產生，共 196 篇）
+## 全部筆記（自動產生，共 197 篇）
 
 由 `python3 .claude/scripts/notes-index.py` 從各篇 frontmatter 的 `description` 產生；`sync-notes.sh` 匯出後會自動重寫。上面的分組索引是人手整理的，這裡保證不漏篇。
 
@@ -294,6 +295,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [wow-121-unitpopup-menu.md](wow-121-unitpopup-menu.md) | 12.1 右鍵單位選單的完整地雷圖——togglemenu 誤判、tainted 重開的代價、ClickBindings 閘、CopyToClipboard 是保護函式 |
 | [wow-1215-api-changes.md](wow-1215-api-changes.md) | 12.1.5（120105）對插件有影響的 API 變動與 MiliUI 系列已修清單：相容層全拔（GetItemInfo 等舊全域變 nil）、SetAuraBorder 刪除、小地圖新座標框、GetInventoryItemCooldown 第 4 回傳、保護 Cooldown 不能 SetCooldown、ChatFrameTemplate 收件框要補 ScrollToBottomButton；怎麼用 Ketho＋wow-ui-source 比對 |
 | [wow-1217-api-changes.md](wow-1217-api-changes.md) | 12.1.7（120107，2026-12-01 上線）對插件有影響的 API 變動與套組受影響清單：Forever 程式碼合回 Mainline、單位提示行開始標 UnitLevel／UnitType（玩家專精行＝UnitType）、GUID spawnID 混淆、TOC [Game] 整行跳過（Plumber 中招）、74 個 FrameXML 全域改 mixin（Mail/ProfessionsBook/GameTime/ComboFrame 等，MiliUI_Skin 與 Postal 斷）、GetFrameStrata 新秘密 aspect、LossOfControl 秘密、DamageMeter specIconID 變秘密、Edit Mode 新系統與 enum 位移；2026-11-08 掃完 |
+| [wow-122-api-changes.md](wow-122-api-changes.md) | 12.2.0「Eclipse」（TOC 120200，2026-12-07 仍在 PTR）對插件有影響的 API 變動與套組受影響清單：秘密值新增 Quantity 標記（StatusBar／TexCoord／曲線／FormatNumber 只收血量能量吸收類秘密值，層數／充能／冷卻／傷害統計金額被擋）、SetDesaturated 不收秘密布林、冷卻管理器的框戰鬥中拒絕插件存取、LUA_WARNING 移除改 SCRIPT_ERROR、提示框五支方法標保護、編輯模式首領框索引 6→9、法術資料永遠已載入。PTR 快照，上線前要重比一次 |
 | [wow-12x-addon-restrictions.md](wow-12x-addon-restrictions.md) | 12.x 的插件限制系統：AddOnRestrictionType 六型別、聊天封鎖整趟 M+ 都算、連填聊天輸入框都被擋；巨集書裡的具名巨集是唯一能在 M+ 送聊天的路 |
 
 ### 暴雪 UI 通則與工具
