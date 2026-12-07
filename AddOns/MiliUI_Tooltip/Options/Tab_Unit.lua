@@ -23,31 +23,37 @@ end
 ------------------------------------------------------------
 -- 表單（看板以外的控制項）
 ------------------------------------------------------------
+-- 開了新版排版就沒作用的選項（2026-12-07 對過 Panel/ReadUnit.lua、ViewUnit.lua：面板的底色走樣式頁的全域背景、
+-- 浮水印用自己那個、行不換圖示）⇒ 反灰。只有新版排版才有的反過來。
+-- 新版排版也照讀的（邊框著色、目標、死亡轉灰、修飾鍵、NPC 頭銜、小數位數）不要加
+local CLASSIC_ONLY = { key = "panel", invert = true }
+local PANEL_ONLY = { key = "panel" }
+
 local function BuildControls(kind)
     local controls = {
         { type = "header", label = L["New layout"] },
         { type = "toggle", key = "panel", label = (kind == "player") and L["Use the new layout for player tooltips"]
             or L["Use the new layout for NPC tooltips"] },
         { type = "text", label = L["Portrait with a level plate, then the target and details below a divider. When the game keeps a unit's details secret (in combat inside instances, for example), that tooltip uses the classic layout instead."] },
-        { type = "toggle", root = "panel", key = "unitWatermark", label = L["Faction crest and elite dragon watermark"] },
+        { type = "toggle", root = "panel", key = "unitWatermark", label = L["Faction crest and elite dragon watermark"], requires = PANEL_ONLY },
 
         -- 兩個槽各自一個開關，可以只開一個或兩個都開（2026-12-07 使用者選的方案 B；Modules/Model.lua 檔頭）
         { type = "header", label = L["3D model"] },
         { type = "toggle", key = "showModel", label = L["Full-body model at the top right"] },
-        { type = "toggle", key = "portraitModel", label = L["3D portrait"], requires = { key = "panel" } },
+        { type = "toggle", key = "portraitModel", label = L["3D portrait"], requires = PANEL_ONLY },
         { type = "text", label = L["Only the new layout has a square portrait. If the model can't be loaded (too far away, or the game keeps the unit's details secret), the regular portrait stays."] },
 
         { type = "header", label = L["Coloring"] },
         { type = "dropdown", key = "coloredBorder", label = L["Border tint"], items = Specs.BORDER_COLOR_ITEMS },
-        { type = "dropdown", sub = "background", key = "colorfunc", label = L["Background tint"], items = Specs.BG_COLOR_ITEMS },
-        { type = "slider", sub = "background", key = "alpha", label = L["Background opacity"], min = 0.1, max = 1, step = 0.05 },
-        { type = "text", label = L["Opacity applies only when a background tint is selected; \"Global background color\" uses the alpha from the Style tab."] },
+        { type = "dropdown", sub = "background", key = "colorfunc", label = L["Background tint"], items = Specs.BG_COLOR_ITEMS, requires = CLASSIC_ONLY },
+        { type = "slider", sub = "background", key = "alpha", label = L["Background opacity"], min = 0.1, max = 1, step = 0.05, requires = CLASSIC_ONLY },
+        { type = "text", label = L["Opacity applies only when a background tint is selected; \"Global background color\" uses the alpha from the Style tab."], requires = CLASSIC_ONLY },
 
         { type = "header", label = L["Behavior"] },
         { type = "toggle", key = "showTarget", label = L["Show their target"] },
         { type = "toggle", key = "showTargetBy", label = L["Show teammates targeting them"] },
         { type = "toggle", key = "grayForDead", label = L["Gray out when dead"] },
-        { type = "toggle", sub = "elements", sub2 = "factionBig", key = "enable", label = L["Big faction watermark"] },
+        { type = "toggle", sub = "elements", sub2 = "factionBig", key = "enable", label = L["Big faction watermark"], requires = CLASSIC_ONLY },
         { type = "toggle", key = "modifierShowAll", label = L["Modifier key reveals everything"] },
         { type = "text", label = L["With this on, holding Alt / Ctrl over a unit shows every line, including the ones under \"Hidden\" below."] },
     }
@@ -60,11 +66,11 @@ local function BuildControls(kind)
             if not Unsupported(key) then
                 controls[#controls + 1] = {
                     type = "toggle", sub = "elements", sub2 = key, key = "icon",
-                    label = Specs.ELEMENT_LABELS[key] or key,
+                    label = Specs.ELEMENT_LABELS[key] or key, requires = CLASSIC_ONLY,
                 }
             end
         end
-        controls[#controls + 1] = { type = "text", label = L["Replaces the text label with a small icon (spec icon for class, dedicated icons for the rest)."] }
+        controls[#controls + 1] = { type = "text", label = L["Replaces the text label with a small icon (spec icon for class, dedicated icons for the rest)."], requires = CLASSIC_ONLY }
         controls[#controls + 1] = { type = "header", label = L["Item level"] }
         controls[#controls + 1] = { type = "slider", sub = "elements", sub2 = "itemLevel", key = "decimals", label = L["Decimal places"], min = 0, max = 2, step = 1 }
         controls[#controls + 1] = { type = "text", label = L["Digits are cut off, never rounded up, so the whole number always matches the character sheet and the Group Finder."] }
