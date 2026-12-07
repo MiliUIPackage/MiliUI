@@ -40,7 +40,7 @@ ALLOWED_GLOBAL_WRITES = {
     "MiliUI_CharacterNotes_DB", "MiliUI_ChatBar_DB",
     "MiliUI_CooldownManager_DB",
     "MiliUI_CrusadingStrikes_DB",
-    "MiliUI_DamageMeters_DB", "MiliUI_Focus_DB",
+    "MiliUI_DamageMeters_DB", "MiliUI_Flyouts_DB", "MiliUI_Focus_DB",
     "MiliUI_InfoBar_DB",
     "MiliUI_Merchant_DB",
     "MiliUI_Minimap_DB",

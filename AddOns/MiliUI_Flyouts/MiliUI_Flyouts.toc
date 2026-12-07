@@ -1,0 +1,59 @@
+## Interface: 120100, 120105, 120107, 16001
+## Title: MiliUI Flyouts
+## Title-zhTW: |cff0099FF[彈出]|r 米利的彈出快捷列
+## Title-zhCN: |cff0099FF[弹出]|r 米利的弹出动作条
+## Notes: Stack several spells, items, toys, mounts or macros on one action button: click the button (or press its key) to open a small menu, then press 1, 2, 3 to pick. Opens, casts and takes new entries in combat too.|n|nInspired by Fallen's Flyouts by justawower. Written from scratch: it contains none of that add-on's code, text or art.|n|n|cffffd200Usage: |r/mfly opens settings.
+## Notes-zhTW: MiliUI Flyouts|n|n米利的彈出快捷列。|n|n把好幾個技能、物品、玩具、坐騎或巨集疊在同一顆快捷列按鈕上：點按鈕（或按它的快捷鍵）展開小選單，再按 1、2、3 挑選。戰鬥中照樣能開、能施放、能加入新的。|n|n構想受 Fallen's Flyouts（作者 justawower）啟發；本插件從頭重寫，不含它的任何程式碼、文字或美術。|n|n|cffffd200使用方法: |r/mfly 開啟設定。
+## Notes-zhCN: MiliUI Flyouts|n|n米利的弹出动作条。|n|n把好几个技能、物品、玩具、坐骑或宏叠在同一个动作条按钮上：点按钮（或按它的快捷键）展开小菜单，再按 1、2、3 挑选。战斗中照样能开、能施放、能加入新的。|n|n构想受 Fallen's Flyouts（作者 justawower）启发；本插件从头重写，不含它的任何代码、文字或美术。|n|n|cffffd200使用方法: |r/mfly 打开设置。
+## Category: Action Bars
+## Category-zhTW: 快捷列
+## Category-zhCN: 动作条
+## Author: Mili
+## Version: 1.0.0
+## X-Website: https://github.com/MiliUIPackage/MiliUI
+## IconTexture: Interface\Icons\INV_Misc_Bag_EnchantedRunecloth
+## SavedVariables: MiliUI_Flyouts_DB
+## AddonCompartmentFunc: MiliUIFlyouts_OnAddonCompartmentClick
+
+# 零相依的共用層最前面：Core 在檔案層就用 ns.Secret／ns.Errors／ns.P
+Libs\MiliUIWidgets\PixelPerfect.lua
+Libs\MiliUIWidgets\Secret.lua
+Libs\MiliUIWidgets\Errors.lua
+Libs\MiliUIWidgets\Metro.lua
+# Callbacks 的 Fire 用 ns.ReportError，要在 Errors 之後
+Libs\Callbacks.lua
+Libs\MiliUIDB.lua
+
+# Locale.lua 建 ns.L，要在各語系檔之前；全部要在 Core\Init.lua 之前
+Locales\Locale.lua
+Locales\zhTW.lua
+Locales\zhCN.lua
+Locales\koKR.lua
+Locales\jaJP.lua
+Locales\deDE.lua
+Locales\frFR.lua
+Locales\esES.lua
+Locales\ruRU.lua
+
+# Init 在 Media 之前：Media／Env 會用 ns.playerClass
+Core\Init.lua
+Core\Media.lua
+# 三支純邏輯（不碰 WoW API），DB 的正規化會用到
+Core\Model.lua
+Core\Keys.lua
+Core\Shape.lua
+Core\DB.lua
+Core\Profiles.lua
+# Actions 用 Media 的後備圖示與 Model；Bars 用 Keys 正規化宿主的鍵
+Core\Actions.lua
+Core\Bars.lua
+
+# 共用設定介面：Env 讀語系／字型／職業色，排在 Core 之後；Widgets 檔案層就建字型
+Libs\MiliUIWidgets\Env.lua
+Libs\MiliUIWidgets\Widgets.lua
+Libs\MiliUIWidgets\ContextMenu.lua
+Libs\MiliUIWidgets\Controls.lua
+Libs\MiliUIWidgets\Window.lua
+Libs\MiliUIWidgets\BlizzOptions.lua
+
+Api.lua
