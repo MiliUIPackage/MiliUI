@@ -40,16 +40,6 @@ local REPLACED = {
         replacementLabel = "米利的滑鼠提示",
     },
     {
-        -- 2026-08-29 從套組移除，主要被用到的功能套組都已內建（商人自動化、任務自動化、
-        -- 小地圖按鈕收納、滑鼠提示）。取代者掛滑鼠提示，因為那是真的會壞的一條：
-        -- 它的提示增強按固定行號覆寫提示框第 1–3 行，職業列被蓋掉之後不會自己回來
-        -- （2026-09 玩家回報）。玩家若停用米利的滑鼠提示改用它的提示，就不多管。
-        label   = "Leatrix Plus",
-        folders = { "Leatrix_Plus" },
-        replacement      = "MiliUI_Tooltip",
-        replacementLabel = "米利的滑鼠提示",
-    },
-    {
         label   = "MBB",
         folders = { "MBB" },
         replacement      = "MiliUI_Minimap",
