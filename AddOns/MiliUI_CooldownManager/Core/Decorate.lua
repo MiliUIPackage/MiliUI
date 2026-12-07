@@ -2233,10 +2233,12 @@ function D.Apply(item, rec, barKey, w, h, ring)
     -- 自訂法術／物品 Bars 不會放）
     local ringOn = style.ring ~= nil and ring ~= nil and not isBar and not rec.custom
     if ringOn then sig = sig .. "|rg" .. tostring(ring.ring) .. "," .. tostring(ring.tex) end
-    -- 隱藏圖示（逐法術 hideIcon，2026-10-24；2026-12-07 起冷卻格也收）：暴雪的格（增益圖示與冷卻格；圖示類的條、不是圓環；
-    -- 長條有自己的「圖示位置：無」）。藏的是貼圖、邊框、形狀陰影、轉圈（含邊緣、增益那一段的背景色、回充）、就緒閃光；
+    -- 隱藏圖示（逐法術 hideIcon，2026-10-24；2026-12-07 起冷卻格、自訂法術／物品格也收）：暴雪的格（增益圖示與冷卻格）
+    -- 與自訂框（光環格除外：它的圖示是引擎畫的）；圖示類的條、不是圓環（長條有自己的「圖示位置：無」）。
+    -- 藏的是貼圖、邊框、形狀陰影、轉圈（含邊緣、增益那一段的背景色、回充）、就緒閃光；
     -- 倒數時間與層數照畫；不交給 Masque（皮的外框會留一圈）
-    local hideIcon = spell.hideIcon and not isBar and not ringOn and not rec.custom or false
+    local hideIcon = spell.hideIcon and not isBar and not ringOn
+        and not (rec.custom and rec.kind == "aura") or false
     -- 以增益取代：這顆增益 item 正頂著 A 的格（rec.replacing ＝ A），A 勾了「使用增益持續時間樣式」（預設）
     -- ⇒ 倒數整段照 A 的增益持續時間樣式（A 的 SpellStyle：換色開關＋三個顏色，沒覆寫退回這一條）。
     -- 沒勾 ⇒ aSpell nil，照增益原本的倒數樣式（不換色）
@@ -2325,6 +2327,7 @@ function D.Apply(item, rec, barKey, w, h, ring)
         rec.style.swipe = { 0, 0, 0, 0 }
         rec.style.durSwipe = nil
         rec.style.drawEdge = false
+        rec.style.hideIcon = true         -- 自訂法術的回充（另一顆 .ChargeCooldown）讀這個收邊緣（Modules/Custom.lua）
     end
     if not rec.custom then itemOf[rec] = item end
 
@@ -2590,8 +2593,8 @@ function D.ApplyPreview(cell, barKey, id, w, h)
     else
         D.BarShadow(cell, nil)
         local icon = cell.Icon
-        -- 隱藏圖示（同真實格：暴雪的格，增益與冷卻都算）：貼圖、邊框、形狀陰影、轉圈都藏，不交 Masque
-        local hideIcon = spell.hideIcon and not cell.custom or false
+        -- 隱藏圖示（同真實格：暴雪的格與自訂法術／物品格；光環格不算）：貼圖、邊框、形狀陰影、轉圈都藏，不交 Masque
+        local hideIcon = spell.hideIcon and not (cell.custom and cell.aura) or false
         local skinned = false
         if masque and icon and not hideIcon then
             skinned = masque.Sync(cell, cell, { Icon = icon, Cooldown = cell.Cooldown }, masque.TypeFor(barKey), w, h)

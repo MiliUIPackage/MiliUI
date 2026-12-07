@@ -875,7 +875,7 @@ local function ApplyChargeLook(rec, f)
     local st = rec.style
     local c = rec.isCharge and st and st.charge or nil
     local swipe = (c and c.swipe) and true or false
-    local edge = not (c and c.hideEdge)
+    local edge = not (c and c.hideEdge) and not (st and st.hideIcon)     -- 隱藏圖示：回充的邊緣線一起收
     if rec.ccSwipe == swipe and rec.ccEdge == edge and rec.ccStyle == st then return end
     rec.ccSwipe, rec.ccEdge, rec.ccStyle = swipe, edge, st
     if swipe then

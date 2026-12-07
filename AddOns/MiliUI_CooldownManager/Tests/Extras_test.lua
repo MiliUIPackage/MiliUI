@@ -3035,6 +3035,29 @@ do
     eq("取消隱藏：就緒閃光還回 1", flash.alpha, 1)
     check("取消隱藏：轉圈色回來", rec.style and rec.style.swipe[4] ~= 0)
     DB.SetOverride(hid, "colorDuration", nil)
+
+    -- 自訂法術／物品格也收；光環格（圖示是引擎畫的）不收
+    local function CustomCase(kind)
+        local ic, c = Stub(), Stub()
+        function ic:SetAlpha(a) self.alpha = a end
+        local it = Stub()
+        it.Icon, it.Cooldown = ic, c
+        local r = { cooldownID = "c:77", barKey = "essential", custom = true, kind = kind }
+        local ok2, err2 = pcall(D.Apply, it, r, "essential", 30, 30)
+        check("自訂格（" .. kind .. "）：Apply 不報錯 " .. tostring(err2), ok2)
+        return ic, r
+    end
+    DB.SetOverride("c:77", "hideIcon", true)
+    local cic, crec = CustomCase("spell")
+    eq("自訂法術隱藏圖示：貼圖 alpha 0", cic.alpha, 0)
+    eq("自訂法術隱藏圖示：旗標給回充那一顆讀", crec.style and crec.style.hideIcon, true)
+    eq("自訂法術隱藏圖示：不畫邊緣", crec.style and crec.style.drawEdge, false)
+    cic, crec = CustomCase("item")
+    eq("自訂物品隱藏圖示：貼圖 alpha 0", cic.alpha, 0)
+    cic, crec = CustomCase("aura")
+    eq("光環格不收：貼圖不碰", cic.alpha, nil)
+    eq("光環格不收：沒有旗標", crec.style and crec.style.hideIcon, nil)
+    DB.SetOverride("c:77", "hideIcon", nil)
     env.CreateFrame = savedCreate
 end
 

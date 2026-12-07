@@ -1973,8 +1973,11 @@ ID 框有焦點時收 Shift 點天賦樹）＋灰字。跟一般分頁那個決�
 - **2026-12-07 放寬到暴雪的冷卻格**（玩家要求：只看 CD／持續時間的數字）：`Apply` 拿掉 `AURA_KIND` 那個條件、`Pop.HideIconWhen`
   只看 kind nil＋條不是長條／圓環；預覽格拿掉 `cell.aura`。冷卻格多藏三樣：增益那一段的轉圈背景色（`rec.style.durSwipe` 清掉，
   所以透明那一包要在兩段顏色都決定**之後**才寫）、回充的邊緣（`ApplyChargeLook` 的邊緣本來就跟 `drawEdge` 取交集）、
-  轉好那一下的方形閃光（`DimReadyFlash`）。zhTW／zhCN 的顯示名改成「不顯示圖示」（key 仍是 `Hide icon`）。
-  自訂法術／物品格還沒接（回充是另一顆 `.ChargeCooldown`）。
+  轉好那一下的方形閃光（`DimReadyFlash`）。
+- **同日再放寬到自訂框**（自訂法術／物品／飾品欄／內建冷卻；光環格除外，圖示是引擎畫的）：`Apply` 的條件改成
+  `not (rec.custom and rec.kind == "aura")`、`Pop.HideIconWhen` 只擋 kind `"aura"`、預覽格擋 `cell.custom and cell.aura`。
+  自訂法術的回充是另一顆 `.ChargeCooldown`：`rec.style.hideIcon` 旗標讓 `Custom.ApplyChargeLook` 把邊緣收掉
+  （轉圈色跟 `rec.style.swipe` 走，本來就透明）。
 
 ### 長條：逐法術的名字覆寫（2026-10-07，玩家要求）
 
