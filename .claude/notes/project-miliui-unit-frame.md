@@ -88,7 +88,7 @@ targettargettarget 都沒加**，要加就三個一起）。
 
 `Core/Init.lua` 的 `DB_VERSION`（現值看檔案；v19＝顯示條件，見 [[project-miliui-uf-visibility-gate]]；v22＝文字搬進條；
 v31＝驅散改框外光暈、刪 dispelHighlightSize、首領施法條縫 1→2；v32＝掛牌名牌／小籤層級 17，見下面「驅散類型高亮」），
-遷移表在 `Core/DB.lua` 的 `PROFILE_MIGRATIONS`。`DB.Init` 有 downgrade clamp，`DB.EachElement(db, name, fn)` 是走訪工具。
+遷移表在 `Core/Migrations.lua` 的 `PROFILE_MIGRATIONS`（2026-12-07 從 DB.lua 拆出；v34／v36／v42 用到的樣式數字已凍結成常數表，v41 的 AdoptFresh 刻意照現行樣式走；**新遷移不要呼叫現行樣式函式**）。`DB.Init` 有 downgrade clamp，`DB.EachElement(db, name, fn)` 是走訪工具。
 - **v22 文字搬家**：每條框層文字用 `Tags.GetBuckets(pattern)` 分類（**不比字面**——會被改過、翻譯過、帶色），
   只有 health 桶 → `hpbar.texts`、只有 power 桶 → `mpbar.texts`、兩個都有或都沒有 → 留在框層；x/y 扣條的 x/y，
   保持相對順序，停用的照搬。結構轉換不套值閘。條的表在就一定建 `texts`（可以空）；`ns.Tags` 為 nil 整步不做。

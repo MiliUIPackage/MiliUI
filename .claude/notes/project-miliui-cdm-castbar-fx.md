@@ -15,7 +15,7 @@ metadata:
 - **登記表** `Core/Media.lua` 的 `M.FX[token] = { tex, layers }`：`tex` 是靜態填充（也登記進 LSM），`layers` 由下往上，
   只有兩種層——`scroll`（REPEAT 平鋪＋`TextureCoord` 動畫橫向捲，可 `blend="ADD"`／`twinkle`；11-10 加 `vy`：同一輪裡直向捲整數個貼圖高，花瓣飄落／天燈上升）與 `flip`（FlipBook，可 `pause`／`overflow`）。
   加一款只動登記表與產圖腳本，引擎不用動；另外要進套組名冊（[[project-miliui-media-naming]]：中文顯示名「米利UI: 宇宙星辰／閃電／熔岩／火焰」）再跑 sync-widgets。
-- **引擎** `Modules/Castbar.lua`「效果層」：裁切框錨在填充貼圖前緣（秘密模式照常、全程引擎跑），狀態色要露出時把層壓透明
+- **引擎** `Modules/CastbarCore.lua`「效果層」（2026-12-07 從 Castbar.lua 搬進共用核心，`ns.Castbar.Fx` 仍指向同一支）：裁切框錨在填充貼圖前緣（秘密模式照常、全程引擎跑），狀態色要露出時把層壓透明
   （不可打斷 → 裁切框、斷法就緒 → host，秘密布林餵 `SetAlphaFromBoolean`）。後來別的 session 把引擎改成收「宿主」的形式，
   專注目標施法條與設定頁的內嵌樣本都共用（以程式為準）。
 - **設定**：`animate`／`animSpeed`（倍率），設定頁兩列與說明只在選到動畫材質時出現（使用者 11-06 同意：永遠灰著的列是雜訊）。

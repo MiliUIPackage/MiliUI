@@ -201,8 +201,9 @@ TOC 緊接原檔；跨檔 local 升成模組表欄位、新檔檔頭取回成 lo
 - **音效**（`Core/Sound.lua`：就緒／出現／消失／充能滿／層數增加／施放後 N 秒提醒／倒數播報、天賦條件、自訂語音）、**事件視窗 沸點**（`Modules/EchoWindow.lua`，2026-10-12 實機：戰鬥中 `SPELL_UPDATE_COOLDOWN` 的 spellID 明文）。
 - **天空騎術**（[[project-miliui-cdm-skyriding]]）、**錨到單位框與具名框**（[[project-miliui-cdm-halo-borrow]] H4）、**效能計數 `/mcdm perf`** 與 E1～E3 修整（[[project-miliui-cdm-eui-comparison-2026-10-04]]）。
 - **專注目標施法條**（2026-10-15，面板 `focuscast`，`Modules/FocusCastbar.lua`＋`Options/Tab_FocusCast.lua`，左欄「專注目標施法」在施法條底下、**預設開**——10-15 預設開、10-16 使用者改口成關＋v12 值閘把寫進存檔的開翻回來、2026-11-30 使用者再指定預設開且**不遷移**：既有存檔的關照舊，只有新設定檔拿到開）：
-  做法從 MiliUI_Focus 的 `CastBar.lua` 搬來（三態斷法色、重要法術發光＋「!」、斷法者名字），引擎照玩家施法條但**兩支分開寫**（只共用 `CB.FormatTime／Truncate／SetFillTexture／SecretsActive／TimerDir`），
-  玩家那條零改動。**預設錨在 `castbar` 上方**（使用者指定；是唯一不直接錨核心技能的預設，施法條關掉由排開接到上一層）、`STACK_RANK` 4.5。
+  做法從 MiliUI_Focus 的 `CastBar.lua` 搬來（三態斷法色、重要法術發光＋「!」、斷法者名字），引擎照玩家施法條；**2026-12-07 起兩支相同的部分住在 `Modules/CastbarCore.lua`（`ns.CastbarCore`）**：小工具、計時讀取、
+  版面與套用的共同段、斷法色串接、整個效果層；核心只收參數（h／st／cfg／key／chain），不讀兩支的檔內狀態。StartDisplay／HideBar／
+  EndFade／SecretTick／PlainOnUpdate 步驟穿插不同，仍各寫一份。離線差分（假框記錄每次寫入）改前改後一致，未實機。**預設錨在 `castbar` 上方**（使用者指定；是唯一不直接錨核心技能的預設，施法條關掉由排開接到上一層）、`STACK_RANK` 4.5。
   跟 MiliUI_Focus 的分工：公開 API `FocusCastBarActive()`＋事件 `FocusCastBarChanged`，Focus 的 `Monitoring()` 問它讓位、設定頁黃字說被接手；音效留在 Focus。
   2026-10-16 使用者問「除了顏色怎麼看出不是玩家的條」：選了**法術名前印施法者名字**（`showCaster`，名字過長先不管）＋**條尾自己的斷法圖示＋冷卻轉圈**（`showKick`，
   duration 物件餵自己的 Cooldown、IsZero 餵圖示 alpha），材質預設改**套組自製的 `MiliUI Satin`**（[[project-miliui-satin-texture]]；曾自帶 tuktex.tga 一天、第一版叫 Glass，v11 值閘遷移兩個舊名）。
