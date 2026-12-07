@@ -12,7 +12,7 @@
 -- ⚠ 偵測「滑到哪顆按鈕」不掛暴雪按鈕的任何腳本：游標上有東西的期間才有一個 0.05 秒的 Metro，問「游標下是哪個框」
 --   （GetMouseFoci，一次查表），不走訪按鈕；游標空了就連事件以外的東西都不存在（DESIGN §7）。
 -- ⚠ CURSOR_CHANGED 可能在暴雪的拿起／放下流程裡同步派送：處理器只排下一幀。
--- ⚠ 脫戰的拖放全部由這裡接手（root 的 plugindrag 屬性打開；片段改成 CallMethod 通知），Layout 的最小版讓開（Layout.takeover）。
+-- ⚠ 脫戰的拖放全部由這裡接手（root 的 plugindrag 屬性打開；片段改成 CallMethod 通知）。
 --
 -- 公開函式
 --   ★純函式（Tests/Edit_test.lua）：
@@ -504,7 +504,6 @@ end)
 
 ns.OnStart("ui", function()
     -- 脫戰的拖放由 Drop／Move 接手：片段的脫戰路徑改成只通知（Snippets_Edit 的 plugindrag）
-    Layout.takeover = true
     Root.Set("plugindrag", true)
     ev:RegisterEvent("CURSOR_CHANGED")
     Root.On("OnDropRequest", function(f, where, i)

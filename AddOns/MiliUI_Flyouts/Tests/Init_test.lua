@@ -15,7 +15,7 @@ local UI_ONLY = {
 local files = {}
 for line in io.lines(Env.ROOT .. "/MiliUI_Flyouts.toc") do
     -- Secure／Modules 會建保護框、包按鈕，這支的假 frame 撐不住；它們的載入與 TOC 順序由 Layout_test 驗
-    if line:match("%.lua$") and not line:match("^#") and not UI_ONLY[line]
+    if line:match("%.lua$") and not line:match("^#") and not UI_ONLY[line] and not line:match("^Options\\")
         and not line:match("^Secure\\") and not line:match("^Modules\\") then
         files[#files + 1] = (line:gsub("\\", "/"))
     end
@@ -72,7 +72,7 @@ check("記成看過", ns.db.seen == true)
 check("/mfly", env.SLASH_MILIUIFLYOUTS1 == "/mfly" and env.SLASH_MILIUIFLYOUTS2 == "/miliuiflyouts")
 local n = #env.__printed
 env.SlashCmdList.MILIUIFLYOUTS("")
-check("設定視窗還沒做：印一行說明", #env.__printed == n + 1)
+check("沒載設定視窗時 /mfly 不報錯也不印", #env.__printed == n)
 env.SlashCmdList.MILIUIFLYOUTS("debug")
 check("debug 不印角色名", not table.concat(env.__printed, "\n"):find("米利 - 暗影之月", 1, true))
 env.SlashCmdList.MILIUIFLYOUTS("profile Default")

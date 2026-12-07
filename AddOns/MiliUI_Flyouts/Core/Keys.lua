@@ -97,6 +97,27 @@ function Keys.IsMouse(key)
     return match(base, "^BUTTON%d+$") ~= nil or sub(base, 1, 10) == "MOUSEWHEEL"
 end
 
+-- 設定頁的按鍵擷取（A4）：等待按鍵時收到的輸入 → 要做什麼
+--   input：OnKeyDown 的鍵名（"A"、"F1"、"ESCAPE"、"LSHIFT"…）、OnMouseDown 的按鈕名（"LeftButton"、"Button4"…）
+--          或滾輪（"MOUSEWHEELUP"／"MOUSEWHEELDOWN"）
+--   → "cancel"（ESC、滑鼠左右鍵＝放棄）｜"clear"（Backspace／Delete，不帶修飾鍵）｜正規化過的鍵｜nil（不算數：單獨的修飾鍵）
+-- 修飾鍵固定 ALT-CTRL-SHIFT-META 的順序（Normalize 負責）
+local CAPTURE_MOUSE = { LeftButton = "cancel", RightButton = "cancel", MiddleButton = "BUTTON3" }
+function Keys.Capture(input, alt, ctrl, shift, meta)
+    if type(input) ~= "string" or input == "" then return nil end
+    if input == "ESCAPE" then return "cancel" end
+    local base = CAPTURE_MOUSE[input]
+    if base == "cancel" then return "cancel" end
+    if not base then
+        local n = match(input, "^Button(%d+)$")
+        base = n and ("BUTTON" .. n) or upper(input)
+    end
+    if base == "UNKNOWN" then return nil end
+    if (base == "BACKSPACE" or base == "DELETE") and not (alt or ctrl or shift or meta) then return "clear" end
+    local prefix = (alt and "ALT-" or "") .. (ctrl and "CTRL-" or "") .. (shift and "SHIFT-" or "") .. (meta and "META-" or "")
+    return Keys.Normalize(prefix .. base)
+end
+
 function Keys.Assign(n, own, spot, set)
     set = set or Keys.DEFAULT
     own, spot = own or {}, spot or {}

@@ -295,6 +295,27 @@ function Mgr:Reset()
     return true
 end
 
+-- 設定檔頁的選單與按鈕狀態（A4；離線可測）
+--   "use"      全部（固定三個就算還沒建也列，選了才建）
+--   "copyfrom" 已經存在、不是目前這份
+--   "delete"   已經存在、不是角色自己的
+function Mgr:Choices(op)
+    local cur, own = self:ActiveName(), self.env.charName()
+    local out = {}
+    for _, n in ipairs(self:List()) do
+        if op == "use" then
+            out[#out + 1] = n
+        elseif self:Exists(n) and ((op == "copyfrom" and n ~= cur) or (op == "delete" and n ~= own)) then
+            out[#out + 1] = n
+        end
+    end
+    return out
+end
+
+function Mgr:CanRename()
+    return not self:IsFixed(self:ActiveName())
+end
+
 ------------------------------------------------------------
 -- 給玩家看的錯誤句子
 ------------------------------------------------------------

@@ -85,6 +85,8 @@ local function Build(e)
     e.mfCount = count
 end
 
+Display.BuildEntry = Build
+
 ------------------------------------------------------------
 -- 鍵位文字
 ------------------------------------------------------------
@@ -116,6 +118,21 @@ function Display.Refresh(f)
         end
     end
     Display.Update(f)
+end
+
+-- 設定頁示意的一顆（Skin.Sample 的 entry）：圖示與鍵位文字的畫法同 Refresh，狀態是明文的假資料
+function Display.SampleEntry(e, icon, key, state)
+    e.mfIcon:SetTexture(icon)
+    e.mfHotkey:SetText(Display.KeyText(key))
+    e.mfHotkey:SetTextColor(0.75, 0.75, 0.75)
+    e.mfCount:SetText("")
+    e.mfCooldown:Clear()
+    e.mfCharge:Clear()
+    e.mfHave, e.mfUsable, e.mfNoMana, e.mfOOR = true, true, false, false
+    Display.Tint(e)
+    e.mfIcon:SetDesaturated(false)
+    if ns.Skin then ns.Skin.Mark(e, state == "mark") end
+    e:SetButtonState(state == "down" and "PUSHED" or "NORMAL")
 end
 
 ------------------------------------------------------------

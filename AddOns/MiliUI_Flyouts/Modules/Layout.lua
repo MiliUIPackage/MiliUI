@@ -16,6 +16,7 @@
 --   Layout.One(f) → bool               單一 flyout（內容或形狀變了）
 --   Layout.Harvest(f) → "kept"|"changed"|"deleted"|nil   把框上的內容讀回存檔（脫戰）
 --   Layout.Shut()                      關掉開著的選單（脫戰）
+--   （A2 的脫戰最小拖放 DropFromCursor／TakeOut 在 A4 拿掉：Drop／Move 全權接手，決策 A4-8）
 --   Layout.EntryAt(f, i) → entry|nil   第 f 個 flyout 選單上第 i 格是什麼（給 Display）
 --   Layout.IdentOf(e) → string         片段用的身分（spell:1、item:2、macro:<編號>、mount:3…）
 --   Layout.rt                          執行期狀態（host、vis、byIdent、hostSlot、lostKeys、pageSlot…）
@@ -626,67 +627,7 @@ ns.OnStart("secure", function()
             char.last[Model.FlyKey(fly)] = Model.Copy(e)
         end
     end)
-    -- A3 的 Drop／Move 接手後（Layout.takeover）這四個讓開，避免同一次放下做兩次
-    Root.On("OnDropRequest", function(f, where, i) if not Layout.takeover then Later(Layout.DropFromCursor, f, where, i) end end)
-    Root.On("OnEntryPlace", function(f, i) if not Layout.takeover then Later(Layout.DropFromCursor, f, "center", i) end end)
-    Root.On("OnTailClick", function(f)
-        if not Layout.takeover and A.CursorKind() then Later(Layout.DropFromCursor, f, "tail", 0) end
-    end)
-    Root.On("OnDragRequest", function(f, i) if not Layout.takeover then Later(Layout.TakeOut, f, i) end end)
 end)
-
-------------------------------------------------------------
--- 脫戰的拖放（片段收不了的種類：坐騎、寵物、套裝、外觀；以及游標有東西時點一下）
--- A3 的 Drop／Move 會接手整個脫戰拖放體驗；這裡是讓 A2 就能完整使用的最小版
-------------------------------------------------------------
-function Layout.DropFromCursor(f, where, i)
-    if InCombatLockdown() then return end
-    local fly = rt.fly[f]
-    if not fly then return end
-    local e, why = A.FromCursor()
-    if not e then
-        if why ~= "empty" then ns.Warn(A.RejectText(why)) end
-        return
-    end
-    local vis = rt.vis[f] or {}
-    local orig = vis[i]
-    local ok, err, old
-    local opts = { base = A.BaseSpell }
-    if where == "center" and orig then
-        ok, err, old = Model.Replace(fly, orig, e, opts)
-        if err == "self" then ClearCursor(); return end
-    elseif where == "before" and orig then
-        ok, err = Model.Add(fly, e, orig, opts)
-    elseif where == "after" and orig then
-        ok, err = Model.Add(fly, e, orig + 1, opts)
-    else
-        ok, err = Model.Add(fly, e, nil, opts)
-    end
-    if not ok then
-        ns.Warn(A.RejectText(err))
-        return
-    end
-    ClearCursor()
-    if old then A.Pickup(old) end
-    Layout.One(f)
-end
-
-function Layout.TakeOut(f, i)
-    if InCombatLockdown() then return end
-    local fly = rt.fly[f]
-    local orig = fly and (rt.vis[f] or {})[i]
-    if not orig or fly.auto then return end
-    local p = ns.profile
-    local removed, dissolve = Model.Remove(fly, orig, A.Have, HideLacking(p, fly))
-    if not removed then return end
-    A.Pickup(removed)
-    if dissolve then
-        Delete(fly)
-        Layout.All("dissolved")
-    else
-        Layout.One(f)
-    end
-end
 
 ------------------------------------------------------------
 -- 會影響佈置的遊戲事件（合併；戰鬥中由 Root.Guard 記 pending）

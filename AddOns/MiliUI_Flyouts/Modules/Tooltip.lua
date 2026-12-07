@@ -141,6 +141,14 @@ function Tooltip.Host(tip, f)
         if ns.HostOverlay then kind, what = ns.HostOverlay.Shown(f) end
         if (kind == "last" or kind == "entry") and type(what) == "table" then A.Tooltip(tip, what) end
     end
+    -- 自動 flyout 空了：宿主那支巨集本身什麼都不做，講明為什麼是灰的
+    if fly.auto and ns.HostOverlay and ns.HostOverlay.Shown(f) == "empty" and ns.Auto then
+        if mode ~= "name" and mode ~= "text" then
+            tip:ClearLines()
+            SafeAdd(tip, label or ns.Auto.Name(fly.auto), 1, 1, 1)
+        end
+        SafeAdd(tip, ns.Auto.EmptyText(fly.auto), 1, 0.4, 0.4, true)
+    end
     if ns.db and ns.db.hints then AddGrey(tip, Tooltip.HostHints(InCombatLockdown())) end
     tip:Show()
 end

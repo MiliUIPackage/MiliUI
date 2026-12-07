@@ -1,25 +1,29 @@
 ------------------------------------------------------------
--- 對外入口：/mfly 指令、插件收納選單、米利UI選單
+-- 對外入口：/mfly 指令、插件收納選單、米利UI選單、給其他插件的 API
 --
---   /mfly                開設定視窗（A4 之前先印一行說明）
---   /mfly help           指令一覽
---   /mfly debug          版本、狀態、最近的錯誤（不含角色名與伺服器）
---   /mfly profile <名稱> 切換設定檔（設定視窗做好之前的後門；名稱照列表打）
---   /mfly new|skin|dump  A2 實機測試用的暫時指令（TODO(A4) 移除或併入 debug）
+--   /mfly                 開設定視窗（說明頁）
+--   /mfly help            指令一覽
+--   /mfly debug           聊天印摘要＋全文（不含角色名與伺服器；設定視窗「關於」頁可全選複製）
+--   /mfly profile [名稱]  列出／切換設定檔
+--   /mfly <種類>          自動 flyout 拿到游標上：food drink potions elixirs flasks scrolls bandages portals teleports，
+--                         或各語系的種類名、自訂組合的名稱
+-- 名稱沒有跟同類插件的 /ff、/flyouts 撞（決策 D1）。A2 的暫時指令 new／skin／dump 已收掉（決策 A4-9）。
 --
--- 名稱沒有跟同類插件的 /ff、/flyouts 撞（決策 D1）。
+-- 給其他插件（換皮、按鍵接管）：全域 MiliUIFlyoutsAPI
+--   API.Watch(fn) → 取消函式      每次排版完成叫 fn(reason)（保護呼叫：對方出錯不影響我們）
+--   API.FlyoutOf(按鈕名) → info|nil   info = { index, count, open, auto, gripName, menuName }（只讀的複本）
+--   API.KeyTarget(按鈕名, 鍵) → 點擊目標框名, 按鍵名 | nil   會接管按鍵的插件把宿主的鍵導過來用
+--   API.Toggle(按鈕名) → bool     脫戰開關那顆的選單（戰鬥中 false：插件 Lua 動不了保護框）
+--   API.IsOpen() → 按鈕名|nil
+--   API.version
 ------------------------------------------------------------
 local _, ns = ...
 
 local L = ns.L
 
--- TODO(A4)：設定視窗（Options/Panel.lua）做好之後改成 ns.Options.Open(tabId)
 function ns.OpenOptions(tabId)
-    if ns.Options and ns.Options.Open then
-        ns.Options.Open(tabId)
-        return
-    end
-    ns.Print(L["The settings window isn't available yet."])
+    if ns.dormant then return end
+    if ns.Options and ns.Options.Open then ns.Options.Open(tabId) end
 end
 
 -- 插件收納選單（小地圖旁）
@@ -39,32 +43,73 @@ MiliUI_MenuEntries[#MiliUI_MenuEntries + 1] = {
 }
 
 ------------------------------------------------------------
--- /mfly debug（最小版；A4 的 Diag 會接手並加上每顆按鈕的包裝成敗、待辦、被擋動作）
--- 只描述「有沒有」與數量，不印角色名、伺服器與可能是秘密的值
+-- 給其他插件的 API
+------------------------------------------------------------
+local API = { version = ns.VERSION }
+_G.MiliUIFlyoutsAPI = API
+
+local watchers, nextWatch = {}, 0
+function API.Watch(fn)
+    if type(fn) ~= "function" then return function() end end
+    nextWatch = nextWatch + 1
+    local key = "api" .. nextWatch
+    watchers[key] = fn
+    return function() watchers[key] = nil end
+end
+
+ns.RegisterCallback("Laid", "API", function(reason)
+    for _, fn in pairs(watchers) do
+        local ok, err = pcall(fn, reason)
+        if not ok and ns.DEBUG then ns.Debug("api watcher: " .. tostring(err)) end
+    end
+end)
+
+local function IndexOf(name)
+    if not (ns.Root and ns.Root.frame) or type(name) ~= "string" then return nil end
+    return ns.Root.Get("host-" .. name)
+end
+
+function API.FlyoutOf(name)
+    local f = IndexOf(name)
+    if not f then return nil end
+    local fly = ns.Layout.rt.fly[f]
+    return {
+        index = f, count = ns.Root.Get("count" .. f) or 0, open = ns.Root.Get("open") == f,
+        auto = fly and fly.auto or nil,
+        gripName = ns.Snippets.GRIP .. f, menuName = ns.Snippets.MENU .. f,
+    }
+end
+
+function API.KeyTarget(name, key)
+    local f = IndexOf(name)
+    if not f then return nil end
+    -- 宿主的鍵實際點的是 grip，按鍵名＝鍵名（決策 A2-5）
+    return ns.Snippets.GRIP .. f, ns.Keys.Normalize(key) or key
+end
+
+function API.Toggle(name)
+    local f = IndexOf(name)
+    if not f or InCombatLockdown() then return false end
+    if ns.Root.Get("open") == f then return ns.Root.Sub("shut", f) end
+    return ns.Root.Sub("show", f)
+end
+
+function API.IsOpen()
+    local f = ns.Root and ns.Root.frame and ns.Root.Get("open")
+    return f and ns.Root.Get("host" .. f) or nil
+end
+
+------------------------------------------------------------
+-- /mfly
 ------------------------------------------------------------
 local function Debug()
-    local build = select(2, GetBuildInfo())
-    ns.Print("v" .. ns.VERSION .. "  build " .. tostring(build)
-        .. (ns.IS_FOREVER and "  forever" or "")
-        .. (ns.dormant and "  DORMANT" or "")
-        .. "  combat=" .. tostring(InCombatLockdown() and true or false))
-    local mgr = ns.Profiles.mgr
-    if mgr then
-        local p = ns.profile
-        local name = mgr:ActiveName()
-        local kind = (name == mgr.env.charName() and "own") or (name == mgr.env.className() and "class")
-            or (name == ns.Profiles.DEFAULT and "default") or "custom"
-        local count = 0
-        for _ in pairs(ns.db.profiles) do count = count + 1 end
-        print(("  profile=%s (%d total)  flyouts=%d  skin=%s  size=%s"):format(
-            kind, count, p and #p.flyouts or 0, p and p.skin or "?", p and tostring(p.size) or "?"))
-        if p then
-            for i, fly in ipairs(p.flyouts) do
-                print(("  %d. %s  entries=%d%s%s"):format(i, fly.main.kind, #fly.entries,
-                    fly.slot and ("  slot=" .. fly.slot) or "", fly.auto and ("  auto=" .. fly.auto) or ""))
-            end
-        end
+    if ns.Diag then
+        ns.Print(ns.Diag.Summary())
+        for _, line in ipairs(ns.Diag.Lines()) do print("  " .. line) end
+        ns.Print(L["The same report is in /mfly > About, ready to copy."])
+        return
     end
+    ns.Print("v" .. ns.VERSION .. (ns.dormant and "  DORMANT" or ""))
     if #ns.errors == 0 then
         print("  " .. L["No errors recorded"])
     else
@@ -72,89 +117,12 @@ local function Debug()
     end
 end
 
-------------------------------------------------------------
--- TODO(A4) 移除或併入 debug：A2 實機測試用的暫時指令（開發用，輸出不進語系檔，同 /mfly debug 的慣例）
---   /mfly new <按鈕名> <spell|item|macro> <id…>   以該按鈕現有動作為 main 建立（脫戰）
---   /mfly skin <black|class|blizzard>
---   /mfly dump                                   目前 flyout 與掛載狀態
-------------------------------------------------------------
-local function DevNew(rest)
-    if InCombatLockdown() then ns.Print(L["Can't change settings during combat"]); return end
-    local name, kind, ids = rest:match("^(%S+)%s+(%a+)%s+(.+)$")
-    if not name then ns.Print("/mfly new <ActionButton1> <spell|item|macro> <id ...>"); return end
-    local b = _G[name]
-    if not (b and ns.Bars.Info(name)) then ns.Print("not a supported action button: " .. name); return end
-    local slot = ns.Bars.Slot(b)
-    local main, why = slot and ns.Actions.FromAction(slot)
-    if not main then ns.Print("that button has nothing usable (" .. tostring(why) .. ")"); return end
-    local p = ns.profile
-    local fly
-    for tok in ids:gmatch("%S+") do
-        local e
-        if kind == "spell" or kind == "item" then
-            local id = tonumber(tok)
-            if id then e = { kind = kind, id = id } end
-        elseif kind == "macro" then
-            local idx = GetMacroIndexByName and GetMacroIndexByName(tok)
-            local mname, _, body = idx and idx > 0 and GetMacroInfo(idx)
-            if mname then e = { kind = "macro", id = mname, text = body or "" } end
-        end
-        if not e then
-            ns.Print("skipped: " .. tok)
-        elseif not fly then
-            local err
-            fly, err = ns.Model.New(main, e, ns.Actions.BaseSpell)
-            if not fly then ns.Print("skipped " .. tok .. ": " .. tostring(err)) end
-        else
-            local ok, err = ns.Model.Add(fly, e, nil, { base = ns.Actions.BaseSpell })
-            if not ok then ns.Print("skipped " .. tok .. ": " .. tostring(err)) end
-        end
-    end
-    if not fly then return end
-    if ns.Bars.IsPaged(name) then fly.slot = slot end
-    p.flyouts[#p.flyouts + 1] = fly
-    ns.Layout.All("new")
-    ns.Print(("flyout %d on %s: %d entries"):format(#p.flyouts, name, #fly.entries))
-end
-
-local function DevSkin(rest)
-    local s = strlower(strtrim(rest or ""))
-    if not ns.DB.SKINS[s] then ns.Print("/mfly skin <black|class|blizzard>"); return end
-    ns.profile.skin = s
-    ns.Skin.ApplyAll()
-    for f = 1, ns.Layout.rt.nfly do ns.Display.Refresh(f) end
-    ns.Print("skin = " .. ns.Skin.Current())
-end
-
-local function DevDump()
-    local rt, Root = ns.Layout.rt, ns.Root
-    local p = ns.profile
-    ns.Print(("flyouts=%d  pools=%d  open=%s  ready=%s  combat=%s  pager=%s"):format(
-        p and #p.flyouts or 0, ns.Frames.count, tostring(Root.Get("open")), tostring(ns.ready),
-        tostring(InCombatLockdown() and true or false), tostring(ns.Pager.driver)))
-    if p then
-        for f, fly in ipairs(p.flyouts) do
-            print(("  %d. %s  host=%s  why=%s  shown=%s/%d  shape=%s  slot=%s  lead=%s  keys=%s"):format(
-                f, ns.Model.Key(fly.main), tostring(Root.Get("host" .. f)), tostring(rt.why[f]),
-                tostring(Root.Get("count" .. f)), #fly.entries, tostring(Root.Get("shape" .. f) or "auto"),
-                tostring(fly.slot), tostring(Root.Get("lead" .. f)), tostring(Root.Get("pkn" .. f))))
-        end
-    end
-    local bad, total = 0, 0
-    for _, ok in pairs(Root.wraps) do
-        total = total + 1
-        if not ok then bad = bad + 1 end
-    end
-    print(("  wraps: %d ok, %d failed"):format(total - bad, bad))
-    local pend = Root.Pending()
-    if #pend > 0 then print("  pending: " .. table.concat(pend, ", ")) end
-    for k in pairs(ns.Follow.carry) do print("  carried: " .. ns.Model.Key(k.main)) end
-end
-
 local function Help()
     ns.Print(L["Commands:"])
     print("  /mfly — " .. L["open settings"])
     print("  /mfly profile <name> — " .. L["switch profile"])
+    print("  /mfly food | drink | potions | elixirs | flasks | scrolls | bandages | portals | teleports — "
+        .. L["put that automatic flyout on your cursor"])
     print("  /mfly debug — " .. L["status for bug reports"])
 end
 
@@ -163,18 +131,12 @@ SLASH_MILIUIFLYOUTS2 = "/miliuiflyouts"
 SlashCmdList.MILIUIFLYOUTS = function(msg)
     msg = strtrim(msg or "")
     local cmd, rest = msg:match("^(%S*)%s*(.-)$")
-    cmd = strlower(cmd or "")
-    if cmd == "debug" then
+    local lower = strlower(cmd or "")
+    if lower == "debug" then
         Debug()
-    elseif cmd == "new" then
-        if not ns.dormant then DevNew(rest) end
-    elseif cmd == "skin" then
-        if not ns.dormant then DevSkin(rest) end
-    elseif cmd == "dump" then
-        if not ns.dormant then DevDump() end
-    elseif cmd == "help" or cmd == "?" then
+    elseif lower == "help" or lower == "?" then
         Help()
-    elseif cmd == "profile" then
+    elseif lower == "profile" then
         if ns.dormant then return end
         if rest == "" then
             local list = {}
@@ -183,7 +145,18 @@ SlashCmdList.MILIUIFLYOUTS = function(msg)
         elseif ns.Profiles.Do("Use", rest == L["Default"] and ns.Profiles.DEFAULT or rest) then
             ns.Print(L["Now using profile: %s"]:format(ns.Profiles.DisplayName(ns.Profiles.mgr:ActiveName())))
         end
-    else
+    elseif lower == "" then
         ns.OpenOptions()
+    else
+        local code = ns.Auto and not ns.dormant and ns.Auto.FromSlash(msg)
+        if code then
+            if not ns.Auto.Available(code) then
+                ns.Print(L["Only mages can use that one."])
+            else
+                ns.Auto.Pickup(code)
+            end
+        else
+            ns.OpenOptions()
+        end
     end
 end

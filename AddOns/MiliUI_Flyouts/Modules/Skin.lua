@@ -174,9 +174,7 @@ end
 local lastPx = {}
 local tailState = {}
 
-function Skin.Relayout(f)
-    local set = Frames.Get(f)
-    if not set then return end
+local function RelayoutSet(set, key)
     -- 片段 place 會改選單的 level；美術層是普通框，跟著對齊（底在圖示之下、邊與字在冷卻之上）
     local menuArt = Frames.Art(set.menu)
     menuArt:SetFrameLevel(set.menu:GetFrameLevel())
@@ -186,15 +184,20 @@ function Skin.Relayout(f)
     end
     Frames.Art(set.tail):SetFrameLevel(set.tail:GetFrameLevel() + 3)
     local px = P.Pixel(1, set.menu)
-    if lastPx[f] == px then return end
-    lastPx[f] = px
+    if lastPx[key] == px then return end
+    lastPx[key] = px
     LayoutBorder(set.menu.mfBorder, Frames.Art(set.menu), px)
     for i = 1, MAX do
         local e = set.entries[i]
         LayoutBorder(e.mfBorder, Frames.Art(e), px)
     end
     set.tail.mfPx = nil
-    Skin.PaintCell(set.tail, set.tail, tailState[f] or "plus")
+    Skin.PaintCell(set.tail, set.tail, tailState[key] or "plus")
+end
+
+function Skin.Relayout(f)
+    local set = Frames.Get(f)
+    if set then RelayoutSet(set, f) end
 end
 
 local function ApplyEntry(e, skin, r, g, b)
@@ -232,9 +235,8 @@ local function ApplyEntry(e, skin, r, g, b)
     end
 end
 
-function Skin.Apply(f)
-    local set = Frames.Get(f)
-    if not set then return end
+-- 一組選單的上色（實際的選單與設定頁的示意共用；key＝lastPx／tailState 的索引）
+local function PaintSet(set, key)
     local skin = Skin.Current()
     local p = ns.profile or {}
     local back = p.background ~= false
@@ -254,8 +256,85 @@ function Skin.Apply(f)
     menu.mfBg:SetShown(back)
     for i = 1, MAX do ApplyEntry(set.entries[i], skin, r, g, b) end
     -- 「+」格：同一套框；底比選單亮一階、十字白（Skin.PaintCell）
-    lastPx[f] = nil
-    Skin.Relayout(f)
+    lastPx[key] = nil
+    RelayoutSet(set, key)
+end
+
+function Skin.Apply(f)
+    local set = Frames.Get(f)
+    if set then PaintSet(set, f) end
+end
+
+------------------------------------------------------------
+-- 設定頁的示意（說明頁四步、一般頁的外觀預覽）：普通框建一組「假的選單」，
+-- 零件（Display.BuildEntry、Build）、上色（PaintSet、PaintCell）、排版（Shape.Layout＋Metrics）全部走實際那一套，
+-- 只有位置用插件 Lua 擺（實際的是片段 place，同一套數字，Snippets_test 逐格比對過）。
+-- 切外觀時示意跟著變——使用者拿它檢查樣式（.claude/notes/feedback-preview-shares-real-paint-code.md）
+--   set = Skin.Sample(parent)
+--   Skin.LayoutSample(set, host, n, shape, opts?)   opts = { tail = bool, size = number }
+--   Skin.PaintSample(set)                            依目前外觀重畫（切外觀時叫）
+------------------------------------------------------------
+function Skin.Sample(parent)
+    local menu = CreateFrame("Frame", nil, parent)
+    local set = { menu = menu, entries = {}, sample = true }
+    for i = 1, MAX do
+        local e = CreateFrame("Button", nil, menu)
+        e:SetSize(30, 30)
+        e:EnableMouse(false)
+        ns.Display.BuildEntry(e)
+        e:Hide()
+        set.entries[i] = e
+    end
+    set.tail = CreateFrame("Frame", nil, menu)
+    set.tail:SetSize(30, 30)
+    Build(set)
+    Frames.Art(set.tail):SetAlpha(1)
+    PaintSet(set, set)
+    return set
+end
+
+function Skin.PaintSample(set)
+    PaintSet(set, set)
+end
+
+function Skin.LayoutSample(set, host, n, shape, opts)
+    opts = opts or {}
+    local Shape = ns.Shape
+    local hw = host:GetWidth()
+    local m = Shape.Metrics(Shape.M.BASE, 1)
+    local lay = Shape.Layout(shape, n, m, Shape.M.BASE, Shape.M.BASE, opts.tail)
+    -- 選單座標（圖示永遠 30）× 縮放＝宿主寬 ÷ 45 × 大小（同片段 place，決策 A2-3）
+    local k = (hw / Shape.M.BASE) * (opts.size or 1)
+    local menu = set.menu
+    menu:SetScale(k)
+    local R = lay.rect
+    menu:ClearAllPoints()
+    menu:SetSize(R.r - R.l, R.t - R.b)
+    -- 錨點位移以選單自己（縮放後）的單位計（.claude/notes/wow-setscale-offset-units.md），選單座標直接用
+    menu:SetPoint("CENTER", host, "CENTER", (R.l + R.r) / 2, (R.b + R.t) / 2)
+    for i = 1, MAX do
+        local e = set.entries[i]
+        local c = lay.cells[i]
+        if i <= n and c then
+            e:ClearAllPoints()
+            e:SetPoint("CENTER", menu, "CENTER", c.x - (R.l + R.r) / 2, c.y - (R.b + R.t) / 2)
+            e:Show()
+        else
+            e:Hide()
+        end
+    end
+    local tc = opts.tail and lay.cells[n + 1]
+    if tc then
+        set.tail:ClearAllPoints()
+        set.tail:SetPoint("CENTER", menu, "CENTER", tc.x - (R.l + R.r) / 2, tc.y - (R.b + R.t) / 2)
+        set.tail:Show()
+    else
+        set.tail:Hide()
+    end
+    menu:Show()
+    lastPx[set] = nil
+    RelayoutSet(set, set)
+    return lay
 end
 
 ------------------------------------------------------------
@@ -359,7 +438,7 @@ function Skin.TailState(f, state)
     state = state or "plus"
     if tailState[f] == state then return end
     tailState[f] = state
-    local set = Frames.Get(f)
+    local set = type(f) == "table" and f or Frames.Get(f)
     if set then Skin.PaintCell(set.tail, set.tail, state) end
 end
 

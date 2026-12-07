@@ -79,4 +79,25 @@ for _, loc in ipairs(LOCALES) do
 end
 check("語系檔排在 Core\\Init.lua 之前", toc:find("\nLocales\\ruRU.lua", 1, true) < toc:find("\nCore\\Init.lua", 1, true))
 
+-- A4：原始碼裡每個 L["…"] 在 zhTW 都有（掃 TOC 列的所有 .lua；Tests 不算），而且官方用語
+local toc2 = assert(io.open(Env.ROOT .. "/MiliUI_Flyouts.toc")):read("a")
+local used, missing = 0, {}
+for line in toc2:gmatch("[^\r\n]+") do
+    if line:match("%.lua$") and not line:match("^#") and not line:match("^Locales") then
+        local src = assert(io.open(Env.ROOT .. "/" .. line:gsub("\\", "/"))):read("a")
+        for key in src:gmatch('L%["(.-[^\\])"%]') do
+            used = used + 1
+            local k = key:gsub('\\"', '"')
+            if base[k] == nil then missing[#missing + 1] = k end
+        end
+    end
+end
+check("原始碼用到的 key 不少", used > 150, used)
+eq("原始碼用到的 key 在 zhTW 都有", #missing, 0, missing[1])
+eq("精煉藥劑（官方譯名）", base["Flasks"], "精煉藥劑")
+eq("快捷列用語", base["Match the action button"], "跟快捷鍵一樣大")
+local cn = LoadFor("zhCN")
+eq("簡中：合劑", cn["Flasks"], "合剂")
+eq("簡中：配置文件", cn["Profiles"], "配置文件")
+
 T.done()

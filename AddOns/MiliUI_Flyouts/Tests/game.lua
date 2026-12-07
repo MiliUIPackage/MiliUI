@@ -269,7 +269,7 @@ function G.New(opts)
         }
         local files = {}
         for line in io.lines(Env.ROOT .. "/MiliUI_Flyouts.toc") do
-            if line:match("%.lua$") and not line:match("^#") and not UI_ONLY[line] then
+            if line:match("%.lua$") and not line:match("^#") and not UI_ONLY[line] and not line:match("^Options\\") then
                 files[#files + 1] = (line:gsub("\\", "/"))
             end
         end

@@ -762,7 +762,7 @@ do
     local W, root = X.W, X.root
     X.bar[61] = { "spell", 100 }
     local host = "MultiBarBottomLeftButton1"
-    local POOL = { "1", "2", "3", "Q", "E", "SHIFT-1", "F", "-", "=", "ALT-2", "CTRL-SHIFT-Q", "BUTTON4" }
+    local KEY_POOLS = { "1", "2", "3", "Q", "E", "SHIFT-1", "F", "-", "=", "ALT-2", "CTRL-SHIFT-Q", "BUTTON4" }
     local HOSTS = { {}, { "1" }, { "SHIFT-3" }, { "ALT-F", "SHIFT-F" }, { "CTRL-SHIFT-Q", "2" }, { "SHIFT--" } }
     math.randomseed(12345)
     local bad = 0
@@ -772,11 +772,11 @@ do
         local ents = {}
         for i = 1, n do
             ents[i] = { "spell", 2000 + i }
-            if math.random() < 0.2 then own[i] = POOL[math.random(#POOL)]; ents[i].key = own[i] end
+            if math.random() < 0.2 then own[i] = KEY_POOLS[math.random(#KEY_POOLS)]; ents[i].key = own[i] end
         end
         for i = 1, 12 do
             root.attrs["spot" .. i] = nil
-            if math.random() < 0.15 then spot[i] = POOL[math.random(#POOL)]; root:SetAttribute("spot" .. i, spot[i]) end
+            if math.random() < 0.15 then spot[i] = KEY_POOLS[math.random(#KEY_POOLS)]; root:SetAttribute("spot" .. i, spot[i]) end
         end
         local hk = HOSTS[math.random(#HOSTS)]
         root:SetAttribute("bkeys-" .. host, #hk > 0 and (";" .. table.concat(hk, ";") .. ";") or nil)

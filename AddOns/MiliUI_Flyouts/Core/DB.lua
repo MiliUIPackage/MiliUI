@@ -70,6 +70,41 @@ local function Snap(v, lo, hi, step)
     return math.floor(v / step + 0.5) * step
 end
 
+-- 宿主的自訂（圖示視窗寫、HostOverlay／Tooltip 讀；DESIGN §4）。存檔壞掉時：型別不對就清掉、長度照視窗的上限截
+DB.NAME_MAX = 16
+DB.TIP_MAX = 200
+DB.TIP_MODES = { name = true, text = true }
+DB.HOST_ICONS = { last = true, entry = true, custom = true }
+
+-- 自動 flyout 的代號：內建種類或 mixN（AutoRules 載入在 DB 之後也沒關係：這裡在 Init 時才叫）
+function DB.ValidAuto(code)
+    local R = ns.AutoRules
+    return type(code) == "string" and R ~= nil and (R.IsBuiltin(code) or R.IsMix(code))
+end
+
+-- 名稱與提示文字的清洗（引號、| 會被當成跳脫碼或把巨集字串截斷；視窗與存檔共用）
+function DB.CleanText(s, max)
+    if type(s) ~= "string" then return nil end
+    s = s:gsub("[|\"]", ""):gsub("[\r\n]", " ")
+    s = s:match("^%s*(.-)%s*$")
+    if s == "" then return nil end
+    return ns.AutoRules and ns.AutoRules.Utf8Sub(s, max) or s
+end
+
+function DB.NormalizeLook(fly)
+    fly.name = DB.CleanText(fly.name, DB.NAME_MAX)
+    fly.tip = DB.CleanText(fly.tip, DB.TIP_MAX)
+    if not DB.TIP_MODES[fly.tipMode] then fly.tipMode = nil end
+    if not DB.HOST_ICONS[fly.hostIcon] then fly.hostIcon = nil end
+    local icon = fly.icon
+    if not ((type(icon) == "number" and icon > 0) or (type(icon) == "string" and icon ~= "")) then fly.icon = nil end
+    if fly.showLast ~= nil and type(fly.showLast) ~= "boolean" then fly.showLast = nil end
+    if fly.first ~= nil and not ns.Model.Valid(fly.first) then fly.first = nil end
+    if fly.first then fly.first = ns.Model.Copy(fly.first) end
+    if fly.hostIcon == "entry" and not fly.first then fly.hostIcon = nil end
+    if fly.hostIcon == "custom" and not fly.icon then fly.hostIcon = nil end
+end
+
 function DB.NormalizeProfile(p)
     local def = DB.ProfileDefaults()
     for key, lim in pairs(DB.LIMITS) do
@@ -83,7 +118,9 @@ function DB.NormalizeProfile(p)
     if type(p.flyouts) ~= "table" then p.flyouts = {} end
     local clean = {}
     for _, fly in ipairs(p.flyouts) do
-        if ns.Model.Normalize(fly) then
+        if type(fly) == "table" and fly.auto ~= nil and not DB.ValidAuto(fly.auto) then fly = nil end
+        if fly and ns.Model.Normalize(fly) then
+            DB.NormalizeLook(fly)
             for _, e in ipairs(fly.entries) do
                 e.key = e.key and ns.Keys.Normalize(e.key) or nil
             end
@@ -121,6 +158,22 @@ function DB.Init()
     if type(db.mixes) ~= "table" or type(db.mixes.list) ~= "table" then
         db.mixes = { list = {}, next = 1 }
     end
+    -- 自訂組合：代號、成分壞掉的整筆丟（Auto 的重整會順手清掉還指著它的 flyout）
+    local R, mixes = ns.AutoRules, {}
+    for _, m in ipairs(db.mixes.list) do
+        if type(m) == "table" and R.IsMix(m.id) and type(m.parts) == "table" and #mixes < R.MAX_MIXES then
+            local parts = {}
+            for _, part in ipairs(m.parts) do if R.IsPart(part) then parts[#parts + 1] = part end end
+            if #parts > 0 then
+                m.parts = parts
+                m.name = DB.CleanText(m.name, DB.NAME_MAX)
+                if not (type(m.icon) == "number" or (type(m.icon) == "string" and m.icon ~= "")) then m.icon = nil end
+                mixes[#mixes + 1] = m
+            end
+        end
+    end
+    db.mixes.list = mixes
+    if type(db.mixes.next) ~= "number" then db.mixes.next = #mixes + 1 end
     db.dbVersion = ns.DB_VERSION
     ns.db = db
     return db

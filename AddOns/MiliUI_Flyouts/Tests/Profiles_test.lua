@@ -7,7 +7,7 @@ local check, eq = T.check, T.eq
 
 local FILES = {
     "Libs/MiliUIWidgets/Secret.lua", "Libs/MiliUIDB.lua",
-    "Core/Model.lua", "Core/Keys.lua", "Core/Shape.lua",
+    "Core/Model.lua", "Core/Keys.lua", "Core/Shape.lua", "Core/AutoRules.lua",
     "Core/DB.lua", "Core/Profiles.lua",
 }
 

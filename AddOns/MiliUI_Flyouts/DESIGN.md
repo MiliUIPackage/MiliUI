@@ -69,6 +69,7 @@ MiliUI_Flyouts/
 │   ├── Model.lua           ★純邏輯：flyout 清單操作（新增／插入／取代／互換／移除／去重／上限／rank 排序）
 │   ├── Keys.lua            ★純邏輯：挑選鍵分配（自己的鍵 → 格位鍵 → 預設鍵）、修飾鍵版本、鍵名正規化
 │   ├── Shape.lua           ★純邏輯：16 種形狀的幾何、自動方向、螢幕邊界判斷、落點命中（之間／正中）
+│   ├── AutoRules.lua       ★純邏輯：自動 flyout 的分類、排序、發牌、預設名稱、巨集識別行、巨集改內文的比對（A4）
 │   ├── Actions.lua         動作種類層：身分比對、圖示、名稱、冷卻、可用、數量、射程、提示、拿起、secure 屬性
 │   └── Bars.lua            宿主名單、列方向、格號與頁、宿主的鍵、鎖定快捷列設定
 ├── Secure/
@@ -92,10 +93,10 @@ MiliUI_Flyouts/
 │   ├── Auto.lua            自動 flyout（消耗品七種、法師傳送兩種、自訂組合）
 │   └── Diag.lua            /mfly debug、被擋動作監看
 ├── Options/                （視窗第一次開才建）
-│   ├── Panel.lua  Specs.lua
+│   ├── Panel.lua           視窗骨架、戰鬥中的處理（紅字條＋反灰）、ctx
 │   ├── Tab_Guide.lua       說明頁（第一頁）
 │   ├── Tab_General.lua     大小、背景、外觀、行為選項
-│   ├── Tab_Keys.lua        格位鍵、每顆圖示的鍵
+│   ├── Tab_Keys.lua        格位鍵、每顆圖示的鍵；按鍵擷取覆蓋層（Options.CaptureKey，圖示視窗也用）
 │   ├── Tab_Auto.lua        自動 flyout
 │   ├── Tab_Profiles.lua    設定檔
 │   ├── Tab_About.lua       聲明、診斷文字
@@ -108,7 +109,7 @@ MiliUI_Flyouts/
 └── Libs/     （vendor，照慣例文件 §2.2）
 ```
 
-標 ★ 的三支**不得呼叫任何 WoW API**（輸入輸出都是普通 table／數字／字串），離線測試直接 `dofile`。
+標 ★ 的四支**不得呼叫任何 WoW API**（輸入輸出都是普通 table／數字／字串），離線測試直接 `dofile`。
 檔案大小目標：單檔不超過約 800 行；撞 200 local／60 upvalue 之前先切檔或把常數收進表。
 
 ### 3.0 啟動序（A1 定案）
@@ -227,7 +228,7 @@ Pager.Init()；Pager.Refresh()；Pager.frame；Pager.driver（狀態驅動器註
 ```
 Layout.All(reason) → ok, real；Layout.One(f)；Layout.Shut()；Layout.Soon(reason)（0.2 秒合併）；Layout.Later(fn, a, b, c)（延一幀）
 Layout.Harvest(f) → "kept"|"changed"|"deleted"|nil；Layout.EntryAt(f, i) → entry；Layout.IdentOf(e)；Layout.Delete(fly)
-Layout.DropFromCursor(f, where, i)；Layout.TakeOut(f, i)（脫戰的最小拖放：片段收不了的種類、游標有東西時點一下）
+（A2 的 Layout.DropFromCursor／TakeOut 在 A4 拿掉，Drop／Move 接手）
 Layout.KeysChanged() → bool；Layout.WrapButtons()
 Layout.rt = { fly, host, hostOf, why, vis, byIdent, dirty, hostSlot, pageSlot, lostKeys, nfly }
   ★純函式：Layout.LeadOf(kind, id)、LeadFromEntry(e)、MenuLevel(levels)、Merge(full, vis, newVis)、KeyList(keys)、FromIdent(ident, macroInfo)
@@ -269,9 +270,33 @@ Tooltip.Entry(e)；Tooltip.Host(tip, f)
   ★Tooltip.Hints({ auto, locked, mod, last })、Tooltip.HostHints(combat)、Tooltip.Anchor(side, run, rightHalf)
 KeybindMode.Active()；KeybindMode.EntryTip(e)；KeybindMode.Key(input)
   ★KeybindMode.Compose(input, alt, ctrl, shift, meta) → 鍵｜"clear"｜nil；★Snapshot(snap, fly)；★Restore(snap)
-Layout.takeover（A3 接手脫戰拖放：Layout 的最小版讓開）
 ```
 各模組自己的 `PLAYER_REGEN_DISABLED`（`CombatStarting`）收尾都是同步的：Gap 排回原位、Drop 收預覽、Move 取消、Turn 還原形狀、KeybindMode 收滾輪與輪詢。
+
+### 3.10 A4 定案
+```
+AutoRules（★）：ITEM_KINDS／MAGE_KINDS／BUILTIN／MAX_MIXES(7)／MAX_NAME(16)／SUB／EXTRA_SUBS
+  IsBuiltin／IsMix／IsMage／IsPart；Classify(info) → 成分|nil；Fits(info, level)；Less(a, b)；Deal(parts, byPart, max) → { info… }
+  Utf8Len／Utf8Sub；DefaultName(names, max)；MixKey(parts)；Body(code)／Parse(body)；MacroName(base, taken)
+  Bodies(list)／MacroEdits(before, after)；SpellOrder(flyouts)
+Auto：CODES；Available／Name／Icon／Texture／EmptyText(code)；Pickup(code)；FromSlash(word)；Content(code)；Refresh(reason)
+  Mixes()／CreateMix(parts) → code, err("empty"|"exists"|"max")／DeleteMix(code)／SetLook(code, name, icon)；PartName／PARTS()
+  MacroOf(code) → index, name, icon, body；SyncMacros() → changed
+Diag：Note(kind, text)；Lines()；Summary()；blocked
+Keys.Capture(input, alt, ctrl, shift, meta) → "cancel"|"clear"|鍵|nil（★）
+Profiles：mgr:Choices("use"|"copyfrom"|"delete")、mgr:CanRename()
+DB：NAME_MAX(16)／TIP_MAX(200)／TIP_MODES／HOST_ICONS；ValidAuto(code)；CleanText(s, max)；NormalizeLook(fly)
+Skin：Sample(parent)／LayoutSample(set, host, n, shape, { tail, size })／PaintSample(set)；TailState 也收 set
+Display：BuildEntry(e)（＝實際零件）／SampleEntry(e, icon, key, state)
+HostOverlay：Sample(parent, host)／PaintSample(part, side, open, w, h)；SetEmpty 值沒變不重畫
+Options：Open(tab)／IsShown()／panel／FORM_W／MakeCtx(apply)／PEACE／BACK／Refreshers(list)／RefreshEverything()
+  CaptureKey(prompt, done, ended)／CancelCapture()／Capturing()／KeyText(key)
+Confirm：Show(spec)／Accept()／Cancel()／current／Build()
+IconWindow：Open(f)／OpenMix(code)／Close()／Accept()；★Draft(fly, vis)／SetDraftKey(d, orig, key)／Commit(fly, d) → ops／Match(icon, q)
+全域 MiliUIFlyoutsAPI：Watch(fn) → 取消函式；FlyoutOf(按鈕名)；KeyTarget(按鈕名, 鍵)；Toggle(按鈕名)；IsOpen()；version
+廣播（A4）：ns.Fire("SkinChanged")、"OptionsShown"／"OptionsHidden"／"OptionsLaid"
+```
+A2 的 `Layout.DropFromCursor`／`TakeOut`／`Layout.takeover` 在 A4 拿掉（決策 A4-8）。
 
 ## 4. 資料模型
 
@@ -297,7 +322,8 @@ MiliUI_Flyouts_DB = {
   chars  = { [角色鍵] = { profile = 名稱, name = 顯示名, laid = { [宿主名] = { way, scale } }, last = { [flyout 身分] = entry } } },
   moved  = { [舊名] = 新名 },
   hints  = true,                          -- 提示底部提示行，帳號層
-  mixes  = { list = {…}, next = n },      -- 自訂的自動 flyout，帳號層
+  mixes  = { list = { { id = "mix1", parts = { "food", "c8", … }, name?, icon? }, … }, next = n },   -- 自訂的自動 flyout，帳號層，最多 7
+  diag   = { { line, t, n? }, … },        -- 診斷記錄（最近 60 行；A4）
   seen   = true,                          -- 首次提示印過沒
   optionsWindow = { x, y },               -- 設定視窗位置（A4）
 }
@@ -315,6 +341,10 @@ MiliUI_Flyouts_DB = {
 - `flyouts[].shape` 存檔形狀同 `Shape`（`{ side, run, mid }`）；存檔裡的鍵一律是 `Keys.Normalize` 過的。
 - 圖示種類：`spell`／`item`（玩具執行期判斷）／`macro`（名稱＋內文）／`mount`／`battlepet`／`equipmentset`／`outfit`。
 - 新插件沒有舊資料，**不寫遷移表**；`dbVersion` 從 1 起。日後要遷移先問使用者（套組規矩）。
+- 自動 flyout 的記錄：`{ auto = 代號, main = { kind = "macro", id = 巨集名, text = "#mfly:代號" }, entries = 執行期填 }`；
+  `entries` 不含宿主巨集本身（它不施放任何東西）。代號不合法的整筆丟（DB.ValidAuto）；組合被刪了，下次重整清掉。
+- A4 的清洗（DB.NormalizeLook）：`name` ≤16 字、`tip` ≤200 字（拿掉 `|` 與引號、換行換空白）；`tipMode`／`hostIcon` 只收合法值；
+  `hostIcon="entry"` 沒有 `first`、`"custom"` 沒有 `icon` 就清掉。
 
 ## 5. Secure 引擎
 
@@ -401,7 +431,7 @@ MiliUI_Flyouts_DB = {
   宿主的 `Name`／`Count`／`cooldown`／`chargeCooldown` 這幾個 region 的 `SetAlpha(0／1)`（脫戰記下 region、可還原，A3-8）、
   `PlaceAction`（宿主換成選單裡某一顆，脫戰，A3-15）。暴雪**動作按鈕**本身仍然一個掛勾都沒有。
 - **plugindrag 登入後一直開著**（Drop 的 ui 階段）：脫戰時 entry／tail／grip 的拖放殼只 `CallMethod`（`OnDropRequest`／`OnDragRequest`）並吃掉事件，
-  `st-setdown` 照記（放開那一下照樣吃掉）；Drop／Move 做預覽與存檔，Layout 的最小版讓開（`Layout.takeover`）。戰鬥中照舊全由片段做。
+  `st-setdown` 照記（放開那一下照樣吃掉）；Drop／Move 做預覽與存檔（A2 的最小版在 A4 拿掉）。戰鬥中照舊全由片段做。
 - 我們自己的 secure 框上 A3 掛的：entry／tail／grip 的 `OnEnter`／`OnLeave`（HookScript）、menu 的 `OnReceiveDrag`（SetScript；接住落在縫裡的放下）、
   快速鍵位綁定模式期間 entry 的 `OnMouseWheel`。**沒有** `OnMouseDown`／`OnMouseUp`／`PreClick`（會排在 secure 點擊前面）。
 
@@ -470,20 +500,55 @@ MiliUI_Flyouts_DB = {
 - 選單大小 50%–200%；「跟宿主一樣大」按鈕。背景可關、可調透明度。
 - 切外觀不需要重載、不需要脫戰（只動貼圖）。
 
-### 6.5 設定視窗
-- 用共用層 `W.CreateOptionsWindow`；分頁：說明／一般／按鍵／自動／設定檔／關於。視窗第一次開才建。
-- 控件說明照套組規矩（說明放下一列灰字，不用 hint；按鈕文字不加刪節號；黃字說明用 `W.fontEmphasis`）。
-- 戰鬥中可以開視窗看，但會動 secure 狀態的控件反灰並在頂端顯示「戰鬥中無法變更設定」（共用層語系契約的那個 key）。
-- 說明頁：四步圖文（拖上去建立 → 點開 → 按數字 → 拖出移除），用實際的皮畫示意，不用擷圖。
+### 6.5 設定視窗（A4）
+- 共用層 `W.CreateOptionsWindow`（700×500）；分頁：說明（預設）／一般／按鍵／自動／設定檔／關於。框全部第一次開才建；檔案層只登記回呼。
+- 控件說明照套組規矩（下一列灰字、不用 hint；按鈕文字不加刪節號；主按鈕一塊最多一顆）。
+- **戰鬥中**（A4-3）：視窗照開；頂端紅字條「戰鬥中無法變更設定」；會動 secure 狀態的控件反灰（requires＝`Options.PEACE`）。
+  一般頁戰鬥中仍可改：外觀、背景與透明度、顯示上次用的、點外面關閉、射程染色、提示行；反灰：大小、跟快捷鍵一樣大、連按兩次、隱藏沒有的、等級排序。
+  按鍵／自動／設定檔三頁整頁反灰。按鍵擷取進戰同步取消。
+- **說明**：四步（拖到「+」→ 點開 → 按 1／2／3 → 拖曳重排／移除／加入），示意走實際的繪製函式（A4-4），切外觀立刻跟著變；
+  下面一張「戰鬥中可以／只能在非戰鬥中」的對照表。
+- **一般**：大小滑桿 50–200%（5%）＋「跟快捷鍵一樣大」（150%）；外觀三選一＋小預覽；背景開關與透明度；連按兩次（開之前自己的確認框，A4-12）；
+  宿主顯示上次用的；隱藏沒有的物品；等級排序（只在永恆版出現）；點外面關閉（說明寫明僅脫戰）；射程整顆染色；提示行（帳號層）。
+- **按鍵**：12 個格位鍵（點一下等按鍵；右鍵或「預設」鈕還原）；每個掛在列上的 flyout 展開成各顆圖示的列（自己的鍵／灰字的格位鍵；右鍵或「清除」還原）。
+  自動 flyout 的列只顯示（A4-7）。擷取規則：Keys.Capture（鍵盤＋修飾鍵、滑鼠第 3 鍵以上、滾輪；單獨修飾鍵不算；ESC／左右鍵取消；Backspace／Delete 還原）。
+  擷取用蓋滿畫面的覆蓋層 Show／Hide（照 MiliUI_Focus 的 BuildHotkeyRow），不在按鈕上開關鍵盤。
+- **自動**：內建種類一排（點＝拿到游標、拖＝直接拖到快捷列）；自訂組合：勾成分（勾的順序＝選單順序，即時寫出來）→ 建立；
+  下方已建的：拿到游標、「名稱與圖示」（圖示視窗只有名稱與圖片，巨集一起改）、刪除（確認，連巨集一起刪）。
+- **設定檔**：下拉切換＋「也在用的角色」；新建／複製成新的／改名（輸入框即時驗證）；從別的複製／刪除（下拉選對象＋確認）；重置（紅鈕＋確認）。
+- **關於**：聲明、版本、指令、/mfly debug 的全文（W.CreateCopyBox，可全選複製）。
+- 暴雪「選項 > 插件」有一張捷徑頁（Options/Blizzard.lua）。
 
-### 6.6 自動 flyout
-- 種類與判斷照對照表 §6。宿主是一支通用巨集（內文只有一行識別註解）；巨集欄滿了要明確告知。
-- 背包空了：宿主疊灰掉的種類圖示，提示「背包裡沒有 X」。
-- 指令 `/mfly food` 等（代號用英文；另接受各語系的種類名）。
+### 6.5.1 圖示視窗（A4，Options/IconWindow.lua）
+- 宿主右鍵（片段 OnHostMenu，延一幀；**戰鬥中不開**）。自己的框（DIALOG、toplevel、ESC 關），不用暴雪圖示選擇範本、不用 StaticPopup。
+- 左：名稱（16 字）；宿主圖示來源（上次用的＋選單裡每一顆）；搜尋（檔名、數字＝法術／物品編號、這個 flyout 各顆的名稱）；圖片格（9 欄捲動重用，點了＝自訂圖）。
+- 右：提示三選一＋自訂文字（200 字）；開啟方向 16 種（出界的灰字且選了不收、自動那項標「（預設）」）；各顆圖示的鍵（左鍵設、右鍵還原）。
+- 底：還原預設圖示（＝RestoreFirst）、確定、取消。確定才寫回、取消全部丟掉（A4-5）。自訂組合從設定頁開：只有名稱與圖片。
 
-### 6.7 診斷
-- `/mfly debug`：印（並可複製）版本、遊戲 build、flyout 清單與狀態、每顆按鈕包裝成敗、待辦、被擋動作記錄。不含角色名與伺服器。
-- `ADDON_ACTION_BLOCKED`／`FORBIDDEN` 只記算在自己頭上的。
+### 6.5.2 確認框與輸入框（A4，Options/Confirm.lua）
+- 皮照設定視窗；掛 UIParent、FULLSCREEN_DIALOG；同時只一扇（開新的＝舊的取消）；Enter＝確定、ESC＝取消（純確認框靠一顆看不見的輸入框拿焦點）；
+  輸入驗證失敗不關、紅字寫原因；破壞性動作確定鈕用紅色。
+
+### 6.6 自動 flyout（A4，Modules/Auto.lua＋Core/AutoRules.lua）
+- 種類：食物、飲料、藥水、藥劑、精煉藥劑、卷軸、繃帶（消耗品 classID 0＋子分類；食物與飲料同一個子分類，用使用法術跟「喝水」法術 430 的圖示或名稱比）；
+  法師：傳送門、傳送（遊戲內建 flyout 1／8、11／12，哪一組 known 就排前面、只列學會的）；自訂組合最多 7 個（成分＝上面九種＋其他有使用效果的消耗品子分類 0／6／8／9／10／11）。
+- 背包（0 到 NUM_TOTAL_EQUIPPED_BAG_SLOTS）不重複的物品，需求等級高於角色的排除；排序：物品等級 → 需求等級 → 編號，都大的在前；最多 12。
+  自訂組合輪流發牌、再照勾選順序排在一起。預設名稱：一種＝它、兩種放得下＝「甲/乙」、其餘＝「甲 +N」，16 字。
+- 宿主是一支巨集，內文 `#mfly:<代號>`（A4-2）；一般巨集滿了建角色專用，兩邊都滿紅字說明。玩家改巨集名／加內文都認得（UPDATE_MACROS 對回 main）。
+- 物品資料欠帳：GET_ITEM_INFO_RECEIVED 只在欠帳時註冊，0.3 秒合併。
+- 重整：BAG_UPDATE_DELAYED、PLAYER_LEVEL_UP（新等級先記住）、SPELLS_CHANGED（只有法師種類時）、設定檔切換、脫戰；**沒有自動 flyout 時一個都不註冊**。
+  戰鬥中內容變了＝Root.Guard("auto") 脫戰重算。
+- 空了：宿主疊灰掉的種類圖示（HostOverlay.SetEmpty），滑鼠提示紅字「背包裡沒有。」／法師「你還沒學會任何一個。」
+- 指令 `/mfly food|drink|potions|elixirs|flasks|scrolls|bandages|portals|teleports`，也收單數、各語系種類名、自訂組合名稱。
+- 一般巨集改了內文（地雷 2）：同一份 UPDATE_MACROS 比對前後快照，同名下剛好少一種多一種內文＝改了，所有設定檔裡那支跟著換。
+
+### 6.7 診斷（A4，Modules/Diag.lua）
+- `/mfly debug`：聊天印摘要＋全文；同一份在「關於」頁可全選複製。內容：版本、遊戲版本／build／介面編號／語系、解析度與 UI 縮放、職業與等級、
+  設定檔**種類**與數量、跟預設不同的設定、每個 flyout 一行（main 種類、各種類幾顆、看得到幾顆、宿主按鈕名、沒掛的原因、形狀、自己的鍵幾顆、自動、主列格號、開著）、
+  包裝成敗（失敗的列出名字）、待辦、拿在手上的、開著時的挑選鍵計畫、這次登入被擋的動作、錯誤、記錄。**不含角色名與伺服器**（A4-10）。
+- 被擋動作：ADDON_ACTION_BLOCKED／FORBIDDEN 只記點名我們的（時間、哪種、函式、是否戰鬥中），也寫進記錄。
+- 記錄（db.diag，60 行）：被擋動作、脫戰結算了哪些待辦、巨集建不出來。
+- 其他指令：`/mfly` 開設定（說明頁）、`/mfly help`、`/mfly profile [名稱]`、`/mfly <種類>`。A2 的 new／skin／dump 收掉（A4-9）。
 
 ## 7. 效能預算
 
@@ -524,6 +589,11 @@ MiliUI_Flyouts_DB = {
   KeybindMode.Compose／Snapshot／Restore、HostOverlay.Pick）、`EditFlow_test`（整合：「+」新建／加在最後／被拒、片段落點、讓位插入、拖出移除、
   移到最後、互換、解散、進戰取消、戰鬥中尾端加入後寫回、快速鍵位綁定設鍵／取消還原、宿主名稱與提示、上次用的、地雷 17、換成選單裡某一顆／還原）。
   `game.lua` 擴充：HookScript 疊起來（`g.Hook`）、`g.RunTickers`、GameTooltip／hooksecurefunc／EventRegistry／游標位置／游標下的框／PlaceAction 的假實作。
+- A4 另加：`Auto_test`（AutoRules 全部純函式＋Auto 跑在 harness 上：建巨集與記錄、等級過濾、背包重整、戰鬥中記待辦、欠帳、巨集改名、
+  一般巨集改內文、巨集欄滿了、自訂組合建立／重複／上限／改名換圖／刪除、指令代號、空了的灰圖）、`Options_test`（圖示視窗草稿／確定／取消、
+  四種來源、名稱清洗、Confirm 單例、設定檔頁的選單、/mfly debug 不含角色名）、`OptionsSmoke_test`（共用層＋Options 載入、每頁、圖示視窗、確認框、
+  按鍵擷取都建一次不拋錯）；`Keys_test` 加 Keys.Capture；`Locale_test` 加「原始碼用到的 key 在 zhTW 都有」與官方用語抽查。
+  `game.lua`／`Init_test` 的開機不載 `Options\`（萬用假框只在冒煙測試用）。
 - A1 另加：`Actions_test`（假 API：游標／動作格 → entry、秘密值、施放屬性、Bars 純函式）、`Init_test`（照 TOC 載入、送 PLAYER_LOGIN：階段順序、衝突閘、首次提示、斜線指令）、`Restricted_test`（用假片段走一遍 harness 每一項能力）。
 
 **harness（`Tests/restricted.lua`）用法**——A2 的 `Snippets_test` 照這個寫：
@@ -558,7 +628,7 @@ R.Check(body, signature)                               -- 單純檢查片段編�
 | A1 ✅ 2026-12-08 | 骨架、vendor 共用層、DB／Profiles、★純邏輯三支、Actions／Bars、測試 harness 與純邏輯測試、語系骨架 | check-all 通過；純邏輯測試全綠 |
 | A2 ✅ 2026-12-08（未實機） | Secure 引擎（Snippets／Root／Frames／Pager）、Layout、Follow、Display、Skin、HostOverlay 的箭頭；片段測試；暫時指令 `/mfly new｜skin｜dump` | 可開合、施法、戰鬥中加入／拖出／換頁 |
 | A3 ✅ 2026-12-08（未實機） | Gap（讓位引擎）、Drop（「+」格、預覽）、Move、Turn、Tooltip、HostOverlay 其餘、KeybindMode、射程整顆染色、隱藏沒有的執行期、等級排序 | 編輯體驗完整 |
-| A4 | Auto、Options 全部、IconWindow、Diag、Api、九語系、README／Roster／檢查腳本登記 | 功能對照表逐項打勾 |
+| A4 ✅ 2026-12-08（未實機） | Auto（＋AutoRules）、Options 全部、IconWindow、Confirm、Diag、Api 定稿、九語系、README／Roster／CHANGELOG 登記 | 功能對照見 §12 |
 | R1…Rn | 多面向審查（secure 正確性／效能／慣例與外觀／對照表覆蓋）→ 修正 → 再審，直到沒有實質問題 | 審查記錄進 DECISIONS.md |
 
 每階段結束：`bash .claude/scripts/check-all.sh` 全過、把途中的決策寫進 DECISIONS.md、本文件同步。**實作代理不 commit**（由主工作階段驗收後 commit）。
@@ -613,3 +683,116 @@ A3 記下的（全部未實機）：
 - **PlaceAction**：脫戰從插件呼叫把游標上的動作放進格子（交換）不會被擋；坐騎、玩具、外觀的拿起都走 Actions.Pickup。
 - **地雷 17 的游標交換**：拿起宿主（還按著滑鼠拖著）時 `ClearCursor`＋`Pickup` 換成上次用的那顆，拖曳是否照常延續。
 - **轉向握把**：普通框掛在選單美術層（選單的子孫），`OnMouseDown`／`OnMouseUp` 在它身上；拖曳中 `Bars.Center(宿主)` 每幀讀（脫戰）。
+
+A4 記下的（全部未實機）：
+- **設定視窗的戰鬥處理**：清掉骨架的 `combatMask` 欄位後，骨架真的不蓋遮罩；紅字條的位置不擋到分頁內容；`requires` 閘在進出戰鬥時跟著反灰／恢復（靠 PLAYER_REGEN_* 的 HookScript 重跑 refresher）。
+- **說明頁與一般頁的示意**：普通框上的 `Skin.Sample`（SetScale＋錨在假宿主中心）畫出來跟實際選單一樣；原生外觀的 atlas、1px 邊在設定視窗裡（DIALOG、toplevel）有沒有被壓扁或變 2px；
+  `Display.SampleEntry` 用 `SetButtonState("PUSHED")` 畫按下的樣子。
+- **按鍵擷取覆蓋層**：FULLSCREEN_DIALOG 蓋在設定視窗（DIALOG）與圖示視窗之上；滾輪、側鍵收得到；進戰同步取消。
+- **圖示視窗**：`CreateAndInitFromMixin(IconDataProviderMixin, IconDataProviderExtraType.Spellbook)` 在插件 Lua 裡建得出來、`Release` 之後巨集視窗的圖示表照常；
+  幾千張圖的過濾（每次打字 0.25 秒後掃一次）不卡；ScrollFrame 的 `OnVerticalScroll` 重排一屏按鈕；開過圖示視窗之後戰鬥中從快捷列拖技能**不會**被擋（地雷 51 的反面驗證，`/console taintLog 2`）。
+- **方向下拉**：出界判斷用 `Bars.Center` 的宿主中心與 UIParent 尺寸；下拉沒有「反灰項目」，出界的是灰字、選了不收。
+- **自動 flyout**：
+  - 消耗品子分類值（藥水 1、藥劑 2、精煉藥劑 3、卷軸 4、食物與飲料 5、繃帶 7）照 wiki 的正式服表；**永恆版的子分類可能不同**（wiki 註明經典版的列舉值錯位）——永恆沒把握，可能分錯類。
+  - **卷軸在正式服幾乎是空的**：子分類 4 已標「廢棄」，現行的卷軸多半歸在「其他」。照分類判斷就是空著（不靠名稱猜）。要的話可以改成自訂組合勾「其他」。
+  - 飲料判斷：使用法術的圖示（或名稱）跟法術 430「喝水」一樣。新版本的飲料若用別的圖示會被分成食物。
+  - 法師 flyout 編號 1／8（傳送）、11／12（傳送門）與 `GetFlyoutInfo`／`GetFlyoutSlotInfo` 的回傳順序；永恆版的編號。
+  - `CreateMacro(name, icon, body, perCharacter)` 的 icon 收圖示名稱字串；`EditMacro(index, name, icon)` 不帶內文時不動內文。
+  - 巨集名稱 16 字上限在中文客戶端是「字」還是位元組（我們照字算）。
+  - 背包空了時點宿主會開一個空的選單（count 0）；只有灰圖示與提示，沒擋住開啟。
+  - `GET_ITEM_INFO_RECEIVED` 的 arg1 是物品編號。
+- **Confirm**：看不見的輸入框拿焦點收 Enter／ESC，關掉時 ClearFocus 把鍵盤還回去；跟聊天輸入框同時存在時誰拿焦點。
+- **API**：`MiliUIFlyoutsAPI.KeyTarget` 回 grip 名＋按鍵名，接管按鍵的插件 `SetBindingClick(鍵, grip, 鍵)` 之後片段的「哪個宿主鍵被按住」判斷照常。
+- **九語譯文**：zhTW／zhCN 以外都未經母語玩家校對；zhTW「一般巨集」、zhCN「通用宏」、「精煉藥劑」「合剂」以官方客戶端為準待對。
+
+## 12. 功能對照（逐條過功能對照表 §1–§12）
+
+✅ 做了　➖ 刻意不做（理由）　🔜 這版不做（手把＝需求 2 指定不做，留擴充點）
+
+| 對照表 | 項目 | 狀態 | 說明 |
+|---|---|---|---|
+| §1.1 | main、entries、slot、形狀、name、icon、tipMode／tip、first、showLast、auto | ✅ | DESIGN §4 |
+| §1.1 | `host` 框名存檔 | ➖ | 宿主每次由 main（＋slot）算出來；框名只當就緒前的提示（chars.laid） |
+| §1.1 | `all`（隱藏前的完整清單） | ➖ | entries 永遠是完整清單，可見子集執行期算，登出不必還原 |
+| §1.1 | `last` 存在 flyout 裡 | ✅ | 改存每角色 chars.last（上次用的是角色的狀態，不是設定檔的） |
+| §1.1 | 舊欄位遷移（number、lost／have） | ➖ | 新插件沒有舊資料 |
+| §1.1 | cross／face | 🔜 | 手把 |
+| §1.2 | 七種圖示、玩具執行期判斷、拒收說明 | ✅ | |
+| §1.3 | 三個固定設定檔＋自訂、32 字、改名轉址、刪除退回、戰鬥中拒絕 | ✅ | 轉址鏈不變長（A1-5） |
+| §1.4 | 帳號層 SV、提示行帳號層、自訂組合帳號層 | ✅ | |
+| §1.4 | welcome／seenVersion | ➖ | 沒有歡迎視窗與更新提示（見 §9.5） |
+| §2.1 | 游標上有東西時出現「+」 | ✅ | 改成跟快捷鍵一樣大的一整格（U2） |
+| §2.1 | 戰鬥中有 flyout 的宿主出現「+」 | ✅ | grip 換成「+」；開著的選單尾端一格 |
+| §2.2 | 各種落點（新建、之間、正中取代、點一下取代、宿主本身、滿了） | ✅ | |
+| §2.2 | 有 flyout 的按鈕上的「+」＝插在第一格／空位跟著游標 | ➖ | 改成「加在最後」，戰鬥與脫戰一致（D7）；要插中間就放在兩顆之間 |
+| §2.3 | 上限 12、去重（巨集內文、基礎法術）、放自己＝清游標、自動拒收、戰鬥中拒收坐騎類 | ✅ | |
+| §2.4 | 脫戰拖曳重排、互換、拖出移除、落位動畫、只剩一顆解散 | ✅ | A3 |
+| §2.4 | 戰鬥中拖出／放回／互換 | ✅ | 片段 |
+| §2.4 | 右鍵點圖示＝施法 | ✅ | |
+| §2.4 | 刪掉的四種方式（丟掉宿主、拖到剩一顆、清空、刪自訂組合） | ✅ | |
+| §2.5 | 跟著技能走（搬家、丟棄判定、同技能兩顆、藏起來、失聯、換頁睡著、戰鬥中即時） | ✅ | A2 |
+| §2.6 | 鎖定快捷列要按修飾鍵拖、提示行跟著寫 | ✅ | |
+| §2.7 | 戰鬥中能／不能 | ✅ | 說明頁有對照表 |
+| §3.1 | 開關、點宿主放開切換、grip 按下切換、按鍵開、按住連挑、ESC、同時只開一個 | ✅ | |
+| §3.1 | 右鍵宿主開圖示視窗 | ✅ | 戰鬥中不開（改進） |
+| §3.1 | 點外面不關 | ✅ | 改進：「點外面就關閉」選項（預設開、僅脫戰，D8） |
+| §3.2 | 預設挑選鍵、格位鍵、自己的鍵、修飾鍵版本、宿主鍵＝挑選鍵 | ✅ | |
+| §3.2 | 格位鍵寫進遊戲綁定 | ➖ | 存自己的 DB，不佔遊戲綁定（D4） |
+| §3.3 | 鍵盤按下施放、滑鼠放開施放、自我／專注施法、滑鼠指向施法 | ✅ | |
+| §3.4 | 再按一次用上次的＋開啟前確認 | ✅ | 自己的確認框 |
+| §3.5 | 宿主顯示上次用的（全域＋每個覆寫） | ✅ | |
+| §3.6 | 宿主圖示三種來源＋還原 | ✅ | |
+| §4.1 | 自動方向、就緒前用上次的 | ✅ | |
+| §4.2 | 16 種形狀、等於自動清成沒指定 | ✅ | |
+| §4.3 | 轉向握把（停留＋明顯更近）、圖示視窗下拉（出界反灰、標預設） | ✅ | 下拉沒有每四個一組的分隔（共用下拉不支援分隔項） |
+| §4.4 | 大小 50–200%、跟宿主一樣大、跟著按鈕縮放 | ✅ | |
+| §4.5 | 背景開關與透明度 | ✅ | |
+| §4.5 | 借內建 flyout 的底條美術 | ➖ | 12.2 改版會走樣；三種自己的外觀（U5） |
+| §4.6 | 握把（箭頭、滑過、按下、外圈、宿主的子框） | ✅ | |
+| §4.7 | strata／level 規則、格線後重算 | ✅ | |
+| §5 | 圖示、冷卻（duration 物件）、巨集代表的法術、可用性、數量、射程、鍵位文字、缺貨灰掉／隱藏、提示、提示行、宿主提示、宿主名稱 | ✅ | |
+| §5 | 數量 >999 顯示「*」 | ➖ | 數量可能是秘密值，比較會炸；原樣交給 SetText（A1-10） |
+| §5 | 模仿快捷列的整顆射程染色 | ➖ | 戰鬥中讀暴雪按鈕是 12.2 會拒絕的事；改成自己的「超出射程整顆染色」選項（A3-9） |
+| §6.1 | 七種消耗品、法師兩種、自訂組合最多 7 個 | ✅ | |
+| §6.2 | 掃背包、食物飲料分法、等級過濾、排序、欠帳、輪流發牌、預設名稱 | ✅ | |
+| §6.3 | 佔一支巨集、識別行、改名也認得、欄滿了告知 | ✅ | 另：滿了改建角色專用巨集 |
+| §6.4 | 設定頁拖／點、`/mfly <種類>`、第一次用才建、自訂組合建立／不重複／改名換圖／刪除 | ✅ | 改名換圖用「名稱與圖示」按鈕，不是右鍵 |
+| §6.4 | 歡迎視窗裡的那排 | ➖ | 沒有歡迎視窗（U8） |
+| §6.5 | 重整時機、只在需要時註冊、戰鬥中待辦、玩家不能增刪 | ✅ | |
+| §6 改進 | 背包空了的灰圖示＋提示 | ✅ | |
+| §7 | 名稱、搜尋、上方那排、圖片格、還原、確定才套用／取消還原、提示、方向、各顆的鍵、自訂組合只有名稱與圖片 | ✅ | 自己的框（D10） |
+| §7 | 搜尋比對法術書名稱、背包物品名、巨集名 | ➖ | 只比對圖示檔名、編號、這個 flyout 各顆的名稱（A4-6） |
+| §7 | 圖示類型下拉、把圖示拖進來的區域 | ➖ | 那是暴雪範本的部件，不用範本（地雷 51） |
+| §7 | 手把：挑選用哪組十字鍵 | 🔜 | 手把 |
+| §8.1 | Bindings.xml 的 12 列與說明列 | ➖ | 不寫遊戲綁定（D4） |
+| §8.2 | 格位鍵 12 列、每個 flyout 展開、等待提示、ESC／點別處／進戰／離開頁面取消、可設的鍵 | ✅ | |
+| §8.2 | 「這個鍵原本綁著某功能」的紅字 | ➖ | 不佔遊戲綁定，平常的鍵不受影響，沒有要提醒的 |
+| §8.2 | 手把鍵 | 🔜 | 手把 |
+| §8.3 | 快速鍵位綁定模式（滑過開、按鍵設、側鍵滾輪、取消還原、宿主滑鼠鍵放行） | ✅ | A3；自動 flyout 不收單顆的鍵（A4-7） |
+| §9.1 | 主頁各選項 | ✅ | 分到一般／按鍵／設定檔三頁；等級排序只在永恆版出現（A3-11） |
+| §9.1 | 戰鬥中打不開 | ➖ | 改進：能開能看，只有會動 secure 的反灰（A4-3） |
+| §9.1 | Controller 分頁 | 🔜 | 手把 |
+| §9.2 | `/mfly`、`/mfly <種類>` | ✅ | 名稱不撞 /ff（D1） |
+| §9.2 | `/ff status`、`/ff feedback` | ✅ | 對應 `/mfly debug`＋「關於」頁 |
+| §9.3 | 收納區點擊 | ✅ | 另加米利UI選單項目 |
+| §9.4 | Status 狀態文字（可全選複製、不含角色名） | ✅ | |
+| §9.4 | 開 GitHub issue 的網址 | ➖ | 套組的回報管道是網站留言；複製框就夠 |
+| §9.4 | What's New 視窗 | ➖ | 更新說明走套組的 CHANGELOG 與公告（技能 miliui-release-notes） |
+| §9.5 | 首次安裝歡迎視窗 | ➖ | 使用者拍板 U8：聊天一行＋說明頁 |
+| §9.5 | 版本更新聊天提示、HoldWelcome | ➖ | 套組統一發佈公告；沒有歡迎視窗就不需要 |
+| §10 | 事件、計時器、登入時序 | ✅ | 更省：沒有常駐 ticker（D6） |
+| §10.4 | 設定頁 LoadOnDemand | ➖ | 同一支插件內不拆 LoD；框全部第一次開才建，載入只有函式定義 |
+| §11.1 | 走訪所有框架找動作按鈕、第三方列 | ➖ | 只支援暴雪八條列（U4／D5） |
+| §11.1 | 宿主的鍵（綁定指令、CLICK 綁到宿主） | ✅ | GetBindingKey，不掃上千組合 |
+| §11.1 | 包裝 pcall 記成敗、對外回呼包保護 | ✅ | |
+| §11.1 | 修飾鍵層插件的介面 | 🔜 | 留了 `MiliUIFlyoutsAPI.KeyTarget`；層的提供者介面等有需要的插件再做 |
+| §11.2 | 版本差異用存在性檢查 | ✅ | |
+| §11.3 | 秘密值防護 | ✅ | |
+| §11.3 | 「這次登入碰過哪幾類秘密值」記給診斷 | ➖ | 秘密值在共用層 Secret 裡一律轉成「不知道」，不另外記帳 |
+| §11.4 | 被擋動作監看 | ✅ | 另存進記錄 |
+| §11.5 | 戰鬥閘、進戰清暫態屬性、片段狀態重排時清空 | ✅ | |
+| §12 | KeyTarget、Watch、收納區函式、斜線指令、具名框架 | ✅ | `MiliUIFlyoutsAPI` |
+| §12 | Layers／LayersChanged | 🔜 | 同 §11.1 修飾鍵層 |
+| §12 | 提示改寫函式放全域、AttachDevTools | ➖ | 不開放替換內部函式；除錯走 /mfly debug（`MiliUIFlyouts` 全域命名空間仍在） |
+| §12 | HoldWelcome、綁定用全域字串、三個 StaticPopup、聊天連結 | ➖ | 沒有歡迎視窗／不寫綁定／自己的確認框（D10）／沒有更新說明視窗 |
+| §15 | 手把功能整份 | 🔜 | U3；擴充點見 §9 |

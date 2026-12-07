@@ -1,0 +1,648 @@
+------------------------------------------------------------
+-- 自動 flyout（對照表 §6、決策 D11）：內容由插件填（背包裡的消耗品、法師的傳送門／傳送、自訂組合），玩家不能增刪換位
+--
+-- 宿主是一支**通用巨集**：flyout 一定要掛在「快捷列上的一個動作」上（要能被拖、被放、被認），
+-- 自動 flyout 沒有天然的宿主技能。巨集內文只有一行識別註解（AutoRules.Body，例「#mfly:food」），
+-- 靠它認回巨集：玩家改了巨集名稱、在後面加了東西都認得（UPDATE_MACROS 時把 fly.main 對回去）。
+--
+-- 重整（Auto.Refresh）
+--   觸發：背包（BAG_UPDATE_DELAYED）、升級（PLAYER_LEVEL_UP 帶來的新等級先記著）、法術變動（只有存在法師種類時）、
+--         物品資料到貨（只有欠帳時才註冊）、設定檔切換、脫戰結算。**沒有任何自動 flyout 時一個事件都不註冊。**
+--   內容有變才 Layout.One；戰鬥中算得出新內容但不能改按鈕 → Root.Guard 記待辦，脫戰結算
+--   （戰鬥中吃完最後一個，那格會灰著留到脫戰——Display 照「沒有」畫灰）。
+--   一樣都沒有：宿主疊灰掉的種類圖示（HostOverlay.SetEmpty），提示寫「背包裡沒有」（Tooltip）。
+--
+-- 物品資料欠帳：GetItemInfo 第一次問常常是 nil（資料還沒從伺服器回來）。欠著的編號記下來、註冊
+--   GET_ITEM_INFO_RECEIVED，0.3 秒內到的合併成一次重整；欠帳清空就取消註冊。
+--
+-- 巨集（全部只在脫戰；CreateMacro／EditMacro／DeleteMacro 戰鬥中會被擋）
+--   * 只用 C API（CreateMacro／EditMacro／DeleteMacro／PickupMacro／GetMacroInfo），**巨集視窗的方法一個都不叫**
+--     （.claude/notes/wow-macroframe-select-taint.md：插件叫 MacroFrame 的方法會讓快捷列上的巨集施法被擋）
+--   * 先建通用巨集，滿了改建角色專用；兩邊都滿了就明講
+--
+-- 公開函式
+--   Auto.CODES                       內建種類（依顯示順序；法師兩種只在法師身上出現）
+--   Auto.Available(code) → bool
+--   Auto.Name(code) → 顯示名；Auto.Icon(code) → 圖示（巨集用的圖示名，或 fileID）；Auto.Texture(code) → SetTexture 可用的
+--   Auto.EmptyText(code) → 提示「背包裡沒有」那一句
+--   Auto.Pickup(code) → bool         建好巨集與 flyout 記錄、把巨集拿到游標上（設定頁的圖示、/mfly food）
+--   Auto.FromSlash(word) → code|nil  英文代號或各語系的種類名
+--   Auto.Mixes() → db.mixes.list；Auto.CreateMix(parts) → code|nil, err("max"|"empty"|"exists")
+--   Auto.DeleteMix(code) → bool；Auto.SetLook(code, name, icon) → bool（改名換圖：巨集一起改）
+--   Auto.PartName(part) → 成分的顯示名；Auto.PARTS() → 自訂組合可勾的成分
+--   Auto.Refresh(reason)；Auto.Content(code) → { entry… }（目前會填進去的內容）
+--   Auto.MacroOf(code) → index, name, icon
+------------------------------------------------------------
+local _, ns = ...
+
+local Auto = {}
+ns.Auto = Auto
+
+local R, Model, Root, A = ns.AutoRules, ns.Model, ns.Root, ns.Actions
+local Secret = ns.Secret
+local L = ns.L
+local pairs, ipairs, type, tonumber, tostring, wipe = pairs, ipairs, type, tonumber, tostring, wipe
+
+local ICON = {
+    food = "INV_Misc_Food_15", drink = "INV_Drink_07", potion = "INV_Potion_54", elixir = "INV_Potion_08",
+    flask = "INV_Alchemy_EndlessFlask_06", scroll = "INV_Scroll_03", bandage = "INV_Misc_Bandage_15",
+    portal = "Spell_Arcane_PortalDalaran", teleport = "Spell_Arcane_TeleportDalaran",
+}
+local MIX_ICON = "INV_Misc_Bag_10"
+
+-- 法師兩組 flyout 的編號（遊戲內建：陣營各一組）。陣營不寫死——哪一組 known 就排前面（AutoRules.SpellOrder）。
+-- 編號是查得到的資料不是邏輯；永恆版若不同，GetFlyoutInfo 回 nil 就當沒有（DESIGN §11）
+local MAGE_FLYOUTS = { teleport = { 1, 8 }, portal = { 11, 12 } }
+-- 「標準喝水」法術：飲料的使用法術圖示跟它一樣（食物與飲料同一個子分類，只能這樣分）
+local DRINK_SPELL = 430
+
+Auto.CODES = R.BUILTIN
+
+------------------------------------------------------------
+-- 名稱、圖示
+------------------------------------------------------------
+local NAMES   -- 第一次用才建（L 要等語系檔載完）
+local function Names()
+    if NAMES then return NAMES end
+    NAMES = {
+        food = L["Food"], drink = L["Drink"], potion = L["Potions"], elixir = L["Elixirs"], flask = L["Flasks"],
+        scroll = L["Scrolls"], bandage = L["Bandages"], portal = L["Portals"], teleport = L["Teleports"],
+    }
+    return NAMES
+end
+
+local function MixOf(code)
+    for _, m in ipairs(ns.db and ns.db.mixes.list or {}) do
+        if m.id == code then return m end
+    end
+end
+
+function Auto.PartName(part)
+    local n = Names()[part]
+    if n then return n end
+    local sub = tonumber(part and part:match("^c(%d+)$"))
+    if sub and C_Item and C_Item.GetItemSubClassInfo then
+        local name = Secret.PlainText((Secret.SafeCall(C_Item.GetItemSubClassInfo, R.CONSUMABLE, sub)))
+        if name and name ~= "" then return name end
+    end
+    return part or "?"
+end
+
+function Auto.PARTS()
+    local out = {}
+    for _, k in ipairs(R.BUILTIN) do
+        if Auto.Available(k) then out[#out + 1] = k end
+    end
+    for _, n in ipairs(R.EXTRA_SUBS) do out[#out + 1] = "c" .. n end
+    return out
+end
+
+function Auto.Name(code)
+    if R.IsMix(code) then
+        local m = MixOf(code)
+        if not m then return "?" end
+        if type(m.name) == "string" and m.name ~= "" then return m.name end
+        local names = {}
+        for i, p in ipairs(m.parts) do names[i] = Auto.PartName(p) end
+        return R.DefaultName(names)
+    end
+    return Names()[code] or tostring(code)
+end
+
+function Auto.Icon(code)
+    if R.IsMix(code) then
+        local m = MixOf(code)
+        return m and m.icon or (m and m.parts[1] and ICON[m.parts[1]]) or MIX_ICON
+    end
+    return ICON[code] or MIX_ICON
+end
+
+-- 巨集存的圖示是名稱（不帶路徑）或 fileID；SetTexture 要完整路徑
+function Auto.Texture(code)
+    local icon = Auto.Icon(code)
+    if type(icon) == "string" and not icon:find("\\", 1, true) then return "Interface\\Icons\\" .. icon end
+    return icon
+end
+
+function Auto.EmptyText(code)
+    if R.IsMage(code) then return L["You haven't learned any of these yet."] end
+    return L["None of these in your bags."]
+end
+
+function Auto.Available(code)
+    if R.IsMage(code) then return ns.playerClass == "MAGE" end
+    if R.IsMix(code) then return MixOf(code) ~= nil end
+    return R.IsBuiltin(code)
+end
+
+------------------------------------------------------------
+-- 物品資料（靜態，查到完整的就快取；欠帳的另外記）
+------------------------------------------------------------
+local infoCache = {}
+local debt = {}
+local drinkIcon, drinkName
+
+local function DrinkRef()
+    if drinkIcon == nil and C_Spell then
+        drinkIcon = C_Spell.GetSpellTexture and Secret.PlainNumber((Secret.SafeCall(C_Spell.GetSpellTexture, DRINK_SPELL))) or false
+        drinkName = C_Spell.GetSpellName and Secret.PlainText((Secret.SafeCall(C_Spell.GetSpellName, DRINK_SPELL))) or false
+    end
+    return drinkIcon, drinkName
+end
+
+local function ItemInfo(id)
+    local c = infoCache[id]
+    if c then return c end
+    if not (C_Item and C_Item.GetItemInfoInstant) then return nil end
+    local _, _, _, _, _, classID, subClassID = C_Item.GetItemInfoInstant(id)
+    classID, subClassID = Secret.PlainNumber(classID), Secret.PlainNumber(subClassID)
+    if classID ~= R.CONSUMABLE then
+        c = { id = id, classID = classID }
+        infoCache[id] = c
+        return c
+    end
+    local _, _, _, ilvl, reqLevel = C_Item.GetItemInfo(id)
+    ilvl, reqLevel = Secret.PlainNumber(ilvl), Secret.PlainNumber(reqLevel)
+    local spellName, spellID
+    if C_Item.GetItemSpell then spellName, spellID = C_Item.GetItemSpell(id) end
+    spellID = Secret.PlainNumber(spellID)
+    if ilvl == nil then
+        -- 資料還沒到：先不快取，記帳等 GET_ITEM_INFO_RECEIVED
+        debt[id] = true
+        return { id = id, classID = classID, subClassID = subClassID, hasUse = spellID ~= nil, kind = "item" }
+    end
+    local isDrink = false
+    if subClassID == R.SUB.fooddrink and spellID then
+        local icon, name = DrinkRef()
+        local tex = C_Spell and C_Spell.GetSpellTexture and Secret.PlainNumber((Secret.SafeCall(C_Spell.GetSpellTexture, spellID)))
+        isDrink = (icon and tex == icon) or (name and Secret.PlainText(spellName) == name) or false
+    end
+    c = { id = id, kind = "item", classID = classID, subClassID = subClassID, ilvl = ilvl, reqLevel = reqLevel or 0,
+          hasUse = spellID ~= nil, drink = isDrink }
+    infoCache[id] = c
+    return c
+end
+
+local function BagItems()
+    local ids, seen = {}, {}
+    if not (C_Container and C_Container.GetContainerNumSlots) then return ids end
+    local last = NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4
+    for bag = 0, last do
+        local n = Secret.PlainNumber(C_Container.GetContainerNumSlots(bag)) or 0
+        for slot = 1, n do
+            local id = Secret.PlainNumber(C_Container.GetContainerItemID(bag, slot))
+            if id and not seen[id] then seen[id] = true; ids[#ids + 1] = id end
+        end
+    end
+    return ids
+end
+
+local level
+local function PlayerLevel()
+    return level or (UnitLevel and Secret.PlainNumber(UnitLevel("player")))
+end
+
+------------------------------------------------------------
+-- 內容
+------------------------------------------------------------
+local function MageSpells(code)
+    local out = {}
+    local ids = MAGE_FLYOUTS[code]
+    if not (ids and GetFlyoutInfo and GetFlyoutSlotInfo) then return out end
+    local flyouts = {}
+    for _, fid in ipairs(ids) do
+        local ok, _, _, numSlots, known = pcall(GetFlyoutInfo, fid)
+        if ok and numSlots then
+            local slots = {}
+            for i = 1, numSlots do
+                local spellID, _, slotKnown = GetFlyoutSlotInfo(fid, i)
+                spellID = Secret.PlainNumber(spellID)
+                local isKnown = slotKnown and true or false
+                if spellID and IsSpellKnown and not isKnown then isKnown = IsSpellKnown(spellID) and true or false end
+                slots[#slots + 1] = { spellID = spellID, known = isKnown }
+            end
+            flyouts[#flyouts + 1] = { known = known and true or false, slots = slots }
+        end
+    end
+    for _, sp in ipairs(R.SpellOrder(flyouts)) do out[#out + 1] = { kind = "spell", id = sp } end
+    return out
+end
+
+-- 背包裡各成分的物品（排好序）
+local function ByPart(bag, lv)
+    local by = {}
+    for _, id in ipairs(bag) do
+        local info = ItemInfo(id)
+        local part = info and R.Classify(info)
+        if part and R.Fits(info, lv) then
+            by[part] = by[part] or {}
+            by[part][#by[part] + 1] = info
+        end
+    end
+    for _, list in pairs(by) do table.sort(list, R.Less) end
+    return by
+end
+
+local function Content(code, bag, lv)
+    local list
+    if R.IsMage(code) then
+        list = MageSpells(code)
+    elseif R.IsMix(code) then
+        local m = MixOf(code)
+        if not m then return nil end
+        local by = ByPart(bag, lv)
+        for _, p in ipairs(m.parts) do
+            if R.IsMage(p) and ns.playerClass == "MAGE" then by[p] = MageSpells(p) end
+        end
+        list = R.Deal(m.parts, by, Model.MAX)
+    else
+        list = (ByPart(bag, lv)[code]) or {}
+    end
+    local out = {}
+    for i = 1, math.min(#list, Model.MAX) do out[i] = { kind = list[i].kind or "item", id = list[i].id } end
+    return out
+end
+
+function Auto.Content(code)
+    return Content(code, BagItems(), PlayerLevel()) or {}
+end
+
+local function SameEntries(a, b)
+    if #a ~= #b then return false end
+    for i = 1, #a do
+        if a[i].kind ~= b[i].kind or a[i].id ~= b[i].id then return false end
+    end
+    return true
+end
+
+------------------------------------------------------------
+-- 巨集
+------------------------------------------------------------
+local function MacroRange()
+    local acc, char = 0, 0
+    if GetNumMacros then acc, char = GetNumMacros() end
+    return acc or 0, char or 0, MAX_ACCOUNT_MACROS or 120, MAX_CHARACTER_MACROS or 30
+end
+
+local function EachMacro(fn)
+    if not GetMacroInfo then return end
+    local acc, char, maxAcc = MacroRange()
+    for i = 1, acc do
+        local name, icon, body = GetMacroInfo(i)
+        if fn(i, Secret.PlainText(name), icon, Secret.PlainText(body)) then return end
+    end
+    for i = maxAcc + 1, maxAcc + char do
+        local name, icon, body = GetMacroInfo(i)
+        if fn(i, Secret.PlainText(name), icon, Secret.PlainText(body)) then return end
+    end
+end
+
+function Auto.MacroOf(code)
+    local idx, nm, ic, bd
+    EachMacro(function(i, name, icon, body)
+        if R.Parse(body) == code then idx, nm, ic, bd = i, name, icon, body; return true end
+    end)
+    return idx, nm, ic, bd
+end
+
+local function TakenNames()
+    local t = {}
+    EachMacro(function(_, name) if name then t[name] = true end end)
+    return t
+end
+
+local function CreateHostMacro(code)
+    if InCombatLockdown() or not CreateMacro then return nil end
+    local acc, char, maxAcc, maxChar = MacroRange()
+    local name = R.MacroName(Auto.Name(code), TakenNames())
+    local perChar
+    if acc < maxAcc then perChar = nil
+    elseif char < maxChar then perChar = true
+    else
+        ns.Warn(L["Your macro slots are full. Delete a macro to make room for this flyout's button."])
+        ns.Print("|cffff5555" .. L["Your macro slots are full. Delete a macro to make room for this flyout's button."] .. "|r")
+        if ns.Diag then ns.Diag.Note("macro", "slots full") end
+        return nil
+    end
+    local ok, idx = pcall(CreateMacro, name, Auto.Icon(code), R.Body(code), perChar)
+    if not ok or not idx then
+        if ns.Diag then ns.Diag.Note("macro", "create failed for " .. tostring(code)) end
+        ns.Warn(L["Couldn't create the macro for this flyout's button."])
+        return nil
+    end
+    return idx
+end
+
+------------------------------------------------------------
+-- flyout 記錄
+------------------------------------------------------------
+local function EachAutoFly(p, fn)
+    for f, fly in ipairs(p and p.flyouts or {}) do
+        if fly.auto then fn(fly, f) end
+    end
+end
+
+local function RecordOf(code)
+    local p = ns.profile
+    local found
+    EachAutoFly(p, function(fly) if fly.auto == code then found = found or fly end end)
+    return found
+end
+
+local function MainFor(code, name, body)
+    return { kind = "macro", id = name, text = body or R.Body(code) }
+end
+
+function Auto.Pickup(code)
+    if ns.dormant then return false end
+    if InCombatLockdown() then ns.Warn(L["Can't change settings during combat"]); return false end
+    if not Auto.Available(code) then return false end
+    local idx, name, _, body = Auto.MacroOf(code)
+    if not idx then
+        idx = CreateHostMacro(code)
+        if not idx then return false end
+        local n, _, b = GetMacroInfo(idx)
+        name, body = Secret.PlainText(n), Secret.PlainText(b)
+        if not name then return false end
+    end
+    local fly = RecordOf(code)
+    if not fly then
+        fly = { auto = code, main = MainFor(code, name, body), entries = {} }
+        ns.profile.flyouts[#ns.profile.flyouts + 1] = fly
+    else
+        fly.main = MainFor(code, name, body)
+    end
+    fly.entries = Auto.Content(code)
+    if ClearCursor then ClearCursor() end
+    if PickupMacro then pcall(PickupMacro, idx) end
+    ns.Layout.All("auto")
+    return true
+end
+
+-- 英文代號，或各語系的種類名（「/mfly 食物」）
+function Auto.FromSlash(word)
+    if type(word) ~= "string" or word == "" then return nil end
+    local w = word:lower()
+    for _, code in ipairs(R.BUILTIN) do
+        if w == code or w == code .. "s" or w == (Names()[code] or ""):lower() then return code end
+    end
+    for _, m in ipairs(ns.db and ns.db.mixes.list or {}) do
+        if w == m.id or w == Auto.Name(m.id):lower() then return m.id end
+    end
+end
+
+------------------------------------------------------------
+-- 自訂組合
+------------------------------------------------------------
+function Auto.Mixes() return ns.db.mixes.list end
+
+function Auto.CreateMix(parts)
+    local list = ns.db.mixes.list
+    local clean = {}
+    for _, p in ipairs(parts or {}) do
+        if R.IsPart(p) then clean[#clean + 1] = p end
+    end
+    if #clean == 0 then return nil, "empty" end
+    local key = R.MixKey(clean)
+    for _, m in ipairs(list) do
+        if R.MixKey(m.parts) == key then return m.id, "exists" end
+    end
+    if #list >= R.MAX_MIXES then return nil, "max" end
+    local n = tonumber(ns.db.mixes.next) or 1
+    local code = "mix" .. n
+    ns.db.mixes.next = n + 1
+    list[#list + 1] = { id = code, parts = clean }
+    return code
+end
+
+local function ForEveryProfile(fn)
+    for _, prof in pairs(ns.db.profiles) do
+        if type(prof) == "table" and type(prof.flyouts) == "table" then fn(prof) end
+    end
+end
+
+function Auto.DeleteMix(code)
+    if InCombatLockdown() then ns.Warn(L["Can't change settings during combat"]); return false end
+    local list = ns.db.mixes.list
+    for i = #list, 1, -1 do
+        if list[i].id == code then table.remove(list, i) end
+    end
+    local idx = Auto.MacroOf(code)
+    if idx and DeleteMacro then pcall(DeleteMacro, idx) end
+    ForEveryProfile(function(prof)
+        for i = #prof.flyouts, 1, -1 do
+            if prof.flyouts[i].auto == code then table.remove(prof.flyouts, i) end
+        end
+    end)
+    ns.Layout.All("automix")
+    return true
+end
+
+-- 改名換圖（圖示視窗「確定」時）：巨集一起改，所有設定檔裡認這支巨集的 flyout 的 main 跟著換
+function Auto.SetLook(code, name, icon)
+    if InCombatLockdown() then return false end
+    -- 圖示表給的是「INTERFACE\ICONS\名稱」或 fileID；巨集存名稱就好（跟暴雪巨集視窗存檔的形狀一樣）
+    if type(icon) == "string" then icon = icon:gsub("^[Ii][Nn][Tt][Ee][Rr][Ff][Aa][Cc][Ee]\\[Ii][Cc][Oo][Nn][Ss]\\", "") end
+    if R.IsMix(code) then
+        local m = MixOf(code)
+        if not m then return false end
+        m.name = (type(name) == "string" and name ~= "") and name or nil
+        m.icon = icon
+    end
+    local idx = Auto.MacroOf(code)
+    if idx and EditMacro then
+        local macroName = R.MacroName(Auto.Name(code), (function()
+            local t = TakenNames()
+            local _, cur = GetMacroInfo(idx)
+            if cur then t[cur] = nil end
+            return t
+        end)())
+        pcall(EditMacro, idx, macroName, icon or Auto.Icon(code))
+    end
+    Auto.SyncMacros()
+    return true
+end
+
+------------------------------------------------------------
+-- 巨集同步：自動 flyout 的宿主巨集被改名／改內文；一般巨集改了內文（地雷 2）
+------------------------------------------------------------
+local snapshot
+
+local function TakeSnapshot()
+    local list = {}
+    EachMacro(function(_, name, _, body) list[#list + 1] = { name = name, body = body } end)
+    return R.Bodies(list)
+end
+
+local function Rewrite(e, edits)
+    if e and e.kind == "macro" then
+        for _, ed in ipairs(edits) do
+            if e.id == ed.name and (e.text or "") == ed.old then e.text = ed.new; return true end
+        end
+    end
+    return false
+end
+
+function Auto.SyncMacros()
+    local changed = false
+    local now = TakeSnapshot()
+    if snapshot then
+        local edits = R.MacroEdits(snapshot, now)
+        if #edits > 0 then
+            ForEveryProfile(function(prof)
+                for _, fly in ipairs(prof.flyouts) do
+                    if not fly.auto then
+                        if Rewrite(fly.main, edits) then changed = true end
+                        for _, e in ipairs(fly.entries) do if Rewrite(e, edits) then changed = true end end
+                        if fly.first and Rewrite(fly.first, edits) then changed = true end
+                    end
+                end
+            end)
+        end
+    end
+    snapshot = now
+    -- 自動 flyout：認識別行，名稱／內文跟著巨集走
+    local byCode = {}
+    EachMacro(function(_, name, _, body)
+        local code = R.Parse(body)
+        if code and not byCode[code] then byCode[code] = { name = name, body = body } end
+    end)
+    ForEveryProfile(function(prof)
+        for _, fly in ipairs(prof.flyouts) do
+            local m = fly.auto and byCode[fly.auto]
+            if m and m.name and (fly.main.id ~= m.name or fly.main.text ~= m.body) then
+                fly.main = MainFor(fly.auto, m.name, m.body)
+                changed = true
+            end
+        end
+    end)
+    return changed
+end
+
+------------------------------------------------------------
+-- 重整
+------------------------------------------------------------
+local ev = CreateFrame("Frame")
+local empty = {}            -- [fly 表] = 灰圖（空了）
+local queued, debtQueued = false, false
+
+local function PaintEmpty()
+    local rt = ns.Layout.rt
+    for f = 1, rt.nfly do
+        local fly = rt.fly[f]
+        if ns.HostOverlay then ns.HostOverlay.SetEmpty(f, fly and empty[fly] or nil) end
+    end
+end
+
+local function Apply(changedAny)
+    if changedAny then ns.Layout.All("auto") else PaintEmpty() end
+end
+
+function Auto.Refresh(reason)
+    local p = ns.profile
+    if not p or ns.dormant then return end
+    wipe(debt)
+    local bag, lv = BagItems(), PlayerLevel()
+    local changedAny = false
+    -- 組合被刪掉了、還指著它的記錄：清掉（對照表 §6.4）
+    for i = #p.flyouts, 1, -1 do
+        local fly = p.flyouts[i]
+        if fly.auto and R.IsMix(fly.auto) and not MixOf(fly.auto) then
+            if InCombatLockdown() then break end
+            table.remove(p.flyouts, i)
+            changedAny = true
+        end
+    end
+    EachAutoFly(p, function(fly)
+        local new = Content(fly.auto, bag, lv) or {}
+        empty[fly] = (#new == 0) and Auto.Texture(fly.auto) or nil
+        if not SameEntries(new, fly.entries) then
+            if InCombatLockdown() then
+                -- 戰鬥中不能改選單：脫戰再算一次（那時的背包才是真的）
+                Root.Guard("auto", function() Auto.Refresh("combat") end)
+            else
+                fly.entries = new
+                changedAny = true
+            end
+        end
+    end)
+    if next(debt) and not debtQueued then
+        pcall(ev.RegisterEvent, ev, "GET_ITEM_INFO_RECEIVED")
+    elseif not next(debt) then
+        ev:UnregisterEvent("GET_ITEM_INFO_RECEIVED")
+    end
+    if InCombatLockdown() then PaintEmpty() else Apply(changedAny) end
+    if ns.DEBUG then ns.Debug("auto refresh " .. tostring(reason) .. " changed=" .. tostring(changedAny)) end
+end
+
+local function Soon()
+    if queued then return end
+    queued = true
+    C_Timer.After(0.2, function() queued = false; Auto.Refresh("event") end)
+end
+
+local function HasAuto(mageOnly)
+    local any = false
+    EachAutoFly(ns.profile, function(fly)
+        if not mageOnly then any = true
+        elseif R.IsMage(fly.auto) then any = true
+        elseif R.IsMix(fly.auto) then
+            local m = MixOf(fly.auto)
+            for _, part in ipairs(m and m.parts or {}) do if R.IsMage(part) then any = true end end
+        end
+    end)
+    return any
+end
+
+-- 只在真的有自動 flyout 時註冊（DESIGN §7）
+local function Listen()
+    local any = HasAuto(false)
+    for _, e in ipairs({ "BAG_UPDATE_DELAYED", "PLAYER_LEVEL_UP" }) do
+        if any then pcall(ev.RegisterEvent, ev, e) else ev:UnregisterEvent(e) end
+    end
+    if any and HasAuto(true) then pcall(ev.RegisterEvent, ev, "SPELLS_CHANGED") else ev:UnregisterEvent("SPELLS_CHANGED") end
+end
+
+local macroQueued = false
+ev:SetScript("OnEvent", function(_, event, arg1)
+    if ns.dormant or not ns.started then return end
+    if event == "UPDATE_MACROS" then
+        -- 巨集視窗存檔時派送：當下只記，下一幀讀（.claude/notes/wow-121-addon-code-in-secure-stack.md 入口 2）
+        if macroQueued then return end
+        macroQueued = true
+        C_Timer.After(0, function()
+            macroQueued = false
+            if Auto.SyncMacros() then ns.Layout.Soon("macros") end
+        end)
+    elseif event == "GET_ITEM_INFO_RECEIVED" then
+        if arg1 and not debt[arg1] then return end
+        if debtQueued then return end
+        debtQueued = true
+        C_Timer.After(0.3, function() debtQueued = false; Auto.Refresh("data") end)
+    elseif event == "PLAYER_LEVEL_UP" then
+        level = tonumber(arg1) or level
+        Soon()
+    else
+        Soon()
+    end
+end)
+
+ns.OnStart("ui", function()
+    snapshot = TakeSnapshot()
+    pcall(ev.RegisterEvent, ev, "UPDATE_MACROS")
+    if Auto.SyncMacros() then ns.Layout.All("macros") end
+    Listen()
+    if HasAuto(false) then Auto.Refresh("login") end
+end)
+
+ns.RegisterCallback("ProfileChanged", "Auto", function()
+    Listen()
+    Auto.Refresh("profile")
+end)
+ns.RegisterCallback("Laid", "Auto", function()
+    Listen()
+    PaintEmpty()
+end)
+ns.RegisterCallback("CombatEnded", "Auto", function()
+    if HasAuto(false) then Soon() end
+end)

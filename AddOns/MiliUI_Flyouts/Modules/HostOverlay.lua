@@ -179,8 +179,8 @@ local function Build(f, set)
     end)
 end
 
-local function LayoutRing(part)
-    local host = part.host and _G[part.host]
+local function LayoutRing(part, host)
+    host = host or (part.host and _G[part.host])
     if not host then return end
     local px = P.Pixel(1, part.art)
     local t, b, l, r = part.ring[1], part.ring[2], part.ring[3], part.ring[4]
@@ -192,14 +192,11 @@ end
 
 local dropHint = false
 
-function HostOverlay.Refresh(f)
-    local part = Parts[f]
-    if not part then return end
+-- 箭頭與外圈（實際的 grip 與設定頁的示意共用這一支；w／h＝grip 的尺寸）
+local function DrawArrow(part, w, h)
     local d = DIR[part.side] or DIR.TOP
     local dx, dy = d[1], d[2]
     if part.open then dx, dy = -dx, -dy end
-    local grip = Frames.Get(f).grip
-    local w, h = grip:GetWidth(), grip:GetHeight()
     -- V 的半寬沿邊、深度朝外；尺寸跟 grip（宿主寬的六成）走
     local span = (dx == 0) and w * 0.28 or h * 0.28
     local depth = span * 0.55
@@ -241,6 +238,41 @@ function HostOverlay.Refresh(f)
         t:SetVertexColor(cr, cg, cb, 0.9)
         t:SetShown(lit and part.host ~= nil)
     end
+end
+
+function HostOverlay.Refresh(f)
+    local part = Parts[f]
+    if not part then return end
+    local grip = Frames.Get(f).grip
+    DrawArrow(part, grip:GetWidth(), grip:GetHeight())
+end
+
+-- 設定頁的示意（說明頁）：普通框上建一組同樣的箭頭與外圈，畫法走 DrawArrow／LayoutRing（預覽跟實際同一支）
+--   sample = HostOverlay.Sample(parent, host)；HostOverlay.PaintSample(sample, side, open, w, h)
+function HostOverlay.Sample(parent, host)
+    local art = CreateFrame("Frame", nil, parent)
+    art:EnableMouse(false)
+    local part = { art = art, arrow = { art:CreateLine(nil, "OVERLAY"), art:CreateLine(nil, "OVERLAY") },
+        plus = { art:CreateLine(nil, "OVERLAY", nil, 7), art:CreateLine(nil, "OVERLAY", nil, 7) }, ring = {},
+        side = "TOP", host = "sample", hostFrame = host }
+    for i = 1, 4 do
+        local t = P.NoSnap(art:CreateTexture(nil, "OVERLAY"))
+        t:SetTexture(WHITE)
+        part.ring[i] = t
+    end
+    return part
+end
+
+function HostOverlay.PaintSample(part, side, open, w, h)
+    part.side, part.open = side, open and true or false
+    local host = part.hostFrame
+    local d = DIR[side] or DIR.TOP
+    part.art:ClearAllPoints()
+    part.art:SetSize(w, h)
+    -- grip 的位置：宿主那一邊的邊緣上（同片段 place 的擺法：中心落在邊上）
+    part.art:SetPoint("CENTER", host, "CENTER", d[1] * host:GetWidth() / 2, d[2] * host:GetHeight() / 2)
+    LayoutRing(part, host)
+    DrawArrow(part, w, h)
 end
 
 ------------------------------------------------------------
@@ -404,7 +436,7 @@ end
 
 function HostOverlay.SetEmpty(f, icon)
     local part = Parts[f]
-    if not part then return end
+    if not part or part.empty == icon then return end
     part.empty = icon
     HostOverlay.Paint(f)
 end

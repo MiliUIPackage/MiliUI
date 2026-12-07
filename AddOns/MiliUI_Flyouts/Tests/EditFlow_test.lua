@@ -42,7 +42,7 @@ end
 
 eq("啟動沒有錯誤", #ns.errors, 0, ns.errors[1])
 eq("脫戰拖放交給插件（plugindrag）", root.attrs.plugindrag, true)
-check("Layout 的最小版讓開", ns.Layout.takeover == true)
+check("Layout 的最小版已拿掉（A4）", ns.Layout.DropFromCursor == nil and ns.Layout.TakeOut == nil)
 
 ------------------------------------------------------------
 -- 「+」格：新建
