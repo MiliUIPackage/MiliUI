@@ -48,6 +48,20 @@ Core\Profiles.lua
 Core\Actions.lua
 Core\Bars.lua
 
+# Secure：片段字串（純資料）→ root（裝子程序、戰鬥閘、回呼）→ 框池 → 換頁驅動器
+Secure\Snippets.lua
+Secure\Snippets_Edit.lua
+Secure\Root.lua
+Secure\Frames.lua
+Secure\Pager.lua
+
+# Modules：Layout 在檔案層就拿 Root／Frames；Display／Skin／HostOverlay 在檔案層拿 Layout
+Modules\Layout.lua
+Modules\Follow.lua
+Modules\Display.lua
+Modules\Skin.lua
+Modules\HostOverlay.lua
+
 # 共用設定介面：Env 讀語系／字型／職業色，排在 Core 之後；Widgets 檔案層就建字型
 Libs\MiliUIWidgets\Env.lua
 Libs\MiliUIWidgets\Widgets.lua

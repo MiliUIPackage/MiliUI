@@ -172,7 +172,8 @@ function A.FromAction(slot)
         if not id then return nil, "secret" end
         return { kind = "item", id = id }
     elseif kind == "macro" then
-        local name, _, body = MacroInfo(id)
+        local idx = A.MacroIndexOfAction(slot, id, sub)
+        local name, _, body = MacroInfo(idx)
         if not name then return nil, "secret" end
         return { kind = "macro", id = name, text = body or "" }
     elseif kind == "summonmount" then
@@ -218,6 +219,34 @@ function A.MacroIndex(e)
     for i = 1, acc do check(i) end
     for i = maxAcc + 1, maxAcc + char do check(i) end
     return found, sameName == 1
+end
+
+-- 動作格上的巨集是哪一支（A2 修正）。
+-- ⚠ GetActionInfo 對巨集的 id **不一定是巨集編號**：子類型是 "spell" 時是巨集目前施放的法術編號
+--   （暴雪 ActionButton.lua 拿它跟法術編號比），會隨巨集條件變。所以有子類型時改用格子上的名稱找：
+--   同名只有一支就是它；有好幾支同名的，取目前施放的法術跟 id 相同的那支（還分不出來就第一支）。
+--   沒有子類型時照舊當成巨集編號。實機待驗（DESIGN §11）。
+function A.MacroIndexOfAction(slot, id, sub)
+    id = PlainNum(id)
+    sub = Plain(sub)
+    if id and (sub == nil or sub == "") then return id end
+    local text
+    if has(C_ActionBar, "GetActionText") then text = SafeCall(C_ActionBar.GetActionText, slot)
+    elseif GetActionText then text = SafeCall(GetActionText, slot) end
+    text = Plain(text)
+    if not text then return id end
+    local acc, char, maxAcc = MacroSlots()
+    local first, bySpell
+    local function check(i)
+        local name = MacroInfo(i)
+        if name == text then
+            first = first or i
+            if not bySpell and id and GetMacroSpell and PlainNum((SafeCall(GetMacroSpell, i))) == id then bySpell = i end
+        end
+    end
+    for i = 1, acc do check(i) end
+    for i = maxAcc + 1, maxAcc + char do check(i) end
+    return bySpell or first or id
 end
 
 local function MacroSpell(e)

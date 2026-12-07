@@ -94,7 +94,11 @@ actions = {
     [6] = { "spell", 1, "assistedcombat" },
     [7] = { "equipmentset", "Tank" },
     [8] = { "item", SECRET },
+    [9] = { "macro", 118, "spell" },     -- 子類型 spell：id 是巨集目前施放的法術，不是巨集編號
+    [10] = { "macro", 999, "spell" },    -- 同名多支：用施放的法術分；分不出來取第一支
 }
+env.C_ActionBar = env.C_ActionBar or {}
+env.C_ActionBar.GetActionText = function(slot) return ({ [9] = " ", [10] = "Heal" })[slot] end
 e = A.FromAction(1); check("動作格法術", e and e.id == 133)
 e = A.FromAction(2); check("動作格坐騎", e and e.kind == "mount" and e.id == 50)
 e = A.FromAction(3); check("動作格寵物", e and e.kind == "battlepet")
@@ -105,6 +109,8 @@ e = A.FromAction(7); check("動作格套裝", e and e.id == "Tank")
 eq("秘密的物品編號", select(2, A.FromAction(8)), "secret")
 eq("空格", select(2, A.FromAction(42)), "empty")
 e = A.FromAction(99); check("穿著的裝備外觀＝outfit 0", e and e.kind == "outfit" and e.id == 0)
+e = A.FromAction(9); check("帶法術子類型的巨集：用格子名稱找回巨集", e and e.id == " " and e.text == "/cast [@focus] Polymorph")
+e = A.FromAction(10); check("同名多支分不出來取第一支", e and e.id == "Heal" and e.text == "/cast Flash Heal")
 
 ------------------------------------------------------------
 -- 巨集查找、名稱、圖示

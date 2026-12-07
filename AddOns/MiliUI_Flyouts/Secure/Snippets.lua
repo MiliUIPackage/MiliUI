@@ -1,0 +1,501 @@
+------------------------------------------------------------
+-- 受限片段（一）：狀態、共用子程序
+--
+-- 戰鬥中的開合、綁鍵、換掛、換頁全部由這裡的字串在暴雪的受限環境裡跑
+-- （.claude/notes/wow-secure-flyout-pattern.md）。插件 Lua 脫戰時也**呼叫同一批子程序**
+-- （Root.Run → root:Execute），所以幾何、挑選鍵、綁定在執行期只有一份實作；
+-- Core/Shape.lua、Core/Keys.lua 的純函式留給設定頁與離線測試對照（Snippets_test 逐格比對兩邊）。
+--
+-- ⚠⚠ 片段規矩（暴雪照原字串比對，連註解、字串字面都算）：
+--   * 不能出現「func」+「tion」這個字、也不能有大括號 —— 建表用 newtable(…)
+--   * Lua 5.1 語法：沒有 goto、//、位元運算、<const>
+--   * 只用白名單 API（Tests/restricted.lua 照暴雪原始碼抄的那份）；字串函式用全域版（strmatch、gmatch），
+--     不用冒號方法
+--   * 環境全域一律不用：跨呼叫、跨片段的狀態全部存 root 的屬性（下面的 ST 清單），
+--     所以 STATE（允許的環境全域）是空的 —— harness 會把任何漏寫 local 的名字當錯誤
+--
+-- 子程序放在 root 的屬性 "sub-<名>"，片段裡 owner:RunAttribute("sub-<名>", …) 呼叫；
+-- RunAttribute 裡 self ＝ owner ＝ root，參數從 ... 拿，回傳值會被 scrub（只剩純量與 handle）。
+--
+-- 屬性命名（root 上；完整表在 DESIGN.md §5.2）
+--   全域    open size twice mousecast mousemod barslocked carrying binding plugindrag nfly
+--           defkeys（";1;2;…"）ckeys（";ESCAPE;"）spot<i> mlevel page
+--   flyout  host<f> count<f> shape<f> lead<f> auto<f> slot<f> gone<f> holds<f> lastid<f>
+--           side<f> run<f> ek<f>_<i>（第 i 顆的鍵）pk<f>_<j>／pe<f>_<j>／pkn<f>（挑選鍵計畫）
+--   按鈕    host-<名> slot-<名> paged-<名> bkeys-<名> bw-<名> bh-<名> way-<名>   frameref b-<名>
+--   格號    page-<絕對格號>（主快捷列的 flyout 認格號）
+--   框參照  menu<f> grip<f> tail<f> e<f>_<i>
+-- entry 自己身上：fly idx ident alias ekey help harm ＋ 施放屬性（type spell item toy macro …）
+--
+-- 跨呼叫狀態（ST）：
+--   st-held   正被「按住宿主鍵」的 flyout     st-hkey   按住的是哪個鍵（綁定的按鍵名就是鍵名本身）
+--   st-picked 按住期間挑過沒                   st-armed  滑鼠按下時記的 entry 名（放開對得上才施放）
+--   st-carry  宿主的動作被拿起、還沒放回的 flyout（戰鬥中）
+--   st-setdown 剛在哪顆框上放下東西（放開滑鼠那一下的點擊要吃掉，地雷 54）
+--   st-outf／st-outi／st-outid  戰鬥中剛拖出去的那顆（放回同一個選單的正中＝互換）
+------------------------------------------------------------
+local _, ns = ...
+
+local S = {}
+ns.Snippets = S
+
+-- 片段允許讀寫的環境全域：刻意是空的（見檔頭）
+S.STATE = {}
+
+-- 跨呼叫狀態屬性：reset 清掉的就是這張
+S.ST = { "st-held", "st-hkey", "st-picked", "st-armed", "st-carry", "st-setdown", "st-outf", "st-outi", "st-outid" }
+
+-- 框名（片段裡用字串常數拼，插件 Lua 也從這裡拿，兩邊不會對不上）
+S.MENU, S.GRIP, S.TAIL, S.ENTRY, S.ROOT, S.PAGER =
+    "MiliUIFlyoutsMenu", "MiliUIFlyoutsGrip", "MiliUIFlyoutsTail", "MiliUIFlyoutsEntry", "MiliUIFlyoutsRoot", "MiliUIFlyoutsPager"
+
+-- 幾何常數（選單座標的單位；跟 Core/Shape.lua 的 Shape.M 同一組，測試會比對）
+S.GEOM = { ICON = 30, GAP = 4, LEAD = 5, PAD = 3, OVERLAP = 2, BASE = 45 }
+
+-- 子程序（名字 → 字串）；Snippets_Edit.lua 再補編輯類與各 handler 的殼
+S.SUBS = {}
+local SUB = S.SUBS
+
+------------------------------------------------------------
+-- reset：清跨呼叫狀態（插件在佈置、脫戰結算時叫）
+------------------------------------------------------------
+SUB.reset = [[
+    for a in gmatch("]] .. table.concat(S.ST, ";") .. [[", "[^;]+") do
+        owner:SetAttribute(a, nil)
+    end
+]]
+
+------------------------------------------------------------
+-- ident(slot) → 動作格的身分字串（受限版 GetActionInfo）
+--   法術／物品／外觀等有編號的："kind:id"；巨集只認種類（帶 spell 子類型時 id 是法術編號，會隨條件變）；
+--   坐騎、寵物、套裝在受限環境只給種類（地雷 12）。空格回 nil。
+------------------------------------------------------------
+SUB.ident = [[
+    local slot = ...
+    if not slot then return end
+    local k, id = GetActionInfo(slot)
+    if not k then return end
+    if k == "macro" or id == nil then return k end
+    return k .. ":" .. tostring(id)
+]]
+
+-- match(f, id) → 這個身分是不是 f 的 main
+SUB.match = [[
+    local f, id = ...
+    local lead = owner:GetAttribute("lead" .. f)
+    if not lead or not id then return false end
+    return lead == id
+]]
+
+-- find(f, ident) → 選單裡哪一格是這個身分（1..count）
+SUB.find = [[
+    local f, id = ...
+    if not id then return end
+    local n = owner:GetAttribute("count" .. f) or 0
+    for i = 1, n do
+        local e = owner:GetFrameRef("e" .. f .. "_" .. i)
+        if e and e:GetAttribute("ident") == id then return i end
+    end
+]]
+
+------------------------------------------------------------
+-- 開合
+------------------------------------------------------------
+SUB.shut = [[
+    local f = ...
+    f = f or owner:GetAttribute("open")
+    if not f then return end
+    local m = owner:GetFrameRef("menu" .. f)
+    if m then m:Hide() end
+    if owner:GetAttribute("open") == f then owner:SetAttribute("open", nil) end
+    if owner:GetAttribute("st-held") == f then
+        owner:SetAttribute("st-held", nil)
+        owner:SetAttribute("st-hkey", nil)
+    end
+    owner:SetAttribute("st-picked", nil)
+    owner:SetAttribute("st-armed", nil)
+    owner:RunAttribute("sub-bind")
+    owner:CallMethod("OnShut", f)
+]]
+
+SUB.show = [[
+    local f = ...
+    if not f or not owner:GetAttribute("host" .. f) then return end
+    local cur = owner:GetAttribute("open")
+    if cur == f then return end
+    if cur then owner:RunAttribute("sub-shut", cur) end
+    owner:SetAttribute("open", f)
+    local m = owner:GetFrameRef("menu" .. f)
+    m:Show()
+    m:Raise()
+    owner:RunAttribute("sub-bind")
+    owner:CallMethod("OnOpen", f)
+]]
+
+------------------------------------------------------------
+-- bind：整份重綁（root 是綁定的擁有者，ClearBindings 一次清乾淨）
+--   1. 每個掛著的 flyout：宿主的鍵 → 它的 grip（按鍵名＝鍵名本身，grip 才分得出是哪個鍵被按住）
+--   2. 開著的那個：
+--      a. 連按兩次（twice）：沒在按住時，宿主的鍵改綁到「上次用的那顆」
+--      b. 挑選鍵（含修飾鍵版本）→ 各顆 entry（按鍵名 "Key"）；按住中的那個鍵先不綁（地雷 24）
+--      c. 關閉鍵 → grip（按鍵名＝鍵名）
+--   後綁的同一個鍵蓋掉先綁的，所以順序就是優先序：挑選鍵 > 連按兩次 > 開關
+------------------------------------------------------------
+SUB.bind = [[
+    owner:ClearBindings()
+    local n = owner:GetAttribute("nfly") or 0
+    local open = owner:GetAttribute("open")
+    local held = owner:GetAttribute("st-held")
+    local hkey = owner:GetAttribute("st-hkey")
+    for g = 1, n do
+        local host = owner:GetAttribute("host" .. g)
+        local keys = host and owner:GetAttribute("bkeys-" .. host)
+        if keys then
+            local grip = "]] .. S.GRIP .. [[" .. g
+            for k in gmatch(keys, "[^;]+") do
+                owner:SetBindingClick(true, k, grip, k)
+            end
+        end
+    end
+    if not open then return end
+    local host = owner:GetAttribute("host" .. open)
+    local keys = host and owner:GetAttribute("bkeys-" .. host)
+    local prefix = "]] .. S.ENTRY .. [[" .. open .. "_"
+    if keys and held ~= open and owner:GetAttribute("twice") then
+        local j = owner:RunAttribute("sub-find", open, owner:GetAttribute("lastid" .. open))
+        if j then
+            for k in gmatch(keys, "[^;]+") do
+                owner:SetBindingClick(true, k, prefix .. j, "Key")
+            end
+        end
+    end
+    local pn = owner:GetAttribute("pkn" .. open) or 0
+    for j = 1, pn do
+        local k = owner:GetAttribute("pk" .. open .. "_" .. j)
+        local i = owner:GetAttribute("pe" .. open .. "_" .. j)
+        if k and i and not (held == open and k == hkey) then
+            owner:SetBindingClick(true, k, prefix .. i, "Key")
+        end
+    end
+    local ck = owner:GetAttribute("ckeys")
+    if ck then
+        for k in gmatch(ck, "[^;]+") do
+            if not (held == open and k == hkey) then
+                owner:SetBindingClick(true, k, "]] .. S.GRIP .. [[" .. open, k)
+            end
+        end
+    end
+]]
+
+------------------------------------------------------------
+-- keys(f)：挑選鍵分配＋計畫（Keys.Assign＋Keys.Plan 的受限版，測試逐案比對）
+--   分配：每顆自己的鍵（entry 的 ekey）→ 格位鍵 spot<i> → 預設同號 → 預設裡第一個沒人用的
+--   計畫：先每格的鍵，再依宿主鍵的每一種修飾鍵前綴各補一輪（本身已帶修飾鍵的不補、已用過的組合不補）
+------------------------------------------------------------
+SUB.keys = [[
+    local f = ...
+    local n = owner:GetAttribute("count" .. f) or 0
+    local defstr = owner:GetAttribute("defkeys") or ""
+    local defs = newtable(strsplit(";", defstr))
+    local nd = select("#", strsplit(";", defstr))
+    local asg = newtable()
+    local taken = newtable()
+    for i = 1, n do
+        local e = owner:GetFrameRef("e" .. f .. "_" .. i)
+        local k = e and e:GetAttribute("ekey")
+        if k and k ~= "" and not taken[k] then asg[i] = k; taken[k] = true end
+    end
+    for i = 1, n do
+        if not asg[i] then
+            local k = owner:GetAttribute("spot" .. i)
+            if k and k ~= "" and not taken[k] then asg[i] = k; taken[k] = true end
+        end
+    end
+    for i = 1, n do
+        if not asg[i] then
+            local k = defs[i + 1]
+            if k and k ~= "" and not taken[k] then asg[i] = k; taken[k] = true end
+        end
+    end
+    for i = 1, n do
+        if not asg[i] then
+            for d = 2, nd do
+                local k = defs[d]
+                if k and k ~= "" and not taken[k] then asg[i] = k; taken[k] = true; break end
+            end
+        end
+    end
+    for i = 1, 12 do owner:SetAttribute("ek" .. f .. "_" .. i, asg[i]) end
+    local j = 0
+    local used = newtable()
+    for i = 1, n do
+        local k = asg[i]
+        if k then
+            j = j + 1
+            owner:SetAttribute("pk" .. f .. "_" .. j, k)
+            owner:SetAttribute("pe" .. f .. "_" .. j, i)
+            used[k] = true
+        end
+    end
+    local host = owner:GetAttribute("host" .. f)
+    local hk = host and owner:GetAttribute("bkeys-" .. host)
+    if hk then
+        local seen = newtable()
+        for key in gmatch(hk, "[^;]+") do
+            local p, rest = "", key
+            while true do
+                local m, r = strmatch(rest, "^(%u+)%-(.+)$")
+                if m == "ALT" or m == "CTRL" or m == "SHIFT" or m == "META" then
+                    p = p .. m .. "-"
+                    rest = r
+                else
+                    break
+                end
+            end
+            if p ~= "" and not seen[p] then
+                seen[p] = true
+                for i = 1, n do
+                    local k = asg[i]
+                    local km = k and strmatch(k, "^(%u+)%-.")
+                    local hasmod = km == "ALT" or km == "CTRL" or km == "SHIFT" or km == "META"
+                    if k and not hasmod and not used[p .. k] then
+                        j = j + 1
+                        owner:SetAttribute("pk" .. f .. "_" .. j, p .. k)
+                        owner:SetAttribute("pe" .. f .. "_" .. j, i)
+                        used[p .. k] = true
+                    end
+                end
+            end
+        end
+    end
+    owner:SetAttribute("pkn" .. f, j)
+]]
+
+------------------------------------------------------------
+-- place(f)：選單、各格、「+」格、grip 的位置與大小（Shape.Layout 的受限版，測試逐格比對）
+--   選單的縮放 S ＝ 宿主在 UIParent 單位的寬 ÷ 45 × 大小，所以選單座標裡圖示永遠是 30。
+--   座標以宿主中心為原點；選單框錨在宿主 CENTER（位移以選單自己的單位計，會跟著 SetScale 縮放）。
+--   形狀：shape<f>（玩家指定）沒有就用 way-<宿主>（脫戰算好的自動方向）。
+--   置中形狀以 n 顆置中，「+」格在第 n+1 格的位置（選單外側），不參與置中。
+------------------------------------------------------------
+SUB.place = [[
+    local f = ...
+    local name = owner:GetAttribute("host" .. f)
+    if not name then return end
+    local host = owner:GetFrameRef("b-" .. name)
+    local menu = owner:GetFrameRef("menu" .. f)
+    if not host or not menu then return end
+    local sid = owner:GetAttribute("shape" .. f) or owner:GetAttribute("way-" .. name) or "TOP"
+    local side, run, mid = strmatch(sid, "^(%u+)>(%u+)$")
+    if side then
+        mid = false
+    else
+        side = strmatch(sid, "^(%u+)=MID$")
+        if side then
+            mid = true
+            if side == "TOP" or side == "BOTTOM" then run = "RIGHT" else run = "BOTTOM" end
+        else
+            side = sid
+            run = sid
+            mid = false
+        end
+    end
+    local dx, dy, rx, ry = 0, 0, 0, 0
+    if side == "TOP" then dy = 1 elseif side == "BOTTOM" then dy = -1 elseif side == "LEFT" then dx = -1 else dx = 1 end
+    if run == "TOP" then ry = 1 elseif run == "BOTTOM" then ry = -1 elseif run == "LEFT" then rx = -1 else rx = 1 end
+    local size = owner:GetAttribute("size") or 1
+    local bw = owner:GetAttribute("bw-" .. name) or 45
+    local bh = owner:GetAttribute("bh-" .. name) or bw
+    local scale = bw / ]] .. S.GEOM.BASE .. [[ * size
+    if scale <= 0 then scale = 1 end
+    local hw, hh = bw / scale, bh / scale
+    local icon, gap, lead, pad, overlap = ]] .. S.GEOM.ICON .. ", " .. S.GEOM.GAP .. ", " .. S.GEOM.LEAD .. ", "
+        .. S.GEOM.PAD .. ", " .. S.GEOM.OVERLAP .. [[
+
+    local step = icon + gap
+    local n = owner:GetAttribute("count" .. f) or 0
+    local cn = n
+    if cn < 1 then cn = 1 end
+    local hd = hh / 2
+    if dx ~= 0 then hd = hw / 2 end
+    local hr = hh / 2
+    if rx ~= 0 then hr = hw / 2 end
+    local straight = (side == run)
+    local first, normal
+    if straight then
+        first = hd + lead + icon / 2
+        normal = 0
+    else
+        if mid then first = -(cn * icon + (cn - 1) * gap) / 2 + icon / 2 else first = -hr + icon / 2 end
+        normal = hd + lead + icon / 2
+    end
+    local hi = icon / 2 + pad
+    local l, b, r, t
+    for k = 1, cn do
+        local a = first + (k - 1) * step
+        local x, y = dx * normal + rx * a, dy * normal + ry * a
+        if not l or x - hi < l then l = x - hi end
+        if not r or x + hi > r then r = x + hi end
+        if not b or y - hi < b then b = y - hi end
+        if not t or y + hi > t then t = y + hi end
+    end
+    if straight then
+        local edge = hd - overlap
+        if dx > 0 then l = min(l, edge) elseif dx < 0 then r = max(r, -edge)
+        elseif dy > 0 then b = min(b, edge) else t = max(t, -edge) end
+    end
+    menu:SetScale(scale)
+    menu:ClearAllPoints()
+    menu:SetPoint("BOTTOMLEFT", host, "CENTER", l, b)
+    menu:SetWidth(r - l)
+    menu:SetHeight(t - b)
+    local mlevel = owner:GetAttribute("mlevel") or 520
+    menu:SetFrameStrata(host:GetFrameStrata() or "MEDIUM")
+    menu:SetFrameLevel(mlevel)
+    for k = 1, 13 do
+        local e
+        if k <= 12 then e = owner:GetFrameRef("e" .. f .. "_" .. k) else e = owner:GetFrameRef("tail" .. f) end
+        if e then
+            local kk = k
+            if k == 13 then kk = n + 1 end
+            local a = first + (kk - 1) * step
+            local x, y = dx * normal + rx * a, dy * normal + ry * a
+            e:ClearAllPoints()
+            e:SetPoint("CENTER", menu, "BOTTOMLEFT", x - l, y - b)
+            e:SetFrameLevel(mlevel + 2)
+            if k <= 12 then
+                if k <= n then e:Show() else e:Hide() end
+            end
+        end
+    end
+    local grip = owner:GetFrameRef("grip" .. f)
+    if grip then
+        local w, h = host:GetWidth() or 36, host:GetHeight() or 36
+        grip:ClearAllPoints()
+        if dx == 0 then
+            grip:SetWidth(w * 0.6)
+            grip:SetHeight(w * 0.3)
+        else
+            grip:SetWidth(h * 0.3)
+            grip:SetHeight(h * 0.6)
+        end
+        grip:SetPoint("CENTER", host, side, 0, 0)
+        grip:SetFrameLevel(max((host:GetFrameLevel() or 0) + 10, 510))
+    end
+    owner:SetAttribute("side" .. f, side)
+    owner:SetAttribute("run" .. f, run)
+    owner:CallMethod("OnPlaced", f, side, run, scale)
+]]
+
+------------------------------------------------------------
+-- 掛上／卸下
+------------------------------------------------------------
+-- home(f, 按鈕名)：grip 掛到宿主、重算挑選鍵（修飾鍵版本看宿主的鍵）與位置。綁定由呼叫端最後做一次
+SUB.home = [[
+    local f, name = ...
+    local host = owner:GetFrameRef("b-" .. name)
+    if not host then return end
+    local prev = owner:GetAttribute("host" .. f)
+    if prev and prev ~= name then owner:SetAttribute("host-" .. prev, nil) end
+    local other = owner:GetAttribute("host-" .. name)
+    if other and other ~= f then owner:RunAttribute("sub-unhome", other, "bumped") end
+    owner:SetAttribute("host" .. f, name)
+    owner:SetAttribute("host-" .. name, f)
+    local grip = owner:GetFrameRef("grip" .. f)
+    grip:SetParent(host)
+    owner:RunAttribute("sub-keys", f)
+    owner:RunAttribute("sub-place", f)
+    grip:Show()
+    owner:CallMethod("OnHome", f, name)
+]]
+
+-- unhome(f, 原因)：原因 "carried"（拿在手上）| "asleep"（別頁）| "bumped" | "dissolved" | "lost" | "reset"
+SUB.unhome = [[
+    local f, why = ...
+    local name = owner:GetAttribute("host" .. f)
+    if owner:GetAttribute("open") == f then owner:RunAttribute("sub-shut", f) end
+    if name and owner:GetAttribute("host-" .. name) == f then owner:SetAttribute("host-" .. name, nil) end
+    owner:SetAttribute("host" .. f, nil)
+    local grip = owner:GetFrameRef("grip" .. f)
+    if grip then grip:Hide() end
+    local m = owner:GetFrameRef("menu" .. f)
+    if m then m:Hide() end
+    owner:CallMethod("OnUnhome", f, name, why)
+]]
+
+------------------------------------------------------------
+-- page：主快捷列換頁（pager 的 _onstate 叫；脫戰佈置的最後也叫一次）
+--   頁碼判定順序跟 Bars.PageFor 一樣：載具 → 覆蓋 → 暫時變形 → 額外列（只在第 1 頁）→ 一般頁碼。
+--   每一頁是獨立的列（地雷 18）：ActionButton1..12 的 slot-<名> 改成這一頁的絕對格號，
+--   page-<格號> 有 flyout、而且那格現在的動作還是它的 main 才掛；原本掛著的不屬於這頁就讓它睡著。
+------------------------------------------------------------
+SUB.page = [[
+    local p
+    if HasVehicleActionBar() then p = GetVehicleBarIndex()
+    elseif HasOverrideActionBar() then p = GetOverrideBarIndex()
+    elseif HasTempShapeshiftActionBar() then p = GetTempShapeshiftBarIndex()
+    else
+        p = GetActionBarPage() or 1
+        if p == 1 and HasBonusActionBar() and (GetBonusBarOffset() or 0) > 0 then p = GetBonusBarIndex() or p end
+    end
+    p = tonumber(p) or 1
+    owner:SetAttribute("page", p)
+    local changed = false
+    for i = 1, 12 do
+        local name = "ActionButton" .. i
+        if owner:GetFrameRef("b-" .. name) then
+            local slot = (p - 1) * 12 + i
+            owner:SetAttribute("slot-" .. name, slot)
+            local want = owner:GetAttribute("page-" .. slot)
+            if want and (owner:GetAttribute("gone" .. want) or owner:GetAttribute("slot" .. want) ~= slot) then want = nil end
+            if want and not owner:RunAttribute("sub-match", want, owner:RunAttribute("sub-ident", slot)) then want = nil end
+            local cur = owner:GetAttribute("host-" .. name)
+            if cur ~= want then
+                if cur then owner:RunAttribute("sub-unhome", cur, "asleep"); changed = true end
+                if want then owner:RunAttribute("sub-home", want, name); changed = true end
+            end
+        end
+    end
+    if changed then owner:RunAttribute("sub-bind") end
+]]
+
+------------------------------------------------------------
+-- settle(按鈕名)：戰鬥中某顆按鈕被拖走／放下／點一下放下之後，對照那一格現在的動作重新判斷（地雷 16、19、20）
+--   * 這顆原本掛著 g、格子已經不是 g 的 main → g 被擠出來（跟著被拿在手上的 main 走）
+--   * 有 flyout 正被拿在手上（st-carry）、格子現在是它的 main → 掛到這顆
+--   回傳有沒有變動（點一下放下的路徑靠它自我修復：沒變動＝游標上其實沒東西）
+------------------------------------------------------------
+SUB.settle = [[
+    local name = ...
+    local slot = owner:GetAttribute("slot-" .. name)
+    if not slot then return false end
+    local id = owner:RunAttribute("sub-ident", slot)
+    local g = owner:GetAttribute("host-" .. name)
+    local c = owner:GetAttribute("st-carry")
+    local carry = c
+    local moved = false
+    if g and not owner:RunAttribute("sub-match", g, id) then
+        owner:RunAttribute("sub-unhome", g, "carried")
+        local gs = owner:GetAttribute("slot" .. g)
+        if gs then
+            if owner:GetAttribute("page-" .. gs) == g then owner:SetAttribute("page-" .. gs, nil) end
+            owner:SetAttribute("slot" .. g, nil)
+        end
+        if c == g then c = nil end
+        carry = g
+        moved = true
+    end
+    if c and not owner:GetAttribute("host-" .. name) and owner:RunAttribute("sub-match", c, id) then
+        if owner:GetAttribute("paged-" .. name) then
+            owner:SetAttribute("slot" .. c, slot)
+            owner:SetAttribute("page-" .. slot, c)
+        end
+        owner:RunAttribute("sub-home", c, name)
+        owner:SetAttribute("st-setdown", name)
+        if carry == c then carry = nil end
+        moved = true
+    end
+    owner:SetAttribute("st-carry", carry)
+    if moved then owner:RunAttribute("sub-bind") end
+    return moved
+]]

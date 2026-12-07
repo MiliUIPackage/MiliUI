@@ -14,7 +14,9 @@ local UI_ONLY = {
 }
 local files = {}
 for line in io.lines(Env.ROOT .. "/MiliUI_Flyouts.toc") do
-    if line:match("%.lua$") and not line:match("^#") and not UI_ONLY[line] then
+    -- Secure／Modules 會建保護框、包按鈕，這支的假 frame 撐不住；它們的載入與 TOC 順序由 Layout_test 驗
+    if line:match("%.lua$") and not line:match("^#") and not UI_ONLY[line]
+        and not line:match("^Secure\\") and not line:match("^Modules\\") then
         files[#files + 1] = (line:gsub("\\", "/"))
     end
 end

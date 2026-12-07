@@ -156,6 +156,7 @@ function R.New(opts)
     opts = opts or {}
     local W = setmetatable({
         combat = false,
+        keyDownCVar = true,    -- ActionButtonUseKeyDown（遊戲預設開）
         api = {},              -- 白名單 API 的假實作：W.api.GetActionInfo = function(slot) … end
         frames = {},           -- 名字 → frame
         handles = {},          -- frame → handle
@@ -556,10 +557,16 @@ end
 ------------------------------------------------------------
 -- 派送：點擊、拖放、狀態驅動器
 ------------------------------------------------------------
--- SecureActionButton 照屬性施放（只記錄）
+-- SecureActionButton 照屬性施放（只記錄）。
+-- 哪一下施放照暴雪 SecureActionButton_OnClick：插件的按鈕拿不到「這是滑鼠」的旗標，所以
+-- useOnKeyDown 屬性（沒設就看 CVar ActionButtonUseKeyDown，W.keyDownCVar，預設開）對滑鼠鍵盤一樣生效；
+-- pressAndHoldAction 強制按下施放
 local function DefaultClick(W, f, button, down)
     local t = f.attrs.type
-    if t then
+    local onDown = f.attrs.useOnKeyDown
+    if onDown == nil then onDown = W.keyDownCVar end
+    if f.attrs.pressAndHoldAction then onDown = true end
+    if t and ((down and onDown) or (not down and not onDown)) then
         W.actions[#W.actions + 1] = { frame = f.name, button = button, down = down, type = t,
             spell = f.attrs.spell, item = f.attrs.item, macro = f.attrs.macro, macrotext = f.attrs.macrotext, toy = f.attrs.toy }
     end

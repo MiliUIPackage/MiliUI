@@ -72,7 +72,8 @@ MiliUI_Flyouts/
 │   ├── Actions.lua         動作種類層：身分比對、圖示、名稱、冷卻、可用、數量、射程、提示、拿起、secure 屬性
 │   └── Bars.lua            宿主名單、列方向、格號與頁、宿主的鍵、鎖定快捷列設定
 ├── Secure/
-│   ├── Snippets.lua        所有受限片段字串（具名子程序＋各 handler 的殼）
+│   ├── Snippets.lua        受限片段（一）：狀態清單、共用子程序（開合、綁定、挑選鍵、幾何、掛卸、換頁、換掛）
+│   ├── Snippets_Edit.lua   受限片段（二）：內容增刪換的子程序、各 handler 的殼
 │   ├── Root.lua            root 框、屬性發佈（Publish）、CallMethod 回呼、戰鬥閘與 pending
 │   ├── Frames.lua          框池：menu／grip／entry／tail「+」格；只建不丟
 │   └── Pager.lua           換頁狀態驅動器
@@ -173,6 +174,7 @@ A.FromCursor() → entry | nil, "empty"|"unsupported"|"secret"；A.CursorKind()
 A.FromAction(slot) → entry | nil, reason
 A.Accepts(kind, inCombat)（戰鬥中只收 spell／item／macro）；A.RejectText(reason)
 A.BaseSpell / Same / Key / IsToy / SpellOf / ItemOf / MacroIndex(e) → index, unique
+A.MacroIndexOfAction(slot, id, sub) → 巨集編號（A2：子類型 "spell" 時 id 是法術編號，改用格子上的名稱找）
 A.Icon(e)（永遠有值）/ Name(e) / Count(e)（可能秘密：SetText 包 pcall）
 A.Cooldown(e) → "duration", obj | "time", start, dur, modRate | nil；A.Charges(e) → durationObj
 A.Usable(e) → usable, noMana（nil＝不知道）；A.InRange(e, unit) → bool|nil；A.Have(e) → bool|nil
@@ -195,6 +197,53 @@ Bars.Center(button) → x, y, w, h（UIParent 座標；戰鬥中或秘密回 nil
 `Profiles.Bind(sv, env) → mgr`（env 注入 `charKey／charName／className／inCombat／newProfile／onChange`，離線可測）；
 `mgr:Use／Create／Copy／CopyFrom／Rename／Delete／Reset` 回 `ok, err`；`mgr:ActiveName／Active／List／Users／Resolve／Fixed`。
 遊戲端：`Profiles.Init()`、`Profiles.mgr`、`Profiles.Do(method, …)`（失敗時印出原因）、`Profiles.ErrorText(err)`、`Profiles.DisplayName(name)`。
+
+### 3.7 Secure（A2 定案）
+```
+Snippets.SUBS[名] = 字串（裝成 root 的 "sub-<名>"）；Snippets.HOST_CLICK_PRE … PAGER_STATE（殼）、PAGER_DRIVER
+Snippets.STATE = {}（片段允許的環境全域：刻意是空的）；Snippets.ST（跨呼叫狀態屬性名，reset 清的那張）
+Snippets.MENU/GRIP/TAIL/ENTRY/ROOT/PAGER（框名前綴）；Snippets.GEOM（= Shape.M）；Snippets.ENTRY_ATTRS（"type;spell;…;ident;alias;ekey;help;harm"）
+
+Root.Init()；Root.frame；Root.Get(name)；Root.Set(name, v) → bool（值沒變不寫；戰鬥中 false）
+Root.Ref(label, frame)；Root.Run(body)；Root.Sub(名, …) → bool（脫戰叫子程序；參數只收數字／字串／布林／nil）
+Root.Wrap(frame, script, pre, post) → ok（Root.wraps["名:script"] 記成敗）
+Root.Guard(key, fn) → bool（戰鬥中記 pending，同 key 只留最後一個；脫戰依序結算）；Root.Pending() → { key… }
+Root.On(method, fn)：片段 owner:CallMethod 的接收者。method ∈ Root.METHODS：
+  OnOpen(f) OnShut(f) OnHome(f, 按鈕名) OnUnhome(f, 按鈕名, why) OnPlaced(f, side, run, scale)
+  OnPicked(f, i) OnChanged(f, why) OnRefused(f, reason) OnHostMenu(f)
+  OnDropRequest(f, where, i) OnDragRequest(f, i) OnEntryPlace(f, i) OnTailClick(f)
+  why（OnUnhome）："carried"|"asleep"|"bumped"|"dissolved"|"lost"|"reset"；why（OnChanged）："add"|"replace"|"swap"|"remove"|"dissolved"
+  ⚠ 接收者跑在片段執行中途：**不准同步 Root.Run／Sub**（要動屬性用 Layout.Later 延一幀）
+廣播：ns.Fire("CombatStarting")（PLAYER_REGEN_DISABLED，同步）、ns.Fire("CombatEnded", flushedKeys)（reset、pending 結算之後）
+
+Frames.Ensure(f) → set|nil；Frames.Get(f)；Frames.Entry(f, i)；Frames.count；Frames.EnableTail(on)
+Frames.Art(frame) → 美術層（普通子框；外觀全畫在這，戰鬥中改位置不會被擋）
+  set = { f, menu, grip, tail, entries = { [1..12] } }；建好廣播 ns.Fire("FramesCreated", f, set)
+Pager.Init()；Pager.Refresh()；Pager.frame；Pager.driver（狀態驅動器註冊成功沒）
+```
+
+### 3.8 Modules（A2 定案）
+```
+Layout.All(reason) → ok, real；Layout.One(f)；Layout.Shut()；Layout.Soon(reason)（0.2 秒合併）；Layout.Later(fn, a, b, c)（延一幀）
+Layout.Harvest(f) → "kept"|"changed"|"deleted"|nil；Layout.EntryAt(f, i) → entry；Layout.IdentOf(e)；Layout.Delete(fly)
+Layout.DropFromCursor(f, where, i)；Layout.TakeOut(f, i)（脫戰的最小拖放：片段收不了的種類、游標有東西時點一下）
+Layout.KeysChanged() → bool；Layout.WrapButtons()
+Layout.rt = { fly, host, hostOf, why, vis, byIdent, dirty, hostSlot, pageSlot, lostKeys, nfly }
+  ★純函式：Layout.LeadOf(kind, id)、LeadFromEntry(e)、MenuLevel(levels)、Merge(full, vis, newVis)、KeyList(keys)、FromIdent(ident, macroInfo)
+廣播：ns.Fire("Laid", reason, f?)（佈置完）、ns.Fire("Ready")（登入就緒序結束）；ns.ready
+
+Follow.KeyOf(e)；Follow.Scan() → { [key] = { {name, shown, paged, slot, bar}… } }
+Follow.Resolve(fly, scan, taken) → 按鈕名|nil, why（"asleep"|"carried"|"lost"|"discard"）, cand
+Follow.carry[fly] = { exclude, hidden, t, combat }；Follow.DISCARD_DELAY（0.2）、SLOT_DELAY（0.1）
+  ★純函式：Follow.Pick(cands, current, exclude, taken)、Follow.AfterDrop(cands, exclude, hostHidden, taken)
+
+Display.Refresh(f)；Display.Update(f)；Display.Range(f)；Display.KeyText(key)
+  每顆 entry 上：mfIcon mfCooldown mfCharge mfHotkey mfCount mfEntry mfKey
+Skin.Apply(f)；Skin.ApplyAll()；Skin.Current()；Skin.Relayout(f)；Skin.ShowTail(on)
+  每顆 entry 上：mfBorder mfHover mfPushed mfFrame mfMask；menu：mfBg mfBorder；tail：mfBg mfBorder mfPlus
+HostOverlay.Parts[f] = { art, arrow, ring, side, host, open, hover, down }；HostOverlay.Refresh(f)
+  A3 的名稱／自訂圖／上次用的：在 Parts[f] 加欄位、畫在 grip 的美術層、錨到宿主（不寫暴雪按鈕的欄位）
+```
 
 ## 4. 資料模型
 
@@ -239,51 +288,80 @@ MiliUI_Flyouts_DB = {
 
 | 框 | 模板 | 名稱 | 備註 |
 |---|---|---|---|
-| root | `SecureHandlerBaseTemplate` | `MiliUIFlyoutsRoot` | 隱藏；所有屬性與片段的 `owner` |
-| menu×N | `SecureHandlerBaseTemplate` | `MiliUIFlyoutsMenu<f>` | parent UIParent；strata 跟宿主 |
-| entry×12 | `SecureActionButtonTemplate` | `MiliUIFlyoutsEntry<f>_<i>` | parent menu；用到第 f 個 flyout 才建整組 |
-| tail×N | `SecureHandlerBaseTemplate`＋拖放包裝 | `MiliUIFlyoutsTail<f>` | 選單尾端的「+」格，parent menu（§6.3） |
-| grip×N | `SecureActionButtonTemplate`（不設 type） | `MiliUIFlyoutsGrip<f>` | 宿主邊上的箭頭；按鍵的點擊靶；戰鬥中的備用落點 |
-| pager | `SecureHandlerStateTemplate` | `MiliUIFlyoutsPager` | 追主列換頁 |
+| root | `SecureHandlerBaseTemplate` | `MiliUIFlyoutsRoot` | 隱藏；所有屬性與片段的 `owner`；綁定的擁有者 |
+| menu×N | `SecureHandlerBaseTemplate` | `MiliUIFlyoutsMenu<f>` | parent UIParent；錨在宿主 CENTER、`SetScale`、strata 跟宿主、level＝`mlevel`（片段 place 設）；整塊吃滑鼠（圖示間的縫不穿透） |
+| entry×12 | `SecureActionButtonTemplate` | `MiliUIFlyoutsEntry<f>_<i>` | parent menu；AnyDown＋AnyUp；拖 LeftButton；`fly`／`idx` 屬性；`checkselfcast`／`checkfocuscast` |
+| tail×N | `SecureActionButtonTemplate`（不設 type） | `MiliUIFlyoutsTail<f>` | 選單尾端外側的「+」格，parent menu；平時不吃滑鼠（§6.3） |
+| grip×N | `SecureActionButtonTemplate`（不設 type） | `MiliUIFlyoutsGrip<f>` | 建立時 parent UIParent，片段 home 時 `SetParent(宿主)`；宿主的鍵、關閉鍵的點擊靶；戰鬥中的備用落點 |
+| pager | `SecureHandlerStateTemplate` | `MiliUIFlyoutsPager` | 追主列換頁（`Snippets.PAGER_DRIVER`） |
 
-全部脫戰建立、只建不丟。flyout 數量沒有上限（用到才建）。
+全部脫戰建立、只建不丟（用到第 f 個 flyout 才建第 f 組）。外觀一律畫在各框的「美術層」（`Frames.Art`：普通子框，不吃滑鼠）——
+子框不繼承保護，戰鬥中換宿主／換方向時改貼圖位置不會被擋；保護框本身只有片段在動。
 
 ### 5.2 屬性命名（root 上）
 
-扁平、可預測、文件化在 `Secure/Root.lua` 檔頭。原則：
-- 以 flyout 編號 `f` 為主鍵：`open`、`units`、`count<f>`、`room<f>`、`holds<f>`（`;spell:1;item:2;` 字串集合）、`grip<f>`、`host<f>`（宿主名）、`lead<f>`（main 身分字串）、`auto<f>`、`still<f>`。
-- 以宿主名為鍵：`host-<名>`（→ f）、`slot-<名>`、`bkeys-<名>`、`bkey-<名>_<i>`。
-- 以身分為鍵：`main-<kind>:<id>`（→ f）、`page-<格號>`（→ f）。
-- 幾何（脫戰算好）：`mp<f>`／`mrp<f>`／`mx<f>`／`my<f>`、`gp<f>`…、每格 `sp<f>_<i>`…。
-- 鍵：`okeys<f>`／`okey<f>_<i>`／`obtn<f>_<i>`（開關鍵）、`pkeys<f>`／`pkey<f>_<i>`／`pentry<f>_<i>`（挑選鍵）、`ckeys`／`ckey<i>`（關閉鍵）。
-- 全域旗標：`twice`、`mousecast`、`mousefree`、`barslocked`、`carrying`、`binding`、`adrift`。
+以 `Secure/Snippets.lua` 檔頭為準，這裡是同一份：
+
+| 範圍 | 屬性 |
+|---|---|
+| 全域 | `open`（開著的 f）`size` `twice` `mousecast` `mousemod` `barslocked` `carrying`（脫戰游標有東西）`binding`（A3 快速鍵位綁定模式）`plugindrag`（A3 接手脫戰拖放）`nfly` `defkeys`（`";1;2;…;"`）`ckeys`（`";ESCAPE;"`）`spot<i>` `mlevel` `page` |
+| flyout f | `host<f>`（掛在哪顆）`count<f>`（選單上看得到的顆數）`shape<f>`（形狀 id；沒有＝自動）`lead<f>`（main 的動作格身分）`auto<f>` `slot<f>`（主快捷列的絕對格號）`gone<f>`（戰鬥中解散）`holds<f>`（`";spell:1;item:2;"`）`lastid<f>` `side<f>` `run<f>` `ek<f>_<i>`（第 i 顆分到的鍵）`pk<f>_<j>`／`pe<f>_<j>`／`pkn<f>`（挑選鍵計畫：鍵 → 第幾顆，含修飾鍵版本） |
+| 按鈕名 | `host-<名>`（→ f）`slot-<名>`（目前的絕對格號；主列由 page 子程序更新）`paged-<名>` `bkeys-<名>`（`";F;SHIFT-3;"`）`bw-<名>`／`bh-<名>`（UIParent 單位）`way-<名>`（自動方向的形狀 id）；frameref `b-<名>` |
+| 格號 | `page-<絕對格號>`（→ f） |
+| 跨呼叫狀態 | `st-held` `st-hkey` `st-picked` `st-armed` `st-carry` `st-setdown` `st-outf` `st-outi` `st-outid`（`reset` 清掉） |
+| frameref | `menu<f>` `grip<f>` `tail<f>` `e<f>_<i>` `b-<名>` |
+| entry 自己身上 | `fly` `idx` `ident`（`spell:1`／`item:2`／`macro:<編號>`／`mount:3`…）`alias`（基礎法術 `spell:<id>`）`ekey` `help` `harm` ＋施放屬性 |
+
+身分有兩種，別混：**ident**（選單內容；巨集是 `macro:<巨集編號>`）與 **lead**（動作格；受限版 `GetActionInfo` 的 `kind:id`，巨集只認 `macro`、坐騎等只有種類）。
 
 ### 5.3 片段
 
-`Secure/Snippets.lua` 匯出一張表。兩類：
+`Secure/Snippets.lua`＋`Snippets_Edit.lua` 匯出 `ns.Snippets`。
 
-**子程序**（`root:SetAttribute("sub-<名>", 字串)`，片段裡 `owner:RunAttribute("sub-<名>", …)`）——單一職責、可單獨測：
-`shut`、`show`、`bind`、`home`（把 flyout 掛到某宿主）、`unhome`、`grow`／`shrink`（選單長度）、`slide`（圖示讓位）、`setentry`（寫一顆的施法屬性）、`keysof`（重算挑選鍵）、`carried`（游標內容 → 種類／編號／可否收）、`where`（落點：之間／正中／第幾格）、`page`。
+**子程序**（`root` 的 `sub-<名>`；片段裡 `owner:RunAttribute("sub-<名>", …)`，插件 Lua 脫戰用 `Root.Sub(名, …)`——**執行期只有這一份實作**，
+`Shape.Layout`／`Keys.Assign`＋`Plan` 留給設定頁與測試逐格比對）：
 
-**殼**（WrapScript 的前置／後置、`_onstate`）——只做參數解讀與呼叫子程序：
-宿主 `OnClick` 前後置、宿主 `OnDragStart`／`OnReceiveDrag` 前後置、grip `OnClick`、grip／tail `OnReceiveDrag`、entry `OnClick`、entry `OnDragStart`／`OnReceiveDrag`、pager。
+| 名 | 做什麼 |
+|---|---|
+| `reset` | 清 `st-*` |
+| `ident(slot)`／`match(f, id)`／`find(f, ident)` | 動作格身分、是不是 f 的 main、選單裡哪一格 |
+| `shut(f?)`／`show(f)` | 開合（同時間只開一個）＋重綁＋通知 |
+| `bind` | 整份重綁：宿主鍵 → grip；開著的：連按兩次 → 上次那顆、挑選鍵 → entry、關閉鍵 → grip |
+| `keys(f)` | 挑選鍵分配＋計畫（含修飾鍵版本） |
+| `place(f)` | 選單縮放／位置／大小、各格、「+」格、grip 的位置大小層級、選單 strata／level |
+| `home(f, 名)`／`unhome(f, why)` | 掛上（grip SetParent、keys、place）／卸下 |
+| `page` | 主列換頁：更新 `slot-ActionButtonN`、卸下別頁的、掛上這頁的 |
+| `settle(名)` | 戰鬥中拖走／放下／點一下放下之後對照格子重新判斷（擠出來的跟著走、拿在手上的掛過去） |
+| `setentry(f, i, kind, id, base)`／`copy(f, from, to)`／`rehold(f)`／`changed(f, why)` | 寫一格、搬一格、重建 holds、變動收尾 |
+| `insert(f, pos, …)`／`remove(f, i)` | 插入（滿了回 "full"）／移除（遞補；剩 ≤1 顆解散） |
+| `refuse(f, why)`／`drop(f, where, i, kind, value, …)`／`dragout(f, i)` | 拒收通知、放下的判定與執行、拖出 |
+
+**殼**：`HOST_CLICK_PRE/POST`、`HOST_DRAG_PRE/POST`、`HOST_DROP_PRE/POST`、`GRIP_CLICK_PRE`、`GRIP_DROP_PRE`（grip 與 tail 共用）、`TAIL_CLICK_PRE`、
+`ENTRY_CLICK_PRE/POST`、`ENTRY_DRAG_PRE`、`ENTRY_DROP_PRE`、`PAGER_STATE`。行為細節寫在各殼的註解。
 
 規矩：
-- **Lua 5.1 語法**（遊戲用 5.1）：不准 `goto`、`//`、位元運算子、`<const>`、整數／浮點分別。測試 harness 用字串掃描擋。
-- 受限環境的跨呼叫狀態（`held`、`picked`、`armed`、`own`、`setdown`…）是 root 環境的全域變數：**集中宣告在 Snippets.lua 檔頭的清單**，並提供 `reset` 子程序；佈置時由 `root:Execute` 呼叫。
-  ✅ 已對原始碼查證（A1，`RestrictedFrames.lua`／`RestrictedInfrastructure.lua`）：`RunAttribute` 的子程序與 WrapScript 的殼**共用同一張工作環境**（`GetManagedEnvironment(header)`，內含 `owner`、`_G`；`control` 另外查）。設計上仍不依賴它跨片段傳值：跨片段要共享的狀態走 root 的 attribute（`st-held` 之類），環境全域只當暫存，並**全部列進 harness 的 `state` 清單**（沒列的讀寫在離線測試會丟錯）。
-- 片段字串裡（連註解、字串字面）**不能出現 `function` 這個字與 `{` `}`**：暴雪照原字串比對後拒絕建構（`RestrictedExecution.lua`）。建表用 `newtable(…)`。
-- 只用受限環境白名單裡的 API。白名單以暴雪原始碼為準（`Blizzard_RestrictedAddOnEnvironment`，用技能 `wow-ui-source-lookup` 查），抄一份到 `Tests/restricted.lua` 當測試環境。
-- 「脫戰由插件 Lua 做、戰鬥中由片段做」的事，片段開頭 `if not PlayerInCombat() then return end`。
-- 片段結尾用 `owner:CallMethod("On<事>", …)` 通知插件；插件那側整支包 `xpcall`，只畫外觀與記帳（寫回 Model 等脫戰）。
+- **Lua 5.1 語法**；片段字串裡（連註解、字串字面）**不能出現 `function` 這個字與 `{` `}`**；只用白名單 API；字串函式用全域版（`strmatch`、`gmatch`），不用冒號方法。
+- ✅ 已對原始碼查證（A1）：`RunAttribute` 的子程序與 WrapScript 的殼共用同一張工作環境。**A2 定案：環境全域一個都不用**（`STATE` 是空的），
+  跨呼叫、跨片段的狀態全部走 root 的屬性（`st-*`），由 `reset` 清（脫戰結算時 Root 叫）。
+- 「脫戰由插件 Lua 做、戰鬥中由片段做」的（宿主被拖走的跟隨）：殼開頭 `if not PlayerInCombat() then return end`。
+- 片段結尾用 `owner:CallMethod("On<事>", …)` 通知插件（§3.7 的清單）。
+- ⚠ 插件的 SecureActionButton 拿不到「這是滑鼠」的旗標（暴雪 `SecureActionButton_OnClick` 的 `isSecureAction` 只有暴雪自己的按鈕有），
+  `useOnKeyDown` 屬性對滑鼠鍵盤一樣生效 ⇒ entry 的殼每次按下都要設（鍵盤 true、滑鼠 false）。
 
 ### 5.4 插件 Lua 側
 
-- 所有會碰屬性／WrapScript／SetFrameRef／Execute／保護框幾何的函式走 `Root.Guard`：戰鬥中記 pending 回 false，`PLAYER_REGEN_ENABLED` 結算。
-- `PLAYER_REGEN_DISABLED`（鎖定前最後窗口）：清 `carrying`／`binding`、收掉拖曳／預覽／轉向／等待按鍵、tail 格開滑鼠（§6.3）、最後跟一次。
-- 對暴雪按鈕：只 `WrapScript`（`pcall` 並記成敗）＋`HookScript`；**不 SetScript、不寫欄位、不 SetAttribute**；`P.Size`／`P.Point` 會寫欄位，不准用在暴雪框上。
-- **戰鬥中插件 Lua 不讀宿主**（12.2 的 `DenyTaintedAccessInCombatLockdown` 可能讓讀取被拒）：戰鬥中的外觀更新只用片段經 CallMethod 傳來的資料與自己框的狀態。
-- 包裝範圍：登入就緒後對名單上每顆按鈕包一次（戰鬥中補不了，所以不能等到「當上宿主才包」）。
+- 所有會碰屬性／WrapScript／SetFrameRef／Execute／保護框幾何的函式走 `Root.Guard`：戰鬥中記 pending 回 false，脫戰結算。
+- `PLAYER_REGEN_DISABLED`（鎖定前最後窗口，同步）：清 `carrying`／`binding`、tail 開滑鼠、排著還沒跑的跟隨整理當場做完（A3：收拖曳／預覽／轉向／等待按鍵）。
+- `PLAYER_REGEN_ENABLED`：`reset` → pending 結算 → `CombatEnded` → Layout 整套重排（讀回戰鬥中改過的內容、拿在手上的判定）。
+- 對暴雪按鈕：只 `WrapScript`（`pcall` 並記成敗）；**不 SetScript、不 HookScript、不寫欄位、不 SetAttribute**（A2 一個 HookScript 都沒掛）；
+  `P.Size`／`P.Point` 會寫欄位，不准用在暴雪框上。我們的框錨到宿主、grip 掛成宿主的子框（單向，不讓暴雪的框多受限制）。
+- **戰鬥中插件 Lua 不讀宿主**（12.2 的 `DenyTaintedAccessInCombatLockdown`）：戰鬥中的外觀只用片段 CallMethod 傳來的資料與自己的框。
+- ⚠ **會在暴雪 secure 流程裡同步派送的事件**（`CURSOR_CHANGED`、`ACTIONBAR_SLOT_CHANGED`、`PLAYER_TARGET_CHANGED`、冷卻類、格線、`CVAR_UPDATE`）：
+  處理器裡只記旗標，事情排到下一幀做（`.claude/notes/wow-121-addon-code-in-secure-stack.md` 入口 2）。
+- ⚠ **CallMethod 接收者跑在片段執行中途**：只畫外觀、記帳；要動屬性一律 `Layout.Later` 延一幀（同一個 header 的工作環境還在用，也順便離開暴雪的點擊派送）。
+- ⚠ 我們自己的優先覆蓋綁定（每次開合都重綁）也會觸發 `UPDATE_BINDINGS`：用 `GetBindingKey`（只看一般綁定）跟已發佈的 `bkeys-*` 比，有變才重排。
+- grip「按下」的樣子不掛 `OnMouseDown`／`OnMouseUp`（排在 secure 點擊前面的插件 Lua 會染髒那次點擊，入口 7），改聽 `GLOBAL_MOUSE_DOWN/UP`（只在滑過箭頭時聽）。
+- 包裝範圍：就緒前（第一次佈置）對名單上每顆按鈕包一次（`OnClick`／`OnDragStart`／`OnReceiveDrag`），不論有沒有 flyout（戰鬥中補不了）。
 
 ## 6. 行為
 
@@ -292,7 +370,9 @@ MiliUI_Flyouts_DB = {
 
 ### 6.1 開合與施法（預設跟對照表一致）
 - 左鍵放開點宿主＝切換；宿主自己的技能是第一格。按宿主快捷鍵＝開；按住期間可連挑；ESC 關。
-- 鍵盤挑選按下即施放、滑鼠放開施放（才能從按下轉成拖曳）。
+- 鍵盤挑選按下即施放、放開才關（按下就關的話，放開會落到玩家原本綁在那個鍵上的快捷列）；滑鼠放開施放並關（才能從按下轉成拖曳）。
+- ESC 等關閉鍵：放開時關（按下就關的話，放開會落到遊戲選單）。grip 滑鼠左鍵：按下時切換。
+- 連按兩次（`twice`）：開著、沒在按住時，宿主的鍵改綁到上次那顆 → 再按＝施放上次那顆（按下施放、放開關）；那個鍵同時是挑選鍵時仍是挑選鍵。
 - **新增選項「點選單外面就關閉」**（預設開，僅脫戰有效：`GLOBAL_MOUSE_DOWN` 落點不在選單／宿主／grip 上就 `Shut`；戰鬥中插件關不了保護框，維持原行為並在選項說明寫明）。
 - 右鍵宿主：脫戰開圖示視窗；**戰鬥中不開**。
 
@@ -312,7 +392,11 @@ MiliUI_Flyouts_DB = {
 ### 6.4 外觀（`Modules/Skin.lua`）
 - `black`（預設）：選單底 0.06 灰、alpha 0.85、1px 純黑邊；圖示直角、`SetTexCoord(0.08, 0.92, 0.08, 0.92)`、1px 純黑邊；滑過＝白色 ADD 薄膜（明暗），按下＝壓暗；不用職業色。
 - `class`：套組 HUD 皮（黑透明底＋1px 職業色邊；數值照慣例文件 §2.8）。
-- `blizzard`：圓角遮罩＋原生框美術。atlas 一律先 `C_Texture.GetAtlasInfo` 確認存在，沒有就退回 `black`。**不讀內建 SpellFlyout 的框**（12.2 改版）。
+- `blizzard`：圓角遮罩＋原生框美術（`UI-HUD-ActionBar-IconFrame` 系列四張）。atlas 一律先 `C_Texture.GetAtlasInfo` 確認存在，缺任何一張就整套退回 `black`。
+  選單底只鋪半透明黑（α0.55）、不畫邊。**不讀內建 SpellFlyout 的框**（12.2 改版）。
+- 「+」格：同一套框、底比選單亮一階（0.15）、白十字（`CreateLine`，`P.Scale(2)`）；游標上有東西時才看得到（只動美術層 alpha，戰鬥中可以）。
+- grip 箭頭：兩條 `CreateLine` 的 V（`P.Scale(2)`），指向開出去的方向、開著時反指；閒置 α0.75、滑過／開著 1、按下 0.6 並下移 1。
+  宿主外圈 1px（`P.Pixel(1, 美術層)`）：滑過 grip 或開著時亮；黑框／原生用金色、職業色邊用職業色。
 - 1px 邊一律照 `.claude/notes/wow-1px-border-rules.md`：`P.Pixel`、顯示時換算、自建貼圖過 `P.NoSnap`。選單會被縮放（跟宿主大小），這正是規則要防的情況。
 - 冷卻轉圈、鍵位文字（右上）、數量（右下）、射程（鍵位文字變紅／沒有鍵位時畫點）、可用性（缺能量偏藍、不可用灰）。
 - 選單大小 50%–200%；「跟宿主一樣大」按鈕。背景可關、可調透明度。
@@ -359,6 +443,11 @@ MiliUI_Flyouts_DB = {
   - `Snippets_test`：每支片段編得過且通過 5.1 掃描；情境——點宿主開／關、按鍵開＋挑選＋關、按住連挑放開關、連按兩次用上次的、ESC、戰鬥中加入（成功／滿了／重複／坐騎被拒）、戰鬥中拖出只剩一顆解散、換頁掛／卸、宿主被拖走換掛、放下後那一下點擊被吃掉。每個情境檢查屬性、綁定清單、CallMethod 記錄。
   - `Locale_test`：九個語系檔載入不報錯、格式符一致。
 - `run_tests.sh` 加 glob；每支結尾印 `名字: N passed, M failed`。
+- A2 另加：`Layout_test`（純函式＋整合：照 TOC 載入真的模組跑在 harness 上，佈置、開合、戰鬥中加入／拖出後脫戰讀回、解散刪除、脫戰跟隨、換頁睡著、失聯、
+  點外面關閉、綁定事件不迴圈、戰鬥閘）、`Follow_test`（Pick／AfterDrop＋同技能兩顆、藏著的按鈕、戰鬥中拿起脫戰收尾）。
+  `Tests/game.lua`＝整合底座：`CreateFrame` 建出 harness 的框、補插件側的 widget 方法（外觀物件是空殼），`g.Boot()` 照 TOC 載入並送 PLAYER_LOGIN。
+  `Init_test` 不再載 `Secure/`、`Modules/`（它的假 frame 撐不住；那兩層由 `Layout_test` 照 TOC 載入）。
+  harness 擴充：`DefaultClick` 照 `useOnKeyDown`（沒設看 `W.keyDownCVar`，預設開）決定哪一下施放。
 - A1 另加：`Actions_test`（假 API：游標／動作格 → entry、秘密值、施放屬性、Bars 純函式）、`Init_test`（照 TOC 載入、送 PLAYER_LOGIN：階段順序、衝突閘、首次提示、斜線指令）、`Restricted_test`（用假片段走一遍 harness 每一項能力）。
 
 **harness（`Tests/restricted.lua`）用法**——A2 的 `Snippets_test` 照這個寫：
@@ -391,7 +480,7 @@ R.Check(body, signature)                               -- 單純檢查片段編�
 | 階段 | 內容 | 產出 |
 |---|---|---|
 | A1 ✅ 2026-12-08 | 骨架、vendor 共用層、DB／Profiles、★純邏輯三支、Actions／Bars、測試 harness 與純邏輯測試、語系骨架 | check-all 通過；純邏輯測試全綠 |
-| A2 | Secure 引擎（Snippets／Root／Frames／Pager）、Layout、Follow、Display、Skin、HostOverlay 的箭頭；片段測試 | 可開合、施法、戰鬥中加入／拖出／換頁 |
+| A2 ✅ 2026-12-08（未實機） | Secure 引擎（Snippets／Root／Frames／Pager）、Layout、Follow、Display、Skin、HostOverlay 的箭頭；片段測試；暫時指令 `/mfly new｜skin｜dump` | 可開合、施法、戰鬥中加入／拖出／換頁 |
 | A3 | Drop（「+」格、預覽）、Move、Turn、Tooltip、HostOverlay 其餘、KeybindMode | 編輯體驗完整 |
 | A4 | Auto、Options 全部、IconWindow、Diag、Api、九語系、README／Roster／檢查腳本登記 | 功能對照表逐項打勾 |
 | R1…Rn | 多面向審查（secure 正確性／效能／慣例與外觀／對照表覆蓋）→ 修正 → 再審，直到沒有實質問題 | 審查記錄進 DECISIONS.md |
@@ -412,3 +501,21 @@ A1 記下的：
 - **`C_Spell.GetSpellDisplayCount` 的簽章**：文件是 `(spellID, maxDisplayCount, replacementString)`，我們只傳第一個。
 - **永恆版**：八條列的按鈕名、`C_ActionBar` 頁碼函式、`lockActionBars` CVar 跟正式服一樣（推論自「Mainline 檔照載＋Camelot 覆寫層」）。
 - 九語譯文（zhTW／zhCN 以外）未經母語玩家校對；zhTW「外觀方案」是否為官方譯名。
+
+A2 記下的（全部未實機）：
+- **按鍵的放開送到哪**：設計假設「按鍵放開送給**當下**綁著那個鍵的目標」（同類插件的地雷 24 暗示如此）：按住宿主鍵期間那個鍵不綁成挑選鍵，放開才綁回去。
+  若實際上放開會送回按下時的目標，按住模式照樣能用，只是 grip 收不到放開 → 「放開就關」改成要再按一次或 ESC。
+- **useOnKeyDown 對 CLICK 綁定**：鍵盤挑選按下施放靠 entry 的 `useOnKeyDown = true`；滑鼠放開施放靠按下時設 false（插件按鈕拿不到 isSecureAction）。
+- **按住施放的法術**（喚能師蓄力）：entry 設了 `typerelease`／`pressAndHoldAction`，放開交給按鈕；`ActionButtonUseKeyHeldSpell` 的互動沒驗。
+- **放下後那一下點擊**：假設遊戲在「游標拿著東西、點一下放下」時先 OnReceiveDrag 再送放開的 OnClick；只吃「放開」那一下（真的新點擊一定先有按下）。
+- **戰鬥中點一下放下**（地雷 20）：拿在手上的期間點宿主交還給遊戲；沒放下任何東西（游標其實空了）會照常施放一次宿主的技能，之後自我修復。
+- **GetActionInfo 對巨集**：子類型 "spell" 時 id 是法術編號（暴雪 ActionButton.lua 拿它跟法術比）→ `Actions.FromAction` 改用 `C_ActionBar.GetActionText` 的名稱找回巨集；
+  沒有子類型時當成巨集編號。片段的動作格身分對巨集只認種類（戰鬥中兩個巨集 flyout 互換位置會認錯——極少見）。
+- **戰鬥中收進來的玩具**：受限環境分不出物品是不是玩具，一律 `type=item`；玩具大概用不出來，脫戰重排後改成 `type=toy`。
+- **狀態驅動器的條件字串**（`[bar:n]`、`[bonusbar:n]`、`[possessbar]`…）在 12.x／永恆都還在；換頁時受限環境的頁碼 API 已經是新值。
+- **grip 掛成暴雪按鈕的子框**：暴雪的按鈕程式有沒有走訪子框的地方會碰到它（同類插件也這樣掛）。
+- **選單 SetScale＋錨在宿主 CENTER 的位移以選單自己的單位計**（`.claude/notes/wow-setscale-offset-units.md`）；`place` 的數字照這個前提算。
+- **美術層（普通子框）上的貼圖錨到保護框／暴雪按鈕**，戰鬥中改位置不被擋（保護只往父層與被錨定的框傳）。
+- **12.2**：`DenyTaintedAccessInCombatLockdown` 若掛到動作按鈕，片段的 handle 方法不受影響（受限環境），插件 Lua 戰鬥中本來就不讀宿主。
+- 「點選單外面就關閉」用 `GLOBAL_MOUSE_DOWN`＋`IsMouseOver`；點到其他宿主時先關舊的、放開才開新的。
+
