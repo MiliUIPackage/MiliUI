@@ -113,6 +113,23 @@ entry 的 `PostClick`（普通 `SetScript`）同理。
 - 記憶體：約 1.4 萬行 Lua 全部登入載入（含 300 多句更新說明字串），沒有 LoadOnDemand；自己做時設定頁與說明可以拆 LoD。
 - 小瑕疵：除錯 log 函式在正式版是空函式，但呼叫處的 `string.format` 參數照樣先算（產生垃圾）——自己做時用 `if DEBUG then` 包。
 
+## 12.2 的影響（2026-12-08 比對 wow-ui-source `12.1.7..12.2.0`，PTR 快照、未實機）
+
+- **核心機制沒動**：`Blizzard_RestrictedAddOnEnvironment`、`SecureHandlers.lua`、`SecureTemplates.lua` 不在差異裡（只有 XML 檔頭的 schema 宣告被拿掉）。
+  WrapScript／片段內 SetBindingClick／SecureActionButton 這條路照文件看 12.2 一樣能用。
+- **暴雪沒有做「自訂內容的 flyout」**：新增的是編輯模式五個快捷列設定（`EditModeActionBarSetting` 10–14：`FlyoutOrientation`／`FlyoutsStride`／
+  `FlyoutsIconSize`／`FlyoutsIconPadding`／`CustomizeFlyouts`），只調**內建** `SpellFlyout`（傳送門、寵物技能那種）的方向、每排幾顆、大小、間距。內容仍由遊戲決定 ⇒ 自製的需求還在。
+  自己做的可以考慮讀同一組設定（`bar:GetSettingValue(Enum.EditModeActionBarSetting.FlyoutsIconSize)`）讓外觀跟著玩家的編輯模式走。
+- `SpellFlyout` 從 `ResizeLayoutFrame` 改成 `GridLayoutFrame`（可多排）、多一個 `EditModeInputBlocker` 子框、動作按鈕 `popupOffset` −4→9、`Toggle` 內自己 `SetBorderColor`。
+  ⇒ **不要抄／借內建 flyout 的美術與尺寸常數**（那支插件會讀 `SpellFlyout.Background.Start` 等的 atlas，12.2 要實機看還對不對）；自己畫就沒這個問題。
+- 動作按鈕的事件派送加了「只派給顯示中的按鈕」（`RegisterShownFrame`）——跟包裝無關，但說明隱藏的宿主收不到冷卻事件，自己別依賴宿主的狀態。
+- 新 `Region:Signal`＋`SetOverrideBindingSignal(owner, isPriority, key, frameName, argument)`：按鍵直接對框發訊號。用途文件沒寫、受限環境有沒有對應方法未知；
+  有可能成為比「綁到一顆隱形 opener 再包 OnClick」更直接的開關方式，上 PTR 再看。
+- 手把綁定堆疊整組改寫（`Blizzard_GamepadInputStack`）：要支援手把的話等 12.2 定案再做。
+- [[wow-122-api-changes]] 的 `DenyTaintedAccessInCombatLockdown`（哪些框被掛上未知）：若動作按鈕中招，插件 Lua 戰鬥中連讀宿主（`GetName`／`IsVisible`／`action`）都會被拒
+  ⇒ 設計上本來就該「戰鬥中插件 Lua 不碰宿主，只靠片段 CallMethod 傳進來的資料畫外觀」。
+- 圖示上的冷卻／充能／層數顯示受 Quantity 標記影響（層數、充能數不能餵長條；`Cooldown:SetCooldownFromDurationObject`、`SetText` 照舊）。
+
 ## 自己做時的取捨建議（我的判斷）
 
 - 最小可用版只需要：root＋menu＋entry＋宿主 OnClick 包裝＋BIND 片段（流程 1～4）。hold 模式、戰鬥中拖放、換頁追蹤、手把是後面 80% 的程式量。
