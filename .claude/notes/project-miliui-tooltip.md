@@ -272,3 +272,9 @@ log 補強：`面板 Restore tip=… 來源：debugstack`（誰拆的）、`面�
   先改成「跟 mouseover 比 GUID」又被實機推翻：**指在目標框上，提示是 "target"、mouseover 跟它對不起來**（當下沒更新或框不設 mouseover，沒分）。
   定案 `DrawToken`：**明文 token 就拿它本身 SetUnit**，秘密的才換 "mouseover"；重試前驗的是「want.unit 還是同一個 GUID」（名條會回收）。
   **頭像框／團隊框上也畫——2026-12-07 使用者決定保留，別再改回只畫場景裡的單位**。字面值比 "mouseover" 的還有 Target.lua（輪詢刻意只認 mouseover）、Anchor.lua（修飾鍵叫回）。
+- **2026-12-07 3D 模型拆成兩個槽（使用者選方案 B：兩個獨立勾選）**：玩家／NPC 分頁各有「3D 模型」標題下的
+  `showModel`（右上角全身，沿用舊鍵不遷移）＋ `portraitModel`（新版排版的方形頭像改畫 3D 頭部特寫，新鍵預設 false，`requires = { key = "panel" }` 反灰）。
+  Model.lua 的 `state.modelSlots.body／face`：face 是底色框（掛在面板底下——面板一藏就跟著藏；`SetAllPoints(面板.icon)`，tip+6）夾著 PlayerModel（tip+7，Skin.RaiseAccents 抬），
+  **底色載好才顯示**，載入中／放棄／面板退場（SetHost nil）都整個藏、露出 2D 頭像；鏡頭 SetPortraitZoom 1、正面；Ctrl／Alt 旋轉只給全身。
+  設定頁預覽也畫：玩家頁走真管線（Drawable 收 `MiliUITip_Preview`），NPC 頁假資料由 Preview 叫 `Model.ShowSample`（訓練假人 displayID 16074，未實機）。
+  已知沒做：頭像 3D 不跟著「死亡／被搶怪轉灰」。

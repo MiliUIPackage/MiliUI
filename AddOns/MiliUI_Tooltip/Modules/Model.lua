@@ -1,11 +1,18 @@
 ------------------------------------------------------------
--- 3D 模型（tooltip 右上角）
+-- 3D 模型：兩個槽，玩家／NPC 各自兩個開關，可以只開一個或兩個都開（2026-12-07 使用者選的方案）
+--   body  全身，提示右上角（showModel）
+--   face  頭部特寫，疊在新版排版的方形頭像上（portraitModel；只有新版排版畫單位時才有地方畫，
+--         host＝面板，見 Model.SetHost）。底下墊一層底色，**載好才顯示**——載入中、載不出來
+--         （重試放棄、單位走了）都是整個藏起來，露出面板原本的 2D 頭像。鏡頭照 MUF 3D 頭像的
+--         預設（SetPortraitZoom 1、正面）。
+-- 設定頁預覽：玩家那頁走真管線（SetUnit("player")）照常進 OnUnit；NPC 那頁是假資料、沒有單位，
+-- 改由 Options/Preview.lua 叫 Model.ShowSample 畫範例模型（SetDisplayInfo），同一套槽、同一個 Load。
 --
--- 放在 skin 上（自有框）。UnitFrames（Elements/Portrait.lua）的教訓照搬：
+-- 兩個槽都放在 skin 上（自有框）。UnitFrames（Elements/Portrait.lua）的教訓照搬：
 --   * 12.1 受限身分單位 SetUnit 會退回顯示玩家自己 → 先探針
 --     IsSecret(UnitName(unit))，拿不到就什麼都不畫。
 --   * **PlayerModel 看不見的時候 SetUnit 會落空**，之後 Show 出來是空白。
---     看不見有兩種：model 自己 Hide 了，或父層（skin＝tooltip）還沒顯示。
+--     看不見有兩種：model 自己 Hide 了，或父層（skin＝tooltip、face 的底色框）還沒顯示。
 --     ⇒ 要畫的時候先 Show，真正的 SetUnit 延到 model 看得見的那一幀（OnUpdate 只在
 --       看得見時跑）。
 --     2026-12-06 玩家回報「勾了 3D 模型，有時候沒有顯示」：舊寫法每次換單位都先被
@@ -44,6 +51,9 @@ local MOUSEOVER = "mouseover"
 local RETRY_INTERVAL = 0.25   -- SetUnit 失敗後隔多久再試
 local RETRY_MAX = 4           -- 一次滑鼠指向最多試幾次
 local HEAL_MAX = 1            -- 一次滑鼠指向，PORTRAITS_UPDATED 最多補幾次
+local BODY_SIZE = 100
+local BODY_FACING = -0.25     -- 全身微側身
+local FACE_BG = 0.08          -- 頭像槽的底色（同面板徽章的底，Panel.LOOK.BADGE_BG）
 
 local function Log(fmt, ...)
     if ns.logEnabled then ns.Log("Model " .. fmt, ...) end
@@ -74,87 +84,180 @@ local function FileID(model)
     return fid
 end
 
-local function Place(state)
-    local model = state.model
-    model:ClearAllPoints()
-    model:SetPoint("BOTTOMRIGHT", state.modelHost or state.skin, "TOPRIGHT", 8, -16)
+-- 槽：{ kind, model, holder（face 才有：底色框，model 夾在裡面）, bg, want, loaded, unit, guid, display, heals }
+-- want：{ unit, guid } 畫單位；{ display } 畫範例模型（預覽的假 NPC，沒有單位可驗）
+-- body 的 model 同時記在 state.model、face 的底色框記在 state.modelFace（Skin.RaiseAccents 抬層級認這兩個欄位）
+local function Slots(state)
+    local slots = state.modelSlots
+    if not slots then
+        slots = { body = { kind = "body" }, face = { kind = "face" } }
+        state.modelSlots = slots
+    end
+    return slots
 end
 
--- 真的載模型。只在 model 看得見時叫（OnUnit 當下看得見，或 OnUpdate 的第一個可見幀）
-local function Load(state)
-    local model, want = state.model, state.modelWant
+-- 槽最外層那顆框（藏／顯示都對它）
+local function Outer(slot)
+    return slot.holder or slot.model
+end
+
+local function Camera(slot)
+    local model = slot.model
+    if slot.kind == "face" then
+        if model.SetPortraitZoom then pcall(model.SetPortraitZoom, model, 1) end
+        if model.SetPosition then pcall(model.SetPosition, model, 0, 0, 0) end
+        model:SetFacing(0)
+    else
+        model:SetFacing(BODY_FACING)
+    end
+end
+
+local function Place(state)
+    local slots = Slots(state)
+    local body = slots.body.model
+    if body then
+        body:ClearAllPoints()
+        body:SetPoint("BOTTOMRIGHT", state.modelHost or state.skin, "TOPRIGHT", 8, -16)
+    end
+    local face = slots.face.holder
+    local icon = state.modelHost and state.modelHost.icon
+    if face and icon then
+        -- 掛在面板底下：面板藏起來（退回舊版排版、下一幀才拆的空檔）頭像就跟著藏，不會飄在原地。
+        -- 換 parent 會重設層級 ⇒ 呼叫端接著 Skin.RaiseAccents
+        if face:GetParent() ~= state.modelHost then face:SetParent(state.modelHost) end
+        face:ClearAllPoints()
+        face:SetAllPoints(icon)
+    end
+end
+
+-- 清空並藏起來（⚠ 一定要藏：ClearModel 清不乾淨，見檔頭）
+local function ClearSlot(slot)
+    slot.want, slot.loaded, slot.unit, slot.guid, slot.display = nil, nil, nil, nil, nil
+    if slot.model then
+        slot.model:ClearModel()
+        Outer(slot):Hide()
+    end
+end
+
+-- 真的載模型。只在 model 看得見時叫（Start 當下看得見，或 OnUpdate 的第一個可見幀）
+local function Load(slot)
+    local model, want = slot.model, slot.want
     if not (model and want) then return end
     -- 還是同一個單位才載（理由見檔頭）。換了別的單位暴雪會重新 SetUnit → Clear 會先把 want 清掉，
-    -- 這裡擋的是「滑鼠已經離開、提示還在淡出」、名條被回收
-    if not S.SafeBool(UnitExists, want.unit) or PlainGuid(want.unit) ~= want.guid then
-        Log("放棄：%s 已經不是同一個單位", want.unit)
-        state.modelWant = nil
-        model:Hide()
+    -- 這裡擋的是「滑鼠已經離開、提示還在淡出」、名條被回收。範例模型沒有單位，不驗
+    if not want.display and (not S.SafeBool(UnitExists, want.unit) or PlainGuid(want.unit) ~= want.guid) then
+        Log("%s 放棄：%s 已經不是同一個單位", slot.kind, want.unit)
+        ClearSlot(slot)
         return
     end
     want.tries = want.tries + 1
     model:ClearModel()
-    local pok, ret = pcall(model.SetUnit, model, want.unit)
+    local pok, ret
+    if want.display then
+        pok, ret = pcall(model.SetDisplayInfo, model, want.display)
+    else
+        pok, ret = pcall(model.SetUnit, model, want.unit)
+    end
     if pok and ret ~= false then
-        model:SetFacing(-0.25)
-        state.modelWant = nil
-        state.modelUnit = want.unit
-        state.modelGuid = want.guid
-        state.modelHeals = want.heals
-        state.modelLoaded = true
-        Log("SetUnit 成功（第 %d 次）fileID=%s", want.tries, tostring(FileID(model)))
+        Camera(slot)
+        slot.want = nil
+        slot.unit, slot.guid, slot.display = want.unit, want.guid, want.display
+        slot.heals, slot.loaded = want.heals, true
+        if slot.bg then slot.bg:Show() end      -- face：載好才蓋掉底下的 2D 頭像
+        Log("%s SetUnit 成功（第 %d 次）fileID=%s", slot.kind, want.tries, tostring(FileID(model)))
         return
     end
     model:ClearModel()
     if want.tries >= RETRY_MAX then
-        Log("放棄：SetUnit %s，試了 %d 次", pok and "回 false" or "出錯", want.tries)
-        state.modelWant = nil
-        model:Hide()
+        Log("%s 放棄：SetUnit %s，試了 %d 次", slot.kind, pok and "回 false" or "出錯", want.tries)
+        ClearSlot(slot)
     else
-        Log("SetUnit %s（第 %d 次），%.2f 秒後再試", pok and "回 false" or "出錯", want.tries, RETRY_INTERVAL)
+        Log("%s SetUnit %s（第 %d 次），%.2f 秒後再試", slot.kind, pok and "回 false" or "出錯", want.tries, RETRY_INTERVAL)
         want.nextTry = GetTime() + RETRY_INTERVAL
     end
 end
 
-local function Ensure(state)
-    if state.model then return state.model end
-    local model = CreateFrame("PlayerModel", nil, state.skin)
-    state.model = model
-    model:SetSize(100, 100)
-    model:SetFacing(-0.25)
+local function Ensure(tip, state, slot)
+    if slot.model then return slot.model end
+    local model
+    if slot.kind == "face" then
+        -- 底色在外框、model 在裡面高一層：3D 模型不吃同層的貼圖順序（wow-3d-model-ignores-strata）
+        local holder = CreateFrame("Frame", nil, state.skin)
+        local bg = holder:CreateTexture(nil, "BACKGROUND")
+        bg:SetAllPoints(holder)
+        bg:SetColorTexture(FACE_BG, FACE_BG, FACE_BG, 1)
+        model = CreateFrame("PlayerModel", nil, holder)
+        model:SetAllPoints(holder)
+        slot.holder, slot.bg = holder, bg
+        state.modelFace = holder
+        holder:Hide()
+    else
+        model = CreateFrame("PlayerModel", nil, state.skin)
+        model:SetSize(BODY_SIZE, BODY_SIZE)
+        state.model = model
+        model:Hide()
+    end
+    slot.model = model
+    Camera(slot)
     Place(state)
-    -- 建好先藏著，OnUnit 要畫才 Show（見檔頭）。OnUpdate 只在 model 顯示＋看得見時跑
-    model:Hide()
+    -- 建好先藏著，要畫才 Show（見檔頭）。OnUpdate 只在 model 顯示＋看得見時跑
     model:SetScript("OnUpdate", function(self, elapsed)
-        local want = state.modelWant
+        local want = slot.want
         if want and GetTime() >= want.nextTry then
-            Load(state)
+            Load(slot)
         end
-        if state.modelLoaded and (IsControlKeyDown() or IsAltKeyDown()) then
+        if slot.kind == "body" and slot.loaded and (IsControlKeyDown() or IsAltKeyDown()) then
             self:SetFacing(self:GetFacing() + math.pi * elapsed)
         end
     end)
-    Skin.RaiseAccents(GameTooltip)
+    Skin.RaiseAccents(tip)
     return model
 end
 
--- 重繪面板顯示單位時改貼面板的右上角（host＝面板；nil＝貼回 skin）。模型不吃父層 alpha，父層留在 skin 就好
+-- want：{ unit, guid } 或 { display }（見 Slots 上面的註解）
+local function Start(tip, state, slot, want)
+    local model = Ensure(tip, state, slot)
+    -- 先 Show：SetUnit 要等 model 看得見（見檔頭）。face 的底色等載好才顯示
+    if slot.bg then slot.bg:Hide() end
+    Outer(slot):Show()
+    model:Show()
+    model:ClearModel()
+    slot.loaded, slot.unit, slot.guid, slot.display = nil, nil, nil, nil
+    want.tries, want.heals, want.nextTry = 0, want.heals or 0, 0
+    slot.want = want
+    if model:IsVisible() then
+        Load(slot)
+    else
+        Log("%s：tooltip 還沒顯示，等第一個可見幀再 SetUnit", slot.kind)
+    end
+end
+
+-- 重繪面板顯示單位時：全身貼面板的右上角、頭像槽疊在面板的頭像上（host＝面板；nil＝貼回 skin、頭像槽沒地方畫）。
+-- 模型不吃父層 alpha，父層留在 skin 就好
 function Model.SetHost(tip, host)
     local state = Skin.Get(tip)
     if not state or state.modelHost == host then return end
     state.modelHost = host
-    if state.model then
+    local slots = Slots(state)
+    if not host then ClearSlot(slots.face) end
+    if slots.body.model or slots.face.model then
         Place(state)
         Skin.RaiseAccents(tip)
     end
 end
 
+-- 這顆 tooltip 要不要畫模型：滑鼠提示本人，和設定頁的預覽（預覽走真管線 SetUnit("player")，畫的就是實際的樣子）
+local function Drawable(tip)
+    return tip == GameTooltip or (tip ~= nil and tip == _G.MiliUITip_Preview)
+end
+
 function Model.OnUnit(tip, state, unit)
-    if tip ~= GameTooltip then return end
+    if not Drawable(tip) then return end
     if not ns.db then return end
-    -- 兩邊的 3D 都關著就整個不進來：這支是「要不要畫」的派發器，
+    local P, N = ns.db.unit.player, ns.db.unit.npc
+    -- 四個開關都關著就整個不進來：這支是「要不要畫」的派發器，
     -- 設定關了也會被每個單位提示呼叫一次，先擋掉省去後面的判斷
-    if not (ns.db.unit.player.showModel or ns.db.unit.npc.showModel) then
+    if not (P.showModel or P.portraitModel or N.showModel or N.portraitModel) then
         Model.Clear(tip)
         return
     end
@@ -171,10 +274,11 @@ function Model.OnUnit(tip, state, unit)
         Model.Clear(tip)
         return
     end
-    local isPlayer = S.SafeBool(UnitIsPlayer, unit)
-    local show = (isPlayer and ns.db.unit.player.showModel)
-        or (not isPlayer and ns.db.unit.npc.showModel)
-    if not show then Model.Clear(tip) return end
+    local cfg = S.SafeBool(UnitIsPlayer, unit) and P or N
+    -- 頭像槽只在新版排版畫這個單位時有地方畫（host＝面板）
+    local wantBody = cfg.showModel and true or false
+    local wantFace = (cfg.portraitModel and state.modelHost and state.modelHost.icon) and true or false
+    if not (wantBody or wantFace) then Model.Clear(tip) return end
 
     -- 受限身分探針：名字是秘密 ⇒ SetUnit 會退回畫玩家自己，寧可不畫
     local name = S.SafeCall(UnitName, unit)
@@ -184,46 +288,49 @@ function Model.OnUnit(tip, state, unit)
         return
     end
 
-    local model = Ensure(state)
-    model:Show()      -- 先 Show：SetUnit 要等 model 看得見（見檔頭）
-    model:ClearModel()
-    state.modelLoaded = nil
-    state.modelUnit = nil
-    state.modelGuid = nil
-    state.modelWant = { unit = unit, guid = PlainGuid(unit), tries = 0, heals = 0, nextTry = 0 }
-    if model:IsVisible() then
-        Load(state)
-    else
-        Log("tooltip 還沒顯示，等第一個可見幀再 SetUnit")
-    end
+    local slots, guid = Slots(state), PlainGuid(unit)
+    if wantBody then Start(tip, state, slots.body, { unit = unit, guid = guid }) else ClearSlot(slots.body) end
+    if wantFace then Start(tip, state, slots.face, { unit = unit, guid = guid }) else ClearSlot(slots.face) end
+end
+
+-- 設定頁預覽的假 NPC（沒有單位）：照 cfg 的兩個開關畫範例模型。要在面板顯示之後叫（頭像槽貼面板的頭像）
+function Model.ShowSample(tip, cfg, displayID)
+    if not Drawable(tip) or not cfg then return end
+    local state = Skin.Get(tip)
+    if not state then return end
+    local slots = Slots(state)
+    local wantFace = cfg.portraitModel and state.modelHost and state.modelHost.icon
+    if cfg.showModel then Start(tip, state, slots.body, { display = displayID }) else ClearSlot(slots.body) end
+    if wantFace then Start(tip, state, slots.face, { display = displayID }) else ClearSlot(slots.face) end
 end
 
 function Model.Clear(tip)
     local state = Skin.Get(tip)
     if not state then return end
-    state.modelWant = nil
-    state.modelLoaded = nil
-    state.modelUnit = nil
-    state.modelGuid = nil
-    -- ⚠ 清完一定要藏：ClearModel 清不乾淨（見檔頭）
-    if state.model then
-        state.model:ClearModel()
-        state.model:Hide()
-    end
+    local slots = Slots(state)
+    ClearSlot(slots.body)
+    ClearSlot(slots.face)
 end
 
 -- 頭像資源串流完成：載成功但還是空的（fileID nil）再補一次
 local function Heal()
-    local state = Skin.Get(GameTooltip)
-    local model = state and state.model
-    if not (model and state.modelLoaded and model:IsVisible()) then return end
-    if FileID(model) ~= nil then return end
-    local heals = state.modelHeals or 0
-    if heals >= HEAL_MAX then return end
-    Log("PORTRAITS_UPDATED：模型還是空的，補 SetUnit")
-    state.modelLoaded = nil
-    state.modelWant = { unit = state.modelUnit, guid = state.modelGuid, tries = 0, heals = heals + 1, nextTry = 0 }
-    Load(state)
+    for _, tip in ipairs({ GameTooltip, _G.MiliUITip_Preview }) do
+        local state = Skin.Get(tip)
+        if state and state.modelSlots then
+            for _, slot in pairs(state.modelSlots) do
+                local model = slot.model
+                if model and slot.loaded and model:IsVisible() and FileID(model) == nil
+                    and (slot.heals or 0) < HEAL_MAX then
+                    Log("%s PORTRAITS_UPDATED：模型還是空的，補 SetUnit", slot.kind)
+                    local heals = slot.heals or 0
+                    slot.loaded = nil
+                    slot.want = { unit = slot.unit, guid = slot.guid, display = slot.display,
+                                  tries = 0, heals = heals + 1, nextTry = 0 }
+                    Load(slot)
+                end
+            end
+        end
+    end
 end
 
 local watcher = CreateFrame("Frame")
