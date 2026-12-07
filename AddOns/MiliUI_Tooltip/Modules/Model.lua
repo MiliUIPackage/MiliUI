@@ -52,6 +52,7 @@ local RETRY_INTERVAL = 0.25   -- SetUnit 失敗後隔多久再試
 local RETRY_MAX = 4           -- 一次滑鼠指向最多試幾次
 local HEAL_MAX = 1            -- 一次滑鼠指向，PORTRAITS_UPDATED 最多補幾次
 local BODY_SIZE = 100
+local BODY_X, BODY_Y = 8, -16 -- 全身的右下角貼在提示右上角往右 8、往下 16（往上凸出 BODY_SIZE + BODY_Y）
 local BODY_FACING = -0.25     -- 全身微側身
 local FACE_BG = 0.08          -- 頭像槽的底色（同面板徽章的底，Panel.LOOK.BADGE_BG）
 
@@ -117,7 +118,7 @@ local function Place(state)
     local body = slots.body.model
     if body then
         body:ClearAllPoints()
-        body:SetPoint("BOTTOMRIGHT", state.modelHost or state.skin, "TOPRIGHT", 8, -16)
+        body:SetPoint("BOTTOMRIGHT", state.modelHost or state.skin, "TOPRIGHT", BODY_X, BODY_Y)
     end
     local face = slots.face.holder
     local icon = state.modelHost and state.modelHost.icon
@@ -230,6 +231,11 @@ local function Start(tip, state, slot, want)
     else
         Log("%s：tooltip 還沒顯示，等第一個可見幀再 SetUnit", slot.kind)
     end
+end
+
+-- 全身模型往提示上緣外凸出多少（提示的座標單位）。設定頁預覽靠它把預覽提示往下讓，不然模型疊到上面那排按鈕
+function Model.BodyOverhang()
+    return BODY_SIZE + BODY_Y
 end
 
 -- 重繪面板顯示單位時：全身貼面板的右上角、頭像槽疊在面板的頭像上（host＝面板；nil＝貼回 skin、頭像槽沒地方畫）。

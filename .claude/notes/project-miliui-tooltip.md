@@ -276,5 +276,5 @@ log 補強：`面板 Restore tip=… 來源：debugstack`（誰拆的）、`面�
   `showModel`（右上角全身，沿用舊鍵不遷移）＋ `portraitModel`（新版排版的方形頭像改畫 3D 頭部特寫，新鍵預設 false，`requires = { key = "panel" }` 反灰）。
   Model.lua 的 `state.modelSlots.body／face`：face 是底色框（掛在面板底下——面板一藏就跟著藏；`SetAllPoints(面板.icon)`，tip+6）夾著 PlayerModel（tip+7，Skin.RaiseAccents 抬），
   **底色載好才顯示**，載入中／放棄／面板退場（SetHost nil）都整個藏、露出 2D 頭像；鏡頭 SetPortraitZoom 1、正面；Ctrl／Alt 旋轉只給全身。
-  設定頁預覽也畫：玩家頁走真管線（Drawable 收 `MiliUITip_Preview`），NPC 頁假資料由 Preview 叫 `Model.ShowSample`（訓練假人 displayID 16074，未實機）。
+  設定頁預覽也畫：玩家頁走真管線（Drawable 收 `MiliUITip_Preview`），NPC 頁假資料由 Preview 叫 `Model.ShowSample`（訓練假人 displayID 16074，未實機）。勾了全身時預覽提示往下讓 `Model.BodyOverhang()`（84），不然模型疊到預覽上面那排切換按鈕（使用者實機回報）。
   已知沒做：頭像 3D 不跟著「死亡／被搶怪轉灰」。

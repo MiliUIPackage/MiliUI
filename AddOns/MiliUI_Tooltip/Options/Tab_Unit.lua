@@ -35,7 +35,7 @@ local function BuildControls(kind)
         { type = "header", label = L["3D model"] },
         { type = "toggle", key = "showModel", label = L["Full-body model at the top right"] },
         { type = "toggle", key = "portraitModel", label = L["3D portrait"], requires = { key = "panel" } },
-        { type = "text", label = L["Only the new layout has a square portrait, so this is grayed out while the new layout is off. If the model can't be loaded (too far away, or the game keeps the unit's details secret), the regular portrait stays."] },
+        { type = "text", label = L["Only the new layout has a square portrait. If the model can't be loaded (too far away, or the game keeps the unit's details secret), the regular portrait stays."] },
 
         { type = "header", label = L["Coloring"] },
         { type = "dropdown", key = "coloredBorder", label = L["Border tint"], items = Specs.BORDER_COLOR_ITEMS },
