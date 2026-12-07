@@ -100,7 +100,7 @@ L["One limitation worth knowing: if Edit Mode has the tracker anchored to an act
 
 -- 自動化
 L["Another addon is doing this too"] = "有別的插件也在做這件事"
-L["When you logged in, Leatrix Plus had its own quest automation switched on. Two addons answering the same NPC means duplicate calls and the odd stray error, so pick one: either leave the switches below off, or turn Leatrix Plus's \"Automate quests\" off. This notice clears after the next reload."] = "登入時偵測到 Leatrix Plus 自己的任務自動化是開著的。兩支插件同時回應同一個 NPC 會重複呼叫，偶爾會跳沒頭沒尾的錯誤訊息，所以請二選一：下面的開關保持關閉，或是把 Leatrix Plus 的「自動化任務」關掉。這則提醒會在下次重載介面後重新判斷。"
+L["When you logged in, Leatrix Plus had its own quest automation switched on, so the matching switches below stand aside and leave those quests to it. Two addons answering the same NPC means duplicate calls and the odd stray error. To use the ones here instead, turn Leatrix Plus's \"Automate quests\" off and reload."] = "登入時偵測到 Leatrix Plus 自己的任務自動化是開著的，所以下面對應的開關會讓路，那些任務交給它處理。兩支插件同時回應同一個 NPC 會重複呼叫，偶爾會跳沒頭沒尾的錯誤訊息。想改用這裡的，請把 Leatrix Plus 的「自動化任務」關掉再重新載入介面。"
 L["Turning quests in"] = "交任務"
 L["Turn quests in automatically"] = "自動交任務"
 L["Picks the finished quest out of the dialogue, presses Continue, and takes the reward. Quests that let you choose between rewards are always left for you."] = "從對話裡挑出已完成的任務、按「繼續」、領走獎勵。有多個獎勵可以挑的任務一律留給你自己選。"
@@ -116,7 +116,7 @@ L["Dialogue windows with a coloured or bracketed option — skip-ahead prompts, 
 L["Switches on the title bar"] = "標題列上的開關"
 L["Show the auto turn-in switch"] = "顯示自動交任務開關"
 L["Show the auto accept switch"] = "顯示自動接任務開關"
-L["Leatrix Plus is also automating quests. Turn one of the two off, or they will both answer the same NPC."] = "Leatrix Plus 也在自動處理任務。請關掉其中一邊，否則兩支插件會同時回應同一個 NPC。"
+L["Leatrix Plus is automating quests, so the quest automation here is standing aside. Turn its \"Automate quests\" off and reload to use this one."] = "Leatrix Plus 正在自動處理任務，這裡的任務自動化先讓路。想改用這裡的，請把它的「自動化任務」關掉再重新載入介面。"
 
 -- 關於
 L["Blizzard still draws the tracker. This addon restyles it, puts a MiliUI title bar on top of it, and decides when to fold it away."] = "追蹤器仍然由暴雪繪製。這支插件負責換它的外觀、在上面加一條米利的標題列，以及決定什麼時候把它摺起來。"

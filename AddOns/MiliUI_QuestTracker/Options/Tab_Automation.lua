@@ -145,14 +145,14 @@ end
 local function BuildControls()
     local controls = {}
 
-    -- 撞車警告排在最上面。內容是登入當下讀到的 Leatrix SavedVariables ——
+    -- 讓路說明排在最上面（Leatrix 開著哪一項，我們那一項就不動手）。內容是登入當下讀到的 Leatrix SavedVariables ——
     -- 他的執行期設定是檔案內的 local，外面看不到，所以玩家在遊戲中改了要等
     -- 下次 /reload 這行才會消失。文案要自己講出這件事，不然看起來像壞掉
     local conflict = ns.AutoQuest.LeatrixConflict()
     if conflict then
         controls[#controls + 1] = { type = "header", label = L["Another addon is doing this too"] }
         controls[#controls + 1] = { type = "text",
-            label = L["When you logged in, Leatrix Plus had its own quest automation switched on. Two addons answering the same NPC means duplicate calls and the odd stray error, so pick one: either leave the switches below off, or turn Leatrix Plus's \"Automate quests\" off. This notice clears after the next reload."] }
+            label = L["When you logged in, Leatrix Plus had its own quest automation switched on, so the matching switches below stand aside and leave those quests to it. Two addons answering the same NPC means duplicate calls and the odd stray error. To use the ones here instead, turn Leatrix Plus's \"Automate quests\" off and reload."] }
     end
 
     controls[#controls + 1] = { type = "header", label = L["Turning quests in"] }
