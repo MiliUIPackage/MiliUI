@@ -126,8 +126,12 @@ end
 local function Position()
     local panel = ns.Options and ns.Options.panel
     if not panel then return end
+    -- 玩家／NPC 勾了右上角全身模型：模型照實際位置往提示上緣外凸出，預覽整個往下讓出那一截，
+    -- 不然會疊到上面那排切換按鈕（2026-12-07 使用者回報）。位移是 tip 自己的座標單位，跟模型同一個縮放
+    local cfg = (mode == "player" or mode == "npc") and ns.db.unit[mode] or nil
+    local drop = (cfg and cfg.showModel and ns.Model and ns.Model.BodyOverhang) and ns.Model.BodyOverhang() or 0
     tip:ClearAllPoints()
-    tip:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, -46)
+    tip:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, -46 - drop)
     chipHolder:ClearAllPoints()
     chipHolder:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, -14)
 end
