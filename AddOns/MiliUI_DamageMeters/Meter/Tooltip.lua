@@ -137,6 +137,7 @@ local function Populate(bar)
     Card.Fill(_frame.card, {
         name = src.name, classFilename = src.classFilename, specIconID = src.specIconID,
         guid = src.sourceGUID, isOwn = D.IsOwnRow(src), sessType = sessType, sessID = sessID,
+        sourceCreatureID = src.sourceCreatureID, sourceDisplayType = src.sourceDisplayType,
     })
 
     ------------------------------------------------------------

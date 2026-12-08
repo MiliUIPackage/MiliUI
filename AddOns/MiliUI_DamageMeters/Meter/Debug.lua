@@ -170,17 +170,21 @@ function ns.DebugText()
         if D.IsSecret(v) then return "secret" end
         return tostring(v)
     end
-    -- inspectSpec＝他現在的專精、segSpec＝這一列所在分段開打時的（換專精之前的分段兩個會不同）
+    -- inspectSpec＝他現在的專精、segSpec＝這一列所在分段開打時的（換專精之前的分段兩個會不同）、
+    -- classSpec＝照職業推出來的（戰鬥中 guid=secret 時只剩它；nil＝同職業隊友不只一種專精或還沒問到）
     local IL = ns.ItemLevel
     local function BarLine(prefix, bar)
         local src = bar and bar._src
         if not src or not bar.row:IsShown() then return end
-        local specMap = IL.SpecMap(bar._sessType, bar._sessID)
-        local info = D.SourceSpec(src, specMap)
+        local specMap, wide = IL.SpecMap(bar._sessType, bar._sessID)
+        local info = D.SourceSpec(src, specMap, wide)
         local tex = bar.icon:IsShown() and bar.icon:GetTexture()
-        add(("%s %s class=%s specIcon=%s inspectSpec=%s segSpec=%s own=%s -> mili=%s | icon shown=%s tex=%s bg=%s")
+        add(("%s %s class=%s specIcon=%s guid=%s inspectSpec=%s segSpec=%s classSpec=%s(%s) own=%s -> mili=%s | icon shown=%s tex=%s bg=%s")
             :format(prefix, Str(src.name), Str(src.classFilename), Str(src.specIconID),
+                    D.IsSecret(src.sourceGUID) and "secret" or "plain",
                     Str(IL.SpecIn(nil, src.sourceGUID)), Str(IL.SpecIn(specMap, src.sourceGUID)),
+                    Str(IL.SpecByClass(specMap, wide, D.SafeClass(src.classFilename))),
+                    wide and "seen" or "roster",
                     tostring(D.IsOwnRow(src)),
                     info and (info.tex and info.tex:match("([^\\]+)%.png$") or "no tex") or "NO",
                     tostring(bar.icon:IsShown()), Str(tex),
