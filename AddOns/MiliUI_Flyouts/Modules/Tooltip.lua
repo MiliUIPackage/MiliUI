@@ -106,7 +106,7 @@ function Tooltip.Entry(e)
             last = n <= 2 and i ~= nil,
         }))
     end
-    GameTooltip:Show()
+    ns.TipShow(GameTooltip)
 end
 
 local function Leave(e)

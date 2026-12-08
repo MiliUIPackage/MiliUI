@@ -306,6 +306,12 @@ local function DrawArrow(part, w, h)
     -- V 的半寬沿邊、深度朝外；尺寸跟 grip（宿主寬的六成）走
     local span = (dx == 0) and w * 0.28 or h * 0.28
     local depth = span * 0.55
+    -- 開著時箭頭整個收進宿主邊緣以內：選單的層級比 grip 高（要蓋過相鄰按鈕的鍵位文字），
+    -- 箭頭留在邊線上會被選單的底與框線蓋掉一半（實機 2026-12-09，說明頁的示意也一樣）
+    if part.open then
+        local inset = depth / 2 + P.Scale(3)
+        ox, oy = ox - d[1] * inset, oy - d[2] * inset
+    end
     local push = part.down and 1 or 0
     local tipx, tipy = ox + dx * depth / 2, oy + dy * depth / 2
     local bx, by = ox - dx * depth / 2, oy - dy * depth / 2

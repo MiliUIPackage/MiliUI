@@ -78,6 +78,15 @@ function ns.TipText(tip, text, r, g, b, wrap)
     if text == nil or not pcall(tip.AddLine, tip, text, r or 1, g or 1, b or 1, wrap) then tip:AddLine(" ") end
 end
 
+-- 顯示我們自己叫出來的提示：先把提示框拉回 TOOLTIP 層再 Show。
+-- 提示框的預設層本來就是 TOOLTIP，但實機（2026-12-09）看到「+」格的紅字說明被快捷列的圖示蓋住——
+-- 提示框實際落在比快捷列按鈕還低的地方（owner 是我們那顆跟快捷列同層的框）。是誰把它降下去的沒查到，
+-- 所以不賭：每次顯示都明確設回預設值。SetFrameStrata 對提示框不是保護函式；包 pcall 是防禁用物件。
+function ns.TipShow(tip)
+    if tip.SetFrameStrata then pcall(tip.SetFrameStrata, tip, "TOOLTIP") end
+    tip:Show()
+end
+
 ------------------------------------------------------------
 -- 錯誤收集與封鎖動作攔截 —— 共用層 Libs/MiliUIWidgets/Errors.lua
 --

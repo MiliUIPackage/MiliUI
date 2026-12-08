@@ -205,7 +205,7 @@ local function PlateTip()
     else
         ns.TipText(GameTooltip, L["Drop here to add it to the end."], 1, 1, 1, true)
     end
-    GameTooltip:Show()
+    ns.TipShow(GameTooltip)
 end
 
 local function HidePlate()
@@ -576,7 +576,7 @@ ns.RegisterCallback("FramesCreated", "Drop", function(f, set)
             GameTooltip:AddLine(L["Drop here to add it to the end."], 1, 1, 1, true)
             GameTooltip:AddLine(L["Open the menu first to put it somewhere else."], 0.6, 0.6, 0.6, true)
         end
-        GameTooltip:Show()
+        ns.TipShow(GameTooltip)
     end)
     set.grip:HookScript("OnLeave", function(self)
         if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
