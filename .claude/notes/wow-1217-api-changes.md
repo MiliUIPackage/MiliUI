@@ -29,7 +29,7 @@ SmartNavigation／SoftCursor）。API 文件新增 219 函式／37 事件，但�
     `STRATA_RANK[frame:GetFrameStrata()]`、`MiliUI_UnitFrames/Elements/Portrait.lua:214/218` `STRATA_ORDER[...]`。哪些框帶這個 aspect
     文件沒寫，要實機驗（推測跟秘密錨點一樣沿錨定鏈傳染）。
   - `C_LossOfControl.GetActiveLossOfControlData(ByUnit)` 加 `SecretWhenLossOfControlRestricted`（新秘密類別）。
-  - `C_DamageMeter` 的 `specIconID` 從 `NeverSecret` 改 **`SecretValue`** ⇒ 戰鬥中更常拿不到別人的專精圖；MDM `D.SpecInfo` 已有 `issecret` 守衛。
+  - `C_DamageMeter` 的 `specIconID` 從 `NeverSecret` 改 **`SecretValue`**（`DamageMeterCombatSource` 與 `DamageMeterCombatSpellUnitDetails` 兩處；2026-12-08 拿 12.1.5 與 live 的文件 diff 確認，整份只差這兩行）。守衛本來就有、不會報錯，但**上線後的實際症狀是 MDM 一開打整排專精圖退成職業圖、脫戰變回來**（戰鬥中 GUID 也是秘密值，兩條路一起斷）；2026-12-08 改成戰鬥中照職業推專精，見 [[project-mdm-spec-icons]]。
   - 副本外 `SendChatMessage("EMOTE")` 要硬體事件；試玩帳號不能送 addon message；首戰中小地圖旋轉值秘密（套組沒讀）。
   - 放寬：`C_UnitAuras.GetUnitAuras`／`GetPlayerAuraBySpellID` 的 unit 參數拿掉 `NeverSecret`（可餵秘密 unit token）；
     `HIDDEN_GROUP_BUFF_LIST_SIZE`／`GROUP_BUFF_VISUAL_ALERT_LIST_SIZE` 32→128；PvP `honorLevel` 變 NeverSecret；
