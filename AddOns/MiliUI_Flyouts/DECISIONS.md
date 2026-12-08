@@ -756,3 +756,84 @@
 
 ### Z3 到第三輪為止
 - 第三輪審查的結論是「再做是空轉」：剩下的不確定性都要實機才能提高把握。所以停在這裡，交給使用者照 TESTING.md 測。
+
+## 1.3.0 對照與自動收起（2026-12-08）
+
+同類插件 1.3.0 的更新說明列了三個修正。只用玩家看得到的行為描述對照，**沒有讀它的程式碼**；每一條自己推演、在測試底座重現、對暴雪原始碼查證。
+回歸測試在 `Tests/Review4_test.lua`（修之前三條全紅，已用 HEAD 版本的檔案跑過確認），自動收起在 `Tests/AutoClose_test.lua`。
+
+### G-1 別的角色建的自動彈出列巨集：我們**有**這個問題（部分路徑）
+- **推演**：巨集是帳號共用的，記錄在設定檔裡。B 沒有這筆記錄時，靠 `Auto.Adopt` 在佈置時補——但佈置要有人觸發：
+  - B 登入時列上本來就有：登入佈置會跑 Adopt ✅（Review2 1-6 已測）。
+  - B **之後**從巨集視窗拖上列：`Follow` 的動作格事件在「一個彈出列都沒有、也沒有可接回的」時第一行就回；有彈出列時 `Interesting(slot)`
+    只看宿主格、失聯的 main、可接回的——這支巨集三樣都不是 ⇒ **沒人發現，按了沒反應**。❌
+  - 巨集清單比登入佈置晚到（PLAYER_LOGIN 時問不到內文）：之後的 `UPDATE_MACROS` 只在記錄要改名時才排佈置 ⇒ 同樣沒人補。❌
+  - `/mfly food`、設定頁拖：走 `Auto.Pickup`，自己建記錄 ✅。
+  - 角色專用巨集（一般巨集滿了的退路）在別的角色上不存在：列上不會有它、什麼都不補；共用設定檔的記錄指著它時是「失聯」，`/mfly food` 會建一支新的、記錄跟著換 ✅（G-1e）。
+- **修**：`Auto.AnyClaimable()`（有沒有「認得、可用、設定檔沒記錄」的 #mfly 巨集；走 AutoMacros 的快取，UPDATE_MACROS 才重掃）與 `Auto.Claimable(e)`。
+  Follow 的早退多一個條件、`Interesting` 多認一種；`UPDATE_MACROS` 有待認領的就排一次佈置。
+- **成本**：沒有任何 #mfly 巨集的人一行就回（G-1f 測「不排佈置」）；有待認領的才對變動的格子多做一次 `A.FromAction`。
+- **留著的邊角**：A 一般巨集滿了用角色專用、B 在共用設定檔 `/mfly food` 建了一般巨集 → A 下次登入 `SyncMacros` 先找到帳號那支、記錄改指它，
+  A 列上的角色專用那顆變失聯（要 A 再 `/mfly food` 或把新巨集放上列）。要修得讓同步優先認「列上那支」，屬行為變更，沒做。
+
+### G-2 登入後自動彈出列內容不足或是空的：我們**有**
+- **推演**（登入序：layout 階段先佈置＋Adopt，ui 階段 `Refresh("login")`）：
+  1. 背包還沒載入時 `C_Container` 回 0 格 → 清單算成空 → **覆蓋掉上次存的內容**、畫成「背包裡沒有」。之後唯一的觸發是 `BAG_UPDATE_DELAYED`；
+     它若在我們註冊之前就發過（登入時序不保證），就一直空到背包變動。❌
+  2. 欠帳只看 `GetItemInfo` 的 ilvl：有 ilvl 但使用法術還沒到時，飲料被分成食物**而且進快取**（到重載都錯）。❌
+  3. 「喝水」法術的圖示／名稱拿不到時記成 false 永不重問，之後所有飲料都分成食物。❌
+  4. `GetItemInfoInstant` 回 nil（客戶端還不認得）時被快取成「不是消耗品」。❌
+  5. 物品資料到貨只聽 `GET_ITEM_INFO_RECEIVED`；12.x 的 `RequestLoadItemDataByID` 回的是 `ITEM_DATA_LOAD_RESULT`。
+  6. 事件註冊先後：Adopt 在 layout 階段補的記錄，`Laid` 回呼會 `Listen()`；ui 階段再 `Listen()` ⇒ 順序沒問題 ✅。法師種類：`SPELLS_CHANGED` 有聽 ✅。
+- **修**：`BagItems` 回 `ready`（行囊 0 格＝沒載入）→ 不重算用到背包的；`DataReady`（`IsItemDataCachedByID`＋`RequestLoadItemDataByID`）沒好就欠帳不快取；
+  「喝水」拿不到不記 false、這次分的不快取；分類問不到不快取；兩種到貨事件都聽；登入另外聽一次 `PLAYER_ENTERING_WORLD`（一定在 PLAYER_LOGIN 之後）再算。
+- **測試**：Review4 G-2a～d 模擬「行囊 0 格→進入世界」「資料晚到、BAG_UPDATE_DELAYED 不再來」「喝水法術晚到」「分類晚到」。
+- **為什麼不加定時重試**：效能預算「沒有常駐 ticker」；登入多一個一次性事件就涵蓋，資料晚到有事件可等。
+
+### G-3 「按鈕顯示上次用的」閃藍色星星：我們**有**（充能冷卻）
+- **查證**（`Blizzard_ActionBar/Mainline/ActionButtonTemplate.xml`、`Shared/ActionButton.lua`，12.1.7 與 12.2.0 相同）：
+  (a) `cooldown` 與 `lossOfControlCooldown` 在 XML 寫 `drawBling="false"`；**`chargeCooldown` 沒寫**＝引擎預設會畫。藍色星星就是充能冷卻結束（回一層）時的 bling。
+      bling 是引擎畫的、比圖示大一圈；暴雪舊版快捷列自己用 `SetDrawBling(有效 alpha > 0.5)` 擋，可見 alpha 0 擋不住它（這點原始碼看不到引擎內部，屬推論；不論成不成立，關掉都對）。
+  (b) 12.x 暴雪的 Lua **不再碰 DrawBling**（全 ActionBar 搜不到 SetDrawBling），所以我們設了之後沒有被蓋回的空窗。
+  (c) 充能要處理（就是它）；失控冷卻原本沒藏，紅色轉圈被疊圖蓋住但不保證，一起設透明。
+  (d) 我們自己的冷卻框建的時候就 `SetDrawBling(false)`、`SetDrawEdge(false)` ✅。
+  (e) 疊圖層 level 宿主＋2：按鈕上的新技能／法術高亮（貼圖）、自動施放光圈（宿主＋1）在按鈕範圍內被蓋；技能觸發光圈（宿主＋1、比按鈕大）外圍露出一圈；
+      一鍵輔助高亮（列的 end cap 層級）在上面。都是暴雪的框，不藏不改——光圈講的是宿主原本的動作，露一圈邊不誤導操作（點下去本來就是開選單）。
+- **修**：脫戰記 region 時多記 `lossOfControlCooldown` 與三個框的原 bling（讀不到明文照模板值）；藏原生冷卻時三個都 `SetDrawBling(false)`、還原時照原值。
+  只呼叫方法、可還原、不寫欄位；戰鬥中只對脫戰記下的 region 呼叫（失敗記診斷）。
+
+### G-4 自動收起：預設 5 秒、0＝關、設定檔層級
+- **選**：`profile.autoClose`（0–10 整數秒，預設 5）；`DB.LIMITS` 夾值；舊設定檔缺欄由 `MergeDefaults`／`NormalizeProfile` 補 5，**不寫遷移**（新欄位）。
+  發佈成 root 的 `acticks`＝秒×5（拍數），0 不發佈。滑桿在戰鬥中反灰（要寫屬性）；拖滑桿只重發佈全域屬性，不整套佈置。
+- **為什麼設定檔層級**：跟「點外面關閉」同一類行為選項。
+
+### G-5 戰鬥中的週期來源：暴雪單位監看（RegisterUnitWatch 狀態模式）
+- **查證**（`SecureStateDriver.lua`、`RestrictedEnvironment.lua`，12.1.7／12.2.0 無差異）：
+  - 一個管理器（`SecureStateDriverManager`）一張 OnUpdate 管全部；`STATE_DRIVER_UPDATE_THROTTLE = 0.2`；十來種事件（修飾鍵、換目標／專注、換頁、變形、潛行、
+    進出戰鬥、`UNIT_PET`、隊伍、進入世界）把計時歸零＝提早一拍。
+  - 狀態模式只在 `state-unitexists` 值不同時寫 ⇒ 心跳框的 `_onstate-unitexists` 收到 true 就寫回 false，下一拍又不同。
+  - 受限白名單有 `RegisterUnitWatch`／`UnregisterUnitWatch`／`UnitWatchRegistered`，收 **frame handle**；外送時轉成框交給全域函式。片段在戰鬥中叫＝安全執行，可以。
+  - 登記當下管理器同步檢查一次（第一拍）。暴雪自己的 UI 在 12.1.7 已經不用 RegisterUnitWatch（全樹只剩定義），登記表裡只有插件的框。
+- **效能**：沒有選單開著不登記；功能 0 連登記都不做（測試 `W.watchRegs == 0`）；一拍讀 ≤8 個屬性、4 次矩形檢查。
+- **沒選**：狀態驅動器＋會規律變化的巨集條件——沒有會規律變化的條件；非狀態模式（Show＋`statehidden`）——要靠「同值 SetAttribute 也觸發」，原始碼看不到。
+- **風險**：插件 Lua 脫戰開選單（快速鍵位綁定模式、`MiliUIFlyoutsAPI.Toggle`）時的登記是從非安全路徑寫進管理器的表——跟 oUF／Cell／MUF 從 Lua 呼叫 RegisterUnitWatch 同一類，
+  套組裡已經這樣用；戰鬥中的登記都來自點擊／按鍵的片段。`beat` 在管理器迴圈裡跑：片段出錯會讓那一拍後面別的插件的框沒檢查到，所以只讀屬性、所有 frameref 先判 nil。
+
+### G-6 行為細節（照需求，以下是調整與理由）
+- 「在上面」＝選單、尾端「+」格、grip、按鈕。按鈕用心跳框錨在按鈕上量（片段不讀宿主 handle 的讀取方法，§5.2）；不用 `IsUnderMouse(true)`：
+  暴雪的遞迴檢查遇到第一個不中的子框就只往它底下找，不可靠，改成四個框各問一次。
+- 暫停（歸零、結束後從頭算）：按住宿主鍵、戰鬥中拿在手上、脫戰游標有東西、快速鍵位綁定模式、`acpause`。
+  `acpause` 由插件在狀態變的點寫（延一幀、合併）：選單內拖曳、改方向（**拖著或滑在小把手上**——小把手在選單外面，滑過去要拖時不該被關掉，這條是加的）、
+  **設定視窗開著**（需求寫「設定頁正在編輯這個選單」；設定頁沒有「編輯某個選單」的狀態，開著時多半在調大小／外觀看效果，整個視窗開著就暫停）、圖示視窗開著。
+  進戰鬥當下清掉（`PLAYER_REGEN_DISABLED`，跟 carrying／binding 同一處），脫戰重算。戰鬥中游標上拿著東西：受限環境看不到游標，只認得「宿主的動作被拿起」那一種。
+- 逾時跟 Esc 同一條：`shut(f)`（同樣清 `open`／按住／挑過／armed、重綁、`OnShut`）；`AutoClose_test` 比對兩種關法之後 root 屬性與綁定完全相同。追蹤模式多記一行 `autoclose`。
+- 換開另一個選單：心跳框跟著新的按鈕、從頭數。選單開著時重新掛上（佈置）會從頭數——內容剛變，算「有人碰過」。
+- 秒數是近似：事件會多一拍，換目標頻繁時 5 秒可能縮成 3–4 秒。受限環境沒有時間來源，不補償；說明文字沒寫「精確」。
+
+### G-7 檔案與文件
+- 沒有新增 `.lua` 進 TOC：心跳框放在 `Secure/Pager.lua`（同一個時機建、同一類的 secure 驅動）、片段在 `Snippets.lua`／`Snippets_Edit.lua`、
+  插件側在 `Layout_Events.lua`。測試新增 `Tests/AutoClose_test.lua`、`Tests/Review4_test.lua`（不進 TOC）。
+- harness：`restricted.lua` 補單位監看（登記同步一拍、`W:UnitWatchTick()`）、`state-*` 屬性觸發 `_onstate-*`、`IsUnderMouse(recursive)` 照暴雪那支（含它的怪行為）；
+  `Auto_test` 的行囊改成固定 20 格（0 格現在代表「還沒載入」）。
+- 法師 flyout 編號（A4 沒把握的那項）：wago.tools `SpellFlyout`／`SpellFlyoutItem` 查證 1／8 是傳送（部落／聯盟）、11／12 是傳送門（部落／聯盟），原本寫的對；
+  改成「候選清單＋`GetFlyoutInfo` 驗（有格子才算）」，一個都不過記診斷 `no mage flyout id validated`。永恆版仍要實機看。

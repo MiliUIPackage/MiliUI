@@ -585,6 +585,15 @@ S.PAGER_STATE = [[
     self:GetFrameRef("root"):RunAttribute("sub-page")
 ]]
 
+-- 自動收起的心跳框：_onstate-unitexists（管理器寫 true＝一拍）。自己寫回 false，下一拍值才會又不同；
+-- 寫回 false 也會再進來一次（newstate 是 false），那一次直接回
+S.BEAT_STATE = [[
+    if not newstate then return end
+    self:SetAttribute("state-unitexists", false)
+    local root = self:GetFrameRef("root")
+    if root then root:RunAttribute("sub-beat") end
+]]
+
 -- 狀態驅動器的條件字串：值本身不重要，只要每一種會換頁的狀況值都不同（頁碼在子程序裡用 API 算）
 -- [petbattle] 排第一：寵物對戰時頁碼不變，但要讓 page 子程序收掉宿主的鍵（決策 R1-5）
 S.PAGER_DRIVER = "[petbattle] pb; [vehicleui] v; [overridebar] o; [possessbar] p; [shapeshift] s; "

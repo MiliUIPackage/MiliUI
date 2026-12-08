@@ -210,12 +210,15 @@ local function Interesting(slot)
         local old = rt.slotSig[slot]
         return old == nil or ns.Layout.SlotSig(slot) ~= old
     end
-    -- 失聯的 main、剛丟掉還接得回來的（最近移除）出現在這一格：要整理
+    -- 失聯的 main、剛丟掉還接得回來的（最近移除）、還沒有記錄的自動彈出列巨集（別的角色建的、從巨集視窗拖出來的，
+    -- 1.3.0 對照 G-1）出現在這一格：要整理（佈置時 Auto.Adopt／Trash.AutoReturn 會接上）
     local back = ns.Trash and ns.Trash.ReturnKeys()
-    if next(rt.lostKeys) or (back and next(back)) then
+    local claim = ns.Auto and ns.Auto.AnyClaimable()
+    if next(rt.lostKeys) or (back and next(back)) or claim then
         local e = A.FromAction(slot)
         local k = e and Follow.KeyOf(e)
         if k and (rt.lostKeys[k] or (back and back[k])) then return true end
+        if claim and ns.Auto.Claimable(e) then return true end
     end
     return false
 end
@@ -265,7 +268,8 @@ local ev = CreateFrame("Frame")
 ev:SetScript("OnEvent", function(_, event, arg1)
     if ns.dormant or not ns.profile then return end
     local back = ns.Trash and ns.Trash.ReturnKeys()
-    if #ns.profile.flyouts == 0 and not (back and next(back)) then return end
+    -- 一個彈出列都沒有時多半不必看——除非有待認領的自動彈出列巨集：玩家第一次把它放上列，就是靠這裡發現的（G-1）
+    if #ns.profile.flyouts == 0 and not (back and next(back)) and not (ns.Auto and ns.Auto.AnyClaimable()) then return end
     if InCombatLockdown() then
         -- 戰鬥中宿主那格變了（片段當場跟過去了）：記格號，脫戰時比過才決定要不要整套結算（審查 N4）
         local rt = ns.Layout.rt

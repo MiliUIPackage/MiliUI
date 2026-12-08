@@ -84,6 +84,18 @@ opener 按下 → 開＋`held = mine`；opener 放開 → 若 `picked` 就關。
 這條是**單向**的：跑在不安全環境，只能更新圖示貼圖、冷卻、箭頭、提示；不能回頭改 attribute（戰鬥中會被擋）。
 entry 的 `PostClick`（普通 `SetScript`）同理。
 
+## 戰鬥中的 secure 心跳（逾時自動關閉用；2026-12-09 對 12.1.7／12.2.0 的 `SecureStateDriver.lua` 查證）
+
+受限環境沒有計時器也沒有 `GetTime`，但可以借暴雪的**單位監看管理器**當週期來源：
+- 一個隱藏的 `SecureHandlerAttributeTemplate` 小框，`unit = "player"`，用 `RegisterUnitWatch(框, true)`（狀態模式：只寫 `state-unitexists` 不顯隱）登記。
+- 管理器是所有監看框共用的一張 OnUpdate，**每 0.2 秒**檢查一次；按修飾鍵、換目標／專注、換頁、變形、進出戰鬥等事件會提早一拍 ⇒ 秒數只是近似。
+- `state-unitexists` **值不同才寫**：框的 `_onstate-unitexists` 收到 true 就自己寫回 false，下一拍又會被寫 ⇒ 每拍觸發一次片段。登記當下會同步跑一次。
+- 受限環境白名單裡有 `RegisterUnitWatch`／`UnregisterUnitWatch`／`UnitWatchRegistered`（吃 frame handle），**戰鬥中由片段登記／取消都可以**。
+- 片段裡數拍子、用 `IsUnderMouse` 看滑鼠在不在（遞迴版遇到第一個不中的子框就只往那底下找，不可靠——每個框各問一次）。
+- 效能：只在需要時登記（選單開著），用完就取消；12.1.7 起暴雪 UI 自己已不用單位監看，登記表裡只有插件的框。
+- ⚠ 片段跑在暴雪的監看迴圈裡：出錯會讓同一拍其他插件的監看框沒被檢查到。12.2 若對動作按鈕加存取限制，片段裡量它的範圍可能出錯（未實機）。
+MiliUI_Flyouts 的實作在 `Secure/Pager.lua`（心跳框）與片段的 `zone`／`arm`／`beat`。
+
 ## 片段的寫法規矩
 
 - 片段是**字串**，在 WrapScript／SetAttribute 當下交出去；裡面能用的變數：`self`（被包的框）、`owner`（root）、`button`、`down`，拖放類多 `kind, value, ...`。

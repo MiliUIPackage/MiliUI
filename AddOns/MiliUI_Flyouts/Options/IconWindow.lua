@@ -661,6 +661,7 @@ local function Build()
         ns.Options.CancelCapture()
         ReleaseIcons()
         draft, target = nil, nil
+        if ns.Layout.SyncHold then ns.Layout.SyncHold() end   -- 自動收起：圖示視窗開著時暫停（決策 G-6）
     end)
     f:RegisterEvent("PLAYER_REGEN_DISABLED")
     f:RegisterEvent("PLAYER_REGEN_ENABLED")
@@ -687,6 +688,7 @@ local function Show(t)
     win:Raise()
     win.scroll:SetVerticalScroll(0)
     Repaint()
+    if ns.Layout.SyncHold then ns.Layout.SyncHold() end
 end
 
 function IconWindow.Open(f)

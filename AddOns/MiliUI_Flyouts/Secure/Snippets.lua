@@ -22,6 +22,8 @@
 --           defkeys（";1;2;…"）ckeys（";ESCAPE;"）spot<i> mlevel page petbattle nobars
 --           trace（追蹤模式：開著時各殼與子程序 CallMethod("OnTrace", …) 回報；關著時只多讀這一個屬性就早退）
 --           rs-call rs-a1..rs-a4（Root.Sub 的固定呼叫口：同一條 Execute 字串，參數走屬性）
+--           acticks（自動收起：心跳幾拍沒人碰就關；nil＝關掉這個功能）acpause（插件脫戰設的「先別關」：拖曳、改方向、
+--           設定視窗／圖示視窗開著；進戰鬥當下清掉）
 --   flyout  host<f> count<f> cap<f>（戰鬥中最多能有幾顆看得到：12 減掉藏著的） shape<f> lead<f> auto<f>
 --           slot<f> gone<f> holds<f> lastid<f> side<f> run<f> ek<f>_<i>（第 i 顆的鍵）
 --           pk<f>_<j>／pe<f>_<j>／pkn<f>（挑選鍵計畫）pkb<f>（計畫裡前幾條是本來的鍵，之後是補的修飾鍵版本）
@@ -32,7 +34,7 @@
 --             handle 上，讀取會把這次執行碰過的框全部設成 forbidden。脫戰由插件發佈成屬性，宿主 handle
 --             只拿來當 SetPoint／SetParent 的相對框（那兩個不經存取檢查）
 --   格號    page-<絕對格號>（主快捷列的 flyout 認格號）
---   框參照  menu<f> grip<f> tail<f> e<f>_<i>
+--   框參照  menu<f> grip<f> tail<f> e<f>_<i> beat（自動收起的心跳框，也是「滑鼠在按鈕上」的偵測範圍）
 -- entry 自己身上：fly idx ident alias ekey help harm ＋ 施放屬性（type spell item toy macro …）
 --
 -- 跨呼叫狀態（ST）：
@@ -42,6 +44,7 @@
 --   st-setdown 剛在哪顆框上放下東西（放開滑鼠那一下的點擊要吃掉，地雷 54）
 --   st-ate    拿在手上的期間，這顆有 flyout 的宿主的「按下」被吃掉了（點一下放下可能因此沒放上去）
 --   st-sus    拿在手上的記號「可疑」：上一次沒變動的放開已經饒過一次，下一次沒變動的放開才清掉
+--   st-acn    自動收起：連續幾拍沒人碰了（有人碰、暫停就歸零）
 --   st-outf／st-outi／st-outid／st-outkey  戰鬥中剛拖出去的那顆與它自己的鍵（放回同一個選單：正中＝互換、
 --             之間＝放回；鍵跟著圖示走）
 ------------------------------------------------------------
@@ -55,7 +58,7 @@ S.STATE = {}
 
 -- 跨呼叫狀態屬性：reset 清掉的就是這張
 S.ST = { "st-held", "st-hkey", "st-picked", "st-armed", "st-carry", "st-setdown", "st-outf", "st-outi", "st-outid", "st-outkey",
-    "st-ate", "st-sus" }
+    "st-ate", "st-sus", "st-acn" }
 
 -- 框名（片段裡用字串常數拼，插件 Lua 也從這裡拿，兩邊不會對不上）
 S.MENU, S.GRIP, S.TAIL, S.ENTRY, S.ROOT, S.PAGER =
@@ -68,6 +71,10 @@ S.GEOM = { ICON = 30, GAP = 4, LEAD = 5, PAD = 3, OVERLAP = 2, BASE = 45 }
 --   那一邊緊貼別的按鈕時短邊改成 × GRIP_TUCK、整條縮進宿主裡（只畫的箭頭還在邊上）；
 --   選單層級預設 MLEVEL（佈置前的保底；實際值是 Layout.MenuLevel）、grip 至少 GRIP_MIN_LEVEL（墊過快捷鍵文字層 500）
 S.GRIPG = { LONG = 0.6, SHORT = 0.3, TUCK = 0.15, MIN_LEVEL = 510, MLEVEL = 520 }
+-- 自動收起的心跳：暴雪單位監看管理器每 0.2 秒檢查一次（SecureStateDriver.lua 的 STATE_DRIVER_UPDATE_THROTTLE），
+-- 一秒五拍。插件把「幾秒」換成「幾拍」發佈成 acticks
+S.BEAT = "MiliUIFlyoutsBeat"
+S.BEATS_PER_SEC = 5
 
 -- 子程序（名字 → 字串）；Snippets_Edit.lua 再補編輯類與各 handler 的殼
 S.SUBS = {}
@@ -139,6 +146,11 @@ SUB.shut = [[
     local m = owner:GetFrameRef("menu" .. f)
     if m then m:Hide() end
     if owner:GetAttribute("open") == f then owner:SetAttribute("open", nil) end
+    if not owner:GetAttribute("open") then
+        local bt = owner:GetFrameRef("beat")
+        if bt then UnregisterUnitWatch(bt) end
+        owner:SetAttribute("st-acn", nil)
+    end
     if owner:GetAttribute("st-held") == f then
         owner:SetAttribute("st-held", nil)
         owner:SetAttribute("st-hkey", nil)
@@ -168,6 +180,72 @@ SUB.show = [[
     m:Raise()
     owner:RunAttribute("sub-bind")
     owner:CallMethod("OnOpen", f)
+    owner:RunAttribute("sub-arm", f)
+]]
+
+------------------------------------------------------------
+-- 自動收起（決策 G-4～G-7）：選單開著、滑鼠不在它身上 N 秒就關。戰鬥中插件 Lua 關不了保護框，
+-- 所以計時也在受限環境裡做——受限環境沒有計時器也沒有 GetTime，借暴雪的「單位監看」當心跳：
+--   心跳框（beat，SecureHandlerStateTemplate，unit=player）用 RegisterUnitWatch(框, true) 登記，
+--   管理器每 0.2 秒（另外遇到換目標、修飾鍵等事件會提早一拍）比 state-unitexists：值不同才寫。
+--   心跳框的 _onstate 每次收到 true 就自己寫回 false，下一拍又不同 ⇒ 每拍都叫一次 beat 子程序。
+-- 沒有選單開著就不登記（shut 取消登記）；功能關著（acticks 沒值）連登記都不做。
+------------------------------------------------------------
+-- zone(f)：心跳框疊到 f 的按鈕上（「滑鼠在按鈕上」用它判斷：片段不讀宿主 handle 的任何讀取方法，DESIGN §5.2）
+SUB.zone = [[
+    local f = ...
+    local bt = owner:GetFrameRef("beat")
+    local name = f and owner:GetAttribute("host" .. f)
+    local host = name and owner:GetFrameRef("b-" .. name)
+    if not (bt and host) then return end
+    bt:ClearAllPoints()
+    bt:SetPoint("TOPLEFT", host, "TOPLEFT", 0, 0)
+    bt:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", 0, 0)
+]]
+
+-- arm(f)：開了 f 之後開始計（show 叫）。RegisterUnitWatch 當場就會跑第一拍（管理器登記時同步檢查一次）
+SUB.arm = [[
+    local f = ...
+    local bt = owner:GetFrameRef("beat")
+    if not bt or owner:GetAttribute("open") ~= f then return end
+    owner:RunAttribute("sub-zone", f)
+    owner:SetAttribute("st-acn", 0)
+    if (owner:GetAttribute("acticks") or 0) > 0 then
+        RegisterUnitWatch(bt, true)
+    else
+        UnregisterUnitWatch(bt)
+    end
+]]
+
+-- beat：一拍。這段跑在暴雪單位監看管理器的迴圈裡（別的插件的框也在同一個迴圈）：只讀屬性、不能出錯、盡早回
+--   滑鼠在選單、尾端「+」、箭頭（grip）、按鈕上，或暫停中 → 歸零；連續 acticks 拍 → 走跟 Esc 同一條 shut
+SUB.beat = [[
+    local f = owner:GetAttribute("open")
+    local lim = owner:GetAttribute("acticks") or 0
+    local bt = owner:GetFrameRef("beat")
+    if not f or lim < 1 then
+        if bt then UnregisterUnitWatch(bt) end
+        owner:SetAttribute("st-acn", nil)
+        return
+    end
+    local n = (owner:GetAttribute("st-acn") or 0) + 1
+    if owner:GetAttribute("st-held") or owner:GetAttribute("acpause") or owner:GetAttribute("carrying")
+        or owner:GetAttribute("binding") or owner:GetAttribute("st-carry") then
+        n = 0
+    else
+        local m = owner:GetFrameRef("menu" .. f)
+        local t = owner:GetFrameRef("tail" .. f)
+        local g = owner:GetFrameRef("grip" .. f)
+        if (m and m:IsUnderMouse()) or (t and t:IsUnderMouse()) or (g and g:IsUnderMouse()) or (bt and bt:IsUnderMouse()) then
+            n = 0
+        end
+    end
+    if n >= lim then
+        if owner:GetAttribute("trace") then owner:CallMethod("OnTrace", "autoclose", f, lim) end
+        owner:RunAttribute("sub-shut", f)
+        return
+    end
+    owner:SetAttribute("st-acn", n)
 ]]
 
 ------------------------------------------------------------
@@ -458,6 +536,7 @@ SUB.place = [[
     end
     owner:SetAttribute("side" .. f, side)
     owner:SetAttribute("run" .. f, run)
+    if owner:GetAttribute("open") == f then owner:RunAttribute("sub-zone", f) end
     owner:CallMethod("OnPlaced", f, side, run, scale, tuck)
 ]]
 

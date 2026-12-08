@@ -19,7 +19,22 @@ ns.Pager = Pager
 local S = ns.Snippets
 local Root = ns.Root
 
+-- 自動收起的心跳框（Secure/Snippets.lua 的 zone／arm／beat）：跟 pager 同一個時機建（第一次佈置出 flyout、脫戰），
+-- 選單要開得起來就一定已經有它。平時不登記任何監看；不吃滑鼠、沒有任何貼圖，只當「按鈕的範圍」與心跳的接收者
+function Pager.InitBeat()
+    if Pager.beat or not Root.frame or InCombatLockdown() then return end
+    local b = CreateFrame("Frame", S.BEAT, UIParent, "SecureHandlerStateTemplate")
+    b:SetSize(1, 1)
+    b:EnableMouse(false)
+    b:SetAttribute("unit", "player")
+    b:SetFrameRef("root", Root.frame)
+    b:SetAttribute("_onstate-unitexists", S.BEAT_STATE)
+    Pager.beat = b
+    Root.Ref("beat", b)
+end
+
 function Pager.Init()
+    Pager.InitBeat()
     if Pager.frame or not Root.frame then return end
     local p = CreateFrame("Frame", S.PAGER, UIParent, "SecureHandlerStateTemplate")
     p:SetFrameRef("root", Root.frame)

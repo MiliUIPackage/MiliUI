@@ -6,7 +6,7 @@
 -- ⚠⚠ 戰鬥閘：會碰屬性／WrapScript／SetFrameRef／Execute／保護框幾何的插件函式一律走
 --   Root.Guard(key, fn)：戰鬥中記成 pending（同 key 只留最後一個），PLAYER_REGEN_ENABLED 依登記順序結算。
 --   Root.Set／Root.Ref／Root.Run／Root.Sub 自己也檢查戰鬥：戰鬥中直接回 false（呼叫端要自己決定要不要記 pending）。
--- ⚠ PLAYER_REGEN_DISABLED 是鎖定前最後窗口：在那裡**同步**收掉暫態屬性（carrying／binding），
+-- ⚠ PLAYER_REGEN_DISABLED 是鎖定前最後窗口：在那裡**同步**收掉暫態屬性（carrying／binding／acpause），
 --   並廣播 ns.Fire("CombatStarting") 讓各模組同步收拾（不能延一幀，延了就鎖住了）。
 --
 -- 公開函式
@@ -237,6 +237,7 @@ ev:SetScript("OnEvent", function(_, event)
         -- 鎖定前最後窗口：同步做完。游標上有東西／綁定模式的旗標留著，戰鬥中點宿主會一直交還給遊戲
         Root.Set("carrying", nil)
         Root.Set("binding", nil)
+        Root.Set("acpause", nil)   -- 自動收起的「先別關」：戰鬥中那些狀態都收掉了，不能讓它卡著（決策 G-6）
         ns.Fire("CombatStarting")
     else
         -- 戰鬥中的暫態（按住、拿在手上、剛放下…）一律清掉，再結算 pending

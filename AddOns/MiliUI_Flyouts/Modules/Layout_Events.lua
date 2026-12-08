@@ -111,6 +111,31 @@ local outside = CreateFrame("Frame")
 outside:SetScript("OnEvent", function() Layout.OnClickOutside() end)
 
 ------------------------------------------------------------
+-- 自動收起的暫停旗標（片段的 beat 讀 acpause；決策 G-6）。脫戰插件看得到、片段看不到的幾件事：
+-- 選單內拖曳、改方向（拖著或滑在小把手上）、設定視窗或圖示視窗開著。游標上有東西（carrying）、快速鍵位綁定模式
+-- （binding）、按住宿主鍵（st-held）片段自己就讀得到，不重複放進來。
+-- 只在脫戰寫；進戰鬥當下 Root 清掉（戰鬥中那些狀態都已經收掉了）。在狀態變的那幾個點叫，不輪詢。
+-- 一律延一幀再算（同一幀叫幾次只算一次）：有些呼叫點在片段回呼裡（OnShut 收拖曳、藏小把手），那裡不寫屬性
+------------------------------------------------------------
+local holdQueued = false
+local function ApplyHold()
+    holdQueued = false
+    if InCombatLockdown() or not Root.frame then return end
+    local iw = ns.IconWindow and ns.IconWindow.Frame and ns.IconWindow.Frame()
+    local hold = (ns.Move and ns.Move.Active())
+        or (ns.Turn and (ns.Turn.Active() or ns.Turn.IsMouseOver()))
+        or (ns.Options and ns.Options.IsShown and ns.Options.IsShown())
+        or (iw and iw:IsShown())
+    Root.Set("acpause", hold and true or nil)
+end
+
+function Layout.SyncHold()
+    if holdQueued then return end
+    holdQueued = true
+    C_Timer.After(0, ApplyHold)
+end
+
+------------------------------------------------------------
 -- 片段回呼
 -- ⚠ 跑在片段執行的中途：這裡**不能同步**再 Execute 進受限環境（同一個 header 的工作環境還在用；
 --   Tests/restricted.lua 會把它當錯誤），也順便把我們的 Lua 移出暴雪的點擊派送 ⇒ 會動屬性的一律延一幀
@@ -260,7 +285,11 @@ end)
 -- 脫戰結算：戰鬥中的結果收尾（讀回內容、拿在手上的判定、失聯的重找）。
 -- 走 Root 的 CombatEnded（排在片段狀態 reset 與 pending 結算之後）：pending 裡的整套佈置剛跑過就不重來；
 -- 戰鬥中什麼都沒發生（換頁睡醒不算）也不重來（效能審查 M3）
+ns.RegisterCallback("OptionsShown", "LayoutHold", function() Layout.SyncHold() end)
+ns.RegisterCallback("OptionsHidden", "LayoutHold", function() Layout.SyncHold() end)
+
 ns.RegisterCallback("CombatEnded", "Layout", function(flushed)
+    Layout.SyncHold()
     -- 戰鬥中打開、還開著的選單：「點外面就關閉」脫戰才聽得到（審查 1-14）
     if Root.Get("open") and ns.profile and ns.profile.closeOutside then outside:RegisterEvent("GLOBAL_MOUSE_DOWN") end
     -- 戰鬥中宿主格的事件只記格號；這裡比便宜的身分（巨集看名稱），真的換了才算有事（審查 N4：滑鼠指向巨集換圖示不算）

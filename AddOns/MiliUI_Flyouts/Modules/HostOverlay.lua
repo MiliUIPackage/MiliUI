@@ -17,7 +17,11 @@
 --   last    「顯示上次用的」（每個 flyout 的覆寫 fly.showLast，沒有就跟設定檔；hostIcon="last" 也算）而且那顆還在選單裡
 --   custom  自訂圖（fly.icon）
 --   nil     原本的（宿主自己的動作；hostIcon="entry" 是真的換了格子，也走這裡）
--- 疊圖時宿主原生的冷卻、充能冷卻、數量設透明，改畫我們的（顯示的那一顆；自訂圖＝main 的）。
+-- 疊圖時宿主原生的冷卻、充能冷卻、失控冷卻、數量設透明，改畫我們的（顯示的那一顆；自訂圖＝main 的）；
+-- 三個冷卻框的 bling 同時關掉（引擎畫的結束閃光不聽 alpha，會從疊圖四周冒出藍色星星；決策 G-3）。
+-- 疊圖層蓋在宿主之上（level 宿主＋2）：宿主自己的新技能高亮、法術高亮（按鈕上的貼圖）、自動施放光圈（宿主＋1 的子框）
+-- 在按鈕範圍內被蓋住——它們講的是宿主原本那個動作，不是疊著的那一顆。技能觸發光圈（ActionButtonSpellAlerts：宿主＋1 的子框、
+-- 比按鈕大一圈）只剩外圍那圈露出來；一鍵輔助的高亮框層級更高，照常疊在上面。這些都是暴雪的框，不藏、不改（DECISIONS G-3）。
 -- 疊圖層在宿主之上，會蓋掉宿主自己的滑過亮、按下暗（審查 外觀 2）：疊圖上自己畫一層（數值同 Skin 的黑框外觀）——
 --   按下：GLOBAL_MOUSE_DOWN/UP＋疊圖層（我們自己的框）IsMouseOver，戰鬥中也行、不讀宿主；只在有疊圖時聽
 --   滑過：暴雪的按鈕滑過時會叫 GameTooltip:SetAction（Tooltip 的後掛勾已經在聽）→ 亮；提示框藏起來 → 熄。
@@ -92,6 +96,9 @@ local hidden = {}      -- [按鈕名] = { name = true, icon = true }：我們設
 -- 只收 region／框（table）：別的插件把同名欄位換成別的東西時不要跟著炸
 local function obj(v) return type(v) == "table" and v or nil end
 
+-- 冷卻框 → 暴雪模板的 drawBling（讀不到時的還原值）
+local BLING_DEFAULT = { cd = false, charge = true, loc = false }
+
 local function Regions(name)
     local r = regions[name]
     if InCombatLockdown() then return r end
@@ -101,6 +108,17 @@ local function Regions(name)
     regions[name] = r
     r.name, r.count, r.cd, r.icon = obj(b.Name), obj(b.Count), obj(b.cooldown), obj(b.icon)
     r.charge = obj(b.chargeCooldown)
+    r.loc = obj(b.lossOfControlCooldown)
+    -- 三個冷卻框原本畫不畫 bling（結束時那顆星）：脫戰讀一次記著，還原時照原值。讀不到明文（秘密、被改成別的）就照
+    -- 暴雪模板的值：冷卻、失控 drawBling="false"，充能沒寫＝引擎預設開（ActionButtonTemplate.xml，12.1.7／12.2.0 相同）
+    if not r.bling then
+        r.bling = {}
+        for key, def in pairs(BLING_DEFAULT) do
+            local cd = r[key]
+            local v = cd and cd.GetDrawBling and Secret.SafeCall(cd.GetDrawBling, cd)
+            if type(v) == "boolean" and not Secret.IsSecret(v) then r.bling[key] = v else r.bling[key] = def end
+        end
+    end
     r.normal = obj(b.NormalTexture) or (type(b.GetNormalTexture) == "function" and obj((b:GetNormalTexture()))) or nil
     r.level = Secret.PlainNumber(b:GetFrameLevel()) or r.level or 1
     if r.name and r.name.GetFont and not r.nameFont then r.nameFont = { r.name:GetFont() } end
@@ -122,11 +140,23 @@ local function SetNative(name, what, visible)
     local r = regions[name]
     if not r then return end
     local a = visible and 1 or 0
-    local list = (what == "name") and { r.name } or { r.count, r.cd, r.charge }
+    local list = (what == "name") and { r.name } or { r.count, r.cd, r.charge, r.loc }
     for _, region in pairs(list) do
         -- 12.2 的戰鬥中存取限制若擋到暴雪按鈕上的 region：不影響功能（只是原生的字沒藏），記進診斷
         if region and region.SetAlpha and not pcall(region.SetAlpha, region, a) and ns.Diag then
             ns.Diag.Note("native", what .. " alpha on " .. name)
+        end
+    end
+    -- 藍色星星（1.3.0 對照 G-3）：充能冷卻框的 bling 是引擎畫的「結束閃光」，不聽框的 alpha，而且比圖示大一圈，
+    -- 會從疊圖四周冒出來（暴雪舊版快捷列自己也是用 SetDrawBling(有效 alpha > 0.5) 擋這件事）。
+    -- 疊圖期間三個冷卻框都關 bling，拿掉疊圖時照記下的原值還原（方法呼叫、可還原，不寫欄位；12.x 暴雪的 Lua 不會再改它）
+    if what == "icon" and r.bling then
+        for key, orig in pairs(r.bling) do
+            local cd = r[key]
+            local want = visible and orig or false
+            if cd and cd.SetDrawBling and not pcall(cd.SetDrawBling, cd, want) and ns.Diag then
+                ns.Diag.Note("native", "bling " .. key .. " on " .. name)
+            end
         end
     end
 end

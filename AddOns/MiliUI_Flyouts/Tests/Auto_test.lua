@@ -131,7 +131,8 @@ local ITEMS = {
 }
 local pending = {}       -- 資料還沒到的物品
 env.C_Container = {
-    GetContainerNumSlots = function(b) return b == 0 and #bag or 0 end,
+    -- 行囊永遠有格子（遊戲：至少 16 格）；0 格只在登入當下背包還沒載入時出現（1.3.0 對照 G-2，Review4_test）
+    GetContainerNumSlots = function(b) return b == 0 and 20 or 0 end,
     GetContainerItemID = function(b, s) return b == 0 and bag[s] or nil end,
 }
 env.NUM_TOTAL_EQUIPPED_BAG_SLOTS = 5

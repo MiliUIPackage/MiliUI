@@ -52,8 +52,11 @@ local ICON = {
 }
 local MIX_ICON = "INV_Misc_Bag_10"
 
--- 法師兩組 flyout 的編號（遊戲內建：陣營各一組）。陣營不寫死——哪一組 known 就排前面（AutoRules.SpellOrder）。
--- 編號是查得到的資料不是邏輯；永恆版若不同，GetFlyoutInfo 回 nil 就當沒有（DESIGN §11）
+-- 法師兩組 flyout 的**候選**編號（遊戲內建：陣營各一組）。查證（2026-12-08，wago.tools 的 SpellFlyout／SpellFlyoutItem 表）：
+--   1  傳送（含 3567 傳送：奧格瑪＝部落）   8  傳送（含 3561 傳送：暴風城＝聯盟）
+--   11 傳送門（含 11417 傳送門：奧格瑪）   12 傳送門（含 10059 傳送門：暴風城）
+-- 陣營不寫死——哪一組 known 就排前面（AutoRules.SpellOrder）。編號是資料不是邏輯：執行期逐一用 GetFlyoutInfo 驗
+-- （有這個 flyout、而且有格子才算），一個都驗不過就記進診斷（永恆版或改版換號時看得到，不會只是靜默的空清單）
 local MAGE_FLYOUTS = { teleport = { 1, 8 }, portal = { 11, 12 } }
 -- 「標準喝水」法術：飲料的使用法術圖示跟它一樣（食物與飲料同一個子分類，只能這樣分）
 local DRINK_SPELL = 430
@@ -142,12 +145,21 @@ local infoCache = {}
 local debt = {}
 local drinkIcon, drinkName
 
+-- 兩個都拿不到（登入當下法術資料還沒好）不記成 false：下次再問，而且這次分出來的結果不進快取（ItemInfo）
 local function DrinkRef()
-    if drinkIcon == nil and C_Spell then
-        drinkIcon = C_Spell.GetSpellTexture and Secret.PlainNumber((Secret.SafeCall(C_Spell.GetSpellTexture, DRINK_SPELL))) or false
-        drinkName = C_Spell.GetSpellName and Secret.PlainText((Secret.SafeCall(C_Spell.GetSpellName, DRINK_SPELL))) or false
+    if not (drinkIcon or drinkName) and C_Spell then
+        drinkIcon = C_Spell.GetSpellTexture and Secret.PlainNumber((Secret.SafeCall(C_Spell.GetSpellTexture, DRINK_SPELL))) or nil
+        drinkName = C_Spell.GetSpellName and Secret.PlainText((Secret.SafeCall(C_Spell.GetSpellName, DRINK_SPELL))) or nil
     end
     return drinkIcon, drinkName
+end
+
+-- 物品資料到了沒（12.x 有這兩支就用：問「到了沒」並請伺服器送；沒有就只看 GetItemInfo 的回傳）
+local function DataReady(id)
+    if not (C_Item and C_Item.IsItemDataCachedByID) then return true end
+    if C_Item.IsItemDataCachedByID(id) then return true end
+    if C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+    return false
 end
 
 local function ItemInfo(id)
@@ -156,6 +168,12 @@ local function ItemInfo(id)
     if not (C_Item and C_Item.GetItemInfoInstant) then return nil end
     local _, _, _, _, _, classID, subClassID = C_Item.GetItemInfoInstant(id)
     classID, subClassID = Secret.PlainNumber(classID), Secret.PlainNumber(subClassID)
+    -- 連分類都問不到（客戶端還不認得這個物品）：不能當成「不是消耗品」快取起來——那樣它這次登入永遠進不了清單
+    if classID == nil then
+        debt[id] = true
+        DataReady(id)
+        return nil
+    end
     if classID ~= R.CONSUMABLE then
         c = { id = id, classID = classID }
         infoCache[id] = c
@@ -166,30 +184,36 @@ local function ItemInfo(id)
     local spellName, spellID
     if C_Item.GetItemSpell then spellName, spellID = C_Item.GetItemSpell(id) end
     spellID = Secret.PlainNumber(spellID)
-    if ilvl == nil then
-        -- 資料還沒到：先不快取，記帳等 GET_ITEM_INFO_RECEIVED
+    -- 資料還沒到（登入當下最常見：1.3.0 對照 G-2）：先不快取，記帳等物品資料事件。
+    -- 只看 ilvl 不夠：GetItemInfo 有值時使用法術可能還沒到，飲料會被當成食物、而且被快取到下次重載
+    local loaded = DataReady(id)      -- 先問（沒到就順便請伺服器送），再看 ilvl
+    if ilvl == nil or not loaded then
         debt[id] = true
         return { id = id, classID = classID, subClassID = subClassID, hasUse = spellID ~= nil, kind = "item" }
     end
-    local isDrink = false
+    local isDrink, sure = false, true
     if subClassID == R.SUB.fooddrink and spellID then
         local icon, name = DrinkRef()
+        sure = (icon or name) and true or false
         local tex = C_Spell and C_Spell.GetSpellTexture and Secret.PlainNumber((Secret.SafeCall(C_Spell.GetSpellTexture, spellID)))
         isDrink = (icon and tex == icon) or (name and Secret.PlainText(spellName) == name) or false
     end
     c = { id = id, kind = "item", classID = classID, subClassID = subClassID, ilvl = ilvl, reqLevel = reqLevel or 0,
           hasUse = spellID ~= nil, drink = isDrink }
-    infoCache[id] = c
+    if sure then infoCache[id] = c else debt[id] = true end
     return c
 end
 
 -- 背包掃描用的兩張表重用（每次撿東西、喝藥都會跑，效能審查 M7）；回傳的 ids 只在這次重整內用
+-- → ids, ready。ready＝false：背包本身還沒載入（行囊永遠至少有格子，回 0 格＝登入當下還沒到；1.3.0 對照 G-2）。
+--   這時的「空」不是真的空，呼叫端不拿它覆蓋現有內容
 local bagIds, bagSeen = {}, {}
 local function BagItems()
     local ids, seen = bagIds, bagSeen
     wipe(ids); wipe(seen)
-    if not (C_Container and C_Container.GetContainerNumSlots) then return ids end
+    if not (C_Container and C_Container.GetContainerNumSlots) then return ids, true end
     local last = NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4
+    local ready = (Secret.PlainNumber(C_Container.GetContainerNumSlots(0)) or 0) > 0
     for bag = 0, last do
         local n = Secret.PlainNumber(C_Container.GetContainerNumSlots(bag)) or 0
         for slot = 1, n do
@@ -197,7 +221,7 @@ local function BagItems()
             if id and not seen[id] then seen[id] = true; ids[#ids + 1] = id end
         end
     end
-    return ids
+    return ids, ready
 end
 
 local level
@@ -208,6 +232,7 @@ end
 ------------------------------------------------------------
 -- 內容
 ------------------------------------------------------------
+local mageWarned = false
 local function MageSpells(code)
     local out = {}
     local ids = MAGE_FLYOUTS[code]
@@ -215,7 +240,8 @@ local function MageSpells(code)
     local flyouts = {}
     for _, fid in ipairs(ids) do
         local ok, _, _, numSlots, known = pcall(GetFlyoutInfo, fid)
-        if ok and numSlots then
+        numSlots = ok and Secret.PlainNumber(numSlots) or nil
+        if numSlots and numSlots > 0 then
             local slots = {}
             for i = 1, numSlots do
                 local spellID, _, slotKnown = GetFlyoutSlotInfo(fid, i)
@@ -226,6 +252,10 @@ local function MageSpells(code)
             end
             flyouts[#flyouts + 1] = { known = known and true or false, slots = slots }
         end
+    end
+    if #flyouts == 0 and ns.Diag and not mageWarned then
+        mageWarned = true
+        ns.Diag.Note("auto", "no mage flyout id validated for " .. tostring(code))
     end
     for _, sp in ipairs(R.SpellOrder(flyouts)) do out[#out + 1] = { kind = "spell", id = sp } end
     return out
@@ -571,7 +601,8 @@ function Auto.Refresh(reason, noLayout)
     local p = ns.profile
     if not p or ns.dormant then return end
     wipe(debt)
-    local bag, lv = BagItems(), PlayerLevel()
+    local bag, ready = BagItems()
+    local lv = PlayerLevel()
     local by
     local changed, removed = {}, false
     -- 組合被刪掉了、還指著它的記錄：清掉（對照表 §6.4）
@@ -584,6 +615,8 @@ function Auto.Refresh(reason, noLayout)
         end
     end
     EachAutoFly(p, function(fly)
+        -- 背包還沒載入：用到背包的不動（留著上次的內容，也不畫成「沒有」），等背包事件或進入世界再算
+        if not ready and not R.IsMage(fly.auto) then return end
         if not by and not R.IsMage(fly.auto) then by = ByPart(bag, lv) end
         local new = Content(fly.auto, bag, lv, by) or {}
         empty[fly] = (#new == 0) and Auto.Texture(fly.auto) or nil
@@ -597,10 +630,14 @@ function Auto.Refresh(reason, noLayout)
             end
         end
     end)
-    if next(debt) and not debtQueued then
+    -- 欠帳：兩種到貨事件都聽（GetItemInfo 的請求回 GET_ITEM_INFO_RECEIVED、RequestLoadItemDataByID 回
+    -- ITEM_DATA_LOAD_RESULT；哪一個先到都一樣重整），清空就都取消
+    if next(debt) then
         pcall(ev.RegisterEvent, ev, "GET_ITEM_INFO_RECEIVED")
-    elseif not next(debt) then
+        pcall(ev.RegisterEvent, ev, "ITEM_DATA_LOAD_RESULT")
+    else
         ev:UnregisterEvent("GET_ITEM_INFO_RECEIVED")
+        ev:UnregisterEvent("ITEM_DATA_LOAD_RESULT")
     end
     if InCombatLockdown() then PaintEmpty() else Apply(changed, removed, noLayout) end
     if ns.DEBUG then ns.Debug("auto refresh " .. tostring(reason) .. " removed=" .. tostring(removed)) end
@@ -646,9 +683,10 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         macroQueued = true
         C_Timer.After(0, function()
             macroQueued = false
-            if Auto.SyncMacros() then ns.Layout.Soon("macros") end
+            -- 待認領的 #mfly 巨集（巨集清單比登入佈置晚到、或剛建好）：也排一次佈置，讓 Adopt 看看列上有沒有它
+            if Auto.SyncMacros() or Auto.AnyClaimable() then ns.Layout.Soon("macros") end
         end)
-    elseif event == "GET_ITEM_INFO_RECEIVED" then
+    elseif event == "GET_ITEM_INFO_RECEIVED" or event == "ITEM_DATA_LOAD_RESULT" then
         if arg1 and not debt[arg1] then return end
         if debtQueued then return end
         debtQueued = true
@@ -657,16 +695,21 @@ ev:SetScript("OnEvent", function(_, event, arg1)
         level = tonumber(arg1) or level
         Soon()
     else
+        if event == "PLAYER_ENTERING_WORLD" then ev:UnregisterEvent(event) end
         if InCombatLockdown() then bagInCombat = true end
         Soon()
     end
 end)
 
+-- 登入（1.3.0 對照 G-2）：PLAYER_LOGIN 當下背包可能還沒載入、物品資料多半還沒到，而 BAG_UPDATE_DELAYED
+-- 可能在我們註冊之前就發過了 ⇒ 登入那一次之外，進入世界（PLAYER_ENTERING_WORLD，一定在 PLAYER_LOGIN 之後）再算一次；
+-- 物品資料欠帳由到貨事件補。進入世界聽一次就取消（之後換區域不必重算）
 ns.OnStart("ui", function()
     snapshot = TakeSnapshot()
     pcall(ev.RegisterEvent, ev, "UPDATE_MACROS")
     if Auto.SyncMacros() then ns.Layout.All("macros") end
     Listen()
+    pcall(ev.RegisterEvent, ev, "PLAYER_ENTERING_WORLD")
     if HasAuto(false) then Auto.Refresh("login") end
 end)
 
@@ -690,6 +733,24 @@ local function AutoMacros()
         autoMacros = any and t or false
     end
     return autoMacros
+end
+
+-- 有沒有「認得、可用、這個設定檔卻還沒有記錄」的 #mfly 巨集（Follow 判斷動作格事件值不值得整理用；1.3.0 對照 G-1）。
+-- AutoMacros 有快取（UPDATE_MACROS 才重掃），沒有任何 #mfly 巨集時一行就回
+function Auto.AnyClaimable()
+    local list = AutoMacros()
+    if not list then return false end
+    for code in pairs(list) do
+        if Auto.Available(code) and not RecordOf(code) then return true end
+    end
+    return false
+end
+
+-- 這個動作格內容（A.FromAction 的結果）是不是一支待認領的 #mfly 巨集
+function Auto.Claimable(e)
+    if not (e and e.kind == "macro") then return false end
+    local code = R.Parse(e.text)
+    return code ~= nil and Auto.Available(code) and not RecordOf(code)
 end
 
 function Auto.Adopt(p, scan)

@@ -35,6 +35,8 @@ DB.LIMITS = {
     -- 設定頁顯示成「相對快捷列按鈕」的百分比（1.5 → 100%），範圍 50%–150%；0.025 一格讓兩種基準都落在格點上
     size      = { 0.75, 2.25, 0.025 },
     backAlpha = { 0, 1, 0.05 },
+    -- 選單開著、滑鼠不在它身上幾秒就自動收起；0＝關掉（決策 G-4）
+    autoClose = { 0, 10, 1 },
 }
 
 DB.SKINS = { black = true, class = true, blizzard = true }
@@ -70,6 +72,7 @@ function DB.ProfileDefaults()
         closeOutside = true,     -- 點選單外面就關（只在脫戰有效；決策 D8）
         rangeTint = false,       -- 超出射程時整顆圖示染紅（A3；預設跟暴雪快捷列一樣只染鍵位文字）
         autoBack = true,         -- 丟掉按鈕上的技能後 10 分鐘內放回列上：彈出列自動接回（一次；決策 R2-1）
+        autoClose = 5,           -- 自動收起的秒數（0＝不收）。既有設定檔沒有這欄：MergeDefaults／NormalizeProfile 補成 5，不寫遷移
         -- spotKeys = nil：沒設＝預設 1 2 3 … - =（Keys.DEFAULT）
     }
 end
