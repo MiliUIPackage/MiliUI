@@ -286,6 +286,7 @@ function B.OpenFromBar(W, bar)
         sessID     = sessID,
         guid       = guid,
         creatureID = src.sourceCreatureID,
+        side       = src.sourceDisplayType,
         name       = src.name,
         classFile  = src.classFilename,
         recapID    = src.deathRecapID,
@@ -298,7 +299,7 @@ function B.OpenFromBar(W, bar)
     })
 end
 
--- info = { dmType, sessType, sessID, guid, creatureID, name, classFile, recapID, specIcon, isOwn, total, perSec }
+-- info = { dmType, sessType, sessID, guid, creatureID, side, name, classFile, recapID, specIcon, isOwn, total, perSec }
 -- 收成一張表而不是排八個參數：位置參數到第五個之後就沒人記得順序了
 function B.Open(W, info)
     if not info then return end
@@ -336,6 +337,7 @@ function B.Open(W, info)
     Card.Fill(W.srcCard, {
         name = name, classFilename = classFile, specIconID = info.specIcon,
         guid = info.guid, isOwn = info.isOwn, sessType = sessType, sessID = sessID,
+        sourceCreatureID = info.creatureID, sourceDisplayType = info.side,
     })
 
     -- 死亡回顧沒有「總量」可言（那一頁是血量曲線），留白。

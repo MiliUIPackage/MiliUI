@@ -472,16 +472,20 @@ function D.SpecIconFor(classFile, index)
     return info and info.icon
 end
 
--- 這個 source 是哪個專精。
+-- 這個 source 是哪個專精。四條路照順序試：
+--   1. specIconID 讀得到 → 直接對表
+--   2. 觀察快取（ItemLevel.lua 觀察時順便記的專精，脫戰自動排隊問隊友），用列的 GUID 查
+--   3. 自己那一列 → 問「我現在的專精」
+--   4. 認不出是誰（GUID 是秘密值）→ 照職業推（IL.SpecByClass：同職業的隊友專精都一樣才算數）
 -- ⚠ C_DamageMeter **常常不給別人的 specIconID**（實測 2026-10-14：同隊、距離遠的兩位隊友
---   都是 nil，只有自己有）。退路是觀察快取（ItemLevel.lua 觀察時順便記的專精，
---   脫戰自動排隊問隊友）。戰鬥中 GUID 是秘密值查不了快取，那時只剩 specIconID。
--- specMap＝這一列所在分段的專精表（IL.SpecMap）：換專精之前的分段要畫當時的專精，
---   不是他現在的。nil＝目前的專精。
--- ⚠ **specIconID 自己也會是秘密值**（實測 2026-11-06，戰鬥中；文件標的 NeverSecret 不可信）。
---   那時連自己那一列都解不出專精，而自己又不在觀察快取裡（專精本來是暴雪給的）——
---   所以自己那一列最後再退一步問「我現在的專精」。戰鬥中換不了專精，目前這一段一定對；
---   戰鬥中回頭看換專精之前的分段會畫成現在的，脫戰 specIconID 讀得到就回正。
+--   都是 nil，只有自己有），所以別人的專精主要靠第 2 條。
+-- ⚠ **specIconID 是秘密值**：12.1.7 起文件就標 SecretValue（之前標 NeverSecret，但 2026-11-06
+--   實測戰鬥中已經是秘密值）。戰鬥中列的 GUID 也是秘密值，1、2 兩條一起斷 ——
+--   少了 3、4 就是「一開打整排專精圖退成職業圖、脫戰又變回來」。
+--   自己不在觀察快取裡（專精本來是暴雪給的），所以有第 3 條。戰鬥中換不了專精，目前這一段
+--   一定對；戰鬥中回頭看換專精之前的分段會畫成現在的，脫戰 specIconID 讀得到就回正。
+-- specMap、wide＝IL.SpecMap 的兩個回傳：這一列所在分段的專精表（換專精之前的分段要畫當時的
+--   專精，不是他現在的；nil＝目前的專精）、這個畫面裡會不會有已經離隊的人。
 local CSI = C_SpecializationInfo
 local GetSpecIndex = (CSI and CSI.GetSpecialization) or GetSpecialization
 local GetSpecInfo  = (CSI and CSI.GetSpecializationInfo) or GetSpecializationInfo
@@ -491,15 +495,47 @@ local function PlayerSpec()
     return D.SpecInfoByID((GetSpecInfo(idx)))
 end
 
-function D.SourceSpec(src, specMap)
+-- 這一列認不出是誰的時候，能拿去照職業推專精的職業；不能推就回 nil。
+-- 推的前提是「這一列是隊友」，不是的、分不出來的先排掉：
+--   * GUID 是明碼卻查不到 —— 那是真的還沒問到他，不是認不出來
+--   * 當成玩家顯示的 NPC（追隨者地城的隊友：有職業、也有 sourceCreatureID）
+--   * 是不是自己讀不到（isLocalPlayer 文件標 NeverSecret；標錯時自己那列會被當成隊友）
+--   * 敵方玩家（PvP 的清單敵我混排）。敵我欄位讀不到時，戰場／競技場裡一律不推
+-- ⚠ 可能是秘密值的欄位一律先問 issecret 再比，不直接跟 nil 比
+local ENEMY_SIDE = Enum.DamageMeterSourceDisplayType and Enum.DamageMeterSourceDisplayType.Enemy
+local function BlindClass(src, IL)
+    local guid = src.sourceGUID
+    if not issecret(guid) and guid == nil then guid = src.guid end
+    if not issecret(guid) then return nil end
+    local creatureID = src.sourceCreatureID
+    if issecret(creatureID) or creatureID ~= nil then return nil end
+    if issecret(src.isLocalPlayer) then return nil end
+    local side = src.sourceDisplayType
+    if issecret(side) or side == nil then
+        if IL.InPvPZone() then return nil end
+    elseif side == ENEMY_SIDE then
+        return nil
+    end
+    return D.SafeClass(src.classFilename)
+end
+
+function D.SourceSpec(src, specMap, wide)
     local info = D.SpecInfo(src.specIconID)
     if info then return info end
     local IL = ns.ItemLevel
     info = IL and D.SpecInfoByID(IL.SpecIn(specMap, src.sourceGUID or src.guid))
     if info then return info end
     -- src.isOwn＝頭像卡片自己組的 src（Meter/Card.lua），沒有 isLocalPlayer
-    if issecret(src.specIconID) and (src.isOwn == true or D.IsOwnRow(src)) then
-        return PlayerSpec()
+    if src.isOwn == true or D.IsOwnRow(src) then
+        -- 自己不在隊友名單裡，絕對不能往下走到照職業推：會拿到同職業隊友的專精
+        if issecret(src.specIconID) then return PlayerSpec() end
+        return nil
+    end
+    local classFile = IL and BlindClass(src, IL)
+    if classFile then
+        info = D.SpecInfoByID(IL.SpecByClass(specMap, wide, classFile))
+        -- 專精表裡的 specID 是觀察來的，跟這一列的職業對不上就當沒推到
+        if info and info.classFile == classFile then return info end
     end
     return nil
 end
@@ -563,7 +599,7 @@ local function ApplyClassSprite(tex, classFile, zoom)
     end
 end
 
-function D.ResolveIcon(src, tex, size, style, zoom, specMap)
+function D.ResolveIcon(src, tex, size, style, zoom, specMap, wide)
     if style == "none" then tex:Hide(); IconBg(tex, false); return 0 end
     zoom = zoom or 0.06
 
@@ -571,7 +607,7 @@ function D.ResolveIcon(src, tex, size, style, zoom, specMap)
     -- 拿不到職業（秘密值、NPC、寵物）就不畫圖示：畫一個猜出來的職業圖比空白更糟
     if not classFile then tex:Hide(); IconBg(tex, false); return 0 end
 
-    local info = (style == "mili" or style == "spec") and D.SourceSpec(src, specMap)
+    local info = (style == "mili" or style == "spec") and D.SourceSpec(src, specMap, wide)
     if style == "mili" then
         -- 自己的圖本身就留了邊，不做 zoom 裁切。
         -- 專精還不知道（別人的 specIconID 常常是 nil、觀察還沒問到）→ 米利職業圖，不猜專精
