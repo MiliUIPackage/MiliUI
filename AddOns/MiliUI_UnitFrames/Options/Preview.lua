@@ -78,11 +78,12 @@ local function TwinsWithSelf(unitKey)
     return out
 end
 
--- 只有排在第一格的才能拖（拖了整組跟著走）。getter 每次現算：自己那格排第一、還是接在最後，
--- 設定面板開著時就能改，掛勾時的那一格之後可能已經不是第一格了。回 nil ＝ 這一格不能拖（ns.AttachDrag 會略過）
+-- 多格單位只有排在第一格的才能拖（拖了整組跟著走）；自由排列時每一格各拖各的（ns.StackDragDB）。
+-- getter 每次現算：自己那格排第一、還是接在最後，設定面板開著時就能改，掛勾時的那一格之後可能已經不是第一格了。
+-- 回 nil ＝ 這一格不能拖（ns.AttachDrag 會略過）。寫回的永遠是存檔
 local function FirstSlotDB(uf)
-    if uf.stackIndex and uf.stackIndex > 1 then return nil end
-    return SavedFrameDB(uf)
+    local udb = ns.GetUnitDB(uf.unitKey)
+    return udb and ns.StackDragDB(uf, udb.frame)
 end
 
 -- 貼在別的孿生上的孿生重新定位一次。孿生是照 ns.db.units 的 pairs 順序建的，

@@ -946,12 +946,10 @@ end
 --   host…     錨定且宿主找得到時才有：SetPoint(point, host, relPoint, hx, hy)；錨不上（一圈）時呼叫端退回 sx／sy
 -- ⚠ 錨定的位移照框**現在的** GetScale 除（同 ns.SetAnchoredPoint）⇒ 要在 SetScale(s) 之後呼叫
 ------------------------------------------------------------
-function ns.FramePlacement(uf, idx)
-    local fdb = uf.db.frame
+-- 直線排法（growth／spacing）第 idx 格的畫面座標（跟 frame.x/y 同一套語意）。cdb 見 ns.AutoStackStep
+local function LineXY(udb, cdb, idx, s)
+    local fdb = udb.frame
     local x, y = fdb.x or 0, fdb.y or 0
-    -- 整框縮放：設定值是百分比（全域 × 個別，見 ns.FrameScale），w/h/元件座標全部維持
-    -- 「未縮放」的語意，放大縮小交給 SetScale ⇒ 調縮放不會動到任何一個既有數字。
-    local s = ns.FrameScale(fdb)
     if idx and idx > 1 then
         -- 間距也跟著縮放：不跟的話放大後整疊首領框會互相重疊，
         -- 縮小後又散開一大片 —— 使用者要的是「整組一起變大」而不是「每格變大」。
@@ -966,7 +964,7 @@ function ns.FramePlacement(uf, idx)
         else
             -- autoSpacing：步距照框與有開的光環列自動算，設定的只是剩下的空隙（見 ns.AutoStackStep）
             -- 貼在每一格上下的隊伍的目標也算進去（ns.StackCompanionDB：真實框拿存檔、預覽拿試穿的那份）
-            local spacing = (fdb.autoSpacing and ns.AutoStackStep(uf.db, ns.StackCompanionDB(uf)) or fdb.spacing or 47) * s
+            local spacing = (fdb.autoSpacing and ns.AutoStackStep(udb, cdb) or fdb.spacing or 47) * s
             if growth == "UP" then
                 y = y + n * spacing
             else
@@ -974,6 +972,73 @@ function ns.FramePlacement(uf, idx)
             end
         end
     end
+    return x, y
+end
+
+------------------------------------------------------------
+-- 自由排列（frame.freeLayout，目前只有隊伍框有這個鍵）：每一格各自擺，不照 growth／spacing 排
+--
+--   frame.slots[n] = { x, y } ＝ **第 n＋1 格**的畫面座標，語意跟 frame.x/y 完全一樣（同一組 point／relPoint）。
+--   第 1 格就是 frame.x/y 本身（別的單位貼「隊伍框」貼的是它，ns.UnitScreenRect 量的也是它）。
+--   ⚠ 索引差 1 是故意的：表從 1 連續到 4，存檔與匯出字串（CBOR）都當一般陣列，不會出現缺 [1] 的稀疏表。
+--   讀寫一律走 ns.FreeSlot，別處不要自己算索引。
+--   * 「第幾格」是 uf.stackIndex（畫面上排第幾），不是 token：包含自己、誰排第一的規則照舊（Core/PartySelf.lua）。
+--   * 各格互相獨立：拖第 1 格不會帶著其他格走。所以拖之前要先把四格都寫成現在直線排法的位置（ns.SeedFreeSlots）——
+--     沒寫過的格子是照 frame.x/y 現算的，第 1 格一動它們就跟著跑。
+--   * 整組錨定在別的多格單位上時（第 n 格貼第 n 格）錨定優先，自由排列不作用。
+--   * 沒寫過的格子退回直線排法的位置 ⇒ 剛打開時畫面不會跳。
+------------------------------------------------------------
+function ns.FreeSlot(fdb, idx)
+    if not (fdb and fdb.freeLayout and idx and idx > 1) then return nil end
+    local sl = type(fdb.slots) == "table" and fdb.slots[idx - 1]
+    return type(sl) == "table" and sl or nil
+end
+
+-- 最多幾格（隊伍四個隊友＋自己）
+local FREE_SLOTS = 5
+
+-- 把還沒寫過的格子寫成直線排法現在的位置。uf：算直線位置用它正在用的那份設定（預覽孿生試穿中＝試穿的）；
+-- fdb：要寫進去的那份 frame 表（存檔），不給就是 uf.db.frame
+function ns.SeedFreeSlots(uf, fdb)
+    fdb = fdb or uf.db.frame
+    if type(fdb.slots) ~= "table" then fdb.slots = {} end
+    local s = ns.FrameScale(uf.db.frame)
+    local cdb = ns.StackCompanionDB(uf)
+    for idx = 2, FREE_SLOTS do
+        if type(fdb.slots[idx - 1]) ~= "table" then
+            local x, y = LineXY(uf.db, cdb, idx, s)
+            -- 不取整數：步距乘過縮放可以是半格（61 × 50%），取整數的話打開的當下那幾格會跳一下。拖過之後才是整數
+            fdb.slots[idx - 1] = { x = x, y = y }
+        end
+    end
+end
+
+-- 多格單位的這一格拖曳要寫回哪張表（nil ＝ 這一格不能拖）。fdb ＝ 要寫的那份 frame 表（存檔）
+--   第 1 格              照 ns.DragDB（錨定中寫 anchor、不然寫 frame）；拖了整組跟著走
+--   第 2 格起            只有自由排列（而且沒有整組錨定在別人身上）才能拖，寫那一格自己的 { x, y }
+-- 自由排列時先補齊四格（理由見上）。那一格的表沒有 point／relPoint ⇒ 記在 ns.SlotOwner，ns.AttachDrag 貼畫面時查它
+ns.SlotOwner = setmetatable({}, { __mode = "k" })
+function ns.StackDragDB(uf, fdb)
+    if not fdb then return nil end
+    local idx = uf.stackIndex or 1
+    local free = fdb.freeLayout and not ns.AnchorHost(uf, fdb.anchor)
+    if free then ns.SeedFreeSlots(uf, fdb) end
+    if idx <= 1 then return ns.DragDB(uf, fdb) end
+    if not free then return nil end
+    local sl = fdb.slots[idx - 1]
+    ns.SlotOwner[sl] = fdb
+    return sl
+end
+
+function ns.FramePlacement(uf, idx)
+    local fdb = uf.db.frame
+    -- 整框縮放：設定值是百分比（全域 × 個別，見 ns.FrameScale），w/h/元件座標全部維持
+    -- 「未縮放」的語意，放大縮小交給 SetScale ⇒ 調縮放不會動到任何一個既有數字。
+    local s = ns.FrameScale(fdb)
+    local x, y = LineXY(uf.db, ns.StackCompanionDB(uf), idx, s)
+    -- 自由排列：這一格有自己的座標就用它（沒寫過的退回上面的直線位置）
+    local sl = ns.FreeSlot(fdb, idx)
+    if sl then x, y = tonumber(sl.x) or x, tonumber(sl.y) or y end
     -- 單位框自己也要對齊實體像素：它沒對齊的話，底下所有元件再怎麼對齊都白搭。
     --
     -- ⚠ 不能直接 CENTER 對 CENTER 再 P.Scale 偏移量：P.Scale 只會把「長度」湊成整數

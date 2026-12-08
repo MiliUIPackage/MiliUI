@@ -95,7 +95,8 @@ function ns.AttachDrag(handle, frame, getFDB, onMoved, applyPoint)
         -- 不錨定：照 frame.point／relPoint 貼畫面（跟 ns.ApplyFramePosition 同一套點，不然拖的時候會跳）。
         -- 位移一樣是畫面單位，游標差值直接累加就對
         if ns.SetScreenPoint then
-            ns.SetScreenPoint(frame, fdb, nx, ny)
+            -- 自由排列的那一格（{ x, y }）沒有 point／relPoint：照它所屬的 frame 表（ns.StackDragDB 記的）
+            ns.SetScreenPoint(frame, (fdb and ns.SlotOwner and ns.SlotOwner[fdb]) or fdb, nx, ny)
             return
         end
         local s = frame:GetScale()
@@ -195,17 +196,20 @@ local combatWatcher = CreateFrame("Frame")
 
 local function EnterPreview()
     ns.Preview.Open("editmode")
-    -- 孿生蓋選取框（一份設定多個框的——首領、隊伍——只有第一格可拖，拖了整組跟著走）。
+    -- 孿生蓋選取框。一份設定多個框的（首領、隊伍）只有第一格可拖，拖了整組跟著走；
+    -- 例外是自由排列（frame.freeLayout）：每一格各有選取框、各拖各的。哪一格能拖、寫回哪張表都在 ns.StackDragDB。
     -- 「第一格」看 stackIndex（畫面上的第一格）：隊伍包含自己、自己排第一時是自己那格的孿生（EachTwin 有帶它）
     ns.Preview.EachTwin(function(uf, unitKey)
-        if uf.stackIndex and uf.stackIndex > 1 then return end
+        local idx = uf.stackIndex or 1
+        if idx > 1 and not uf.db.frame.freeLayout then return end
         if not uf.db.enabled then return end
         local label = ns.UNIT_LABELS[unitKey] or unitKey
-        -- getter 現算：選取框掛上之後排法可能被設定面板改掉（那一格不再是第一格就不准拖）
+        if idx > 1 then label = label .. " " .. idx end
+        -- getter 現算：選取框掛上之後排法可能被設定面板改掉（那一格不再能拖就回 nil）。
+        -- ⚠ 選取框只建一次，名稱是建的當下那一格；自己那格跟著人數換格時名稱不會跟（只是標示）
         local sel = AttachSelection(uf, L["MiliUI UF: "] .. label,
             function()
-                if uf.stackIndex and uf.stackIndex > 1 then return nil end
-                return ns.DragDB(uf, uf.db.frame)
+                return ns.StackDragDB(uf, uf.db.frame)
             end, function()
             ns.ApplySettings(unitKey)     -- 同步第 2 格以後（boss2-5、party2-4）與孿生
         end)

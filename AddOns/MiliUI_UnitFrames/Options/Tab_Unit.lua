@@ -416,18 +416,32 @@ local function FrameSpecs(unitKey)
                             label = L["Show yourself when not in a group"] })
             tinsert(list, { type = "text", label = L["Your slot (and its target bar) stays up while solo; still hidden in raids."] })
         end
-        tinsert(list, { type = "dropdown", root = "frame", key = "growth", label = L["Grow direction"],
+        -- 自由排列（只有隊伍框有這個鍵，Core/UnitFrame.lua 的 ns.FreeSlot）：開了之後方向與間距不作用 ⇒ 那三列變暗。
+        -- 打開的當下把每一格寫成現在直線排法的位置（畫面不跳，之後各拖各的）；關掉不丟座標，再打開就回到上次擺的
+        local LINE_ONLY
+        if unitKey == "party" then
+            LINE_ONLY = { root = "frame", key = "freeLayout", invert = true }
+            tinsert(list, { type = "toggle", root = "frame", key = "freeLayout", label = L["Free layout"],
+                            set = function(v)
+                                local u = ns.GetUnitDB(unitKey)
+                                u.frame.freeLayout = v and true or false
+                                if v then FreeLayoutSeed(unitKey, false) end
+                            end })
+            tinsert(list, { type = "text", label = L["Each slot is placed on its own: drag any slot in Edit Mode or with this window open. Slots start where the line layout put them; direction and spacing below stop applying."] })
+            tinsert(list, { type = "custom", label = "", build = FreeLayoutResetRow(unitKey), h = 30 })
+        end
+        tinsert(list, { type = "dropdown", root = "frame", key = "growth", label = L["Grow direction"], requires = LINE_ONLY,
                         items = { { text = L["Downward"], value = "DOWN" }, { text = L["Upward"], value = "UP" },
                                   { text = L["Rightward"], value = "RIGHT" }, { text = L["Leftward"], value = "LEFT" } } })
         local auto = udb and udb.frame and udb.frame.autoSpacing
         if auto then
             -- 自動步距（隊伍框）：框高與有開的光環列自動算，這裡調的只是剩下的空隙（ns.AutoStackStep）
-            tinsert(list, { type = "slider", root = "frame", key = "stackGap", label = L["Spacing"], min = 0, max = 60 })
+            tinsert(list, { type = "slider", root = "frame", key = "stackGap", label = L["Spacing"], min = 0, max = 60, requires = LINE_ONLY })
         else
-            tinsert(list, { type = "slider", root = "frame", key = "spacing", label = L["Spacing"], min = 20, max = 120 })
+            tinsert(list, { type = "slider", root = "frame", key = "spacing", label = L["Spacing"], min = 20, max = 120, requires = LINE_ONLY })
         end
         -- 橫排的間距另存一份（hSpacing＝格與格之間的空隙），理由見 ns.ApplyFramePosition
-        tinsert(list, { type = "slider", root = "frame", key = "hSpacing", label = L["Horizontal gap"], min = 0, max = 100 })
+        tinsert(list, { type = "slider", root = "frame", key = "hSpacing", label = L["Horizontal gap"], min = 0, max = 100, requires = LINE_ONLY })
         if auto then
             tinsert(list, { type = "text", label = L["When stacking up or down, room for the frame and for whichever buff and debuff rows are turned on is added automatically; Spacing is the empty space left between them. Horizontal gap is the empty space between frames when laid out left or right."] })
         else
@@ -704,6 +718,39 @@ local function ThresholdRow(unitKey)
             ns.HealthThresholds.Open(unitKey, UpdateText)
         end)
         return 30, UpdateText
+    end
+end
+
+-- 自由排列的「排回一直線」鈕：把每一格的座標丟掉、照方向與間距從第一格重新排（Core/UnitFrame.lua 的 ns.SeedFreeSlots）。
+-- 沒開自由排列時沒有東西可重排 ⇒ 變暗點不動。custom 列的 refresh 只在開面板時跑，所以另外聽 SettingsApplied
+-- （開關被點之後會來）；面板重建時同一個鍵蓋掉上一顆按鈕的處理器
+local function FreeLayoutSeed(unitKey, reset)
+    local udb = ns.GetUnitDB(unitKey)
+    if not (udb and udb.frame) then return end
+    if reset then udb.frame.slots = {} end
+    ns.SeedFreeSlots({ db = udb, unitKey = unitKey })
+end
+local function FreeLayoutResetRow(unitKey)
+    return function(parent, x, y)
+        local btn = W.CreateButton(parent, L["Line up again"], "normal", 200, 22)
+        btn:SetPoint("LEFT", parent, "TOPLEFT", x, y - 15)
+        btn:SetScript("OnClick", function()
+            local udb = ns.GetUnitDB(unitKey)
+            if not (udb and udb.frame and udb.frame.freeLayout) then return end
+            FreeLayoutSeed(unitKey, true)
+            ns.ApplySettings(unitKey)
+        end)
+        local function Update()
+            local udb = ns.GetUnitDB(unitKey)
+            local on = udb and udb.frame and udb.frame.freeLayout and true or false
+            btn:SetEnabled(on)
+            btn:SetAlpha(on and 1 or 0.4)
+        end
+        Update()
+        ns.RegisterCallback("SettingsApplied", "freeLayoutReset_" .. unitKey, function(key)
+            if key == unitKey then Update() end
+        end)
+        return 30, Update
     end
 end
 
