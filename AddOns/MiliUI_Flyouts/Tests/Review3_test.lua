@@ -170,4 +170,35 @@ do
     eq("F3-5：掛在它現在的那顆", root.attrs.host2, "MultiBarBottomLeftButton3")
 end
 
+------------------------------------------------------------
+-- 實機 2026-12-09：新建的選單沒套外觀，要去改一次外觀才好。
+-- 原因：上色跟「建零件」擠在同一個 FramesCreated 廣播，而廣播順序不保證——外觀先跑時圖示還不存在。
+-- 契約：FramesCreated 只建零件；上色一律等 FramesBuilt（在 FramesCreated 之後才發）。
+-- 廣播順序在離線環境裡碰巧是對的，動態測不出來，所以盯原始碼與實際的發送順序。
+------------------------------------------------------------
+do
+    local function Read(rel)
+        local fh = assert(io.open(Env.ROOT .. "/" .. rel, "r"))
+        local text = fh:read("a"); fh:close()
+        return text
+    end
+    local skin = Read("Modules/Skin.lua")
+    local created = skin:match('RegisterCallback%("FramesCreated", "Skin",(.-)\n')
+    check("外觀：FramesCreated 那段有登記", created ~= nil)
+    check("外觀：FramesCreated 那段不上色", created ~= nil and not created:find("Apply", 1, true))
+    check("外觀：上色登記在 FramesBuilt", skin:find('RegisterCallback("FramesBuilt", "Skin"', 1, true) ~= nil)
+
+    local g, ns = World(function(g) g.bar[61] = { "spell", 100 } end)
+    local order, fire = {}, ns.Fire
+    ns.Fire = function(event, ...)
+        if event == "FramesCreated" or event == "FramesBuilt" then order[#order + 1] = event end
+        return fire(event, ...)
+    end
+    local n = ns.Frames.count
+    ns.Frames.Ensure(n + 1)
+    ns.Fire = fire
+    eq("外觀：建框時先發 FramesCreated", order[1], "FramesCreated")
+    eq("外觀：再發 FramesBuilt", order[2], "FramesBuilt")
+end
+
 T.done()
