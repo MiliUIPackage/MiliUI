@@ -278,3 +278,11 @@ log 補強：`面板 Restore tip=… 來源：debugstack`（誰拆的）、`面�
   **底色載好才顯示**，載入中／放棄／面板退場（SetHost nil）都整個藏、露出 2D 頭像；鏡頭 SetPortraitZoom 1、正面；Ctrl／Alt 旋轉只給全身。
   設定頁預覽也畫：玩家頁走真管線（Drawable 收 `MiliUITip_Preview`），NPC 頁假資料由 Preview 叫 `Model.ShowSample`（訓練假人 displayID 16074，未實機）。勾了全身時預覽提示往下讓 `Model.BodyOverhang()`（84），不然模型疊到預覽上面那排切換按鈕（使用者實機回報）。
   已知沒做：頭像 3D 不跟著「死亡／被搶怪轉灰」。
+- **2026-12-08 指著自己時 3D（全身＋頭像）持續閃、不會停，別人正常**（玩家回報，確認是持續不是載入閃一下）：
+  暴雪會對同一個單位一直重跑提示——資料更新 `TOOLTIP_DATA_UPDATE` → `RefreshDataNextUpdate`（下一個 0.2 秒 tick 重建）、
+  暴雪頭像框 `UnitFrame_UpdateTooltip` 每 0.2 秒 `SetUnit`、我們自己的 `tip:Show()`（目標行／重排會讓暴雪重處理上一份內容）。
+  每次都是 OnTooltipCleared → post-call 同一個呼叫堆疊；舊寫法 OnTooltipCleared 當場 `Model.Clear`、post-call 再 SetUnit，
+  而同一個單位再 SetUnit 也會重新串流空一兩幀（[[wow-playermodel-setunit-restreams]]）⇒ 規律閃。自己的提示為什麼重跑得特別勤沒實機確認（推測是自己的資料一直在變）。
+  修法照 Panel.Release：`Skin.ClearTransient` 改叫 `Model.Release`（延一幀，沒被 OnUnit／ShowSample 認領才 Clear）；
+  `Start` 遇到同一個來源（`SameSource`：GUID＋指著自己時的 `GetShapeshiftFormID`；範例模型比 displayID）已載好或正在等就沿用、只換 token；
+  重試到上限放棄的來源記 `slot.gaveUp`，同一輪重跑不再重試（Release 沒人認領才清）。離線測試 13～18。未實機。

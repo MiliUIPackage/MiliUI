@@ -358,7 +358,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [wow-overlay-castbar-hosts.md](wow-overlay-castbar-hosts.md) | 暴雪的替身施法條 OverlayPlayerCastingBarFrame 有五個宿主——只有覆蓋快捷列是「代班玩家施法條」，專精／天賦／專業視窗裡的是視窗自己的進度條；藏暴雪施法條時只能在宿主是 OverrideActionBar 時解它 |
 | [wow-ping-unit-detection.md](wow-ping-unit-detection.md) | 插件要知道「哪個單位被 ping」的唯一可靠做法是鏡射暴雪精簡團隊框上的 pingIconFrame（hooksecurefunc ShowPing／ClearPing）；事件收不到、聊天文字沒意義 |
 | [wow-playermodel-race-sample-textures.md](wow-playermodel-race-sample-textures.md) | 要在 PlayerModel 秀「某種族某體型」的範例模型：ChrModel 的 displayID 是白色剪影、SetCustomRace 已經沒有了，改用同種族 NPC 的 displayID |
-| [wow-playermodel-setunit-restreams.md](wow-playermodel-setunit-restreams.md) | PlayerModel:SetUnit 對「已經載好的同一個單位」再呼叫一次也會重新串流、空一兩幀；UNIT_MODEL_CHANGED 不是可靠的「模型換了」訊號 |
+| [wow-playermodel-setunit-restreams.md](wow-playermodel-setunit-restreams.md) | PlayerModel:SetUnit 對「已經載好的同一個單位」再呼叫一次也會重新串流、空一兩幀；UNIT_MODEL_CHANGED 不是可靠的「模型換了」訊號；提示框重跑同一個單位也會踩到 |
 | [wow-repopme-release-suppressed.md](wow-repopme-release-suppressed.md) | RepopMe（釋放靈魂）在遭遇壓制釋放／禁止釋放光環／墜落中是空操作，自動釋放要照暴雪 DEATH 彈窗的三個條件重試，不能固定延遲單發；自我復活選項要看 canUse |
 | [wow-secret-key-table-lookup.md](wow-secret-key-table-lookup.md) | How to fix \"attempted to index a table that cannot be indexed with secret keys\" in WoW addons |
 | [wow-secure-flyout-pattern.md](wow-secure-flyout-pattern.md) | 戰鬥中可開合、可施法、可改內容的自訂 flyout（快捷列彈出選單）怎麼做——SecureHandler 總管＋WrapScript 包暴雪動作按鈕＋片段內 SetBindingClick；讀 FallensFlyouts 1.2.1 原始碼整理的架構、片段寫法、限制與資源成本，給自製時當藍圖 |
