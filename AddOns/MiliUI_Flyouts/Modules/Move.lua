@@ -81,6 +81,7 @@ local function Stop()
     ev:UnregisterEvent("GLOBAL_MOUSE_UP")
     if ghost then ghost:Hide() end
     mv = nil
+    if ns.Layout.SyncHold then ns.Layout.SyncHold() end   -- 自動收起：拖曳中暫停（決策 G-6）
 end
 
 function Move.Active() return mv ~= nil end
@@ -230,6 +231,7 @@ function Move.Start(f, i)
     gh:Show()
     if GameTooltip:IsOwned(e) then GameTooltip:Hide() end
     ev:RegisterEvent("GLOBAL_MOUSE_UP")
+    if ns.Layout.SyncHold then ns.Layout.SyncHold() end
 end
 
 -- 鎖定前最後窗口：同步取消（Gap 自己也會在 CombatStarting 排回原位）

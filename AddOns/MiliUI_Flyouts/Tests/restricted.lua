@@ -181,11 +181,59 @@ function R.New(opts)
     }, World)
     for _, name in ipairs(opts.state or {}) do W.state[name] = true end
     W.api.PlayerInCombat = function() return W.combat end
+    -- 單位監看（照 SecureStateDriver.lua 抄：RegisterUnitWatch／UnregisterUnitWatch／UnitWatchRegistered）。
+    -- 受限環境的版本收 handle、轉成框交給管理器；登記當下同步檢查一次；之後每一拍由測試叫 W:UnitWatchTick()
+    -- （遊戲是管理器的 OnUpdate 每 0.2 秒，遇到換目標、修飾鍵等事件提早一拍）
+    W.watch = {}                 -- frame → asState
+    W.unitExists = function(unit) return unit == "player" end
+    W.watchCalls = 0             -- 登記／取消登記被叫了幾次（測試看「關掉後真的停了」）
+    W.watchRegs = 0              -- 其中「登記」幾次（功能關掉時一次都不該有）
+    local function frameOf(h) return (type(h) == "table" and W.frameOf[h]) or h end
+    W.api.RegisterUnitWatch = function(h, asState)
+        local f = frameOf(h)
+        W.watchCalls = W.watchCalls + 1
+        W.watchRegs = W.watchRegs + 1
+        W.watch[f] = asState and true or false
+        W:UpdateUnitWatch(f, W.watch[f])
+    end
+    W.api.UnregisterUnitWatch = function(h)
+        W.watchCalls = W.watchCalls + 1
+        W.watch[frameOf(h)] = nil
+    end
+    W.api.UnitWatchRegistered = function(h) return W.watch[frameOf(h)] ~= nil end
     W.api.print = function(...) W.printed[#W.printed + 1] = table.concat({ ... }, " ") end
     return W
 end
 
 function World:SetCombat(on) self.combat = on and true or false end
+
+-- SecureStateDriverManager_UpdateUnitWatch：狀態模式只在值不同時寫 state-unitexists；否則 Show／Hide＋statehidden。
+-- 管理器是暴雪的 secure 程式碼：直接寫屬性（不經插件側的戰鬥守門）
+function World:UpdateUnitWatch(f, doState)
+    local unit = f.attrs.unit
+    local exists = unit and self.unitExists(unit) or false
+    if doState then
+        if f.attrs["state-unitexists"] ~= exists then
+            f.attrs["state-unitexists"] = exists
+            f:AttributeChanged("state-unitexists", exists)
+        end
+    else
+        f.shown = exists and true or false
+        f.attrs.statehidden = (not exists) or nil
+        f:AttributeChanged("statehidden", f.attrs.statehidden)
+    end
+end
+
+-- 管理器的一拍：照登記表逐一檢查（遊戲是 pairs 走訪，過程中被取消登記的照樣不會再被叫到）
+function World:UnitWatchTick()
+    local list = {}
+    for f in pairs(self.watch) do list[#list + 1] = f end
+    for _, f in ipairs(list) do
+        local doState = self.watch[f]
+        if doState ~= nil then self:UpdateUnitWatch(f, doState) end
+    end
+    return #list
+end
 
 function World:Violate(frame, what)
     self.violations[#self.violations + 1] = (frame.name or "?") .. ":" .. what
@@ -342,6 +390,13 @@ function Frame:AttributeChanged(k, v)
     if body and k ~= "_onattributechanged" then
         self.W:Exec(self, self, self.W:Handle(self), "self,name,value", body, k, v)
     end
+    -- SecureHandlerStateTemplate：state-<id> 每次被寫都跑 _onstate-<id>（SecureHandler_StateOnAttributeChanged；
+    -- 引擎每次 SetAttribute 都發 OnAttributeChanged，不比值有沒有變）
+    local id = type(k) == "string" and k:match("^state%-(.+)")
+    local sb = id and self.attrs["_onstate-" .. id]
+    if sb then
+        self.W:Exec(self, self, self.W:Handle(self), "self,stateid,newstate", sb, id, v)
+    end
 end
 
 function Frame:SetFrameRef(label, other)
@@ -447,7 +502,23 @@ function H:GetMousePosition()
     local m = W.mouse[f]
     if m then return m[1], m[2] end
 end
-function H:IsUnderMouse() local f, W = F(self); return W.mouse[f] ~= nil end
+-- 只看框自己的矩形（不看顯示與否：暴雪的 CheckUnderMouse 只拿 GetRect）；recursive 照暴雪
+-- RF_CheckUnderMouse：只看保護而且看得到的子框（暴雪那支遇到第一個不中的子框就只往它底下找，這裡照抄）
+local function underMouse(W, f, recursive)
+    if W.mouse[f] ~= nil then return true end
+    if not recursive then return false end
+    for _, c in ipairs(f.children) do
+        local vis = true
+        local p = c
+        while p do if not p.shown then vis = false; break end p = p.parent end
+        if c.protected and vis then
+            if W.mouse[c] ~= nil then return true end
+            return underMouse(W, c, true)
+        end
+    end
+    return false
+end
+function H:IsUnderMouse(recursive) local f, W = F(self); return underMouse(W, f, recursive) end
 function H:GetNumPoints() return #(F(self)).points end
 function H:GetPoint(i) local p = (F(self)).points[i or 1]; if p then return table.unpack(p) end end
 

@@ -2,7 +2,7 @@
 -- 「一般」分頁：大小、背景、外觀、行為選項（對照表 §9.1 主頁；設定檔與按鍵另有分頁）
 --
 -- 戰鬥中：只動貼圖的（外觀、背景、顯示上次用的、射程染色、提示行、點外面關閉）照樣能改；
--- 會動 secure 狀態的（大小＝片段 place、隱藏用完的／等級排序＝選單內容、連按兩次＝屬性）反灰（requires＝Options.PEACE）。
+-- 會動 secure 狀態的（大小＝片段 place、隱藏用完的／等級排序＝選單內容、連按兩次／自動收起＝屬性）反灰（requires＝Options.PEACE）。
 -- 最下面是「最近移除」（決策 R2-1）：清單、還原鈕、自動接回的開關。
 -- 「再按一次用上次的」開啟前先用自己的確認框講清楚副作用（地雷 35：開了之後宿主的鍵不再能關選單）。
 ------------------------------------------------------------
@@ -38,6 +38,9 @@ local function Apply()
     lastKey = nil
     if key and COSMETIC[key] then
         Cosmetic()
+    elseif key == "autoClose" then
+        -- 只有一個屬性（片段的拍數）：不整套佈置（滑桿每動一格都會走到）
+        if ns.profile then ns.Root.Guard("globals", function() ns.Layout.PublishGlobals(ns.profile) end) end
     elseif key == "autoBack" then
         if ns.Trash then ns.Trash.Invalidate() end
     elseif key == "size" then
@@ -183,6 +186,8 @@ local CONTROLS = {
     { type = "text",   label = L["The action button shows the icon, cooldown and count of the one you used last. Clicking it still opens the menu."] },
     { type = "toggle", key = "hideLacking", label = L["Hide items you're out of"], requires = Options.PEACE },
     { type = "text",   label = L["Off: items you're out of stay in place, greyed out. On: they leave the menu and come back to the same spot when you get more."] },
+    { type = "slider", key = "autoClose", label = L["Close by itself after (seconds)"], min = 0, max = 10, step = 1, requires = Options.PEACE },
+    { type = "text",   label = L["An open menu closes by itself when the mouse has been off it for this many seconds. It waits while the mouse is on the menu or its button, or while you hold the button's key. Works in combat too. 0 turns it off."] },
     { type = "toggle", key = "closeOutside", label = L["Click outside to close"] },
     { type = "text",   label = L["Clicking anywhere else closes an open menu. Out of combat only: in combat the game doesn't let add-ons close it, so use its key, Esc, or the button."] },
     { type = "toggle", key = "rangeTint", label = L["Tint icons out of range"] },

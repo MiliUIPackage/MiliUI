@@ -184,6 +184,7 @@ local function Finish(save)
     handle:SetScript("OnUpdate", nil)
     Paint(handle:IsMouseOver())
     if InCombatLockdown() then return end
+    if ns.Layout.SyncHold then ns.Layout.SyncHold() end
     local fly = Layout.rt.fly[d.f]
     if save and fly then
         local auto = Shape.FromId(Root.Get("way-" .. d.host))
@@ -207,6 +208,7 @@ local function Begin()
     drag = { f = f, host = name, orig = orig, st = { cur = orig or Root.Get("way-" .. name) } }
     Paint(true)
     handle:SetScript("OnUpdate", DragUpdate)
+    if ns.Layout.SyncHold then ns.Layout.SyncHold() end
 end
 
 local function Build()
@@ -225,8 +227,10 @@ local function Build()
         handle.edge[i] = t
     end
     handle.grips = { handle:CreateLine(nil, "OVERLAY"), handle:CreateLine(nil, "OVERLAY"), handle:CreateLine(nil, "OVERLAY") }
+    -- 滑在小把手上、拖著它：自動收起暫停（小把手在選單外面，不算「在選單上」；決策 G-6）
     handle:SetScript("OnEnter", function(self)
         Paint(true)
+        if ns.Layout.SyncHold then ns.Layout.SyncHold() end
         if ns.db and ns.db.hints then
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             ns.TipText(GameTooltip, ns.L["Drag to change which way the menu opens."], 1, 1, 1, true)
@@ -236,6 +240,7 @@ local function Build()
     handle:SetScript("OnLeave", function(self)
         if not drag then Paint(false) end
         if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+        if ns.Layout.SyncHold then ns.Layout.SyncHold() end
     end)
     handle:SetScript("OnMouseDown", function(self, button)
         if button == "LeftButton" then
@@ -271,6 +276,7 @@ local function OnShut(f)
         Layout.Later(function() Finish(false) end)
     end
     if handle then handle:Hide() end
+    if ns.Layout.SyncHold then ns.Layout.SyncHold() end
 end
 
 ns.RegisterCallback("CombatStarting", "Turn", function()

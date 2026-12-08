@@ -145,6 +145,9 @@ end
 local function PublishGlobals(p)
     Root.Set("size", p.size)
     Root.Set("twice", p.twice or nil)
+    -- 自動收起：秒 → 心跳拍數（0＝關掉：不發佈，片段連登記都不做）
+    local ac = tonumber(p.autoClose) or 0
+    Root.Set("acticks", ac > 0 and ac * Snippets.BEATS_PER_SEC or nil)
     local mc = C_CVar and C_CVar.GetCVarBool and Secret.SafeCall(C_CVar.GetCVarBool, "enableMouseoverCast")
     Root.Set("mousecast", mc == true or nil)
     local mod = GetModifiedClick and Secret.PlainText((Secret.SafeCall(GetModifiedClick, "MOUSEOVERCAST")))
