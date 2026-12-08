@@ -223,7 +223,7 @@ local p = {
     spotKeys = { "q", "SHIFT", nil, "e" },
 }
 DB.NormalizeProfile(p)
-eq("size 夾到 2", p.size, 2)
+eq("size 夾到上限 2.25（設定頁的 150%）", p.size, 2.25)
 eq("backAlpha 夾到 0", p.backAlpha, 0)
 eq("skin 不認得退回預設", p.skin, "black")
 eq("布林型別不對退回預設", p.background, true)
@@ -237,8 +237,8 @@ eq("格位鍵第 4 格", p.spotKeys[4], "E")
 local p2 = { spotKeys = { "SHIFT" } }
 DB.NormalizeProfile(p2)
 eq("格位鍵全壞＝沒設", p2.spotKeys, nil)
-eq("size 吸附到 5%", (function() local t = { size = 1.234 }; DB.NormalizeProfile(t); return math.floor(t.size * 100 + 0.5) end)(), 125)
-eq("size 非數字", (function() local t = { size = "big" }; DB.NormalizeProfile(t); return t.size end)(), 1)
+eq("size 吸附到格點（0.025 一格）", (function() local t = { size = 1.26 }; DB.NormalizeProfile(t); return math.floor(t.size * 100 + 0.5) end)(), 125)
+eq("size 非數字", (function() local t = { size = "big" }; DB.NormalizeProfile(t); return t.size end)(), 1.5)
 eq("flyouts 非表", (function() local t = { flyouts = 3 }; DB.NormalizeProfile(t); return #t.flyouts end)(), 0)
 
 ------------------------------------------------------------

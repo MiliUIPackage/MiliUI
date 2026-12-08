@@ -31,7 +31,9 @@ local DB = ns.DB
 local MergeDefaults = ns.MiliUIDB.MergeDefaults
 
 DB.LIMITS = {
-    size      = { 0.5, 2, 0.05 },   -- 選單大小 50%–200%，5% 一格
+    -- 選單大小。存的是「相對遊戲內建彈出列」的倍率：1＝內建那麼大、1.5＝跟快捷列按鈕一樣大（圖示 30 → 按鈕 45）。
+    -- 設定頁顯示成「相對快捷列按鈕」的百分比（1.5 → 100%），範圍 50%–150%；0.025 一格讓兩種基準都落在格點上
+    size      = { 0.75, 2.25, 0.025 },
     backAlpha = { 0, 1, 0.05 },
 }
 
@@ -57,7 +59,7 @@ end
 function DB.ProfileDefaults()
     return {
         flyouts = {},
-        size = 1,
+        size = 1.5,   -- 預設跟快捷列按鈕一樣大（設定頁的 100%）
         background = true,
         backAlpha = 1,
         skin = "black",
