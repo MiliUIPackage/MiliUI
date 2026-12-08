@@ -416,6 +416,11 @@ local function FrameSpecs(unitKey)
                             label = L["Show yourself when not in a group"] })
             tinsert(list, { type = "text", label = L["Your slot (and its target bar) stays up while solo; still hidden in raids."] })
         end
+        -- 依職責排格（只有隊伍框有這個鍵，Core/PartySelf.lua 的 PS.RoleSlots）
+        if unitKey == "party" then
+            tinsert(list, { type = "toggle", root = "frame", key = "roleSlots", label = L["Arrange by role"] })
+            tinsert(list, { type = "text", label = L["Tank first, then healer, then damage dealers. With Free layout on, the slots are fixed instead: slot 1 is the tank, slot 2 the healer, slots 3 to 5 damage dealers, and a slot stays empty when nobody fills it. Frames move when you are out of combat."] })
+        end
         -- 自由排列（只有隊伍框有這個鍵，Core/UnitFrame.lua 的 ns.FreeSlot）：開了之後方向與間距不作用 ⇒ 那三列變暗。
         -- 打開的當下把每一格寫成現在直線排法的位置（畫面不跳，之後各拖各的）；關掉不丟座標，再打開就回到上次擺的
         local LINE_ONLY

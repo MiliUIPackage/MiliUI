@@ -271,7 +271,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-tinyinspect-secret-guid.md](project-tinyinspect-secret-guid.md) | TinyInspect 秘密 GUID —— 讀不到就退回比對 unit token |
 
 <!-- notes-index:start -->
-## 全部筆記（自動產生，共 199 篇）
+## 全部筆記（自動產生，共 200 篇）
 
 由 `python3 .claude/scripts/notes-index.py` 從各篇 frontmatter 的 `description` 產生；`sync-notes.sh` 匯出後會自動重寫。上面的分組索引是人手整理的，這裡保證不漏篇。
 
@@ -449,6 +449,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-miliui-tooltip.md](project-miliui-tooltip.md) | MiliUI_Tooltip — 取代 TinyTooltip 的自製滑鼠提示重寫版（物品／法術／單位走重繪面板）：taint 接觸面清單、架構決策、接管名單（含 FriendsTooltip 與 MiliUITip_API.Adopt）、v1 刻意捨棄的功能、戰鬥中秘密值與 Leatrix 殘留兩次破案的規則 |
 | [project-miliui-uf-comment-attribution.md](project-miliui-uf-comment-attribution.md) | 自製插件的註解與 .claude/notes 都不點名第三方插件；只有「實際複製過來的檔案」與致謝區塊要留出處；判準是 repo 裡有沒有那個東西 |
 | [project-miliui-uf-ink-styles.md](project-miliui-uf-ink-styles.md) | MUF 水墨四款樣式（潑墨 splash／水墨 wash／朱墨 zhu／一筆 stroke，2026-12-01）——框後面墊 Gemini 墨跡、圓形 2D 頭像＋圓相；墨跡幾何、光暈範圍、錨定推開、未實機的地方 |
+| [project-miliui-uf-party-free-layout.md](project-miliui-uf-party-free-layout.md) | MiliUI_UnitFrames 隊伍框「自由排列」（每格各自擺）與「依職責排列」（坦／補／輸出固定格）的架構要點與未實機項目（2026-12-09） |
 | [project-miliui-uf-party-styles.md](project-miliui-uf-party-styles.md) | MiliUI_UnitFrames 隊伍框架（party1-4，預設關）與樣式快速選擇（經典頭像／精簡條／頭像卡）的架構要點與待驗證 |
 | [project-miliui-uf-raid-style.md](project-miliui-uf-raid-style.md) | MiliUI_UnitFrames 隊伍框「團隊風格」樣式、重要減益／減傷兩個多組光環元件、隊伍框包含自己（2026-12-06）的架構要點與未實機項目 |
 | [project-miliui-uf-refresh-journal.md](project-miliui-uf-refresh-journal.md) | MiliUI_UnitFrames「換目標後名字停在上一個單位」的診斷設計（/muf debug 的重畫時間線、看門狗只記不修）與另一支頭像引擎的對照；根因至今未在實機抓到 |

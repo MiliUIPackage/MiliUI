@@ -257,6 +257,8 @@ L["Adds a slot for you. With Party Target on, your slot gets a target bar too."]
 L["Put yourself first"] = "自己排在第一格"
 L["Free layout"] = "自由排列"
 L["Line up again"] = "排回一直线"
+L["Arrange by role"] = "按职责排列"
+L["Tank first, then healer, then damage dealers. With Free layout on, the slots are fixed instead: slot 1 is the tank, slot 2 the healer, slots 3 to 5 damage dealers, and a slot stays empty when nobody fills it. Frames move when you are out of combat."] = "坦克排最前面，然后是治疗者，最后是伤害输出。开了自由排列时改成固定格：第 1 格坦克、第 2 格治疗者、第 3 到 5 格伤害输出，没有人担任的格子会空着。框体在脱离战斗后才会移动。"
 L["Each slot is placed on its own: drag any slot in Edit Mode or with this window open. Slots start where the line layout put them; direction and spacing below stop applying."] = "每一格各自摆放：在编辑模式或开着这个窗口时，直接拖任何一格。一开始会停在原本直线排列的位置；下面的方向与间距不再生效。"
 L["Off: your slot follows the last party member and moves as people join or leave (out of combat)."] = "不勾选：自己接在最后一位队友后面，有人加入或离开时跟着移动（战斗中会等到脱离战斗）。"
 L["Show yourself when not in a group"] = "不在队伍中时也显示自己"

@@ -150,6 +150,8 @@ local PRESERVE = {
     { "frame", "autoSpacing" }, { "frame", "stackGap" },
     -- 自由排列與每一格的座標（只有隊伍框有）：玩家自己擺的位置，跟 x／y 同一類
     { "frame", "freeLayout" }, { "frame", "slots" },
+    -- 依職責排格（只有隊伍框有）：是「誰排哪一格」不是版面
+    { "frame", "roleSlots" },
     -- 框：錨定在別的單位框上（整張表）。樣式自己帶的貼法（頭像卡的寵物框貼玩家框左側）
     -- 玩家沒動過的話不算他的選擇、換樣式時跟著樣式走，見 Styles.CopyPreserved 的 STYLE_ANCHOR 那一段
     { "frame", "anchor" },

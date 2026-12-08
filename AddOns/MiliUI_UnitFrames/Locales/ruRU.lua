@@ -259,6 +259,8 @@ L["Adds a slot for you. With Party Target on, your slot gets a target bar too."]
 L["Put yourself first"] = "Себя первым"
 L["Free layout"] = "Свободное расположение"
 L["Line up again"] = "Выстроить заново"
+L["Arrange by role"] = "Упорядочить по роли"
+L["Tank first, then healer, then damage dealers. With Free layout on, the slots are fixed instead: slot 1 is the tank, slot 2 the healer, slots 3 to 5 damage dealers, and a slot stays empty when nobody fills it. Frames move when you are out of combat."] = "Сначала танк, затем лекарь, затем бойцы. При свободном расположении ячейки закреплены: 1 — танк, 2 — лекарь, 3–5 — бойцы; ячейка остаётся пустой, если её некому занять. Рамки перемещаются вне боя."
 L["Each slot is placed on its own: drag any slot in Edit Mode or with this window open. Slots start where the line layout put them; direction and spacing below stop applying."] = "Каждая ячейка размещается отдельно: перетащите любую в режиме редактирования или при открытом окне настроек. Сначала они стоят там же, где при расположении в линию; направление и отступы ниже больше не действуют."
 L["Off: your slot follows the last party member and moves as people join or leave (out of combat)."] = "Выкл.: ваша ячейка идёт за последним участником и сдвигается, когда кто-то входит или выходит (вне боя)."
 L["Show yourself when not in a group"] = "Показывать себя вне группы"

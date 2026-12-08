@@ -46,6 +46,100 @@ function PS.StackIndex(frameKey, includeSelf, selfFirst, memberCount)
 end
 
 ------------------------------------------------------------
+-- 依職責排格（frame.roleSlots，只有隊伍框有這個鍵）
+--
+-- 上面那套（包含自己／誰排第一）算出來的是「基本順序」；開了 roleSlots 再照職責重排一次：
+--   直線排法（沒開自由排列）  緊密排：坦克 → 補師 → 輸出，同職責照基本順序；不存在的隊友排最後（藏著的框不占前面的格）
+--   自由排列（frame.freeLayout） 固定格：第 1 格＝坦克、第 2 格＝補師、第 3～5 格＝輸出。沒有坦克時第 1 格就空著——
+--                              玩家是照「坦克在這裡、補師在那裡」擺的，補師不能因為少一個坦克就跑去坦克的位置。
+--                              同職責超過格數的（兩個補師、四個輸出）與不存在的隊友，照順序塞進剩下最小的空格
+-- 職責讀不到、沒指派（NONE）一律當輸出。
+--
+-- ⚠ 純函式：members ＝ 照基本順序排好的 { key, role, exists }，回 [key] = 第幾格（1～5，不重複）
+------------------------------------------------------------
+local ROLE_RANK = { TANK = 1, HEALER = 2 }
+local ROLE_SLOT_MAX = 5
+
+function PS.RoleSlots(members, fixed)
+    local out = {}
+    if not fixed then
+        local list = {}
+        for i, m in ipairs(members) do
+            list[i] = { key = m.key, i = i, rank = m.exists and (ROLE_RANK[m.role] or 3) or 4 }
+        end
+        table.sort(list, function(x, y)
+            if x.rank ~= y.rank then return x.rank < y.rank end
+            return x.i < y.i
+        end)
+        for idx, e in ipairs(list) do out[e.key] = idx end
+        return out
+    end
+    local taken, rest = {}, {}
+    for _, m in ipairs(members) do
+        local slot
+        if m.exists then
+            if m.role == "TANK" then
+                if not taken[1] then slot = 1 end
+            elseif m.role == "HEALER" then
+                if not taken[2] then slot = 2 end
+            else
+                for sidx = 3, ROLE_SLOT_MAX do
+                    if not taken[sidx] then slot = sidx break end
+                end
+            end
+        end
+        if slot then
+            taken[slot] = true
+            out[m.key] = slot
+        else
+            rest[#rest + 1] = m
+        end
+    end
+    -- 沒搶到自己那種格的：存在的先挑、不存在的後挑，各拿剩下最小的空格
+    for pass = 1, 2 do
+        for _, m in ipairs(rest) do
+            if (m.exists and true or false) == (pass == 1) then
+                for sidx = 1, ROLE_SLOT_MAX do
+                    if not taken[sidx] then
+                        taken[sidx] = true
+                        out[m.key] = sidx
+                        break
+                    end
+                end
+            end
+        end
+    end
+    return out
+end
+
+-- 純函式：照設定與名單算出每個宿主框（party1-4、partyplayer）排第幾格。
+-- roleOf(key)／existsOf(key)：呼叫端給（真實框問暴雪、預覽給假資料）。回 [key] = 第幾格
+local HOST_KEYS = { "party1", "party2", "party3", "party4", "partyplayer" }
+function PS.RoleMap(includeSelf, selfFirst, memberCount, roleOf, existsOf, fixed)
+    local members = {}
+    for ord, key in ipairs(HOST_KEYS) do
+        local base = PS.StackIndex(key, includeSelf, selfFirst, memberCount)
+        if base then
+            members[#members + 1] = { key = key, base = base, ord = ord, role = roleOf(key),
+                                      exists = existsOf(key) and true or false }
+        end
+    end
+    -- 基本順序會撞格（自己接在最後＝人數＋1，跟那一格不存在的隊友同號）：存在的排前面
+    table.sort(members, function(x, y)
+        if x.base ~= y.base then return x.base < y.base end
+        if x.exists ~= y.exists then return x.exists end
+        return x.ord < y.ord
+    end)
+    return PS.RoleSlots(members, fixed)
+end
+
+-- 框鍵 → 它跟著哪個宿主框排（目標條跟宿主同一格）
+function PS.HostKey(frameKey)
+    if frameKey == "partyplayertarget" then return "partyplayer" end
+    return type(frameKey) == "string" and (frameKey:match("^(party%d)target$") or frameKey) or frameKey
+end
+
+------------------------------------------------------------
 -- 執行期
 ------------------------------------------------------------
 -- 隊伍框的 frame 設定（自己那格的三個開關都放在這份，目標條也看它）
@@ -74,12 +168,55 @@ function PS.MemberCount()
     return math.max(0, math.min(4, tonumber(n) or 0))
 end
 
--- 真實框這一格排第幾（預覽孿生不走這裡，人數固定是四個假隊友，見 Options/Preview.lua）
-function PS.IndexFor(frameKey)
+-- 依職責排格開著嗎（隊伍框啟用與否不看：關著的隊伍框沒有框可排）
+function PS.RoleOn()
+    local _, fdb = PartyFrameDB()
+    return (fdb and fdb.roleSlots == true) and true or false
+end
+
+-- 宿主框現在的職責。隊友依定義不是身分受限的單位，正常是明文；讀不到（秘密字串不能拿來比）就當沒有。
+-- 自己沒被指派職責時（單人、手組隊伍沒設）照目前專精
+local HOST_UNIT = { party1 = "party1", party2 = "party2", party3 = "party3", party4 = "party4", partyplayer = "player" }
+local function RoleOfHost(key)
+    local unit = HOST_UNIT[key]
+    if not unit then return nil end
+    local r = UnitGroupRolesAssigned and ns.Desecret(UnitGroupRolesAssigned(unit), nil) or nil
+    if (r == nil or r == "NONE") and unit == "player" then
+        local spec = GetSpecialization and GetSpecialization()
+        local sr = spec and GetSpecializationRole and GetSpecializationRole(spec) or nil
+        sr = ns.Desecret(sr, nil)
+        if type(sr) == "string" then r = sr end
+    end
+    return r
+end
+local function HostExists(key)
+    if key == "partyplayer" then return true end
+    local unit = HOST_UNIT[key]
+    return (unit and UnitExists(unit)) and true or false
+end
+
+-- 現在的職責排格表（沒開回 nil）。PS.Restack 一輪算一次傳給 IndexFor，不必每個框重問一遍
+function PS.CurrentRoleMap()
+    local _, fdb = PartyFrameDB()
+    if not (fdb and fdb.roleSlots == true) then return nil end
+    local inc = fdb.includeSelf == true
+    local first = fdb.selfFirst ~= false
+    return PS.RoleMap(inc, first, PS.MemberCount(), RoleOfHost, HostExists, fdb.freeLayout == true)
+end
+
+-- 真實框這一格排第幾（預覽孿生不走這裡，人數固定是四個假隊友，見 Options/Preview.lua）。
+-- roleMap（可省）：PS.CurrentRoleMap 的結果，呼叫端已經算好就傳進來
+function PS.IndexFor(frameKey, roleMap)
     local _, fdb = PartyFrameDB()
     local inc = fdb and fdb.includeSelf == true
     local first = not (fdb and fdb.selfFirst == false)
-    local idx = PS.StackIndex(frameKey, inc, first, PS.MemberCount())
+    local idx
+    if fdb and fdb.roleSlots == true then
+        roleMap = roleMap or PS.CurrentRoleMap()
+        idx = roleMap and roleMap[PS.HostKey(frameKey)] or nil
+    else
+        idx = PS.StackIndex(frameKey, inc, first, PS.MemberCount())
+    end
     if idx == nil and (frameKey == "partyplayer" or frameKey == "partyplayertarget") then
         idx = 1        -- 關著的自己那格不會顯示，排在哪都一樣；給個數字免得版面算式吃到 nil
     end
@@ -101,10 +238,11 @@ local LAYOUT_KEYS = {
 --   與 ns.ApplyFramePosition 本身，不會有東西照新值又照舊位置算出矛盾。
 function PS.Restack(force)
     local moved = false
+    local roleMap = PS.CurrentRoleMap()
     for _, key in ipairs(LAYOUT_KEYS) do
         local uf = ns.frames[key]
         if uf then
-            local idx = PS.IndexFor(key)
+            local idx = PS.IndexFor(key, roleMap)
             if idx and idx ~= uf.stackIndex then
                 uf.stackIndex = idx
                 moved = true
@@ -120,8 +258,13 @@ end
 -- 名單人數變了：只有「自己接在最後一位後面」會跟著人數動，其他排法 Restack 算完沒有變化、不碰任何框。
 -- 自己那格沒生出來（沒勾包含自己、隊伍框沒啟用）就整段跳過，不讀任何 API。
 -- 戰鬥中真正把框搬過去的是下面的安全狀態框（這裡在戰鬥中只改 stackIndex 欄位）
+-- 依職責排格：換人、換職責都發 GROUP_ROSTER_UPDATE（同 Elements/Icons.lua 的職責圖示）；自己單人時職責照專精 ⇒ 另聽換專精。
+-- 戰鬥中一樣只改欄位、脫戰才歸位（職責在戰鬥中不會變，會碰到的只有戰鬥中有人進出隊伍）
 ns.Events.Register("GROUP_ROSTER_UPDATE", "party_self_restack", function()
-    if ns.frames.partyplayer then PS.Restack(false) end
+    if ns.frames.partyplayer or PS.RoleOn() then PS.Restack(false) end
+end)
+ns.Events.Register("PLAYER_SPECIALIZATION_CHANGED", "party_role_restack", function()
+    if PS.RoleOn() then PS.Restack(false) end
 end)
 
 ------------------------------------------------------------
@@ -204,6 +347,8 @@ local slotSyncQueued, slotSyncPending = false, false
 local function SlotDriverWanted()
     if not ns.frames.partyplayer then return false end
     local udb, fdb = PartyFrameDB()
+    -- 依職責排格時自己那格排第幾不再只看人數（座標表是照人數預先算的）⇒ 不掛，退回脫戰才歸位
+    if fdb and fdb.roleSlots == true then return false end
     return (udb and udb.enabled and fdb and fdb.includeSelf == true and fdb.selfFirst == false) and true or false
 end
 

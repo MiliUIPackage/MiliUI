@@ -259,6 +259,8 @@ L["Adds a slot for you. With Party Target on, your slot gets a target bar too."]
 L["Put yourself first"] = "Dich zuerst"
 L["Free layout"] = "Freie Anordnung"
 L["Line up again"] = "Wieder aufreihen"
+L["Arrange by role"] = "Nach Rolle anordnen"
+L["Tank first, then healer, then damage dealers. With Free layout on, the slots are fixed instead: slot 1 is the tank, slot 2 the healer, slots 3 to 5 damage dealers, and a slot stays empty when nobody fills it. Frames move when you are out of combat."] = "Zuerst der Tank, dann der Heiler, dann die Schadensverursacher. Mit freier Anordnung sind die Plätze stattdessen fest: Platz 1 Tank, Platz 2 Heiler, Plätze 3 bis 5 Schadensverursacher; ein Platz bleibt leer, wenn ihn niemand besetzt. Die Rahmen bewegen sich außerhalb des Kampfes."
 L["Each slot is placed on its own: drag any slot in Edit Mode or with this window open. Slots start where the line layout put them; direction and spacing below stop applying."] = "Jeder Platz wird einzeln positioniert: Ziehe einen beliebigen Platz im Bearbeitungsmodus oder bei geöffnetem Fenster. Die Plätze starten dort, wo die Reihenanordnung sie hingesetzt hat; Richtung und Abstand unten gelten nicht mehr."
 L["Off: your slot follows the last party member and moves as people join or leave (out of combat)."] = "Aus: Dein Platz folgt dem letzten Gruppenmitglied und rückt mit, wenn jemand beitritt oder geht (außerhalb des Kampfes)."
 L["Show yourself when not in a group"] = "Dich auch ohne Gruppe zeigen"

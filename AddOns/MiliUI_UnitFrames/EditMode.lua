@@ -205,6 +205,12 @@ local function EnterPreview()
         if not uf.db.enabled then return end
         local label = ns.UNIT_LABELS[unitKey] or unitKey
         if idx > 1 then label = label .. " " .. idx end
+        -- 自由排列＋依職責排格：格子是固定的職責格（Core/PartySelf.lua）⇒ 直接寫職責，玩家才知道拖的是誰的位置。
+        -- 字用暴雪的全域字串（各語系官方譯名）
+        if unitKey == "party" and uf.db.frame.freeLayout and uf.db.frame.roleSlots then
+            local role = (idx == 1 and TANK) or (idx == 2 and HEALER) or (DAMAGER and (DAMAGER .. " " .. (idx - 2)))
+            if role then label = (ns.UNIT_LABELS[unitKey] or unitKey) .. " - " .. role end
+        end
         -- getter 現算：選取框掛上之後排法可能被設定面板改掉（那一格不再能拖就回 nil）。
         -- ⚠ 選取框只建一次，名稱是建的當下那一格；自己那格跟著人數換格時名稱不會跟（只是標示）
         local sel = AttachSelection(uf, L["MiliUI UF: "] .. label,

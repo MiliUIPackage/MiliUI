@@ -1281,7 +1281,10 @@ local function UnitPartyDefaults()
                           -- 自由排列（Core/UnitFrame.lua 的 ns.FreeSlot）：每一格各自擺、不照 growth／spacing 排。預設關。
                           -- 每格的座標 frame.slots 第一次拖／打開時才寫（預設值不帶，沒寫過＝照直線位置）。
                           -- 新鍵由 MergeDefaults 補，不遷移
-                          freeLayout = false },
+                          freeLayout = false,
+                          -- 依職責排格（Core/PartySelf.lua 的 PS.RoleSlots）：坦克 → 補師 → 輸出；自由排列時是固定格
+                          -- （第 1 格坦克、第 2 格補師、第 3～5 格輸出）。預設關，新鍵由 MergeDefaults 補，不遷移
+                          roleSlots = false },
         elements = {
             -- 層級嚴格遞增（同目標框）：mp 條 0 / mp 框 1 / 血條背景 2 / 3D 頭像 3（去背）/ 血條前景 4
             -- （背景若跟 mp 框同層，mp 的黑框會浮上來透過半透明前景露出）

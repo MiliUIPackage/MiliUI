@@ -259,6 +259,8 @@ L["Adds a slot for you. With Party Target on, your slot gets a target bar too."]
 L["Put yourself first"] = "자신을 첫 번째로"
 L["Free layout"] = "자유 배치"
 L["Line up again"] = "다시 한 줄로 정렬"
+L["Arrange by role"] = "역할별 배치"
+L["Tank first, then healer, then damage dealers. With Free layout on, the slots are fixed instead: slot 1 is the tank, slot 2 the healer, slots 3 to 5 damage dealers, and a slot stays empty when nobody fills it. Frames move when you are out of combat."] = "방어 전담, 치유 전담, 공격 전담 순으로 배치합니다. 자유 배치를 켜면 칸이 고정됩니다: 1번 칸은 방어 전담, 2번 칸은 치유 전담, 3~5번 칸은 공격 전담이며, 맡은 사람이 없는 칸은 비워 둡니다. 프레임은 전투가 끝난 뒤에 이동합니다."
 L["Each slot is placed on its own: drag any slot in Edit Mode or with this window open. Slots start where the line layout put them; direction and spacing below stop applying."] = "각 칸을 따로 배치합니다. 편집 모드나 이 창이 열린 상태에서 원하는 칸을 끌어 옮기세요. 처음에는 한 줄 배치의 위치에서 시작하며, 아래의 방향과 간격은 적용되지 않습니다."
 L["Off: your slot follows the last party member and moves as people join or leave (out of combat)."] = "끄면: 자신의 칸이 마지막 파티원 뒤에 붙고, 파티원이 들어오거나 나가면 따라 움직입니다(전투 중에는 전투가 끝난 뒤)."
 L["Show yourself when not in a group"] = "그룹이 아닐 때도 자신 표시"

@@ -462,6 +462,15 @@ local function PartyTwinStack(index, isSelf)
     local inc = fdb and fdb.includeSelf == true
     local first = not (fdb and fdb.selfFirst == false)
     local key = isSelf and "partyplayer" or ("party" .. (index or 1))
+    -- 依職責排格（frame.roleSlots）：四個假隊友的職責照 PARTY_SLOTS（坦／補／輸出／輸出），自己照目前專精；全部當作在場
+    if fdb and fdb.roleSlots == true then
+        local map = ns.PartySelf.RoleMap(inc, first, TWIN_COUNT.party, function(k)
+            if k == "partyplayer" then return PARTY_SLOTS.self().role end
+            local slot = PARTY_SLOTS[tonumber(k:match("%d"))]
+            return slot and slot.role
+        end, function() return true end, fdb.freeLayout == true)
+        return map[key] or 1
+    end
     return ns.PartySelf.StackIndex(key, inc, first, TWIN_COUNT.party) or 1
 end
 local PARTY_LAYOUT = { party = true, partytarget = true }
