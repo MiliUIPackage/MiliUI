@@ -18,7 +18,8 @@
 --
 -- 公開函式
 --   ★純函式（Tests/Edit_test.lua）：
---   Drop.Verdict(fly, e, main, base?) → "new"|"add"|"full"|"dupe"|"auto"|"same"|"invalid"
+--   Drop.Verdict(fly, e, main, base?) → "new"|"add"|"full"|"dupe"|"auto"|"same"|"autohost"|"invalid"
+--        autohost＝游標上是自動彈出列的宿主巨集（#mfly:代號）：它本身不施放任何東西，不收進別的彈出列（審查 1-11）
 --   Drop.PlateAt(x, y, w, h, side, hosted, sw, sh) → cx, cy, side   「+」格的中心（UIParent 座標）；出界就換到對面
 --   Drop.PlateAvoid(x, y, w, h, side, hosted, sw, sh, rects) → cx, cy, side   同上，再避開別的按鈕（rects＝{ {x,y,w,h}… } 中心＋尺寸）
 --   Drop.Overlaps(cx, cy, w, h, rects) → bool
@@ -52,6 +53,7 @@ Drop.PLATE_DWELL = 0.15    -- 游標在按鈕上停多久「+」格才出現（�
 ------------------------------------------------------------
 function Drop.Verdict(fly, e, main, base)
     if not Model.Valid(e) then return "invalid" end
+    if e.kind == "macro" and ns.AutoRules.Parse(e.text) then return "autohost" end
     if fly then
         if fly.auto then return "auto" end
         if Model.Find(fly.entries, e, base) then return "dupe" end
@@ -69,11 +71,12 @@ end
 local DIRS = { TOP = { 0, 1 }, BOTTOM = { 0, -1 }, LEFT = { -1, 0 }, RIGHT = { 1, 0 } }
 local OPPOSITE = { TOP = "BOTTOM", BOTTOM = "TOP", LEFT = "RIGHT", RIGHT = "LEFT" }
 
--- 「+」貼在宿主那一側；已經有 flyout 的，讓開 grip 露在外面的那一截（grip 高＝宿主寬的三成、一半在外）
+-- 「+」貼在宿主那一側；已經有 flyout 的，讓開 grip 露在外面的那一截（grip 短邊的一半，跟片段 place 同一個常數）
+local GRIP_OUT = ns.Snippets.GRIPG.SHORT / 2
 local function PlateCenter(x, y, w, h, side, hosted)
     local d = DIRS[side] or DIRS.TOP
     local along = (d[1] ~= 0) and w or h
-    local gap = 2 + (hosted and along * 0.15 or 0)
+    local gap = 2 + (hosted and along * GRIP_OUT or 0)
     local off = along / 2 + gap + along / 2
     return x + d[1] * off, y + d[2] * off
 end
@@ -141,12 +144,7 @@ local pend = {}             -- 「+」格的停留：{ name, since }
 
 local function Now() return GetTime() end
 
-local function CursorXY()
-    local x, y = GetCursorPosition()
-    local s = UIParent:GetEffectiveScale()
-    if not (x and s and s > 0) then return nil end
-    return x / s, y / s
-end
+local CursorXY = ns.CursorXY
 
 local function BuildMaps()
     if next(btnName) then return end
@@ -154,11 +152,8 @@ local function BuildMaps()
 end
 
 local function MouseFocus()
-    if GetMouseFoci then
-        local list = GetMouseFoci()
-        return list and list[1]
-    end
-    if GetMouseFocus then return GetMouseFocus() end
+    local list = ns.MouseFoci()
+    return list and list[1]
 end
 
 local function UnderMouse()
@@ -179,6 +174,7 @@ local BAD_TEXT = {
     dupe = function() return L["That's already in this flyout."] end,
     auto = function() return L["This flyout fills itself."] end,
     same = function() return L["That's already on this button."] end,
+    autohost = function() return L["An automatic flyout's button can't go inside another flyout."] end,
 }
 
 ------------------------------------------------------------
@@ -233,6 +229,14 @@ local function EnsurePlate()
     end)
     plate:SetScript("OnReceiveDrag", function() Drop.CommitPlate() end)
     plate:SetScript("OnMouseUp", function() if A.CursorKind() then Drop.CommitPlate() end end)
+    local ag = plate.CreateAnimationGroup and plate:CreateAnimationGroup()
+    local a = ag and ag:CreateAnimation("Alpha")
+    if a then
+        a:SetFromAlpha(0)
+        a:SetToAlpha(1)
+        a:SetDuration(0.1)
+        plate.mfFadeIn = ag
+    end
     return plate
 end
 
@@ -270,7 +274,8 @@ local function ShowPlate(name)
     local main = MainOf(name, b)
     if not (fly or main) then return false end
     local v = Verdicts(fly, Drop.cur, main)
-    if v == "invalid" then return false end
+    -- 自動彈出列的巨集：玩家多半是要把它放到列上（原生），不出「+」格擋路；放進開著的選單才紅字說明
+    if v == "invalid" or v == "autohost" then return false end
     local x, y, w, h = Bars.Center(b)
     if not x then return false end
     local side = f and Root.Get("side" .. f)
@@ -282,15 +287,18 @@ local function ShowPlate(name)
     local p = EnsurePlate()
     -- 跟宿主同 strata、level 跟選單一樣（蓋過相鄰按鈕的鍵位文字層，又會被蓋在列上的視窗遮住；地雷 37）
     p:SetFrameStrata(b:GetFrameStrata() or "MEDIUM")
-    p:SetFrameLevel(Root.Get("mlevel") or 520)
+    p:SetFrameLevel(Root.Get("mlevel") or ns.Snippets.GRIPG.MLEVEL)
     p:ClearAllPoints()
     p:SetPoint("CENTER", UIParent, "BOTTOMLEFT", cx, cy)
     p:SetSize(w, h)
     target.name, target.f, target.fly, target.main, target.verdict = name, f, fly, main, v
     target.x, target.y, target.w, target.h, target.cx, target.cy = x, y, w, h, cx, cy
+    local was = p:IsShown()
     p:Show()
     p.mfPx = nil
     PaintPlate(p:IsMouseOver())
+    -- 淡入 0.1 秒（停留之後才出現，硬切會像閃一下；審查 3-5）。AnimationGroup 播完就停
+    if not was and p.mfFadeIn then p.mfFadeIn:Stop(); p.mfFadeIn:Play() end
     return true
 end
 
@@ -374,17 +382,21 @@ local function Tick()
     if InCombatLockdown() or not Drop.cur then Deactivate(); return end
     local now = Now()
     local open = Root.Get("open")
+    local openHost
     if open then
-        HidePlate()
         TrackMenu(open, now)
-        return
+        -- 游標在開著的選單上（預覽中）：只做選單；離開選單（含寬限）就照常給別顆按鈕出「+」（審查 1-18）
+        if ms and ms.sess and Gap.sess == ms.sess then HidePlate(); return end
+        openHost = Root.Get("host" .. open)
+    else
+        EndMenu(true)
     end
-    EndMenu(true)
     if plate and plate:IsShown() and plate:IsMouseOver() then
         target.grace = now + Drop.GRACE
         return
     end
     local name = UnderMouse()
+    if name and name == openHost then name = nil end      -- 開著的那一顆：要加進去用選單尾端的「+」
     if name and name ~= target.name then
         -- 停一下才出現：拖著東西掃過一排按鈕時沿路不閃、不攔走要放到隔壁列的（決策 R1-2）
         if pend.name ~= name then
@@ -442,19 +454,23 @@ function Drop.CommitPlate()
         local new = Model.New(main, e, A.BaseSpell)
         if not new then return end
         if Bars.IsPaged(name) then new.slot = Bars.Slot(b) end
-        local list = ns.profile.flyouts
-        list[#list + 1] = new
-        -- 掛在玩家放的那一顆：同一個技能放在兩顆按鈕時，不能讓 Follow 挑列順序第一顆（審查 邏輯 高-2）
-        Layout.rt.hostOf[new] = name
         ClearCursor()
         HidePlate()
-        Layout.All("new")
+        -- 掛在玩家放的那一顆（opts.host）：同一個技能放在兩顆按鈕時，不能讓 Follow 挑列順序第一顆（審查 邏輯 高-2）
+        Layout.Edit(new, function()
+            local list = ns.profile.flyouts
+            list[#list + 1] = new
+        end, { all = true, reason = "new", host = name, feedback = "new" })
     elseif v == "add" then
-        local ok, err = Model.Add(fly, e, nil, OPTS)
-        if not ok then ns.Warn(A.RejectText(err)); return end
-        ClearCursor()
-        HidePlate()
-        Layout.One(f)
+        -- 加到關著的選單：回饋閃宿主（Feedback 看選單沒開就閃宿主）
+        local opts = { reason = "add", feedback = "add" }
+        Layout.Edit(fly, function()
+            local ok, err, pos = Model.Add(fly, e, nil, OPTS)
+            if not ok then ns.Warn(A.RejectText(err)); return false end
+            opts.at = pos
+            ClearCursor()
+            HidePlate()
+        end, opts)
     end
 end
 
@@ -475,20 +491,25 @@ function Drop.CommitMenu(f, where, i)
         w, wi = Drop.FromSnippet(where, i)
     end
     EndMenu(true)
+    if e.kind == "macro" and ns.AutoRules.Parse(e.text) then ns.Warn(BAD_TEXT.autohost()); return end
     local vis = Layout.rt.vis[f] or {}
-    local ok, err, old
-    if w == "center" and vis[wi] then
-        ok, err, old = Model.Replace(fly, vis[wi], e, OPTS)
-        if err == "self" then ClearCursor(); return end
-    elseif w == "between" then
-        ok, err = Model.Add(fly, e, vis[wi] or (#fly.entries + 1), OPTS)
-    else
-        ok, err = Model.Add(fly, e, nil, OPTS)
-    end
-    if not ok then ns.Warn(A.RejectText(err)); return end
-    ClearCursor()
-    if old then A.Pickup(old) end
-    Layout.One(f)
+    local opts = { reason = "add", feedback = "add" }
+    Layout.Edit(fly, function()
+        local ok, err, old, at
+        if w == "center" and vis[wi] then
+            ok, err, old = Model.Replace(fly, vis[wi], e, OPTS)
+            if err == "self" then ClearCursor(); return false end
+            at = vis[wi]
+        elseif w == "between" then
+            ok, err, at = Model.Add(fly, e, vis[wi] or (#fly.entries + 1), OPTS)
+        else
+            ok, err, at = Model.Add(fly, e, nil, OPTS)
+        end
+        if not ok then ns.Warn(A.RejectText(err)); return false end
+        opts.at = at
+        ClearCursor()
+        if old then A.Pickup(old) end
+    end, opts)
 end
 
 ------------------------------------------------------------

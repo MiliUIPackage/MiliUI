@@ -86,6 +86,7 @@ function Options.CancelCapture()
     if onDone then Finish("cancel") else StopCapture() end
 end
 
+-- 測試用（擷取中的狀態）
 function Options.Capturing()
     return capture ~= nil and capture:IsShown()
 end
@@ -133,13 +134,7 @@ local function SetSpot(i, key)
 end
 
 local function SetOwn(fly, orig, key)
-    if InCombatLockdown() then return end
-    Model.SetKey(fly, orig, key)
-    local rt = ns.Layout.rt
-    for f = 1, rt.nfly do
-        if rt.fly[f] == fly then ns.Layout.One(f) return end
-    end
-    ns.Layout.All("keys")
+    ns.Layout.Edit(fly, function() Model.SetKey(fly, orig, key) end, { reason = "keys" })
 end
 
 local Refresh
@@ -256,7 +251,7 @@ function Refresh()
     -- 格位鍵
     ng = ng + 1
     local g = Group(ng)
-    g.title:SetText(L["Slot keys"])
+    g.title:SetText(L["Pick keys"])
     place(g, GROUP_H)
     text("p1", L["While a menu is open, these keys pick the 1st, 2nd, 3rd... icon. They only exist while the menu is open, so your action bar keys are never taken. Right-click a key to put the default back."])
     for i = 1, Model.MAX do
@@ -267,20 +262,25 @@ function Refresh()
         place(r, ROW_H)
     end
 
-    -- 每個掛在列上的 flyout
+    -- 每個 flyout（沒掛著的也列：德魯伊人形時的貓形態那頁、換專精暫時失聯的，鍵照樣能先設好；審查 1-12）
     y = y - 8
     local rt = ns.Layout.rt
     local any = false
     for f = 1, rt.nfly do
         local fly = rt.fly[f]
         local host = ns.Root.Get("host" .. f)
-        if fly and host then
+        if fly then
             any = true
             ng = ng + 1
             g = Group(ng)
             local title = (type(fly.name) == "string" and fly.name) or (fly.auto and ns.Auto.Name(fly.auto)) or ns.Actions.Name(fly.main) or "?"
             local ok = pcall(g.title.SetText, g.title, title)
             if not ok then g.title:SetText("?") end
+            if not host then
+                local why = rt.why[f]
+                local note = (why == "asleep") and L["(on another action bar page)"] or L["(not on your action bars)"]
+                g.title:SetText((g.title:GetText() or "?") .. "  |cff999999" .. note .. "|r")
+            end
             place(g, GROUP_H)
             local vis = rt.vis[f] or {}
             for i, orig in ipairs(vis) do
@@ -293,14 +293,14 @@ function Refresh()
                     local label = (type(name) == "string" and not ns.Secret.IsSecret(name)) and name or L["Icon %d"]:format(i)
                     FillRow(r, label, ns.Actions.Icon(e), not fly.auto and e.key or nil, shown,
                         function(key) SetOwn(fly, orig, key) end, L["Clear"],
-                        (not fly.auto and not e.key) and L["Uses the slot key"] or (fly.auto and L["Follows the slot"] or nil),
+                        (not fly.auto and not e.key) and L["Uses the default key"] or (fly.auto and L["Fixed order"] or nil),
                         fly.auto ~= nil)
                     place(r, ROW_H)
                 end
             end
         end
     end
-    if not any then text("p2", L["Flyouts placed on your action bars are listed here, one row per icon, so each icon can have its own key."]) end
+    if not any then text("p2", L["Your flyouts are listed here, one row per icon, so each icon can have its own key."]) end
     if content.p2 and any then content.p2:Hide() end
     for i = nr + 1, #rows do rows[i]:Hide() end
     for i = ng + 1, #groups do groups[i]:Hide() end

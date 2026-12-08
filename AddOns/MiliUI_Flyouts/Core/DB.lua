@@ -5,10 +5,11 @@
 -- 片段裡的狀態）不進存檔，所以登出時不必「還原」任何東西。
 --
 -- 層次
---   帳號層  dbVersion, profiles, chars, moved, hints, mixes, seen, optionsWindow, optionsTab（上次看的設定分頁，R1）
---   chars[角色鍵]  profile, name, laid, last, hosts（R1：每個 flyout 上次掛在哪顆，[FlyKey][第幾個同身分的] = 按鈕名）
---   設定檔  DB.ProfileDefaults() 的形狀（flyouts 與外觀／行為選項）
---   角色    chars[角色鍵] = { profile, name, laid, last }（Core/Profiles.lua 管）
+--   帳號層  dbVersion, profiles, chars, moved, hints, mixes, seen, taught（第一次建立後教過下一步沒）, trace（追蹤模式）,
+--           diag, optionsWindow, optionsTab（上次看的設定分頁）
+--   chars[角色鍵]  profile, name, laid, last, hosts（每個 flyout 上次掛在哪顆，[FlyKey][第幾個同身分的] = 按鈕名）
+--   設定檔  DB.ProfileDefaults() 的形狀（flyouts 與外觀／行為選項）＋ trash（最近移除，新的在前，最多 DB.TRASH_MAX 筆）
+--   角色    chars[角色鍵]（Core/Profiles.lua 管）
 --
 -- ⚠ MergeDefaults 只補 nil：發佈後要改任何預設值，都得配一條遷移，而**寫遷移之前要先問使用者**
 --   （.claude/notes/feedback-ask-before-migration.md）。新插件沒有舊資料，現在不寫遷移表。
@@ -19,6 +20,8 @@
 --   DB.NormalizeProfile(p) → p      值域夾制＋flyout 清洗（壞掉的 flyout 整筆丟掉）
 --   DB.LIMITS                       滑桿範圍：設定頁與正規化共用
 --   DB.SKINS                        { black = true, class = true, blizzard = true }
+--   DB.TRASH_MAX                    「最近移除」每個設定檔留幾筆（決策 R2-1）
+--   DB.CleanFly(fly) → fly|nil      一筆 flyout 的清洗（設定檔與最近移除共用）
 ------------------------------------------------------------
 local _, ns = ...
 
@@ -33,6 +36,8 @@ DB.LIMITS = {
 }
 
 DB.SKINS = { black = true, class = true, blizzard = true }
+DB.TRASH_MAX = 5
+local TRASH_WHY = { discard = true, dissolved = true }
 
 local function AccountDefaults()
     return {
@@ -43,6 +48,8 @@ local function AccountDefaults()
         hints = true,                       -- 提示底部的灰字操作說明（帳號層，不跟設定檔）
         mixes = { list = {}, next = 1 },    -- 自訂的自動 flyout（帳號層；A4）
         seen = false,                       -- 首次載入的那行聊天說明印過沒
+        taught = false,                     -- 第一次建好彈出列時教過「點按鈕、再按數字」沒
+        trace = false,                      -- 追蹤模式（/mfly trace）：開著跨重載保留，記錄本身只在記憶體
         optionsWindow = { x = 0, y = 0 },
     }
 end
@@ -60,6 +67,7 @@ function DB.ProfileDefaults()
         showLast = false,        -- 宿主顯示上次用的那顆
         closeOutside = true,     -- 點選單外面就關（只在脫戰有效；決策 D8）
         rangeTint = false,       -- 超出射程時整顆圖示染紅（A3；預設跟暴雪快捷列一樣只染鍵位文字）
+        autoBack = true,         -- 丟掉按鈕上的技能後 10 分鐘內放回列上：彈出列自動接回（一次；決策 R2-1）
         -- spotKeys = nil：沒設＝預設 1 2 3 … - =（Keys.DEFAULT）
     }
 end
@@ -106,30 +114,51 @@ function DB.NormalizeLook(fly)
     if fly.hostIcon == "custom" and not fly.icon then fly.hostIcon = nil end
 end
 
+function DB.CleanFly(fly)
+    if type(fly) ~= "table" then return nil end
+    if fly.auto ~= nil and not DB.ValidAuto(fly.auto) then return nil end
+    if not ns.Model.Normalize(fly) then return nil end
+    DB.NormalizeLook(fly)
+    for _, e in ipairs(fly.entries) do
+        e.key = e.key and ns.Keys.Normalize(e.key) or nil
+    end
+    if fly.shape ~= nil and not ns.Shape.Valid(fly.shape) then fly.shape = nil end
+    return fly
+end
+
 function DB.NormalizeProfile(p)
     local def = DB.ProfileDefaults()
     for key, lim in pairs(DB.LIMITS) do
         p[key] = Snap(p[key], lim[1], lim[2], lim[3]) or def[key]
     end
     if not DB.SKINS[p.skin] then p.skin = def.skin end
-    for _, key in ipairs({ "background", "hideLacking", "keepRanks", "twice", "showLast", "closeOutside", "rangeTint" }) do
+    for _, key in ipairs({ "background", "hideLacking", "keepRanks", "twice", "showLast", "closeOutside", "rangeTint", "autoBack" }) do
         if type(p[key]) ~= "boolean" then p[key] = def[key] end
     end
 
     if type(p.flyouts) ~= "table" then p.flyouts = {} end
     local clean = {}
     for _, fly in ipairs(p.flyouts) do
-        if type(fly) == "table" and fly.auto ~= nil and not DB.ValidAuto(fly.auto) then fly = nil end
-        if fly and ns.Model.Normalize(fly) then
-            DB.NormalizeLook(fly)
-            for _, e in ipairs(fly.entries) do
-                e.key = e.key and ns.Keys.Normalize(e.key) or nil
-            end
-            if fly.shape ~= nil and not ns.Shape.Valid(fly.shape) then fly.shape = nil end
-            clean[#clean + 1] = fly
-        end
+        fly = DB.CleanFly(fly)
+        if fly then clean[#clean + 1] = fly end
     end
     p.flyouts = clean
+
+    -- 最近移除：每筆 { fly, t, why, again? }；壞掉的丟、超過上限的丟（新的在前）
+    if p.trash ~= nil then
+        local list = {}
+        if type(p.trash) == "table" then
+            for _, item in ipairs(p.trash) do
+                if type(item) == "table" and type(item.t) == "number" and TRASH_WHY[item.why] and #list < DB.TRASH_MAX then
+                    local fly = type(item.fly) == "table" and item.fly.auto == nil and DB.CleanFly(item.fly)
+                    if fly then
+                        list[#list + 1] = { fly = fly, t = item.t, why = item.why, again = item.again == true or nil }
+                    end
+                end
+            end
+        end
+        p.trash = #list > 0 and list or nil
+    end
 
     if p.spotKeys ~= nil then
         if type(p.spotKeys) ~= "table" then
@@ -205,6 +234,9 @@ function DB.Init()
     end
     db.mixes.list = mixes
     if type(db.mixes.next) ~= "number" then db.mixes.next = #mixes + 1 end
+    for _, key in ipairs({ "hints", "seen", "taught", "trace" }) do
+        if type(db[key]) ~= "boolean" then db[key] = key == "hints" end
+    end
     db.dbVersion = ns.DB_VERSION
     ns.db = db
     return db

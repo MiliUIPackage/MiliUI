@@ -28,7 +28,6 @@
 --   R.Body(code) → 巨集內文           一行識別註解
 --   R.Parse(body) → code|nil         從巨集內文認回種類（只看第一行；玩家在後面加東西也認得）
 --   R.MacroName(base, taken) → s     被佔用就接「 2」「 3」…（巨集名稱上限 16 字）
---   R.SameIds(a, b) → bool
 --   R.Bodies(list) → { [名稱] = { [內文] = 幾支 } }   巨集快照（地雷 2）
 --   R.MacroEdits(before, after) → { {name, old, new}… }   同名底下剛好少一種內文、多一種內文＝改了內文
 --   R.SpellOrder(flyouts) → { spellID… }   法師兩組：自己陣營那組（known）排前面、只列學會的、去重
@@ -199,11 +198,6 @@ function R.MacroName(base, taken)
     return base
 end
 
-function R.SameIds(a, b)
-    if #a ~= #b then return false end
-    for i = 1, #a do if a[i] ~= b[i] then return false end end
-    return true
-end
 
 ------------------------------------------------------------
 -- 巨集改了內文（地雷 2）：flyout 記的是「名稱＋內文」，玩家在巨集視窗改內文之後就對不上了。

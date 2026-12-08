@@ -16,7 +16,7 @@
 --   Frames.Ensure(f) → set|nil       脫戰才建；戰鬥中回已有的或 nil
 --   Frames.Get(f) → set|nil          set = { f, menu, grip, tail, entries = { [i] = button } }
 --   Frames.Entry(f, i) → button|nil
---   Frames.count                     建過幾組（/mfly dump）
+--   Frames.count                     建過幾組（/mfly debug）
 --   Frames.EnableTail(on)            所有 tail 吃不吃滑鼠（脫戰）
 --   Frames.Art(frame) → art          保護框上的「美術層」：普通子框（不吃滑鼠、SetAllPoints），
 --                                    外觀的貼圖、線、字都放這裡 —— 子框不繼承保護，戰鬥中改位置／大小／方向

@@ -20,12 +20,14 @@
 -- 屬性命名（root 上；完整表在 DESIGN.md §5.2）
 --   全域    open size twice mousecast mousemod barslocked carrying binding plugindrag nfly
 --           defkeys（";1;2;…"）ckeys（";ESCAPE;"）spot<i> mlevel page petbattle nobars
+--           trace（追蹤模式：開著時各殼與子程序 CallMethod("OnTrace", …) 回報；關著時只多讀這一個屬性就早退）
 --           rs-call rs-a1..rs-a4（Root.Sub 的固定呼叫口：同一條 Execute 字串，參數走屬性）
 --   flyout  host<f> count<f> cap<f>（戰鬥中最多能有幾顆看得到：12 減掉藏著的） shape<f> lead<f> auto<f>
 --           slot<f> gone<f> holds<f> lastid<f> side<f> run<f> ek<f>_<i>（第 i 顆的鍵）
 --           pk<f>_<j>／pe<f>_<j>／pkn<f>（挑選鍵計畫）pkb<f>（計畫裡前幾條是本來的鍵，之後是補的修飾鍵版本）
 --   按鈕    host-<名> slot-<名> paged-<名> bkeys-<名> bw-<名> bh-<名> way-<名>
 --           gw-<名> gh-<名>（宿主自己單位的寬高）bs-<名> bl-<名>（strata／level）   frameref b-<名>
+--           gt-<名>（";TOP;LEFT;"：那幾邊緊貼著別的快捷列按鈕，grip 縮進宿主裡、不伸出去吃隔壁的點擊）
 --           ⚠ 片段不讀宿主 handle 的任何「讀取」方法（寬高、strata、level）：12.2 的存取限制一旦反映在
 --             handle 上，讀取會把這次執行碰過的框全部設成 forbidden。脫戰由插件發佈成屬性，宿主 handle
 --             只拿來當 SetPoint／SetParent 的相對框（那兩個不經存取檢查）
@@ -38,6 +40,8 @@
 --   st-picked 按住期間挑過沒                   st-armed  滑鼠按下時記的 entry 名（放開對得上才施放）
 --   st-carry  宿主的動作被拿起、還沒放回的 flyout（戰鬥中）
 --   st-setdown 剛在哪顆框上放下東西（放開滑鼠那一下的點擊要吃掉，地雷 54）
+--   st-ate    拿在手上的期間，這顆有 flyout 的宿主的「按下」被吃掉了（點一下放下可能因此沒放上去）
+--   st-sus    拿在手上的記號「可疑」：上一次沒變動的放開已經饒過一次，下一次沒變動的放開才清掉
 --   st-outf／st-outi／st-outid／st-outkey  戰鬥中剛拖出去的那顆與它自己的鍵（放回同一個選單：正中＝互換、
 --             之間＝放回；鍵跟著圖示走）
 ------------------------------------------------------------
@@ -50,7 +54,8 @@ ns.Snippets = S
 S.STATE = {}
 
 -- 跨呼叫狀態屬性：reset 清掉的就是這張
-S.ST = { "st-held", "st-hkey", "st-picked", "st-armed", "st-carry", "st-setdown", "st-outf", "st-outi", "st-outid", "st-outkey" }
+S.ST = { "st-held", "st-hkey", "st-picked", "st-armed", "st-carry", "st-setdown", "st-outf", "st-outi", "st-outid", "st-outkey",
+    "st-ate", "st-sus" }
 
 -- 框名（片段裡用字串常數拼，插件 Lua 也從這裡拿，兩邊不會對不上）
 S.MENU, S.GRIP, S.TAIL, S.ENTRY, S.ROOT, S.PAGER =
@@ -58,6 +63,11 @@ S.MENU, S.GRIP, S.TAIL, S.ENTRY, S.ROOT, S.PAGER =
 
 -- 幾何常數（選單座標的單位；跟 Core/Shape.lua 的 Shape.M 同一組，測試會比對）
 S.GEOM = { ICON = 30, GAP = 4, LEAD = 5, PAD = 3, OVERLAP = 2, BASE = 45 }
+-- 片段與插件共用的另幾個數（片段字串拼接、Drop／HostOverlay 讀同一張，不各寫各的）：
+--   grip 長邊＝宿主寬 × GRIP_LONG、短邊＝× GRIP_SHORT（中心在宿主邊上，一半伸出去）；
+--   那一邊緊貼別的按鈕時短邊改成 × GRIP_TUCK、整條縮進宿主裡（只畫的箭頭還在邊上）；
+--   選單層級預設 MLEVEL（佈置前的保底；實際值是 Layout.MenuLevel）、grip 至少 GRIP_MIN_LEVEL（墊過快捷鍵文字層 500）
+S.GRIPG = { LONG = 0.6, SHORT = 0.3, TUCK = 0.15, MIN_LEVEL = 510, MLEVEL = 520 }
 
 -- 子程序（名字 → 字串）；Snippets_Edit.lua 再補編輯類與各 handler 的殼
 S.SUBS = {}
@@ -95,16 +105,15 @@ SUB.ident = [[
 ]]
 
 -- match(f, id) → 這個身分是不是 f 的 main
---   巨集：只要有一邊只知道「是巨集」（帶子類型、或 main 不在列上），就當成同一支（分不出來寧可不卸）；
---   兩邊都有巨集編號時才比編號
+--   巨集：兩邊都是巨集就當成同一支，不比編號。受限版對沒有子類型的巨集給的「編號」是不是巨集編號，
+--   原始碼看不出來（未實機）；萬一不是，比編號會把巨集／自動彈出列當成被換掉、一掛上就卸下。
+--   分不出來時寧可不卸：代價只是戰鬥中兩支巨集 flyout 互換位置會認錯，脫戰由插件側照實際格子校正
 SUB.match = [[
     local f, id = ...
     local lead = owner:GetAttribute("lead" .. f)
     if not lead or not id then return false end
     if lead == id then return true end
-    if strmatch(lead, "^macro") and strmatch(id, "^macro") then
-        return lead == "macro" or id == "macro"
-    end
+    if strmatch(lead, "^macro") and strmatch(id, "^macro") then return true end
     return false
 ]]
 
@@ -140,13 +149,18 @@ SUB.shut = [[
     owner:CallMethod("OnShut", f)
 ]]
 
--- show(f)：寵物對戰中不開（那時宿主的鍵要讓給寵物技能，決策 R1-5）
+-- show(f)：寵物對戰中不開（那時宿主的鍵要讓給寵物技能，決策 R1-5）；
+--   一顆都沒有（自動彈出列吃完了）不開空框：通知插件說明（宿主上已經是灰圖、提示寫「背包裡沒有」）
 SUB.show = [[
     local f = ...
     if not f or not owner:GetAttribute("host" .. f) then return end
     if owner:GetAttribute("petbattle") then return end
     local cur = owner:GetAttribute("open")
     if cur == f then return end
+    if (owner:GetAttribute("count" .. f) or 0) < 1 then
+        owner:CallMethod("OnRefused", f, "empty")
+        return
+    end
     if cur then owner:RunAttribute("sub-shut", cur, true) end
     owner:SetAttribute("open", f)
     local m = owner:GetFrameRef("menu" .. f)
@@ -171,7 +185,12 @@ SUB.show = [[
 ------------------------------------------------------------
 SUB.bind = [[
     owner:ClearBindings()
-    if owner:GetAttribute("petbattle") then return end
+    local tr = owner:GetAttribute("trace")
+    if owner:GetAttribute("petbattle") then
+        if tr then owner:CallMethod("OnTrace", "bind", "petbattle") end
+        return
+    end
+    local nh, np = 0, 0
     local n = owner:GetAttribute("nfly") or 0
     local open = owner:GetAttribute("open")
     local held = owner:GetAttribute("st-held")
@@ -188,10 +207,14 @@ SUB.bind = [[
             local grip = "]] .. S.GRIP .. [[" .. g
             for k in gmatch(keys, "[^;]+") do
                 owner:SetBindingClick(true, k, grip, k)
+                nh = nh + 1
             end
         end
     end
-    if not open then return end
+    if not open then
+        if tr then owner:CallMethod("OnTrace", "bind", nh, 0) end
+        return
+    end
     local host = owner:GetAttribute("host" .. open)
     local keys = host and owner:GetAttribute("bkeys-" .. host)
     local prefix = "]] .. S.ENTRY .. [[" .. open .. "_"
@@ -212,6 +235,7 @@ SUB.bind = [[
             local btn = "Key"
             if j > pb then btn = "KeyMod" end
             owner:SetBindingClick(true, k, prefix .. i, btn)
+            np = np + 1
         end
     end
     local ck = owner:GetAttribute("ckeys")
@@ -222,6 +246,7 @@ SUB.bind = [[
             end
         end
     end
+    if tr then owner:CallMethod("OnTrace", "bind", nh, np, open, held, hkey) end
 ]]
 
 ------------------------------------------------------------
@@ -387,7 +412,7 @@ SUB.place = [[
     menu:SetPoint("BOTTOMLEFT", host, "CENTER", l, b)
     menu:SetWidth(r - l)
     menu:SetHeight(t - b)
-    local mlevel = owner:GetAttribute("mlevel") or 520
+    local mlevel = owner:GetAttribute("mlevel") or ]] .. S.GRIPG.MLEVEL .. [[
     menu:SetFrameStrata(owner:GetAttribute("bs-" .. name) or "MEDIUM")
     menu:SetFrameLevel(mlevel)
     for k = 1, 13 do
@@ -406,24 +431,34 @@ SUB.place = [[
             end
         end
     end
+    -- grip：中心在宿主那一邊的邊上、一半伸出去；那一邊緊貼別的按鈕（gt-<名>）時短邊變窄、整條縮進宿主裡，
+    -- 不吃隔壁按鈕的點擊（箭頭是美術層畫的，插件照 tuck 把它畫回邊上）
     local grip = owner:GetFrameRef("grip" .. f)
+    local tuck = 0
     if grip then
         local w = owner:GetAttribute("gw-" .. name) or 36
         local h = owner:GetAttribute("gh-" .. name) or w
+        local sk = ]] .. S.GRIPG.SHORT .. [[
+
+        if strfind(owner:GetAttribute("gt-" .. name) or "", ";" .. side .. ";", 1, true) then sk = ]] .. S.GRIPG.TUCK .. [[ end
         grip:ClearAllPoints()
+        local short
         if dx == 0 then
-            grip:SetWidth(w * 0.6)
-            grip:SetHeight(w * 0.3)
+            short = w * sk
+            grip:SetWidth(w * ]] .. S.GRIPG.LONG .. [[)
+            grip:SetHeight(short)
         else
-            grip:SetWidth(h * 0.3)
-            grip:SetHeight(h * 0.6)
+            short = h * sk
+            grip:SetWidth(short)
+            grip:SetHeight(h * ]] .. S.GRIPG.LONG .. [[)
         end
-        grip:SetPoint("CENTER", host, side, 0, 0)
-        grip:SetFrameLevel(max((owner:GetAttribute("bl-" .. name) or 0) + 10, 510))
+        if sk ~= ]] .. S.GRIPG.SHORT .. [[ then tuck = short / 2 end
+        grip:SetPoint("CENTER", host, side, -dx * tuck, -dy * tuck)
+        grip:SetFrameLevel(max((owner:GetAttribute("bl-" .. name) or 0) + 10, ]] .. S.GRIPG.MIN_LEVEL .. [[))
     end
     owner:SetAttribute("side" .. f, side)
     owner:SetAttribute("run" .. f, run)
-    owner:CallMethod("OnPlaced", f, side, run, scale)
+    owner:CallMethod("OnPlaced", f, side, run, scale, tuck)
 ]]
 
 ------------------------------------------------------------
@@ -503,6 +538,7 @@ SUB.page = [[
             end
         end
     end
+    if owner:GetAttribute("trace") then owner:CallMethod("OnTrace", "page", p, pb, nb, changed) end
     if changed or rebind then owner:RunAttribute("sub-bind") end
 ]]
 
@@ -543,6 +579,11 @@ SUB.settle = [[
         moved = true
     end
     owner:SetAttribute("st-carry", carry)
+    if not carry then
+        owner:SetAttribute("st-ate", nil)
+        owner:SetAttribute("st-sus", nil)
+    end
+    if owner:GetAttribute("trace") then owner:CallMethod("OnTrace", "settle", name, id, g, c, moved) end
     if moved then owner:RunAttribute("sub-bind") end
     return moved
 ]]

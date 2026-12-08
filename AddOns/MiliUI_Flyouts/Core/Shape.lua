@@ -22,11 +22,11 @@
 --   Shape.Equal(a, b) → bool
 --   Shape.Id(s) → "TOP" | "TOP>RIGHT" | "TOP=MID"          存檔／下拉選單用的字串
 --   Shape.FromId(id) → shape|nil
---   Shape.Index(s) → 1..16|nil                             在 LIST 裡的位置
+--   Shape.Index(s) → 1..16|nil                             在 LIST 裡的位置（測試用）
 --   Shape.Straight(side) → shape
 --   Shape.Auto(vertical, hostX, hostY, screenW, screenH) → shape
 --        螢幕座標。橫列：上半部往下開、下半部往上開；直列：右半往左、左半往右
---   Shape.Resolve(s, auto) → shape                         s 沒有（nil）就用 auto
+--   Shape.Resolve(s, auto) → shape                         s 沒有（nil）就用 auto（測試用；片段 place 照同一條規則）
 --   Shape.Normalize(s, auto) → s|nil                       「直直往外＋等於自動方向」清成 nil（繼續跟著列走）
 --   Shape.Metrics(hostW, size) → m                         m = { icon, gap, lead, pad, overlap }
 --        100% 時圖示＝宿主寬 × 30/45，跟遊戲內建 flyout 同比例，而且跟著按鈕尺寸走

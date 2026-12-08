@@ -109,14 +109,14 @@ function KeybindMode.EntryTip(e)
         if entry.key then
             GameTooltip:AddLine(L["Own key: %s"]:format(text), 0.4, 1, 0.4)
         else
-            GameTooltip:AddLine(L["Slot key: %s"]:format(text), 0.8, 0.8, 0.8)
+            GameTooltip:AddLine(L["Pick key: %s"]:format(text), 0.8, 0.8, 0.8)
         end
     end
     if fly.auto then
-        GameTooltip:AddLine(L["Keys in this flyout follow the slot."], 1, 0.82, 0, true)
+        GameTooltip:AddLine(L["Automatic flyouts use the default pick keys."], 1, 0.82, 0, true)
     else
         GameTooltip:AddLine(L["Press a key to give this icon its own key."], 1, 0.82, 0, true)
-        GameTooltip:AddLine(L["Backspace or Delete goes back to the slot key."], 0.6, 0.6, 0.6, true)
+        GameTooltip:AddLine(L["Backspace or Delete goes back to the default pick key."], 0.6, 0.6, 0.6, true)
     end
     GameTooltip:Show()
 end
@@ -126,8 +126,7 @@ local function Assign(e, key)
     if not (fly and orig) or fly.auto then return end
     if (fly.entries[orig].key or nil) == key then return end
     KeybindMode.Snapshot(snap, fly)
-    Model.SetKey(fly, orig, key)
-    Layout.One(f)
+    Layout.Edit(fly, function() Model.SetKey(fly, orig, key) end, { reason = "keybind" })
     if GameTooltip:IsOwned(e) then KeybindMode.EntryTip(e) end
 end
 

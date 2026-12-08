@@ -20,7 +20,6 @@
 --   A.FromAction(slot) → entry|nil, reason
 --   A.BaseSpell(spellID) → baseID|nil
 --   A.Same(a, b) → bool                  Model.Same＋基礎法術
---   A.Key(e) → string                    Model.Key 的轉手
 --   A.IsToy(e) → bool
 --   A.SpellOf(e) → spellID|nil           這顆代表的法術（巨集＝它目前施放的、坐騎＝召喚法術）
 --   A.ItemOf(e) → itemID|nil
@@ -40,6 +39,8 @@
 --   A.ATTRS                              Attributes 可能寫的全部屬性名（換內容前要先全部清掉）
 --   A.MacroIndex(e) → index|nil, unique  依名稱＋內文找巨集；unique＝這個名字只有一支（查表，見下）
 --   A.InvalidateMacros()                 巨集表變了（UPDATE_MACROS、我們自己建／改／刪巨集之後）
+--   A.EachMacro(fn)                      fn(編號, 名稱, 圖示, 內文) 回真就停；一般巨集再角色巨集（Auto 也走這支，範圍只算一次）
+--   A.MacroSlots() → 一般幾支, 角色幾支, 一般上限, 角色上限
 --   A.RejectText(reason) → 給玩家看的句子
 ------------------------------------------------------------
 local _, ns = ...
@@ -94,9 +95,6 @@ function A.Same(a, b)
     return ns.Model.Same(a, b, A.BaseSpell)
 end
 
-function A.Key(e)
-    return ns.Model.Key(e)
-end
 
 ------------------------------------------------------------
 -- 讀身分：游標、動作格
@@ -124,7 +122,7 @@ function A.FromCursor()
     if kind == "spell" then
         -- "spell", 法術書索引, 書種, spellID, baseSpellID
         local id = PlainNum(c)
-        if b == "pet" then return nil, "unsupported" end
+        if b == "pet" then return nil, "pet" end
         if not id then return nil, "secret" end
         return { kind = "spell", id = id }
     elseif kind == "item" then
@@ -209,8 +207,21 @@ end
 local function MacroSlots()
     local acc, char = 0, 0
     if GetNumMacros then acc, char = GetNumMacros() end
-    local maxAcc = MAX_ACCOUNT_MACROS or 120
-    return acc or 0, char or 0, maxAcc
+    return acc or 0, char or 0, MAX_ACCOUNT_MACROS or 120, MAX_CHARACTER_MACROS or 30
+end
+A.MacroSlots = MacroSlots
+
+function A.EachMacro(fn)
+    if not GetMacroInfo then return end
+    local acc, char, maxAcc = MacroSlots()
+    for i = 1, acc do
+        local name, icon, body = MacroInfo(i)
+        if fn(i, name, icon, body) then return end
+    end
+    for i = maxAcc + 1, maxAcc + char do
+        local name, icon, body = MacroInfo(i)
+        if fn(i, name, icon, body) then return end
+    end
 end
 
 local macroCache        -- { acc, char, byBody = { [名稱 \0 內文] = 編號 }, byName = { [名稱] = { 編號… } } }
@@ -218,12 +229,11 @@ local macroCache        -- { acc, char, byBody = { [名稱 \0 內文] = 編號 }
 function A.InvalidateMacros() macroCache = nil end
 
 local function MacroTable()
-    local acc, char, maxAcc = MacroSlots()
+    local acc, char = MacroSlots()
     local c = macroCache
     if c and c.acc == acc and c.char == char then return c end
     c = { acc = acc, char = char, byBody = {}, byName = {} }
-    local function add(i)
-        local name, _, body = MacroInfo(i)
+    A.EachMacro(function(i, name, _, body)
         if name then
             local key = name .. "\0" .. (body or "")
             if not c.byBody[key] then c.byBody[key] = i end
@@ -231,9 +241,7 @@ local function MacroTable()
             if not list then list = {}; c.byName[name] = list end
             list[#list + 1] = i
         end
-    end
-    for i = 1, acc do add(i) end
-    for i = maxAcc + 1, maxAcc + char do add(i) end
+    end)
     macroCache = c
     return c
 end
@@ -531,9 +539,12 @@ end
 ------------------------------------------------------------
 function A.Tooltip(tip, e)
     local k = e.kind
+    -- 失敗（資料還沒到、版本差異）就退到下一種畫法；錯誤記進診斷，不印（審查 2-7）
     local function call(method, ...)
         if type(tip[method]) ~= "function" then return false end
-        return pcall(tip[method], tip, ...)
+        local ok, err = pcall(tip[method], tip, ...)
+        if not ok and ns.Diag then ns.Diag.Note("tooltip", method .. ": " .. tostring(err)) end
+        return ok
     end
     if k == "spell" then return call("SetSpellByID", e.id, false, false, true) end   -- 第四個參數：顯示等級副標
     if k == "item" then
@@ -575,7 +586,7 @@ local function MountDisplayIndex(id)
     end
 end
 
-function A.Pickup(e)
+local function Pick(e)
     local k = e.kind
     if k == "spell" then
         if has(C_Spell, "PickupSpell") then return (pcall(C_Spell.PickupSpell, e.id)) end
@@ -601,6 +612,13 @@ function A.Pickup(e)
         end
     end
     return false
+end
+
+-- 拿不起來（日誌篩掉的坐騎、巨集被刪、API 擋下）：呼叫端照「沒拿到」處理；這裡只記進診斷（審查 2-7）
+function A.Pickup(e)
+    local ok = Pick(e)
+    if not ok and ns.Diag then ns.Diag.Note("pickup", tostring(e.kind)) end
+    return ok
 end
 
 ------------------------------------------------------------
@@ -660,6 +678,10 @@ function A.RejectText(reason)
         return L["This flyout fills itself."]
     elseif reason == "secret" then
         return L["The game won't tell add-ons what that is right now. Try again out of combat."]
+    elseif reason == "pet" then
+        return L["Pet abilities can't go in a flyout."]
+    elseif reason == "autohost" then
+        return L["An automatic flyout's button can't go inside another flyout."]
     end
     return L["Flyouts take spells, items, toys, mounts, pets, equipment sets, outfits and macros."]
 end

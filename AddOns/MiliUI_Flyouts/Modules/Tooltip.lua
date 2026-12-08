@@ -165,8 +165,8 @@ local function HookHost()
         -- Tooltip.Host 若把提示框藏起來，OnHide 會再熄掉）
         if ns.HostOverlay and ns.HostOverlay.SetHover then ns.HostOverlay.SetHover(f) end
         if f then
-            local ok, err = pcall(Tooltip.Host, tip, f)
-            if not ok and ns.DEBUG then ns.Debug("host tooltip: " .. tostring(err)) end
+            -- 我們自己的程式出錯＝玩家只看到原生提示、永遠不會回報：照一般錯誤回報（審查 2-7）
+            xpcall(Tooltip.Host, ns.ReportError, tip, f)
         end
     end)
     if GameTooltip.HookScript then

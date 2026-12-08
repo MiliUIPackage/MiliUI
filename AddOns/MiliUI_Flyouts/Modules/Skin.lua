@@ -23,6 +23,9 @@
 --        state："plus"|"hot"|"bad"|"icon"（顯示 icon 這張圖）；holder 是帶 mf* 欄位的那張表（cell 自己或 tail）
 --   Skin.Mark(e, on)           選單裡某顆圖示的「取代／互換的目標」標記（白色 ADD 薄膜）
 --   Skin.Colors()              目前外觀的幾個顏色（給握把、grip 上的「+」等小東西共用）
+--   Skin.RingColor() → r, g, b 宿主外圈與成功回饋的顏色：黑框白、職業色邊職業色、原生金（狀態只換明暗）
+--   Skin.ATLAS                 原生外觀用的四張 atlas 名（HostOverlay 的疊圖也用）
+--   Skin.PALETTE               外觀的幾個數值（滑過、按下、選單底、格底…），各模組讀同一份
 ------------------------------------------------------------
 local _, ns = ...
 
@@ -39,6 +42,20 @@ local ATLAS = {
     hover  = "UI-HUD-ActionBar-IconFrame-Mouseover",
     down   = "UI-HUD-ActionBar-IconFrame-Down",
 }
+Skin.ATLAS = ATLAS
+
+-- 外觀數值（慣例：純色、狀態只換明暗）。改這裡，選單、宿主疊圖、格、握把一起變
+local PALETTE = {
+    hover = 0.18,                 -- 滑過：白色 ADD 薄膜的 α
+    push = 0.35,                  -- 按下：黑色薄膜的 α
+    menu = { 0.06, 0.85 },        -- 黑框外觀的選單底（灰階、α）
+    hud = { 0.102, 0.80 },        -- 職業色邊外觀的選單底（套組 HUD 皮）
+    native = 0.55,                -- 原生外觀的選單底（純黑的 α）
+    cell = 0.15, cellHot = 0.25,  -- 「格」的底：閒置比選單亮一階、滑入再亮一階
+    gold = { 1, 0.82, 0 },        -- 原生外觀的外圈（貼近暴雪自己的高亮）
+    bad = { 0.9, 0.2, 0.2 },      -- 拒收：紅是語意（「錯」），不是裝飾
+}
+Skin.PALETTE = PALETTE
 
 local blizzOK
 local function BlizzardAvailable()
@@ -245,9 +262,9 @@ local function ApplyEntry(e, skin, r, g, b)
         e.mfFrame:Hide()
         e.mfHover:SetTexture(WHITE)
         e.mfHover:SetBlendMode("ADD")
-        e.mfHover:SetVertexColor(1, 1, 1, 0.18)
+        e.mfHover:SetVertexColor(1, 1, 1, PALETTE.hover)
         e.mfPushed:SetTexture(WHITE)
-        e.mfPushed:SetVertexColor(0, 0, 0, 0.35)
+        e.mfPushed:SetVertexColor(0, 0, 0, PALETTE.push)
     end
 end
 
@@ -261,13 +278,13 @@ local function PaintSet(set, key)
     local r, g, b = ClassColor()
     -- 透明度只乘在底色上；1px 邊固定 α1（套組 HUD 皮：邊是不透明的線，審查 外觀 6）。要連邊都不要＝關掉背景
     if skin == "class" then
-        menu.mfBg:SetVertexColor(0.102, 0.102, 0.102, 0.80 * alpha)
+        menu.mfBg:SetVertexColor(PALETTE.hud[1], PALETTE.hud[1], PALETTE.hud[1], PALETTE.hud[2] * alpha)
         ColorBorder(menu.mfBorder, r, g, b, back and 1 or 0)
     elseif skin == "blizzard" then
-        menu.mfBg:SetVertexColor(0, 0, 0, 0.55 * alpha)
+        menu.mfBg:SetVertexColor(0, 0, 0, PALETTE.native * alpha)
         ColorBorder(menu.mfBorder, 0, 0, 0, 0)
     else
-        menu.mfBg:SetVertexColor(0.06, 0.06, 0.06, 0.85 * alpha)
+        menu.mfBg:SetVertexColor(PALETTE.menu[1], PALETTE.menu[1], PALETTE.menu[1], PALETTE.menu[2] * alpha)
         ColorBorder(menu.mfBorder, 0, 0, 0, back and 1 or 0)
     end
     menu.mfBg:SetShown(back)
@@ -362,12 +379,19 @@ end
 --   icon  顯示一張圖（浮起的圖示、預覽殘影）：不畫底與十字，alpha 由呼叫端給
 --   ⚠ 1px 邊照框自己的有效縮放換算（選單被 SetScale 過），跟上次不同才重設
 ------------------------------------------------------------
-local BAD = { 0.9, 0.2, 0.2 }
+local BAD = PALETTE.bad
 
 function Skin.Colors()
     local skin = Skin.Current()
     local r, g, b = ClassColor()
     return skin, r, g, b
+end
+
+function Skin.RingColor()
+    local skin = Skin.Current()
+    if skin == "class" then return ClassColor() end
+    if skin == "blizzard" then return PALETTE.gold[1], PALETTE.gold[2], PALETTE.gold[3] end
+    return 1, 1, 1
 end
 
 function Skin.PaintCell(h, sizeFrame, state, icon, alpha)
@@ -397,14 +421,18 @@ function Skin.PaintCell(h, sizeFrame, state, icon, alpha)
     else
         h.mfIcon:Hide()
     end
-    -- 原生外觀：圓角遮罩＋快捷列的框；其餘：裁邊直角
+    -- 原生外觀：圓角遮罩＋快捷列的框；其餘：裁邊直角。遮罩建一次留著、用旗標掛／卸
+    -- （遮罩銷毀不掉，每切一次就新建一張會一直累積；同 ApplyEntry，審查 3-7）
     if skin == "blizzard" then
         if not h.mfMask then
             h.mfMask = art:CreateMaskTexture()
             h.mfMask:SetAllPoints(art)
             h.mfMask:SetAtlas(ATLAS.mask, false)
+        end
+        if not h.mfMasked then
             h.mfIcon:AddMaskTexture(h.mfMask)
             h.mfBg:AddMaskTexture(h.mfMask)
+            h.mfMasked = true
         end
         h.mfIcon:SetTexCoord(0, 1, 0, 1)
         h.mfFrame:SetAtlas(ATLAS.frame)
@@ -412,20 +440,19 @@ function Skin.PaintCell(h, sizeFrame, state, icon, alpha)
     else
         h.mfIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
         h.mfFrame:Hide()
-    end
-    if h.mfMask and skin ~= "blizzard" then
-        -- 從原生外觀切回來：遮罩拿掉（建過就留著，下次切回去再掛）
-        h.mfIcon:RemoveMaskTexture(h.mfMask)
-        h.mfBg:RemoveMaskTexture(h.mfMask)
-        h.mfMask = nil
+        if h.mfMasked then
+            h.mfIcon:RemoveMaskTexture(h.mfMask)
+            h.mfBg:RemoveMaskTexture(h.mfMask)
+            h.mfMasked = false
+        end
     end
 
-    local bgr, bga = 0.15, 0.9
+    local bgr, bga = PALETTE.cell, 0.9
     local cross, ca = 1, 0.8
     local br, bg2, bb, ba = 0, 0, 0, 1
     if skin == "class" then br, bg2, bb, ba = r, g, b, 0.55 end
     if state == "hot" then
-        bgr, ca = 0.25, 1
+        bgr, ca = PALETTE.cellHot, 1
         if skin == "class" then ba = 1 end
     elseif state == "bad" then
         ca = 1
@@ -483,8 +510,9 @@ end)
 ns.OnStart("secure", function()
     Root.On("OnPlaced", function(f) Skin.Relayout(f) end)
 end)
--- 設定檔切換走整套佈置的 Laid，不另外訂 ProfileChanged（效能審查 L4）
-ns.RegisterCallback("Laid", "Skin", function(reason) if reason ~= "one" then Skin.ApplyAll() end end)
+-- 外觀只跟設定檔的三個值有關（外觀、背景、透明度）：佈置完只有切設定檔才要整套重塗。新建的框在 FramesCreated
+-- 各自塗過，設定頁改外觀走 Options 的 Cosmetic；其他佈置（重排、加入、跟隨）外觀沒變，不每次重設 12 顆的貼圖（審查 2-2）
+ns.RegisterCallback("Laid", "Skin", function(reason) if reason == "profile" then Skin.ApplyAll() end end)
 
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("CURSOR_CHANGED")

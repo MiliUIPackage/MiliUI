@@ -21,7 +21,6 @@
 --   * 先建通用巨集，滿了改建角色專用；兩邊都滿了就明講
 --
 -- 公開函式
---   Auto.CODES                       內建種類（依顯示順序；法師兩種只在法師身上出現）
 --   Auto.Available(code) → bool
 --   Auto.Name(code) → 顯示名；Auto.Icon(code) → 圖示（巨集用的圖示名，或 fileID）；Auto.Texture(code) → SetTexture 可用的
 --   Auto.EmptyText(code) → 提示「背包裡沒有」那一句
@@ -30,8 +29,11 @@
 --   Auto.Mixes() → db.mixes.list；Auto.CreateMix(parts) → code|nil, err("max"|"empty"|"exists")
 --   Auto.DeleteMix(code) → bool；Auto.SetLook(code, name, icon) → bool（改名換圖：巨集一起改）
 --   Auto.PartName(part) → 成分的顯示名；Auto.PARTS() → 自訂組合可勾的成分
---   Auto.Refresh(reason)；Auto.Content(code) → { entry… }（目前會填進去的內容）
---   Auto.MacroOf(code) → index, name, icon
+--   Auto.Refresh(reason, noLayout)；Auto.Content(code) → { entry… }（目前會填進去的內容）
+--   Auto.MacroOf(code) → index, name, icon, body
+--   Auto.OnProfile()                 切設定檔（Layout 的 ProfileChanged 先叫這支、再整套重排：不靠訂閱順序，審查 1-4）
+--   Auto.Adopt(p, scan) → bool       列上有 #mfly:代號 的巨集、設定檔卻沒有這筆記錄（切到別的設定檔、別的角色）：
+--                                    補記錄（不建巨集、不動游標），免得那顆按了沒反應（審查 1-6）。Layout.Resolve 之前叫
 ------------------------------------------------------------
 local _, ns = ...
 
@@ -55,8 +57,6 @@ local MIX_ICON = "INV_Misc_Bag_10"
 local MAGE_FLYOUTS = { teleport = { 1, 8 }, portal = { 11, 12 } }
 -- 「標準喝水」法術：飲料的使用法術圖示跟它一樣（食物與飲料同一個子分類，只能這樣分）
 local DRINK_SPELL = 430
-
-Auto.CODES = R.BUILTIN
 
 ------------------------------------------------------------
 -- 名稱、圖示
@@ -284,24 +284,9 @@ end
 ------------------------------------------------------------
 -- 巨集
 ------------------------------------------------------------
-local function MacroRange()
-    local acc, char = 0, 0
-    if GetNumMacros then acc, char = GetNumMacros() end
-    return acc or 0, char or 0, MAX_ACCOUNT_MACROS or 120, MAX_CHARACTER_MACROS or 30
-end
-
-local function EachMacro(fn)
-    if not GetMacroInfo then return end
-    local acc, char, maxAcc = MacroRange()
-    for i = 1, acc do
-        local name, icon, body = GetMacroInfo(i)
-        if fn(i, Secret.PlainText(name), icon, Secret.PlainText(body)) then return end
-    end
-    for i = maxAcc + 1, maxAcc + char do
-        local name, icon, body = GetMacroInfo(i)
-        if fn(i, Secret.PlainText(name), icon, Secret.PlainText(body)) then return end
-    end
-end
+-- 巨集的走訪與範圍跟 Actions 共用一份（一般巨集、再從 MAX_ACCOUNT_MACROS+1 起的角色巨集；審查 2-5）
+local EachMacro, MacroRange = A.EachMacro, A.MacroSlots
+local autoMacros            -- 列得到的 #mfly 巨集 { [代號] = { name, body } } | false（掃過、一支都沒有）| nil（要重掃）
 
 function Auto.MacroOf(code)
     local idx, nm, ic, bd
@@ -348,6 +333,7 @@ local function CreateHostMacro(code)
         return nil
     end
     A.InvalidateMacros()
+    autoMacros = nil
     return idx
 end
 
@@ -447,7 +433,7 @@ function Auto.DeleteMix(code)
         if list[i].id == code then table.remove(list, i) end
     end
     local idx = Auto.MacroOf(code)
-    if idx and DeleteMacro then pcall(DeleteMacro, idx); A.InvalidateMacros() end
+    if idx and DeleteMacro then pcall(DeleteMacro, idx); A.InvalidateMacros(); autoMacros = nil end
     ForEveryProfile(function(prof)
         for i = #prof.flyouts, 1, -1 do
             if prof.flyouts[i].auto == code then table.remove(prof.flyouts, i) end
@@ -479,6 +465,7 @@ function Auto.SetLook(code, name, icon)
         end)())
         pcall(EditMacro, idx, macroName, icon or Auto.Icon(code))
         A.InvalidateMacros()
+        autoMacros = nil
     end
     Auto.SyncMacros()
     return true
@@ -568,8 +555,15 @@ local function PaintEmpty()
     end
 end
 
-local function Apply(changedAny, noLayout)
-    if changedAny and not noLayout then ns.Layout.All("auto") else PaintEmpty() end
+-- 內容變了：只重排變了的那幾個（數量變了才整套，審查 2-2）
+local function Apply(changed, removed, noLayout)
+    if noLayout or not (removed or next(changed)) then PaintEmpty(); return end
+    if removed then ns.Layout.All("auto"); return end
+    for fly in pairs(changed) do
+        local f = ns.Layout.IndexOf(fly)
+        if f then ns.Layout.One(f) end
+    end
+    PaintEmpty()
 end
 
 -- noLayout：呼叫端接著自己會整套重排（切設定檔：Layout 的 ProfileChanged 就排在後面），不重排第二次（效能審查 L4）
@@ -579,14 +573,14 @@ function Auto.Refresh(reason, noLayout)
     wipe(debt)
     local bag, lv = BagItems(), PlayerLevel()
     local by
-    local changedAny = false
+    local changed, removed = {}, false
     -- 組合被刪掉了、還指著它的記錄：清掉（對照表 §6.4）
     for i = #p.flyouts, 1, -1 do
         local fly = p.flyouts[i]
         if fly.auto and R.IsMix(fly.auto) and not MixOf(fly.auto) then
             if InCombatLockdown() then break end
             table.remove(p.flyouts, i)
-            changedAny = true
+            removed = true
         end
     end
     EachAutoFly(p, function(fly)
@@ -599,7 +593,7 @@ function Auto.Refresh(reason, noLayout)
                 Root.Guard("auto", function() Auto.Refresh("combat") end)
             else
                 fly.entries = new
-                changedAny = true
+                changed[fly] = true
             end
         end
     end)
@@ -608,8 +602,8 @@ function Auto.Refresh(reason, noLayout)
     elseif not next(debt) then
         ev:UnregisterEvent("GET_ITEM_INFO_RECEIVED")
     end
-    if InCombatLockdown() then PaintEmpty() else Apply(changedAny, noLayout) end
-    if ns.DEBUG then ns.Debug("auto refresh " .. tostring(reason) .. " changed=" .. tostring(changedAny)) end
+    if InCombatLockdown() then PaintEmpty() else Apply(changed, removed, noLayout) end
+    if ns.DEBUG then ns.Debug("auto refresh " .. tostring(reason) .. " removed=" .. tostring(removed)) end
 end
 
 local function Soon()
@@ -646,6 +640,7 @@ ev:SetScript("OnEvent", function(_, event, arg1)
     if ns.dormant or not ns.started then return end
     if event == "UPDATE_MACROS" then
         A.InvalidateMacros()
+        autoMacros = nil
         -- 巨集視窗存檔時派送：當下只記，下一幀讀（.claude/notes/wow-121-addon-code-in-secure-stack.md 入口 2）
         if macroQueued then return end
         macroQueued = true
@@ -675,11 +670,44 @@ ns.OnStart("ui", function()
     if HasAuto(false) then Auto.Refresh("login") end
 end)
 
--- 切設定檔：這裡先跑（檔案載入時就登記，比 Layout 的早），只算內容不重排；Layout 的 ProfileChanged 接著整套重排
-ns.RegisterCallback("ProfileChanged", "Auto", function()
+-- 切設定檔：Layout 的 ProfileChanged 先叫這支（只算內容不重排）、再整套重排一次
+function Auto.OnProfile()
     Listen()
     Auto.Refresh("profile", true)
-end)
+end
+
+------------------------------------------------------------
+-- 認回列上的自動彈出列巨集（審查 1-6）
+------------------------------------------------------------
+-- 有沒有任何 #mfly 巨集（UPDATE_MACROS 之後重掃；沒有就整段不做）
+local function AutoMacros()
+    if autoMacros == nil then
+        local t, any = {}, false
+        EachMacro(function(_, name, _, body)
+            local code = R.Parse(body)
+            if code and name and not t[code] then t[code] = { name = name, body = body }; any = true end
+        end)
+        autoMacros = any and t or false
+    end
+    return autoMacros
+end
+
+function Auto.Adopt(p, scan)
+    local list = AutoMacros()
+    if not list then return false end
+    local added = false
+    for code, m in pairs(list) do
+        if Auto.Available(code) and not RecordOf(code) then
+            local main = MainFor(code, m.name, m.body)
+            if scan[ns.Follow.KeyOf(main)] then
+                p.flyouts[#p.flyouts + 1] = { auto = code, main = main, entries = Auto.Content(code) }
+                added = true
+            end
+        end
+    end
+    if added then Listen() end
+    return added
+end
 ns.RegisterCallback("Laid", "Auto", function()
     Listen()
     PaintEmpty()

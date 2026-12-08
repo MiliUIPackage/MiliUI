@@ -57,12 +57,7 @@ local near = 0             -- 最後一次在附近的時間
 local drag                 -- { f, st, orig, host }
 local poll = ns.Metro.New(0.1, ns.ReportError)
 
-local function CursorXY()
-    local x, y = GetCursorPosition()
-    local s = UIParent:GetEffectiveScale()
-    if not (x and s and s > 0) then return nil end
-    return x / s, y / s
-end
+local CursorXY = ns.CursorXY
 
 local function Paint(hot)
     if not handle then return end
@@ -78,7 +73,7 @@ local function Paint(hot)
             else t:SetPoint("TOPRIGHT"); t:SetPoint("BOTTOMRIGHT"); t:SetWidth(px) end
         end
     end
-    local bg = hot and 0.25 or 0.12
+    local bg = hot and Skin.PALETTE.cellHot or Skin.PALETTE.cell
     local er, eg, eb, ea = 0, 0, 0, 1
     if skin == "class" then er, eg, eb, ea = r, g, b, hot and 1 or 0.55 end
     if skin == "blizzard" then
@@ -127,6 +122,8 @@ local function Show(f)
         handle.mfPx = nil
         Paint(handle:IsMouseOver())
         handle:Show()
+        -- 淡入 0.1 秒（滑鼠靠近才出現，硬切像閃一下；審查 3-5）。藏的時候已經多留了 LINGER，直接藏
+        if handle.mfFadeIn then handle.mfFadeIn:Stop(); handle.mfFadeIn:Play() end
     end
 end
 
@@ -190,8 +187,7 @@ local function Finish(save)
     local fly = Layout.rt.fly[d.f]
     if save and fly then
         local auto = Shape.FromId(Root.Get("way-" .. d.host))
-        fly.shape = Shape.Normalize(Shape.FromId(d.st.cur), auto)
-        Layout.One(d.f)
+        Layout.Edit(fly, function() fly.shape = Shape.Normalize(Shape.FromId(d.st.cur), auto) end, { reason = "turn" })
     else
         Root.Set("shape" .. d.f, d.orig)
         if Root.Get("host" .. d.f) then Root.Sub("place", d.f) end
@@ -233,7 +229,7 @@ local function Build()
         Paint(true)
         if ns.db and ns.db.hints then
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            ns.TipText(GameTooltip, ns.L["Drag to turn the flyout."], 1, 1, 1, true)
+            ns.TipText(GameTooltip, ns.L["Drag to change which way the menu opens."], 1, 1, 1, true)
             GameTooltip:Show()
         end
     end)
@@ -248,6 +244,14 @@ local function Build()
         end
     end)
     handle:SetScript("OnMouseUp", function() Finish(true) end)
+    local ag = handle.CreateAnimationGroup and handle:CreateAnimationGroup()
+    local a = ag and ag:CreateAnimation("Alpha")
+    if a then
+        a:SetFromAlpha(0)
+        a:SetToAlpha(1)
+        a:SetDuration(0.1)
+        handle.mfFadeIn = ag
+    end
 end
 
 local function OnOpen(f)
@@ -279,6 +283,11 @@ ns.RegisterCallback("CombatStarting", "Turn", function()
     end
     if handle then handle:Hide() end
     poll.Remove("turn")
+end)
+
+-- 握把顯示中切外觀：跟著重塗（審查 3-8）
+ns.RegisterCallback("SkinChanged", "Turn", function()
+    if handle and handle:IsShown() then Paint(drag ~= nil or handle:IsMouseOver()) end
 end)
 
 ns.RegisterCallback("CombatEnded", "Turn", function()

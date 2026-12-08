@@ -1,5 +1,7 @@
 ------------------------------------------------------------
 -- 「說明」分頁（設定視窗第一頁；新手引導，需求 8／U8）：四步圖文＋戰鬥中能做什麼、不能做什麼
+-- 第二輪補的四件事（審查 1-5）：按鈕上要先有東西「+」才會出現（第 1 步）；之後點按鈕是開選單、不再直接施放，
+-- 原本的技能是第一顆（第 2 步）；拖選單尾端的小把手改方向、丟掉按鈕上的技能＝移除但能還原（第 4 步）。
 --
 -- 示意圖不用擷圖：用**實際的繪製函式**畫（Skin.Sample／PaintCell、Display.SampleEntry、HostOverlay.Sample），
 -- 所以會跟著目前的外觀變，使用者也能拿它檢查樣式（.claude/notes/feedback-preview-shares-real-paint-code.md）。
@@ -66,7 +68,7 @@ local function Step1(y)
         ns.Skin.PaintCell(idle, idle, "plus")
     end
     return StepText(y, "1", L["Drag onto the +"],
-        L["Pick up a spell, item, toy, mount or macro. When you move it over an action button, a + appears beside it. Drop it on the + and that button becomes a flyout: its own action plus the new one."], 70)
+        L["Pick up a spell, item, toy, mount or macro and move it over an action button that already has something on it. A + appears beside the button: drop it there, and the button becomes a flyout of its own action plus the new one."], 70)
 end
 
 -- 2. 點開：宿主的箭頭（開著反指）＋選單
@@ -85,7 +87,7 @@ local function Step2(y)
         ns.Display.SampleEntry(set.entries[3], SPELLS[2], "3")
     end
     return StepText(y, "2", L["Click to open"],
-        L["Click the button, or press its key, and the menu opens. The button's own action is the first icon. Click again, press Esc, or click elsewhere (out of combat) to close it."], 70)
+        L["From now on, clicking the button or pressing its key opens the menu instead of casting. The button's own action is the first icon (press 1). Close it with Esc, another click, or a click elsewhere (out of combat)."], 70)
 end
 
 -- 3. 按數字挑選：鍵位文字、第二顆按下
@@ -133,7 +135,8 @@ local function Step4(y)
     local mod = ns.Bars.PickupModifier()
     local modText = _G[(mod or "SHIFT") .. "_KEY_TEXT"]
     return StepText(y, "4", L["Drag to rearrange"],
-        L["Drag an icon to move it (hold %s if your action bars are locked). Drag it off the menu to remove it. To add more, drop things on the + at the end of the open menu, or between two icons. Right-click the button to change its icon, name and tooltip."]:format(type(modText) == "string" and modText or (mod or "Shift")), 90)
+        L["Drag an icon to move it, or off the menu to remove it (hold %s while your action bars are locked). To add more, drop things on the + at the end of the open menu, or between two icons. Drag the small handle at the menu's far end to change which way it opens. Right-click the button for its icon, name and tooltip."]:format(type(modText) == "string" and modText or (mod or "Shift"))
+            .. "\n" .. L["Taking the button's own spell off the bar removes the flyout. /mfly undo brings it back."], 90)
 end
 
 local function CanList()
@@ -149,7 +152,7 @@ local function CannotList()
     return {
         L["Make a new flyout"],
         L["Add mounts, pets, equipment sets and outfits"],
-        L["Turn the menu, change its size or keys"],
+        L["Change which way it opens, its size or keys"],
         L["Switch profiles or open the icon window"],
         L["Close the menu by clicking outside it"],
     }

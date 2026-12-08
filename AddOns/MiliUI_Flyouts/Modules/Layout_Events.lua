@@ -79,6 +79,8 @@ local function Ours(frame, set, host)
     local plate = ns.Drop and ns.Drop.plate
     for _ = 1, 16 do
         if not frame then return false end
+        -- 禁用框（商城等）連 GetParent 都不能叫：當成外面（審查 N6）
+        if frame.IsForbidden and frame:IsForbidden() then return false end
         if frame == set.menu or frame == set.grip or frame == set.tail or (host and frame == host) or (plate and frame == plate) then
             return true
         end
@@ -157,8 +159,14 @@ ns.OnStart("secure", function()
             elseif r == "changed" and rt.fly[ff] == fly then Layout.One(ff) end
         end, f)
     end)
-    Root.On("OnRefused", function(_, why)
-        ns.Warn(A.RejectText(why))
+    Root.On("OnRefused", function(f, why)
+        -- 空的自動彈出列不開空框（片段 show）：說明跟宿主的灰圖、提示同一句
+        local fly = rt.fly[f]
+        if why == "empty" and fly and fly.auto and ns.Auto then
+            ns.Warn(ns.Auto.EmptyText(fly.auto))
+        else
+            ns.Warn(A.RejectText(why))
+        end
     end)
     Root.On("OnPicked", function(f, i)
         local fly = rt.fly[f]
@@ -250,9 +258,13 @@ end)
 -- 走 Root 的 CombatEnded（排在片段狀態 reset 與 pending 結算之後）：pending 裡的整套佈置剛跑過就不重來；
 -- 戰鬥中什麼都沒發生（換頁睡醒不算）也不重來（效能審查 M3）
 ns.RegisterCallback("CombatEnded", "Layout", function(flushed)
+    -- 戰鬥中打開、還開著的選單：「點外面就關閉」脫戰才聽得到（審查 1-14）
+    if Root.Get("open") and ns.profile and ns.profile.closeOutside then outside:RegisterEvent("GLOBAL_MOUSE_DOWN") end
+    -- 戰鬥中宿主格的事件只記格號；這裡比便宜的身分（巨集看名稱），真的換了才算有事（審查 N4：滑鼠指向巨集換圖示不算）
+    local slotsChanged = ns.Follow.CombatSlotsChanged()
     if flushed and flushed.layout then return end
     if not ns.profile then return end
-    if rt.combatDirty or next(rt.dirty) or next(ns.Follow.carry) then Layout.All("combat") end
+    if rt.combatDirty or slotsChanged or next(rt.dirty) or next(ns.Follow.carry) then Layout.All("combat") end
     rt.combatDirty = false
 end)
 
@@ -264,5 +276,10 @@ ns.OnStart("layout", function()
     if EventRegistry and EventRegistry.RegisterCallback then
         EventRegistry:RegisterCallback("EditMode.Exit", function() Soon("editmode") end, Layout)
     end
-    ns.RegisterCallback("ProfileChanged", "Layout", function() Layout.All("profile") end)
+    -- 切設定檔：自動彈出列先算好新設定檔的內容、再整套重排一次。不靠兩個訂閱者的先後（ns.Fire 用 pairs，
+    -- 順序不保證；審查 1-4）——Auto 不自己訂 ProfileChanged，由這裡依序叫
+    ns.RegisterCallback("ProfileChanged", "Layout", function()
+        if ns.Auto and ns.Auto.OnProfile then ns.Auto.OnProfile() end
+        Layout.All("profile")
+    end)
 end)

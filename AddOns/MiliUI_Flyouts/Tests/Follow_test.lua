@@ -88,6 +88,9 @@ g.cursor = nil
 g.Fire("CURSOR_CHANGED")
 g.RunTimers()
 eq("只有藏著的按鈕放著：刪除", #p.flyouts, 0)
+eq("刪除的進「最近移除」（決策 R2-1）", #(p.trash or {}), 1)
+-- 那顆列又顯示出來＝技能「再出現在列上」，會自動接回；這支測試只看判定本身，自動接回在 Review2_test
+p.autoBack = false
 g.buttons.MultiBarBottomLeftButton7.shown = true
 
 ------------------------------------------------------------

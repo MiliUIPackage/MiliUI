@@ -57,6 +57,7 @@ Secure\Frames.lua
 Secure\Pager.lua
 
 # Modules：Layout 在檔案層就拿 Root／Frames；Display／Skin／HostOverlay 在檔案層拿 Layout
+Modules\Layout_Rules.lua
 Modules\Layout.lua
 Modules\Layout_Events.lua
 Modules\Follow.lua
@@ -72,6 +73,10 @@ Modules\Tooltip.lua
 Modules\KeybindMode.lua
 Modules\Auto.lua
 Modules\Diag.lua
+# R2：最近移除、成功回饋、追蹤模式（都只在執行期叫別的模組）
+Modules\Trash.lua
+Modules\Feedback.lua
+Modules\Trace.lua
 
 # 共用設定介面：Env 讀語系／字型／職業色，排在 Core 之後；Widgets 檔案層就建字型
 Libs\MiliUIWidgets\Env.lua

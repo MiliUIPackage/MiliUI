@@ -127,6 +127,8 @@ function G.New(opts)
         NewTicker = function(_, fn) local t = { fn = fn }; t.Cancel = function() t.dead = true end; g.tickers[#g.tickers + 1] = t; return t end,
     }
     env.GetTime = function() return g.now or 0 end
+    -- 牆上時間（「最近移除」的 10 分鐘時限跨重載要算得出來）：跟著 g.now 走
+    env.time = function() return 1700000000 + math.floor(g.now or 0) end
     env.RegisterStateDriver = function(frame, state, cond) frame.driver = { state, cond } end
     env.GetBindingKey = function(cmd) local k = g.keys[cmd]; if k then return table.unpack(k) end end
     env.GetBindingText = function(k) return k end

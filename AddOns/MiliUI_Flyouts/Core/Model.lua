@@ -27,8 +27,8 @@
 --   Model.Add(fly, e, pos?, opts?) → ok, err, at
 --        pos nil＝加在最後；opts = { base, auto }；err "invalid"|"auto"|"full"|"dupe"
 --   Model.Replace(fly, i, e, opts?) → ok, err, old   新的佔第 i 格與它的鍵；old＝被換下的（不帶鍵）
---   Model.Swap(fly, i, j) → ok                  互換位置（鍵跟著圖示走）
---   Model.Move(fly, from, to) → ok              拿出來插到 to（to 以「拿掉之後」的清單計）
+--   Model.Swap(fly, i, j) → ok                  互換位置（鍵跟著圖示走；測試用：執行期的互換在片段 drop 與 Move.Result）
+--   Model.Move(fly, from, to) → ok              拿出來插到 to（to 以「拿掉之後」的清單計；測試用）
 --   Model.Remove(fly, i, have?, hide?) → removed|nil, dissolve
 --        dissolve＝拿掉之後看得到的只剩 ≤1 顆，flyout 該整個解散（地雷：缺貨藏著時要看可見清單）
 --   Model.WouldDissolve(fly, i, have?, hide?) → bool

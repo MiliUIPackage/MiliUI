@@ -16,12 +16,13 @@
 --   Bars.Info(name) → bar, index     名字不在名單上回 nil
 --   Bars.IsPaged(name) → bool        主快捷列（會換頁的那 12 顆）
 --   Bars.Slot(button) → slot|nil     按鈕目前對應的動作格（戰鬥中 nil）
---   Bars.AbsoluteSlot(page, index)   (page-1)*12 + index
+--   Bars.AbsoluteSlot(page, index)   (page-1)*12 + index（測試用：片段的 page 子程序照抄同一條算式）
 --   Bars.SplitSlot(slot) → page, index
 --   Bars.PageFor(s) → page           純函式：s = { vehicle, override, temp, bonus, page }（各自是 index 或 nil）
 --        順序：載具列 → 覆蓋列 → 暫時變形列 → 額外列（只在第 1 頁）→ 一般頁碼（片段裡照抄同一套）
 --   Bars.CurrentPage() → page        用遊戲 API 組 s 再 PageFor
 --   Bars.HostKeys(name) → { 鍵… }    宿主的快捷鍵（GetBindingKey(指令) ＋ CLICK 名字:LeftButton），已正規化、去重
+--   Bars.KeysOf(…) → { 鍵… }         同上，但吃呼叫端已經拿到的 GetBindingKey 原始回傳（佈置時同一批指令不查兩遍）
 --   Bars.Classify(neighbors) → vertical|nil   純函式：neighbors = { { dx, dy, shown }, … }（相對宿主中心，近的排前面）
 --   Bars.IsVertical(button) → bool   直列？（鄰居全藏著就用藏著的；都沒有看父框長寬）
 --   Bars.Center(button) → x, y, w, h 宿主中心與尺寸，UIParent 座標；秘密或拿不到回 nil
@@ -130,6 +131,15 @@ end
 ------------------------------------------------------------
 -- 宿主的鍵：只問我們關心的那幾個指令，不建整張綁定對照表
 ------------------------------------------------------------
+function Bars.KeysOf(...)
+    local out, seen = {}, {}
+    for i = 1, select("#", ...) do
+        local k = ns.Keys.Normalize(Secret.PlainText((select(i, ...))))
+        if k and not seen[k] then seen[k] = true; out[#out + 1] = k end
+    end
+    return out
+end
+
 function Bars.HostKeys(name)
     local bar, idx = Bars.Info(name)
     local out, seen = {}, {}
@@ -176,21 +186,24 @@ function Bars.IsVertical(button)
     local name = button and Secret.PlainText(button:GetName())
     local bar, idx = Bars.Info(name)
     local hx, hy = Bars.Center(button)
+    -- 由近到遠找鄰居，第一顆看得到的就決定（同 Classify 的規則）：不必把整條列的 22 個鄰居都量一遍（審查 2-2）
     if bar and hx then
-        local list = {}
+        local first
         for d = 1, Bars.N - 1 do
-            for _, j in ipairs({ idx - d, idx + d }) do
+            for k = 1, 2 do
+                local j = (k == 1) and idx - d or idx + d
                 local nb = j >= 1 and j <= Bars.N and _G[bar.prefix .. j]
                 if nb then
                     local x, y = Bars.Center(nb)
                     if x then
-                        list[#list + 1] = { dx = x - hx, dy = y - hy, shown = nb:IsVisible() and true or false }
+                        local n = { dx = x - hx, dy = y - hy, shown = nb:IsVisible() and true or false }
+                        if n.shown then return Bars.Classify({ n }) end
+                        first = first or n
                     end
                 end
             end
         end
-        local v = Bars.Classify(list)
-        if v ~= nil then return v end
+        if first then return Bars.Classify({ first }) end
     end
     local parent = button and button:GetParent()
     if parent then

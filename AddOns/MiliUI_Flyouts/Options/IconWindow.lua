@@ -394,7 +394,7 @@ local function PaintKeys()
                     IconWindow.SetDraftKey(draft, orig, key ~= "clear" and key or nil)
                 end, PaintKeys)
             end)
-            r.btn.tipText = own and L["This icon's own key. Right-click to go back to the slot key."] or L["Slot key. Click to give this icon its own key."]
+            r.btn.tipText = own and L["This icon's own key. Right-click to go back to the default."] or L["Default pick key. Click to give this icon its own key."]
             r:Show()
         end
     end
@@ -416,7 +416,7 @@ function Repaint()
         win.shapeDD:SetItems(Shapes())
         win.shapeDD:SetSelectedValue(draft.shape and ns.Shape.Id(draft.shape) or "auto")
         win.shapeWarn:SetShown(draft.shapeWarn and true or false)
-        win.keysNote:SetText(fly.auto and L["Keys in this flyout follow the slot."] or L["Left-click a key to set this icon's own key, right-click to go back to the slot key."])
+        win.keysNote:SetText(fly.auto and L["Automatic flyouts use the default pick keys."] or L["Left-click a key to give this icon its own key, right-click to go back to the default."])
         PaintKeys()
     else
         -- 自訂組合（從「自動」頁開）：只有名稱與圖片，右欄的提示輸入框、方向的紅字、鍵的列一個都不留（審查 外觀 二-1）
@@ -717,19 +717,28 @@ function IconWindow.Accept()
         ns.Fire("OptionsLaid")
         return
     end
-    local fly, f = t.fly, t.f
-    if ns.Layout.rt.fly[f] ~= fly then IconWindow.Close(); return end   -- 開著的期間重排過
+    -- 開著的期間重排過（刪了別的彈出列、編號位移）：照 flyout 表找回現在的編號；真的不在了才放棄（審查 1-16）
+    local fly = t.fly
+    local f = ns.Layout.IndexOf(fly)
+    if not f then
+        IconWindow.Close()
+        ns.Warn(L["That flyout is gone, so the changes weren't saved."])
+        return
+    end
     if d.restore then ns.HostOverlay.RestoreFirst(f) end
-    local ops = IconWindow.Commit(fly, d)
+    local ops
     IconWindow.Close()
-    if ops.useEntry then ns.HostOverlay.UseEntry(f, ops.useEntry) end
-    if ops.layout then ns.Layout.One(f) else ns.HostOverlay.Paint(f) end
+    if d.restore then f = ns.Layout.IndexOf(fly) or f end
+    ns.Layout.Edit(fly, function() ops = IconWindow.Commit(fly, d) end, { reason = "icon" })
+    if ops and ops.useEntry then ns.HostOverlay.UseEntry(f, ops.useEntry) end
+    if ops and not ops.layout then ns.HostOverlay.Paint(f) end
 end
 
 -- 宿主右鍵（片段 OnHostMenu）：脫戰開視窗；戰鬥中不開（DESIGN §6.1）
 ns.OnStart("ui", function()
     ns.Root.On("OnHostMenu", function(f)
-        if InCombatLockdown() then return end
+        -- 戰鬥中不開（圖示視窗會改 secure 狀態），但要說一聲，不是點了沒反應（審查 1-9）
+        if InCombatLockdown() then ns.Warn(L["Can't change settings during combat"]); return end
         -- 回呼跑在片段中途：延一幀再開（離開暴雪的點擊派送）
         ns.Layout.Later(IconWindow.Open, f)
     end)

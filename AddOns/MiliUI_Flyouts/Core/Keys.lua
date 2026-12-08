@@ -15,7 +15,7 @@
 --   Keys.Normalize(key) → key|nil    大小寫、修飾鍵順序、CONTROL→CTRL；單獨修飾鍵／左右鍵／空字串回 nil
 --   Keys.Prefix(key) → "ALT-SHIFT-"|""   修飾鍵前綴（已正規化）
 --   Keys.HasModifier(key) → bool
---   Keys.IsMouse(key) → bool         BUTTONn／MOUSEWHEEL*
+--   Keys.IsMouse(key) → bool         BUTTONn／MOUSEWHEEL*（測試用：插件側沒有呼叫者，留著當鍵名規則的對照）
 --   Keys.Assign(n, own, spot, set?) → assigned
 --        n 顆圖示（只算看得到的）；own[i]＝第 i 顆自己的鍵；spot[i]＝設定檔的格位鍵；
 --        set＝預設鍵集合（nil＝Keys.DEFAULT；手把之後傳另一組）

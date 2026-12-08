@@ -22,6 +22,7 @@
 --   Display.Update(f)          冷卻／明暗／數量（狀態變了）
 --   Display.Range(f)           射程
 --   Display.KeyText(key) → s   鍵的短名（遊戲的 GetBindingText 短版）
+--   Display.PaintCooldown(cd, how, a, b, c)／Display.PaintCount(fs, text)   冷卻轉圈與數量字（宿主疊圖也用）
 --   Display.SetWatch(key, on)  A3：選單關著也要聽冷卻類事件的理由（"host"＝有宿主在疊「上次用的」）；全部沒有才取消
 --
 -- A3：
@@ -144,6 +145,8 @@ end
 ------------------------------------------------------------
 -- 狀態
 ------------------------------------------------------------
+-- 冷卻轉圈與數量字（選單裡的圖示與宿主疊圖共用，HostOverlay 也叫這兩支）：
+-- 冷卻可能是 duration 物件（秘密值安全）或明文時間；數量可能是秘密字串，交給 SetText、失敗就留白
 local function SetCooldown(cd, how, a, b, c)
     if how == "duration" and a and cd.SetCooldownFromDurationObject then
         if pcall(cd.SetCooldownFromDurationObject, cd, a) then return end
@@ -151,6 +154,11 @@ local function SetCooldown(cd, how, a, b, c)
         if pcall(cd.SetCooldown, cd, a, b, c) then return end
     end
     cd:Clear()
+end
+Display.PaintCooldown = SetCooldown
+
+function Display.PaintCount(fs, text)
+    if text == nil or not pcall(fs.SetText, fs, text) then fs:SetText("") end
 end
 
 local function Paint(e)
@@ -161,8 +169,7 @@ local function Paint(e)
     SetCooldown(e.mfCooldown, A.Cooldown(entry, sp, it))
     local ch = A.Charges(entry, sp)
     if ch then SetCooldown(e.mfCharge, "duration", ch) else e.mfCharge:Clear() end
-    local text = A.Count(entry, sp)
-    if text == nil or not pcall(e.mfCount.SetText, e.mfCount, text) then e.mfCount:SetText("") end
+    Display.PaintCount(e.mfCount, A.Count(entry, sp))
     local usable, noMana = A.Usable(entry, sp, it)
     local have = A.Have(entry)
     e.mfHave, e.mfUsable, e.mfNoMana = have, usable, noMana

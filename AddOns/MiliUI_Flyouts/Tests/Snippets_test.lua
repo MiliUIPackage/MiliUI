@@ -420,7 +420,7 @@ do
     -- 寵物技能
     W.cursor = { "spell", 3, "pet", 17253, 17253 }
     W:Drag(set.tail, "OnReceiveDrag")
-    eq("寵物技能被拒", X.LastCall("OnRefused").args[2], "unsupported")
+    eq("寵物技能被拒（自己的拒收句）", X.LastCall("OnRefused").args[2], "pet")
     -- 插在兩顆之間：放在第 2 格靠第 1 格那側（往上排 → y 小的那側是前面）
     W:Click(set.grip, "LeftButton", true)
     check("戰鬥中點 grip 開", set.menu.shown)
@@ -650,6 +650,10 @@ do
     W:Click(B, "LeftButton", false)
     eq("放開交還給遊戲", #X.casts, n0 + 1)
     check("交還的是放開那一下", (X.casts[#X.casts] or ""):find(":false$") ~= nil)
+    -- R2（審查 N2）：按下被吃掉的那次只標「可疑」，再一次沒變動的放開才清掉
+    eq("第一次沒放下：記號留著（可疑）", root.attrs["st-carry"], 2)
+    W:Click(B, "LeftButton", true)
+    W:Click(B, "LeftButton", false)
     eq("沒有放下任何東西：清掉 st-carry", root.attrs["st-carry"], nil)
     W:Click(B, "LeftButton", true)
     W:Click(B, "LeftButton", false)

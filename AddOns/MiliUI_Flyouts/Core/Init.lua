@@ -6,15 +6,16 @@
 -- （.claude/notes/wow-secure-flyout-pattern.md），插件 Lua 只負責脫戰佈置與事後畫外觀。
 --
 -- 啟動序（PLAYER_LOGIN，一次）：
---   1. 衝突閘：同類插件已載入 → 整支休眠（兩支會包同一批按鈕，誰吃到點擊不可預期）
---   2. ns.DB.Init()          SavedVariables 合併預設值、正規化
+--   1. ns.DB.Init()          SavedVariables 合併預設值、正規化
+--      （戰鬥中登入＝戰鬥中 /reload：以下整段延到 PLAYER_REGEN_ENABLED）
+--   2. 衝突閘：同類插件已載入 → 整支休眠（兩支會包同一批按鈕，誰吃到點擊不可預期）
 --   3. ns.Profiles.Init()    綁定目前角色、決定用哪個設定檔
 --   4. ns.OnStart 登記的函式依階段跑（見下），各自 xpcall 隔離
 --   5. ns.Fire("Init")       給設定分頁等「只想知道啟動完了」的訂閱者
 --
 -- 階段（ns.STAGES，數字小的先跑；同階段照登記順序）：
 --   data    資料層補完（例：自動 flyout 的種類表）—— 只碰 DB，不建框
---   secure  建 root／pager、包宿主按鈕（A2）—— 只能脫戰；登入一定是脫戰
+--   secure  建 root（pager 與包宿主按鈕延到第一次佈置出 flyout）—— 只能脫戰（戰鬥中登入整段延後，見上）
 --   layout  第一次佈置（A2）—— 用 chars[…].laid 先排出來，就緒重試在模組自己的 Metro 裡
 --   ui      外觀、提示、「+」格等普通框（A3）
 -- 為什麼分階段而不是照 TOC 順序叫：Modules 之間有前後依賴（佈置要等 root 建好、
@@ -55,6 +56,19 @@ function ns.Warn(text)
     if UIErrorsFrame and UIErrorsFrame.AddMessage then
         UIErrorsFrame:AddMessage(text, 1, 0.25, 0.25)
     end
+end
+
+-- 游標位置（UIParent 座標）、游標下的框：Drop／Move／Turn／Layout_Events 共用（審查 2-5）
+function ns.CursorXY()
+    local x, y = GetCursorPosition()
+    local s = UIParent:GetEffectiveScale()
+    if not (x and s and s > 0) then return nil end
+    return x / s, y / s
+end
+
+function ns.MouseFoci()
+    if GetMouseFoci then return GetMouseFoci() end
+    if GetMouseFocus then return { GetMouseFocus() } end
 end
 
 -- 提示框的第一行：一律 ClearLines＋AddLine，不用 SetText（12.2 把 GameTooltip:SetText 標成保護函式，
@@ -135,13 +149,20 @@ end
 local boot = CreateFrame("Frame")
 boot:RegisterEvent("PLAYER_LOGIN")
 
+-- 衝突說明：登入印一次，之後每次想開設定（/mfly、收納區、米利UI選單）都再說一次——不然玩家只看到「點了沒反應」（審查 1-8）
+function ns.PrintConflict()
+    if not ns.conflict then return end
+    ns.Print("|cffff5555" .. ns.L["%s is also loaded. Both would take over the same action buttons, so this add-on is standing down. Disable one of them and reload."]:format(ns.conflict) .. "|r")
+end
+
 local function Start(self)
     local L = ns.L
     local other = FindConflict()
     if other then
         ns.dormant = true
         ns.started = true
-        ns.Print("|cffff5555" .. L["%s is also loaded. Both would take over the same action buttons, so this add-on is standing down. Disable one of them and reload."]:format(other) .. "|r")
+        ns.conflict = other
+        ns.PrintConflict()
         return
     end
 
@@ -154,7 +175,7 @@ local function Start(self)
     if not ns.db.seen then
         ns.db.seen = true
         C_Timer.After(5, function()
-            ns.Print(L["Drag a spell onto the + beside an action button to start a flyout. Type /mfly for help."])
+            ns.Print(L["Drag a spell over an action button and drop it on the + that appears to start a flyout. Type /mfly for help."])
         end)
     end
 end

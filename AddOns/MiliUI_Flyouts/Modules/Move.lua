@@ -75,12 +75,7 @@ local function Ghost()
     return ghost
 end
 
-local function CursorXY()
-    local x, y = GetCursorPosition()
-    local s = UIParent:GetEffectiveScale()
-    if not (x and s and s > 0) then return nil end
-    return x / s, y / s
-end
+local CursorXY = ns.CursorXY
 
 local function Stop()
     ev:UnregisterEvent("GLOBAL_MOUSE_UP")
@@ -101,22 +96,19 @@ local function Commit(m)
     local fly = Layout.rt.fly[m.f]
     Gap.End(false)
     Stop()
-    if not fly or InCombatLockdown() then
-        if not InCombatLockdown() then Layout.One(m.f) end
-        return
-    end
+    if not fly then return end
     local vis = Layout.rt.vis[m.f] or {}
-    local order = Move.Result(m.n, m.from, m.gap, m.hi)
-    local changed = false
-    local newVis = {}
-    for k, j in ipairs(order) do
-        if j ~= k then changed = true end
-        newVis[k] = fly.entries[vis[j]]
-    end
-    if changed then
-        fly.entries = Layout.Merge(fly.entries, vis, newVis)
-    end
-    Layout.One(m.f)
+    -- 沒換順序也重排一次：讓位動畫把框挪過，要排回片段算的位置
+    Layout.Edit(fly, function()
+        local order = Move.Result(m.n, m.from, m.gap, m.hi)
+        local changed = false
+        local newVis = {}
+        for k, j in ipairs(order) do
+            if j ~= k then changed = true end
+            newVis[k] = fly.entries[vis[j]]
+        end
+        if changed then fly.entries = Layout.Merge(fly.entries, vis, newVis) end
+    end, { reason = "move" })
 end
 
 local function DragOut(m)
@@ -128,15 +120,14 @@ local function DragOut(m)
     if not orig then return end
     local p = ns.profile
     local hide = (p and p.hideLacking) or fly.auto ~= nil
-    local removed, dissolve = Model.Remove(fly, orig, A.Have, hide)
-    if not removed then return end
-    A.Pickup(removed)
-    if dissolve then
-        Layout.Delete(fly)
-        Layout.All("dissolved")
-    else
-        Layout.One(m.f)
-    end
+    -- 拖到只剩一顆就解散：進「最近移除」的是拿掉這一顆之前的樣子（還原時兩顆都在，決策 R2-1）
+    local before = ns.Trash and ns.Trash.Copy(fly)
+    Layout.Edit(fly, function()
+        local removed, dissolve = Model.Remove(fly, orig, A.Have, hide)
+        if not removed then return false end
+        A.Pickup(removed)
+        if dissolve then Layout.Delete(fly, "dissolved", before) end
+    end, { reason = "dissolved" })
 end
 
 local function Update(s, now)
@@ -203,11 +194,22 @@ ev:SetScript("OnEvent", function(_, event)
     if event == "GLOBAL_MOUSE_UP" then Land() end
 end)
 
+-- 鎖定快捷列沒按修飾鍵：說一次（同一次選單開著只說一次；提示行同一句，審查 1-10）
+local warnedLocked
+
 function Move.Start(f, i)
     if InCombatLockdown() or mv then return end
     if Root.Get("open") ~= f or Root.Get("auto" .. f) then return end
     -- 鎖定快捷列：要按著「拿起動作」的修飾鍵（片段在戰鬥中照同一條規則，屬性 barslocked）
-    if Bars.Locked() and not (IsModifiedClick and IsModifiedClick("PICKUPACTION")) then return end
+    if Bars.Locked() and not (IsModifiedClick and IsModifiedClick("PICKUPACTION")) then
+        if warnedLocked ~= f then
+            warnedLocked = f
+            local mod = Bars.PickupModifier()
+            local t = _G[(mod or "SHIFT") .. "_KEY_TEXT"]
+            ns.Warn(ns.L["%s-drag to move it. Drag it off the menu to remove it."]:format(type(t) == "string" and t or mod))
+        end
+        return
+    end
     local set = Frames.Get(f)
     local n = Root.Get("count" .. f) or 0
     local e = set and set.entries[i]
@@ -238,5 +240,8 @@ end)
 ns.OnStart("ui", function()
     Root.On("OnDragRequest", function(f, i) Layout.Later(Move.Start, f, i) end)
     -- 拖到一半選單被關掉（按了宿主的鍵、ESC）：取消。片段回呼裡不能同步叫 Root.Sub ⇒ 延一幀
-    Root.On("OnShut", function(f) if mv and mv.f == f then Move.Cancel(true) end end)
+    Root.On("OnShut", function(f)
+        if warnedLocked == f then warnedLocked = nil end
+        if mv and mv.f == f then Move.Cancel(true) end
+    end)
 end)

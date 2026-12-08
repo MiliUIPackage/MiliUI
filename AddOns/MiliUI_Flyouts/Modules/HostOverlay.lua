@@ -53,7 +53,21 @@ HostOverlay.Parts = Parts
 
 -- 方向 → 箭頭尖端的單位向量
 local DIR = { TOP = { 0, 1 }, BOTTOM = { 0, -1 }, LEFT = { -1, 0 }, RIGHT = { 1, 0 } }
-local MASK_ATLAS, FRAME_ATLAS = "UI-HUD-ActionBar-IconFrame-Mask", "UI-HUD-ActionBar-IconFrame"
+local MASK_ATLAS, FRAME_ATLAS = ns.Skin.ATLAS.mask, ns.Skin.ATLAS.frame
+-- 原生外觀的箭頭：暴雪彈出箭頭那三張（照 Blizzard_Flyout 的 FlyoutButtonTemplate：往上時 15×6、宿主 45 的比例；
+-- 往右轉 90°、開著反指）。三張都在才用，否則退回自畫的白線 V
+local ARROW_ATLAS = { normal = "UI-HUD-ActionBar-Flyout", over = "UI-HUD-ActionBar-Flyout-Mouseover", down = "UI-HUD-ActionBar-Flyout-Down" }
+local ARROW_ROT = { TOP = 0, RIGHT = 90, BOTTOM = 180, LEFT = 270 }
+local arrowOK
+local function ArrowAtlas()
+    if arrowOK == nil then
+        arrowOK = C_Texture and C_Texture.GetAtlasInfo and true or false
+        if arrowOK then
+            for _, a in pairs(ARROW_ATLAS) do if not C_Texture.GetAtlasInfo(a) then arrowOK = false end end
+        end
+    end
+    return arrowOK
+end
 
 ------------------------------------------------------------
 -- ★純函式
@@ -110,7 +124,10 @@ local function SetNative(name, what, visible)
     local a = visible and 1 or 0
     local list = (what == "name") and { r.name } or { r.count, r.cd, r.charge }
     for _, region in pairs(list) do
-        if region and region.SetAlpha then pcall(region.SetAlpha, region, a) end
+        -- 12.2 的戰鬥中存取限制若擋到暴雪按鈕上的 region：不影響功能（只是原生的字沒藏），記進診斷
+        if region and region.SetAlpha and not pcall(region.SetAlpha, region, a) and ns.Diag then
+            ns.Diag.Note("native", what .. " alpha on " .. name)
+        end
     end
 end
 
@@ -170,12 +187,12 @@ local function Build(f, set)
     hl:SetAllPoints(icon)
     hl:SetTexture(WHITE)
     hl:SetBlendMode("ADD")
-    hl:SetVertexColor(1, 1, 1, 0.18)
+    hl:SetVertexColor(1, 1, 1, ns.Skin.PALETTE.hover)
     hl:Hide()
     local push = P.NoSnap(fx:CreateTexture(nil, "OVERLAY", nil, 1))
     push:SetAllPoints(icon)
     push:SetTexture(WHITE)
-    push:SetVertexColor(0, 0, 0, 0.35)
+    push:SetVertexColor(0, 0, 0, ns.Skin.PALETTE.push)
     push:Hide()
     local count = art:CreateFontString(nil, "OVERLAY", ns.Media.COUNT_FONT)
     count:SetJustifyH("RIGHT")
@@ -186,9 +203,11 @@ local function Build(f, set)
     nameFS:Hide()
     local plus = { art:CreateLine(nil, "OVERLAY", nil, 7), art:CreateLine(nil, "OVERLAY", nil, 7) }
     for _, l in ipairs(plus) do l:Hide() end
-    local part = { f = f, art = art, arrow = { l1, l2 }, ring = ring, side = "TOP",
+    local atlasArrow = P.NoSnap(art:CreateTexture(nil, "OVERLAY", nil, 6))
+    atlasArrow:Hide()
+    local part = { f = f, art = art, arrow = { l1, l2 }, ring = ring, side = "TOP", tuck = 0,
         under = under, icon = icon, frameArt = frameArt, cd = cd, count = count, name = nameFS, plus = plus,
-        fx = fx, hl = hl, push = push }
+        fx = fx, hl = hl, push = push, atlasArrow = atlasArrow }
     Parts[f] = part
     -- 按下的樣子不掛 OnMouseDown／OnMouseUp：排在 secure 點擊前面的插件 Lua 會把那次點擊染髒
     -- （.claude/notes/wow-121-addon-code-in-secure-stack.md 入口 7）。改聽全域滑鼠事件，只在滑過箭頭時聽；
@@ -258,17 +277,38 @@ end
 
 local dropHint = false
 
+-- 原生外觀的箭頭：atlas 換狀態、照方向轉（texcoord 照暴雪 SetClampedTextureRotation 的對應，四個直角）
+local function AtlasArrow(part, w, h, ox, oy, push)
+    local t = part.atlasArrow
+    local deg = ARROW_ROT[part.side] or 0
+    if part.open then deg = (deg + 180) % 360 end
+    t:SetAtlas(part.down and ARROW_ATLAS.down or (part.hover and ARROW_ATLAS.over or ARROW_ATLAS.normal))
+    local hostW = ((DIR[part.side] or DIR.TOP)[1] == 0) and w / ns.Snippets.GRIPG.LONG or h / ns.Snippets.GRIPG.LONG
+    local main, cross = hostW / 3, hostW * 2 / 15
+    if deg == 90 or deg == 270 then t:SetSize(cross, main) else t:SetSize(main, cross) end
+    local c = { t:GetTexCoord() }
+    if c[8] then
+        if deg == 90 then t:SetTexCoord(c[3], c[4], c[7], c[8], c[1], c[2], c[5], c[6])
+        elseif deg == 180 then t:SetTexCoord(c[7], c[8], c[5], c[6], c[3], c[4], c[1], c[2])
+        elseif deg == 270 then t:SetTexCoord(c[5], c[6], c[1], c[2], c[7], c[8], c[3], c[4]) end
+    end
+    t:ClearAllPoints()
+    t:SetPoint("CENTER", part.art, "CENTER", ox, oy - push)
+end
+
 -- 箭頭與外圈（實際的 grip 與設定頁的示意共用這一支；w／h＝grip 的尺寸）
+--   part.tuck：grip 縮進宿主裡多少（片段 place 回報；那一邊緊貼別的按鈕時）——箭頭照樣畫在宿主邊上
 local function DrawArrow(part, w, h)
     local d = DIR[part.side] or DIR.TOP
+    local ox, oy = d[1] * (part.tuck or 0), d[2] * (part.tuck or 0)
     local dx, dy = d[1], d[2]
     if part.open then dx, dy = -dx, -dy end
     -- V 的半寬沿邊、深度朝外；尺寸跟 grip（宿主寬的六成）走
     local span = (dx == 0) and w * 0.28 or h * 0.28
     local depth = span * 0.55
     local push = part.down and 1 or 0
-    local tipx, tipy = dx * depth / 2, dy * depth / 2
-    local bx, by = -dx * depth / 2, -dy * depth / 2
+    local tipx, tipy = ox + dx * depth / 2, oy + dy * depth / 2
+    local bx, by = ox - dx * depth / 2, oy - dy * depth / 2
     local px, py = -dy * span, dx * span
     local l1, l2 = part.arrow[1], part.arrow[2]
     local art = part.art
@@ -281,27 +321,32 @@ local function DrawArrow(part, w, h)
     if part.down then a = 0.6 end
     -- 戰鬥中游標上有東西、選單關著：grip 是備用落點，箭頭換成「+」（DESIGN §6.3）
     local hint = dropHint and part.host ~= nil and not part.open and not part.full
+    local skin = ns.Skin.Current()
+    local useAtlas = skin == "blizzard" and part.atlasArrow ~= nil and ArrowAtlas()
     for _, l in ipairs(part.arrow) do
         l:SetThickness(th)
         l:SetColorTexture(1, 1, 1, a)
-        l:SetShown(not hint)
+        l:SetShown(not hint and not useAtlas)
+    end
+    if part.atlasArrow then
+        if useAtlas and not hint then AtlasArrow(part, w, h, ox, oy, push) end
+        part.atlasArrow:SetShown(useAtlas and not hint)
     end
     local arm = span * 0.8
-    part.plus[1]:SetStartPoint("CENTER", art, -arm, 0); part.plus[1]:SetEndPoint("CENTER", art, arm, 0)
-    part.plus[2]:SetStartPoint("CENTER", art, 0, -arm); part.plus[2]:SetEndPoint("CENTER", art, 0, arm)
+    part.plus[1]:SetStartPoint("CENTER", art, ox - arm, oy); part.plus[1]:SetEndPoint("CENTER", art, ox + arm, oy)
+    part.plus[2]:SetStartPoint("CENTER", art, ox, oy - arm); part.plus[2]:SetEndPoint("CENTER", art, ox, oy + arm)
     for _, l in ipairs(part.plus) do
         l:SetThickness(th)
         l:SetColorTexture(1, 1, 1, 1)
         l:SetShown(hint)
     end
-    local lit = part.hover or part.open or hint
-    -- 外圈：黑框／原生用金色，職業色邊用職業色——跟選單邊框同一份顏色（Skin.Colors 先看自訂職業色）
-    local cr, cg, cb = 1, 0.82, 0
-    local skin, r, g, b = ns.Skin.Colors()
-    if skin == "class" then cr, cg, cb = r, g, b end
+    -- 外圈（滑過箭頭、開著、戰鬥中可放）：顏色照外觀（Skin.RingColor：黑框白、職業色邊職業色、原生金），
+    -- 狀態只換明暗——開著最亮、可放其次、滑過最淡（審查 3-1：黑框外觀裡不出現彩色）
+    local ra = part.open and 1 or (hint and 0.85 or 0.6)
+    local cr, cg, cb = ns.Skin.RingColor()
     for _, t in ipairs(part.ring) do
-        t:SetVertexColor(cr, cg, cb, 0.9)
-        t:SetShown(lit and part.host ~= nil)
+        t:SetVertexColor(cr, cg, cb, ra)
+        t:SetShown((part.hover or part.open or hint) and part.host ~= nil)
     end
 end
 
@@ -345,10 +390,7 @@ end
 ------------------------------------------------------------
 local pending = {}     -- [fly] = entry：戰鬥中選的「換成選單裡某一顆」
 local pickArgs = {}
-local function CharRecord()
-    local mgr = ns.Profiles.mgr
-    return mgr and mgr:Char()
-end
+local function CharRecord() return ns.Layout.CharRecord() end
 
 local function LastOf(fly, char)
     local last = char and type(char.last) == "table" and char.last[ns.Layout.FlyKey(fly)]
@@ -384,16 +426,11 @@ local function FontOf(fs, saved)
     if saved and saved[1] then pcall(fs.SetFont, fs, saved[1], saved[2], saved[3]) end
 end
 
+-- 冷卻與數量的畫法跟選單裡的圖示同一支（Display.PaintCooldown／PaintCount）
 local function PaintCooldown(part, entry)
-    local cd = part.cd
-    if not entry then cd:Clear(); part.count:SetText(""); return end
-    local how, a, b, c = A.Cooldown(entry)
-    local ok = false
-    if how == "duration" and a and cd.SetCooldownFromDurationObject then ok = pcall(cd.SetCooldownFromDurationObject, cd, a)
-    elseif how == "time" then ok = pcall(cd.SetCooldown, cd, a, b, c) end
-    if not ok then cd:Clear() end
-    local text = A.Count(entry)
-    if text == nil or not pcall(part.count.SetText, part.count, text) then part.count:SetText("") end
+    if not entry then part.cd:Clear(); part.count:SetText(""); return end
+    ns.Display.PaintCooldown(part.cd, A.Cooldown(entry))
+    ns.Display.PaintCount(part.count, A.Count(entry))
 end
 
 local function Unpaint(part, name)
@@ -462,6 +499,15 @@ function HostOverlay.Paint(f)
             part.mask:SetAllPoints(icon)
             part.mask:SetAtlas(MASK_ATLAS, false)
             icon:AddMaskTexture(part.mask)
+        end
+        -- 滑過／按下的薄膜跟疊圖同一個圓角（審查 3-2：方的會在四角露出白角／黑角）
+        --（薄膜在疊圖層的子框 fx 上：遮罩建在同一個框，跟疊圖那張同一個 atlas、同一個範圍）
+        if not part.fxMask then
+            part.fxMask = part.fx:CreateMaskTexture()
+            part.fxMask:SetAllPoints(icon)
+            part.fxMask:SetAtlas(MASK_ATLAS, false)
+            part.hl:AddMaskTexture(part.fxMask)
+            part.push:AddMaskTexture(part.fxMask)
         end
         icon:SetTexCoord(0, 1, 0, 1)
         part.frameArt:ClearAllPoints()
@@ -677,10 +723,11 @@ ns.OnStart("secure", function()
         HostOverlay.Refresh(f)
         HostOverlay.Paint(f)
     end)
-    Root.On("OnPlaced", function(f, side)
+    Root.On("OnPlaced", function(f, side, _, _, tuck)
         local part = Parts[f]
         if not part then return end
         part.side = side
+        part.tuck = tuck or 0
         LayoutRing(part)
         HostOverlay.Refresh(f)
         -- 片段 place 剛改過 grip 的 level：疊圖層照樣釘在宿主＋2（SetFixedFrameLevel 之外再保險一次）

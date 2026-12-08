@@ -128,9 +128,14 @@ local win = W.CreateOptionsWindow({
         text:SetFontObject(W.fontSmall)
         text:SetTextColor(1, 0.85, 0.85)
         text:SetPoint("CENTER")
-        text:SetWordWrap(false)
         text:SetText(L["In combat: greyed-out settings can be changed after combat."])
-        banner:SetWidth(math.min(text:GetStringWidth() + 16, PANEL_W - 200))
+        -- 放得下就一行；德、法、俄文放不下時換成兩行、框跟著長高（不截成「…」，審查 3-9）
+        local maxW = PANEL_W - 200
+        local w = math.min(text:GetStringWidth() + 16, maxW)
+        banner:SetWidth(w)
+        text:SetWidth(w - 16)
+        text:SetWordWrap(true)
+        banner:SetHeight(math.max(20, text:GetStringHeight() + 6))
         banner:Hide()
         panel:HookScript("OnEvent", function() SyncCombat() end)
     end,
@@ -139,7 +144,6 @@ local win = W.CreateOptionsWindow({
 Options.NewTabFrame     = win.NewTabFrame
 Options.MakeFormTab     = win.MakeFormTab
 Options.BuildScrollBody = win.BuildScrollBody
-Options.CurrentTab      = win.CurrentTab
 
 function Options.Open(tabId)
     win.Open(tabId)

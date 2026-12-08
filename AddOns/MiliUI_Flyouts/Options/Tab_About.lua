@@ -41,7 +41,13 @@ local function Init()
     note:SetJustifyH("LEFT")
     note:SetText(L["Select all and copy it when reporting a problem. It has no character or realm names."])
     box = W.CreateCopyBox(tab, Options.PANEL_W - 48, 150, function()
-        return ns.Diag and table.concat(ns.Diag.Lines(), "\n") or ""
+        -- 追蹤模式有記錄時接在後面（/mfly trace show 開的就是這頁）
+        local lines = ns.Diag and ns.Diag.Lines() or {}
+        if ns.Trace and ns.Trace.HasLines() then
+            lines[#lines + 1] = ""
+            for _, l in ipairs(ns.Trace.Lines()) do lines[#lines + 1] = l end
+        end
+        return table.concat(lines, "\n")
     end, L["Select all"])
     box:SetPoint("TOPLEFT", 24, y - 40)
 end

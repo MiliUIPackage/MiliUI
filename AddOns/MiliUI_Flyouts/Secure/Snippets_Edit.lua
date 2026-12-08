@@ -18,6 +18,9 @@
 --   GRIP_DROP_PRE         grip／tail OnReceiveDrag（加在最後）     TAIL_CLICK_PRE
 --   ENTRY_CLICK_PRE/POST  entry OnClick      ENTRY_DRAG_PRE        entry OnDragStart
 --   ENTRY_DROP_PRE        entry OnReceiveDrag PAGER_STATE           pager 的 _onstate-page
+--
+-- 追蹤模式（root 的 trace 屬性；/mfly trace）：每個殼開頭讀一次旗標，開著才 CallMethod("OnTrace", 殼名, …)
+-- 把實際收到的事件與片段看到的狀態交給插件記下來（Modules/Trace.lua）；關著時只多這一次屬性讀取
 ------------------------------------------------------------
 local _, ns = ...
 
@@ -84,14 +87,15 @@ SUB.rehold = [[
     owner:SetAttribute("holds" .. f, s)
 ]]
 
--- changed(f, 原因)：內容變了之後的共同收尾——去重集合、挑選鍵、位置、綁定、通知插件
+-- changed(f, 原因, 第幾格)：內容變了之後的共同收尾——去重集合、挑選鍵、位置、綁定、通知插件
+--   第幾格＝剛放進去的那一格（插件在那裡閃一下當成功回饋）；移除時沒有
 SUB.changed = [[
-    local f, why = ...
+    local f, why, i = ...
     owner:RunAttribute("sub-rehold", f)
     owner:RunAttribute("sub-keys", f)
     owner:RunAttribute("sub-place", f)
     owner:RunAttribute("sub-bind")
-    owner:CallMethod("OnChanged", f, why)
+    owner:CallMethod("OnChanged", f, why, i)
 ]]
 
 -- insert(f, pos, kind, id, base) → true | "full"
@@ -151,7 +155,7 @@ SUB.drop = [[
     if owner:GetAttribute("auto" .. f) then return owner:RunAttribute("sub-refuse", f, "auto") end
     local k2, id, base
     if kind == "spell" then
-        if x1 == "pet" then return owner:RunAttribute("sub-refuse", f, "unsupported") end
+        if x1 == "pet" then return owner:RunAttribute("sub-refuse", f, "pet") end
         k2, id, base = "spell", x2, x3
     elseif kind == "item" then
         k2, id = "item", value
@@ -209,12 +213,12 @@ SUB.drop = [[
             owner:RunAttribute("sub-insert", f, outi, pk, tonumber(pid), obase)
             local o = owner:GetFrameRef("e" .. f .. "_" .. outi)
             if o then o:SetAttribute("ekey", ek) end
-            owner:RunAttribute("sub-changed", f, "swap")
+            owner:RunAttribute("sub-changed", f, "swap", i)
             return "clear"
         end
         owner:RunAttribute("sub-setentry", f, i, k2, id, base)
         e:SetAttribute("ekey", ek)
-        owner:RunAttribute("sub-changed", f, "replace")
+        owner:RunAttribute("sub-changed", f, "replace", i)
         return "clear", pk, tonumber(pid)
     end
     local holds = owner:GetAttribute("holds" .. f) or ""
@@ -232,7 +236,7 @@ SUB.drop = [[
         local o = owner:GetFrameRef("e" .. f .. "_" .. pos)
         if o then o:SetAttribute("ekey", outkey) end
     end
-    owner:RunAttribute("sub-changed", f, "add")
+    owner:RunAttribute("sub-changed", f, "add", pos)
     return "clear"
 ]]
 
@@ -271,17 +275,24 @@ SUB.dragout = [[
 -- 殼：宿主（暴雪動作按鈕）
 ------------------------------------------------------------
 -- OnClick 前置（self, button, down）
---   * 放下東西後放開滑鼠那一下：吃掉（只吃放開；真的新點擊一定先有按下，按下就把記號清掉）
+--   * 放下東西後放開滑鼠那一下：吃掉（只吃放開；真的新點擊一定先有按下，按下就把記號清掉——
+--     所以就算遊戲的「放下」與「點擊」順序跟假設相反、記號殘留，下一次正常點擊也不會被吃）
 --   * 寵物對戰中：交還給遊戲（那時快捷列藏在對戰介面底下，不開選單）
 --   * 有 flyout 被拿在手上（戰鬥中）：點擊交還給遊戲，後置再判斷是不是放下了（地雷 20）。
---     但**有 flyout 的宿主**的「按下」吃掉：拿在手上的其實常常已經丟到地上了（沒有任何框收得到「丟掉」），
---     這時按下交還會把這顆宿主的技能施放出去（預設「按下施放」）；放開照樣交還，後置判斷有沒有放下、沒有就清記號
+--     但**有 flyout 的宿主**的「按下」吃掉、記 st-ate：拿在手上的其實常常已經丟到地上了（沒有任何框收得到「丟掉」），
+--     這時按下交還會把這顆宿主的技能施放出去（預設「按下施放」）；放開照樣交還，後置判斷有沒有放下。
+--     沒放下的放開：這一下的按下若被我們吃了（點一下放下在按下那一下放，可能就是因此沒放上去）只標「可疑」、記號留著；
+--     已經可疑的再一次才清掉——丟到地上的情況最多多吃一次按下，點一下放失敗的情況記號還在、之後放到別處照樣跟
 --   * 游標上有東西（脫戰）：交還給遊戲（原生的放下／交換）
 --   * 快速鍵位綁定模式：左右鍵以外的滑鼠鍵交還給遊戲（那是在設宿主自己的鍵）
 --   * 右鍵：不施法、不開選單，放開時通知插件（脫戰開圖示視窗；戰鬥中插件不開）
 --   * 左鍵：放開時切換開關；宿主自己的技能不施放（它是選單的第一格）
 S.HOST_CLICK_PRE = [[
     local name = self:GetName()
+    if owner:GetAttribute("trace") then
+        local slot = owner:GetAttribute("slot-" .. name)
+        owner:CallMethod("OnTrace", "host", name, button, down, slot, owner:RunAttribute("sub-ident", slot))
+    end
     local sd = owner:GetAttribute("st-setdown")
     if sd then
         owner:SetAttribute("st-setdown", nil)
@@ -289,7 +300,10 @@ S.HOST_CLICK_PRE = [[
     end
     if owner:GetAttribute("petbattle") then return end
     if owner:GetAttribute("st-carry") then
-        if down and owner:GetAttribute("host-" .. name) then return false end
+        if down and owner:GetAttribute("host-" .. name) then
+            owner:SetAttribute("st-ate", name)
+            return false
+        end
         return nil, "place"
     end
     local f = owner:GetAttribute("host-" .. name)
@@ -311,17 +325,31 @@ S.HOST_CLICK_PRE = [[
 ]]
 
 -- OnClick 後置（self, message, button, down）：點一下放下的判斷；放開那一下沒有任何變動＝
--- 游標上其實沒有東西了（被丟掉），把 st-carry 清掉免得之後每次點宿主都交還給遊戲
+-- 游標上多半沒有東西了（被丟掉），把 st-carry 清掉免得之後每次點宿主都交還給遊戲（「可疑」規則見前置）
 S.HOST_CLICK_POST = [[
     if message == "place" then
-        local moved = owner:RunAttribute("sub-settle", self:GetName())
-        if not moved and not down then owner:SetAttribute("st-carry", nil) end
+        local name = self:GetName()
+        local moved = owner:RunAttribute("sub-settle", name)
+        if not moved and not down then
+            local ate = owner:GetAttribute("st-ate") == name
+            owner:SetAttribute("st-ate", nil)
+            if ate and not owner:GetAttribute("st-sus") then
+                owner:SetAttribute("st-sus", true)
+            else
+                owner:SetAttribute("st-carry", nil)
+                owner:SetAttribute("st-sus", nil)
+            end
+        end
+        if owner:GetAttribute("trace") then
+            owner:CallMethod("OnTrace", "hostpost", name, message, down, moved, owner:GetAttribute("st-carry"))
+        end
     end
 ]]
 
 -- OnDragStart：戰鬥中宿主被拖走 → 後置判斷格子變了沒（鎖定快捷列時拖不起來，格子沒變就什麼都不做）。
 -- 脫戰交給插件（Follow 聽動作格事件），兩邊不各做一次
 S.HOST_DRAG_PRE = [[
+    if owner:GetAttribute("trace") then owner:CallMethod("OnTrace", "hdrag", self:GetName(), button) end
     if not PlayerInCombat() then return end
     if owner:GetAttribute("host-" .. self:GetName()) then return "message", "drag" end
 ]]
@@ -332,6 +360,7 @@ S.HOST_DRAG_POST = [[
 -- OnReceiveDrag：宿主上放東西（脫戰也要記放下的位置，放開那一下的點擊不能變成開關選單）
 S.HOST_DROP_PRE = [[
     local name = self:GetName()
+    if owner:GetAttribute("trace") then owner:CallMethod("OnTrace", "hdrop", name, kind, value) end
     local f = owner:GetAttribute("host-" .. name)
     if f then owner:SetAttribute("st-setdown", name) end
     if not PlayerInCombat() then return end
@@ -343,13 +372,16 @@ S.HOST_DROP_POST = S.HOST_DRAG_POST
 -- 殼：grip（宿主邊上的箭頭；宿主的鍵實際點的是它）
 ------------------------------------------------------------
 -- OnClick 前置（self, button, down）
---   滑鼠左鍵：按下時切換
+--   滑鼠左鍵：按下時切換；右鍵：放開時跟宿主右鍵一樣（插件開圖示視窗）——grip 縮進宿主裡時蓋住宿主的一條邊
 --   關閉鍵（ckeys）：放開時關（按下就關的話，放開會落到遊戲原本的 ESC）
 --   宿主的鍵（按鍵名＝鍵名）：
 --     按下：關著 → 開並進入「按住」（st-held／st-hkey）；開著 → 關
 --     放開：結束按住；按住期間挑過 → 關，沒挑過 → 維持開著，並把這個鍵綁回挑選鍵／上次那顆
 S.GRIP_CLICK_PRE = [[
     local f = self:GetAttribute("fly")
+    if owner:GetAttribute("trace") then
+        owner:CallMethod("OnTrace", "grip", self:GetName(), button, down, owner:GetAttribute("st-held"), owner:GetAttribute("st-hkey"))
+    end
     local sd = owner:GetAttribute("st-setdown")
     if sd then
         owner:SetAttribute("st-setdown", nil)
@@ -360,6 +392,8 @@ S.GRIP_CLICK_PRE = [[
     if button == "LeftButton" or button == "RightButton" or button == "MiddleButton" or strmatch(button or "", "^Button%d") then
         if button == "LeftButton" and down then
             if open == f then owner:RunAttribute("sub-shut", f) else owner:RunAttribute("sub-show", f) end
+        elseif button == "RightButton" and not down then
+            owner:CallMethod("OnHostMenu", f)
         end
         return false
     end
@@ -398,6 +432,7 @@ S.GRIP_CLICK_PRE = [[
 -- 脫戰且 plugindrag：只通知插件（Drop 有預覽、知道游標上是什麼），放開那一下的點擊照樣吃掉
 S.GRIP_DROP_PRE = [[
     local f = self:GetAttribute("fly")
+    if owner:GetAttribute("trace") then owner:CallMethod("OnTrace", "gdrop", self:GetName(), kind, value) end
     if not f or not owner:GetAttribute("host" .. f) then return false end
     owner:SetAttribute("st-setdown", self:GetName())
     if not PlayerInCombat() and owner:GetAttribute("plugindrag") then
@@ -409,6 +444,7 @@ S.GRIP_DROP_PRE = [[
 
 -- tail 的 OnClick：點擊不做事（戰鬥中點擊拿不到游標內容，地雷 53；脫戰的「點一下放下」由插件做，A3）
 S.TAIL_CLICK_PRE = [[
+    if owner:GetAttribute("trace") then owner:CallMethod("OnTrace", "tail", self:GetName(), button, down) end
     local sd = owner:GetAttribute("st-setdown")
     if sd then owner:SetAttribute("st-setdown", nil) end
     if not down then owner:CallMethod("OnTailClick", self:GetAttribute("fly")) end
@@ -428,8 +464,13 @@ S.TAIL_CLICK_PRE = [[
 --   滑鼠指向施法：遊戲設定開著、游標下有單位、（沒設修飾鍵或正按著）→ 增益對可協助、傷害對可攻擊、
 --     兩種都是的看游標下能打還是能幫；兩種都不是（自我增益、地面法術、多數消耗品）不改目標，跟暴雪的快捷列一樣；巨集不介入
 --   游標上有東西（脫戰）：滑鼠點＝取代（通知插件，A3）；鍵盤照常施放（手上拿著東西順手按 2 不該把第 2 格換掉）
+--   快速鍵位綁定模式：滑鼠點都不施放（跟暴雪自己的按鈕一樣；那時是在設鍵）
 S.ENTRY_CLICK_PRE = [[
     local name = self:GetName()
+    if owner:GetAttribute("trace") then
+        owner:CallMethod("OnTrace", "entry", name, button, down, self:GetAttribute("ident"), self:GetAttribute("type"),
+            owner:GetAttribute("st-held"), owner:GetAttribute("st-armed"))
+    end
     local sd = owner:GetAttribute("st-setdown")
     if sd then
         owner:SetAttribute("st-setdown", nil)
@@ -441,7 +482,7 @@ S.ENTRY_CLICK_PRE = [[
         if not down then owner:CallMethod("OnEntryPlace", f, self:GetAttribute("idx")) end
         return false
     end
-    if not key and owner:GetAttribute("binding") and button ~= "LeftButton" and button ~= "RightButton" then return false end
+    if not key and owner:GetAttribute("binding") then return false end
     if key and not down then return nil, "ku" end
     local hold = self:GetAttribute("pressAndHoldAction")
     if hold and not key then
@@ -492,6 +533,7 @@ S.ENTRY_CLICK_PRE = [[
 S.ENTRY_CLICK_POST = [[
     local f = self:GetAttribute("fly")
     local held = owner:GetAttribute("st-held") == f
+    if owner:GetAttribute("trace") then owner:CallMethod("OnTrace", "entrypost", self:GetName(), message, down, held) end
     if message == "kd" or message == "mu" or message == "hd" then
         owner:SetAttribute("lastid" .. f, self:GetAttribute("ident"))
         if held then owner:SetAttribute("st-picked", true) end
@@ -505,6 +547,7 @@ S.ENTRY_CLICK_POST = [[
 -- OnDragStart：拖出選單（戰鬥中由這裡做）。脫戰且 plugindrag：通知插件（Move 的浮起、讓位、拖出）
 -- 蓄力法術：按下那一下已經開始施放了，要按住「拿起動作」修飾鍵才拖得動（決策 R1-6）
 S.ENTRY_DRAG_PRE = [[
+    if owner:GetAttribute("trace") then owner:CallMethod("OnTrace", "edrag", self:GetName(), button) end
     owner:SetAttribute("st-armed", nil)
     if self:GetAttribute("pressAndHoldAction") and not IsModifiedClick("PICKUPACTION") then return false end
     if not PlayerInCombat() and owner:GetAttribute("plugindrag") then
@@ -518,6 +561,7 @@ S.ENTRY_DRAG_PRE = [[
 -- 脫戰且 plugindrag：把算好的落點通知插件（Drop 有讓位預覽時以預覽為準）
 S.ENTRY_DROP_PRE = [[
     local f, i = self:GetAttribute("fly"), self:GetAttribute("idx")
+    if owner:GetAttribute("trace") then owner:CallMethod("OnTrace", "edrop", self:GetName(), kind, value) end
     owner:SetAttribute("st-setdown", self:GetName())
     local where = "center"
     local x, y = self:GetMousePosition()

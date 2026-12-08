@@ -59,7 +59,7 @@ check("游標空", e == nil and why == "empty")
 e = from({ "spell", 12, "spell", 133, 133 })
 check("法術取第四個值", e and e.kind == "spell" and e.id == 133)
 e, why = from({ "spell", 3, "pet", 4 })
-eq("寵物技能不收", why, "unsupported")
+eq("寵物技能不收（自己的拒收句，審查 1-17）", why, "pet")
 e, why = from({ "spell", 12, "spell", SECRET })
 eq("秘密的法術編號", why, "secret")
 e = from({ "item", 6948, "link" })
@@ -170,7 +170,7 @@ check("坐騎靠顯示索引拿起", A.Pickup({ kind = "mount", id = 60 }) and c
 check("沒有的種類拿不起", not A.Pickup({ kind = "outfit", id = 0 }))
 check("戰鬥中只收法術物品巨集", A.Accepts("macro", true) and not A.Accepts("mount", true))
 check("脫戰全收", A.Accepts("outfit", false) and not A.Accepts("flyout", false))
-for _, reason in ipairs({ "combat", "full", "dupe", "auto", "secret", "unsupported" }) do
+for _, reason in ipairs({ "combat", "full", "dupe", "auto", "secret", "unsupported", "pet", "autohost" }) do
     check("RejectText " .. reason, type(A.RejectText(reason)) == "string")
 end
 

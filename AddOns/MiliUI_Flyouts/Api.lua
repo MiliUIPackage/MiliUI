@@ -5,9 +5,12 @@
 --   /mfly help            指令一覽
 --   /mfly debug           聊天印摘要＋全文（不含角色名與伺服器；設定視窗「關於」頁可全選複製）
 --   /mfly profile [名稱]  列出／切換設定檔
+--   /mfly undo            還原最近移除的彈出列（決策 R2-1）
+--   /mfly trace [on|off|show]   追蹤模式：開關（不帶參數＝切換）、把記錄放到「關於」頁（決策 R2-4）
 --   /mfly <種類>          自動 flyout 拿到游標上：food drink potions elixirs flasks scrolls bandages portals teleports，
 --                         或各語系的種類名、自訂組合的名稱
--- 名稱沒有跟同類插件的 /ff、/flyouts 撞（決策 D1）。A2 的暫時指令 new／skin／dump 已收掉（決策 A4-9）。
+-- 名稱沒有跟同類插件的 /ff、/flyouts 撞（決策 D1）。
+-- 戰鬥中 /reload 的延後期間（ns.started 還是 false）：會讀設定檔或開視窗的指令先說明「戰鬥結束後才啟動」（審查 N3）
 --
 -- 給其他插件（換皮、按鍵接管）：全域 MiliUIFlyoutsAPI
 --   API.Watch(fn) → 取消函式      每次排版完成叫 fn(reason)（保護呼叫：對方出錯不影響我們）
@@ -21,8 +24,15 @@ local _, ns = ...
 
 local L = ns.L
 
+-- 還沒啟動（戰鬥中 /reload 的延後期間）或休眠中：說明為什麼，不無聲早退
+local function NotReady()
+    if ns.dormant then ns.PrintConflict(); return true end
+    if not ns.started then ns.Print(L["MiliUI Flyouts starts once this fight is over."]); return true end
+    return false
+end
+
 function ns.OpenOptions(tabId)
-    if ns.dormant then return end
+    if NotReady() then return end
     if ns.Options and ns.Options.Open then ns.Options.Open(tabId) end
 end
 
@@ -121,9 +131,22 @@ local function Help()
     ns.Print(L["Commands:"])
     print("  /mfly — " .. L["open settings"])
     print("  /mfly profile <name> — " .. L["switch profile"])
+    print("  /mfly undo — " .. L["bring back the last removed flyout"])
     print("  /mfly food | drink | potions | elixirs | flasks | scrolls | bandages | portals | teleports — "
         .. L["put that automatic flyout on your cursor"])
     print("  /mfly debug — " .. L["status for bug reports"])
+    print("  /mfly trace — " .. L["record clicks and key presses for a bug report (/mfly trace show to see it)"])
+end
+
+local function TraceCmd(arg)
+    local T = ns.Trace
+    if not T then return end
+    arg = strlower(arg or "")
+    if arg == "show" then T.Show()
+    elseif arg == "on" then T.Start()
+    elseif arg == "off" then T.Stop()
+    elseif T.on then T.Stop()
+    else T.Start() end
 end
 
 SLASH_MILIUIFLYOUTS1 = "/mfly"
@@ -136,8 +159,13 @@ SlashCmdList.MILIUIFLYOUTS = function(msg)
         Debug()
     elseif lower == "help" or lower == "?" then
         Help()
+    elseif NotReady() then
+        return
+    elseif lower == "undo" then
+        if ns.Trash then ns.Trash.Undo() end
+    elseif lower == "trace" then
+        TraceCmd(rest)
     elseif lower == "profile" then
-        if ns.dormant then return end
         if rest == "" then
             local list = {}
             for _, n in ipairs(ns.Profiles.mgr:List()) do list[#list + 1] = ns.Profiles.DisplayName(n) end
@@ -148,7 +176,7 @@ SlashCmdList.MILIUIFLYOUTS = function(msg)
     elseif lower == "" then
         ns.OpenOptions()
     else
-        local code = ns.Auto and not ns.dormant and ns.Auto.FromSlash(msg)
+        local code = ns.Auto and ns.Auto.FromSlash(msg)
         if code then
             if not ns.Auto.Available(code) then
                 ns.Print(L["Only mages can use that one."])

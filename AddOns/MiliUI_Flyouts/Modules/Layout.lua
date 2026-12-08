@@ -22,26 +22,23 @@
 --   Layout.All(reason) → bool          整套（戰鬥中記 pending 回 false）
 --   Layout.One(f) → bool               單一 flyout（內容或形狀變了）；戰鬥中＝排一次整套（同一個 pending key，
 --                                      不會蓋掉已經排著的整套，脫戰也一定先讀回戰鬥中的變動）
+--   Layout.Edit(fly, fn, opts) → fn 的回傳   改存檔的單一入口：脫戰檢查 → fn(fly) → 照 opts 重排整套或只排這一個、
+--                                      順手記帳（新建的宿主框名）與成功回饋（opts = { all, reason, host, feedback, at }）
+--   Layout.IndexOf(fly) → f|nil        這個 flyout 表現在是第幾個（刪除會讓編號位移，存著表的呼叫端用它找回來）
 --   Layout.Harvest(f, force) → "kept"|"changed"|"deleted"|nil   把框上的內容讀回存檔（脫戰；force＝登出時戰鬥中也讀）
 --   Layout.FlyKey(fly) → string        Model.FlyKey 的快取版（main／slot 沒變就不重算，巨集內文雜湊很貴）
 --   Layout.SaveChar(prune)             記下這個角色的宿主框名（chars[…].hosts）；prune＝順手清掉 last／laid 的孤兒
 --   Layout.Shut()                      關掉開著的選單（脫戰）
 --   （A2 的脫戰最小拖放 DropFromCursor／TakeOut 在 A4 拿掉：Drop／Move 全權接手，決策 A4-8）
---   Layout.EntryAt(f, i) → entry|nil   第 f 個 flyout 選單上第 i 格是什麼（給 Display）
+--   Layout.EntryAt(f, i) → entry|nil   第 f 個 flyout 選單上第 i 格是什麼（給 Display；戰鬥中新收的現場組一個）
+--   Layout.Delete(fly, why?, snap?)    從設定檔拿掉；why（"discard"|"dissolved"）＝進「最近移除」（snap＝要存的樣子，預設 fly 本身）
 --   Layout.IdentOf(e) → string         片段用的身分（spell:1、item:2、macro:<編號>、mount:3…）
 --   Layout.rt                          執行期狀態（host、vis、byIdent、hostSlot、lostKeys、pageSlot…）
---   ★純函式（Tests/Layout_test.lua）：
---   Layout.LeadOf(kind, id, sub) → string        動作格身分（跟片段 ident 同一套規則：受限環境只給種類的、一鍵輔助、巨集）
---   Layout.LeadFromEntry(e) → string|nil         main 不在列上時預期的動作格身分
---   Layout.MenuLevel(levels) → number            同 strata 所有快捷鍵（含文字層 500）之上 +20
---   Layout.Merge(full, vis, newVis) → list       「隱藏沒有的」藏著的那幾顆放回原位
---   Layout.KeyList(keys) → ";A;B;"|nil
---   Layout.FromIdent(ident, macroInfo) → entry|nil
+--   ★純函式在 Modules/Layout_Rules.lua（LeadOf、LeadFromEntry、MenuLevel、Merge、KeyList、FromIdent、TightSides）
 ------------------------------------------------------------
 local _, ns = ...
 
-local Layout = {}
-ns.Layout = Layout
+local Layout = ns.Layout      -- Layout_Rules.lua 建的（純函式在那邊）
 
 local Model, Keys, Shape, Bars, A = ns.Model, ns.Keys, ns.Shape, ns.Bars, ns.Actions
 local Root, Frames, Snippets = ns.Root, ns.Frames, ns.Snippets
@@ -67,84 +64,6 @@ local rt = {
     nfly = 0,
 }
 Layout.rt = rt
-
-------------------------------------------------------------
--- ★純函式
-------------------------------------------------------------
--- 受限環境的 GetActionInfo 只對這幾種給編號（暴雪 RestrictedEnvironment 的 safeActionTypes，照抄）；
--- 插件側（不受限）拿得到編號也要照同一套丟掉，不然發佈的 lead 跟片段算的永遠對不上（審查 secure B1）
-Layout.SAFE_ACTION_TYPES = { spell = true, companion = true, item = true, macro = true, flyout = true, outfit = true }
-local SAFE = Layout.SAFE_ACTION_TYPES
-
-function Layout.LeadOf(kind, id, sub)
-    if not kind then return nil end
-    -- 一鍵輔助：受限版給的是「目前建議的法術」，一直在變
-    if sub == "assistedcombat" then return "assistedcombat" end
-    if not SAFE[kind] then return kind end
-    if kind == "macro" then
-        -- 沒有子類型時編號是巨集編號（穩定）；帶 spell／item 子類型時是會隨條件變的法術／物品編號
-        if id ~= nil and (sub == nil or sub == "") then return "macro:" .. tostring(id) end
-        return "macro"
-    end
-    if id == nil then return kind end
-    return kind .. ":" .. tostring(id)
-end
-
--- main 沒有掛在任何按鈕上時，片段用來認它的動作格身分（受限環境對坐騎等只給種類，地雷 12；
--- 巨集不知道會落在哪個子類型，只認「是巨集」——片段的 match 對它寬鬆比對）
-local LEAD_KIND = { mount = "summonmount", battlepet = "summonpet", equipmentset = "equipmentset", macro = "macro" }
-function Layout.LeadFromEntry(e)
-    if not e then return nil end
-    local k = LEAD_KIND[e.kind]
-    if k then return k end
-    return e.kind .. ":" .. tostring(e.id)
-end
-
--- 快捷鍵文字層（TextOverlayContainer）寫死 level 500，選單要蓋過相鄰按鈕的鍵位文字（地雷 38）
-function Layout.MenuLevel(levels)
-    local top = 500
-    for _, l in ipairs(levels) do if l > top then top = l end end
-    return top + 20
-end
-
-function Layout.Merge(full, vis, newVis)
-    local hidden, isVis = {}, {}
-    for _, i in ipairs(vis or {}) do isVis[i] = true end
-    for i = 1, #full do
-        if not isVis[i] then hidden[#hidden + 1] = i end
-    end
-    local out = {}
-    for i, e in ipairs(newVis) do out[i] = e end
-    for _, i in ipairs(hidden) do
-        local at = i
-        if at > #out + 1 then at = #out + 1 end
-        table.insert(out, at, full[i])
-    end
-    return out
-end
-
-function Layout.KeyList(keys)
-    if not keys or #keys == 0 then return nil end
-    return ";" .. concat(keys, ";") .. ";"
-end
-
--- 片段的身分字串 → 存檔用的 entry。macroInfo(index) → name, body
-function Layout.FromIdent(ident, macroInfo)
-    local kind, id = match(ident or "", "^(%a+):(.+)$")
-    if kind == "spell" or kind == "item" or kind == "mount" or kind == "outfit" then
-        id = tonumber(id)
-        if not id then return nil end
-        return { kind = kind, id = id }
-    elseif kind == "macro" then
-        -- ⚠ 不能寫成 `macroInfo and macroInfo(…)`：and 會把第二個回傳值截掉（.claude/notes/wow-lua-and-or-pitfalls.md）
-        if not macroInfo then return nil end
-        local name, body = macroInfo(tonumber(id))
-        if not name then return nil end
-        return { kind = "macro", id = name, text = body or "" }
-    elseif kind == "battlepet" or kind == "equipmentset" then
-        return { kind = kind, id = id }
-    end
-end
 
 ------------------------------------------------------------
 -- entry 的屬性
@@ -204,6 +123,7 @@ end
 ------------------------------------------------------------
 -- 全域與按鈕
 ------------------------------------------------------------
+-- 這個角色的記錄（chars[角色鍵]）；HostOverlay／Layout_Events 也用這一支
 local function CharRecord()
     local mgr = ns.Profiles.mgr
     return mgr and mgr:Char()
@@ -249,7 +169,8 @@ local function BarVertical()
     return out
 end
 
--- 對暴雪動作按鈕的包裝：第一次有 flyout 時才包（決策 R1-3）。Settle 只在脫戰跑，所以來得及
+-- 對暴雪動作按鈕的包裝：第一次有 flyout 時才包（決策 R1-3）。Settle 只在脫戰跑，所以來得及。
+-- 全部刪光之後到下次重載前仍包著（拆要 UnwrapScript，殼在零 flyout 時只多一次屬性讀取就交還，不值得拆）
 local wrapped = false
 local function WrapButtons()
     if wrapped or InCombatLockdown() then return end
@@ -262,7 +183,7 @@ local function WrapButtons()
     end)
 end
 Layout.WrapButtons = WrapButtons
-function Layout.Wrapped() return wrapped end
+function Layout.Wrapped() return wrapped end      -- 測試用
 
 -- 宿主的鍵：每顆按鈕記下兩個綁定指令的原始回傳（前三個），UPDATE_BINDINGS 時逐一比原始值，不建表不組字串（效能審查 M1）
 local keyRec = {}       -- [按鈕名] = { cmd, click, [1..6] = 上次的原始值 }
@@ -273,8 +194,26 @@ local function RawKeys(rec)
     return a1, a2, a3, b1, b2, b3
 end
 
+-- 哪幾邊緊貼著別顆看得到的按鈕（Layout.TightSides，Layout_Rules.lua）：按鈕的位置／大小／顯示變了才重算
+local geo, tight = {}, {}
+local geoDirty = true
+
+local function Geo(name, x, y, w, h, shown)
+    local g = geo[name]
+    if not shown or not x then
+        if g then geo[name] = nil; geoDirty = true end
+        return
+    end
+    if not g then g = {}; geo[name] = g; geoDirty = true end
+    if g[1] ~= x or g[2] ~= y or g[3] ~= w or g[4] ~= h then
+        g[1], g[2], g[3], g[4] = x, y, w, h
+        geoDirty = true
+    end
+end
+
 -- 回傳這次的幾何是不是全部都是實測（就緒判斷用）
 -- 宿主的寬高（自己單位）、strata、level 也在這裡發佈成屬性：片段戰鬥中不讀宿主 handle（審查 secure M6）
+-- 宿主的鍵：兩個綁定指令各查一次（RawKeys），原始值記下來給 KeysChanged 比、正規化後發佈（同一批不查兩遍，審查 2-2）
 local function PublishButtons()
     local vert = BarVertical()
     local sw, sh = UIParent:GetWidth(), UIParent:GetHeight()
@@ -292,9 +231,10 @@ local function PublishButtons()
             keyRec[name] = rec
         end
         rec[1], rec[2], rec[3], rec[4], rec[5], rec[6] = RawKeys(rec)
-        Root.Set("bkeys-" .. name, Layout.KeyList(Bars.HostKeys(name)))
+        Root.Set("bkeys-" .. name, Layout.KeyList(Bars.KeysOf(rec[1], rec[2], rec[3], rec[4], rec[5], rec[6])))
         if not bar.paged then Root.Set("slot-" .. name, Bars.Slot(b)) end
         local x, y, w, h = Bars.Center(b)
+        Geo(name, x, y, w, h, b:IsVisible())
         local lr = type(laid) == "table" and type(laid[name]) == "table" and laid[name] or nil
         if x and w and w > 0 then
             Root.Set("bw-" .. name, w)
@@ -319,6 +259,11 @@ local function PublishButtons()
         if lv then levels[#levels + 1] = lv end
     end)
     Root.Set("mlevel", Layout.MenuLevel(levels))
+    if geoDirty then
+        geoDirty = false
+        tight = Layout.TightSides(geo)
+    end
+    Bars.Each(function(_, name) Root.Set("gt-" .. name, tight[name]) end)
     return real
 end
 Layout.PublishButtons = PublishButtons
@@ -425,14 +370,23 @@ local function PublishLead(f, fly, name)
     Root.Set("lead" .. f, lead or Layout.LeadFromEntry(fly.main))
 end
 
-local function Delete(fly)
+-- why（"discard"＝按鈕上的技能被丟掉、"dissolved"＝剩一顆解散）：進「最近移除」（決策 R2-1）；snap＝要存的樣子
+-- （脫戰拖到剩一顆時，存拿掉那一顆之前的）。沒給 why 的（自訂組合被刪了）不進
+local function Delete(fly, why, snap)
     local list = ns.profile and ns.profile.flyouts
     if not list then return end
     for i = #list, 1, -1 do
         if list[i] == fly then table.remove(list, i) end
     end
+    if why and ns.Trash then ns.Trash.Push(snap or fly, why) end
 end
 Layout.Delete = Delete
+
+function Layout.IndexOf(fly)
+    for f = 1, rt.nfly do
+        if rt.fly[f] == fly then return f end
+    end
+end
 
 ------------------------------------------------------------
 -- Harvest：戰鬥中（或脫戰的片段路徑）改過的內容讀回存檔
@@ -450,7 +404,7 @@ function Layout.Harvest(f, force)
     local fly = rt.fly[f]
     if not fly then return nil end
     if Root.Get("gone" .. f) then
-        Delete(fly)
+        Delete(fly, "dissolved")
         return "deleted"
     end
     local n = Root.Get("count" .. f) or 0
@@ -474,9 +428,10 @@ function Layout.Harvest(f, force)
         end
     end
     if same then return "kept" end
+    local before = ns.Trash and ns.Trash.Copy(fly)
     fly.entries = Layout.Merge(fly.entries, rt.vis[f], newVis)
     if not Model.Normalize(fly) then
-        Delete(fly)
+        Delete(fly, "dissolved", before)
         return "deleted"
     end
     return "changed"
@@ -501,14 +456,19 @@ local function Remembered(p)
     return out
 end
 
+-- 掃一次列上有什麼：先讓「列上有、設定檔沒有」的接上（自動彈出列的巨集補記錄、剛丟掉又放回來的接回），再逐一挑宿主
 local function Resolve(p)
     local scan = ns.Follow.Scan()
+    if ns.Auto and ns.Auto.Adopt then ns.Auto.Adopt(p, scan) end
+    if ns.Trash then ns.Trash.AutoReturn(p, scan) end
     local taken, out = {}, {}
     local keep = {}
     local mem = Remembered(p)
     for _, fly in ipairs(p.flyouts) do
         local name, why, cand, moved = ns.Follow.Resolve(fly, scan, taken, mem[fly])
-        if why ~= "discard" then
+        if why == "discard" then
+            if ns.Trash then ns.Trash.Push(fly, "discard") end
+        else
             keep[#keep + 1] = fly
             if name then
                 taken[name] = fly
@@ -544,28 +504,33 @@ function Layout.SlotSig(slot)
     return kind .. ":" .. tostring(Secret.PlainNumber(id) or Secret.PlainText(id))
 end
 
-local function Settle(reason)
-    local p = ns.profile
-    if not p or not Root.frame then return end
-    local n = #p.flyouts
-    if n > 0 then
-        WrapButtons()
-        if ns.Pager and not ns.Pager.frame then ns.Pager.Init() end
+-- 整套佈置（Settle）分四段，per-flyout 的兩段逐筆 xpcall（審查 2-1）：一筆資料或一次 API 例外只讓那一個
+-- flyout 掛不上（rt.why[f] = "error"、記進診斷），其餘照常；最後的換頁、綁定、存角色記錄、Laid 廣播一定會跑
+local function Guarded(f, step, fn, ...)
+    local ok, err = xpcall(fn, function(e) ns.ReportError(e); return e end, ...)
+    if not ok then
+        rt.why[f] = "error"
+        if ns.Diag then ns.Diag.Note("settle", step .. " #" .. f .. ": " .. tostring(err)) end
     end
-    rt.combatDirty = false
-    -- 片段改過、還沒讀回的先讀回
+    return ok
+end
+
+-- 1. 讀回：片段改過、還沒讀回的內容；戰鬥中片段改過的主列格號（拿起、放到主快捷列）是權威值（審查 邏輯 低-4）
+local function Reap()
     for f in pairs(rt.dirty) do Layout.Harvest(f) end
-    -- 戰鬥中片段改過的主列格號（拿起、放到主快捷列）是權威值，讀回存檔（審查 邏輯 低-4）
     for f, fly in pairs(rt.fly) do
         local s = Root.Get("slot" .. f)
         if s ~= fly.slot and Frames.Get(f) then fly.slot = s end
     end
+end
+
+-- 2. 發佈：全域、按鈕、每個 flyout 的內容（回傳 flyDirty[f]：這個 flyout 的輸入有沒有變）
+local function PublishAll(p)
     local w0 = Root.writes
     PublishGlobals(p)
     local real = PublishButtons()
     local globalDirty = Root.writes ~= w0
     local res = Resolve(p)
-    n = #p.flyouts
     wipe(rt.fly)
     wipe(rt.hostSlot)
     wipe(rt.pageSlot)
@@ -576,50 +541,79 @@ local function Settle(reason)
     local flyDirty = {}
     for f, fly in ipairs(p.flyouts) do
         rt.fly[f] = fly
+        rt.why[f] = nil
         local w1 = Root.writes
-        PublishFly(f, fly, p)
+        Guarded(f, "publish", PublishFly, f, fly, p)
         flyDirty[f] = Root.writes ~= w1
     end
     for slot in pairs(old) do
         if not publishedPages[slot] then Root.Set("page-" .. slot, nil) end
     end
-    local top = max(n, rt.nfly)
-    rt.nfly = n
-    Root.Set("nfly", n)
-    for f = 1, n do
-        local fly = p.flyouts[f]
-        local r = res[fly]
-        local name = r and r.name
-        rt.why[f] = r and r.why
-        local w2 = Root.writes
-        PublishLead(f, fly, name)
-        if name then
-            -- 宿主沒換、這個 flyout 與全域的輸入都沒變：不必重掛（keys／place／OnHome 的扇出全省，效能審查 M4）
-            if globalDirty or flyDirty[f] or Root.writes ~= w2 or Root.Get("host" .. f) ~= name then
-                Root.Sub("home", f, name)
-            end
-            rt.hostOf[fly] = name
-            local b = _G[name]
-            local slot = b and Bars.Slot(b)
-            if slot then
-                rt.hostSlot[slot] = f
-                rt.slotSig[slot] = Layout.SlotSig(slot)
-            end
-        else
-            if Root.Get("host" .. f) then Root.Sub("unhome", f, rt.why[f] or "lost") end
-            Root.Sub("keys", f)
-            if rt.why[f] == "lost" then
-                local k = ns.Follow.KeyOf(fly.main)
-                if k then rt.lostKeys[k] = true end
-            end
+    return res, flyDirty, globalDirty, real
+end
+
+-- 3. 掛卸：每個 flyout 照 Resolve 的結果掛上或卸下
+local function HomeOne(f, fly, r, dirty)
+    local name = r and r.name
+    rt.why[f] = r and r.why
+    local w2 = Root.writes
+    PublishLead(f, fly, name)
+    if name then
+        -- 宿主沒換、這個 flyout 與全域的輸入都沒變：不必重掛（keys／place／OnHome 的扇出全省，效能審查 M4）
+        if dirty or Root.writes ~= w2 or Root.Get("host" .. f) ~= name then
+            Root.Sub("home", f, name)
+        end
+        rt.hostOf[fly] = name
+        local b = _G[name]
+        local slot = b and Bars.Slot(b)
+        if slot then
+            rt.hostSlot[slot] = f
+            rt.slotSig[slot] = Layout.SlotSig(slot)
+        end
+    else
+        if Root.Get("host" .. f) then Root.Sub("unhome", f, rt.why[f] or "lost") end
+        Root.Sub("keys", f)
+        if rt.why[f] == "lost" then
+            local k = ns.Follow.KeyOf(fly.main)
+            if k then rt.lostKeys[k] = true end
         end
     end
+end
+
+-- 4. 收尾：清掉多出來的編號、換頁、綁定、角色記錄、廣播
+local function Finish(n, top, reason)
     for f = n + 1, top do ClearFly(f) end
     for slot in pairs(rt.pageSlot) do rt.slotSig[slot] = Layout.SlotSig(slot) end
     if ns.Pager and ns.Pager.frame then ns.Pager.Refresh() end
     Root.Sub("bind")
     Layout.SaveChar()
     ns.Fire("Laid", reason)
+end
+
+local function Settle(reason)
+    local p = ns.profile
+    if not p or not Root.frame then return end
+    rt.combatDirty = false
+    Reap()
+    local res, flyDirty, globalDirty, real = PublishAll(p)
+    local n = #p.flyouts
+    -- 第一次有 flyout 才包動作按鈕、掛換頁驅動器（決策 R1-3）：接回／補記錄可能在 Resolve 裡才多出第一個
+    if n > 0 then
+        WrapButtons()
+        if ns.Pager and not ns.Pager.frame then ns.Pager.Init() end
+    end
+    local top = max(n, rt.nfly)
+    rt.nfly = n
+    Root.Set("nfly", n)
+    for f = 1, n do
+        local fly = p.flyouts[f]
+        if rt.why[f] ~= "error" then
+            Guarded(f, "home", HomeOne, f, fly, res[fly], globalDirty or flyDirty[f])
+        elseif Root.Get("host" .. f) then
+            Root.Sub("unhome", f, "error")
+        end
+    end
+    Finish(n, top, reason)
     return real
 end
 
@@ -648,6 +642,31 @@ function Layout.One(f)
         Root.Sub("bind")
         ns.Fire("Laid", "one", f)
     end)
+end
+
+------------------------------------------------------------
+-- 改存檔的單一入口（審查 2-3）：各模組改了 flyout 的內容、形狀、鍵，都經這裡叫重排——漏叫一次就是「改了沒反應」
+--   fn(fly) 在脫戰時跑（戰鬥中紅字、不跑、回 false）；之後
+--     opts.all 或 flyout 數量變了（新建、解散）→ 整套；否則只排這一個（它已不在設定檔裡也排整套）
+--     opts.host：新建時玩家放的那一顆（同一個技能放兩顆時不能讓 Follow 挑列順序第一顆，審查 邏輯 高-2）
+--     opts.feedback（"new"|"add"）＋opts.at（第幾顆）：成功回饋（決策 R2-2）
+------------------------------------------------------------
+function Layout.Edit(fly, fn, opts)
+    opts = opts or {}
+    local p = ns.profile
+    if not p then return false end
+    if InCombatLockdown() then
+        ns.Warn(ns.L["Can't change settings during combat"])
+        return false
+    end
+    local before = #p.flyouts
+    local r1, r2, r3 = fn(fly)
+    if r1 == false then return r1, r2, r3 end
+    if opts.host and fly then rt.hostOf[fly] = opts.host end
+    local f = fly and Layout.IndexOf(fly)
+    if opts.all or not f or #p.flyouts ~= before then Layout.All(opts.reason or "edit") else Layout.One(f) end
+    if opts.feedback and ns.Feedback and fly then ns.Feedback.Done(fly, opts.feedback, opts.at) end
+    return r1, r2, r3
 end
 
 -- 這個角色的宿主框名（chars.hosts）：重建成「目前設定檔的 flyout」那一份（刪掉的、換了 main 的不留）；
@@ -688,6 +707,18 @@ function Layout.SaveChar(prune)
         end
         for name in pairs(char.laid) do if not used[name] then char.laid[name] = nil end end
     end
+end
+
+-- 只有選單大小變了：發佈 size、重排掛著的（不必整套 Settle；大小滑桿每動一格都會走到，審查 2-2）
+function Layout.Resize()
+    local p = ns.profile
+    if InCombatLockdown() or not (p and Root.frame) then return false end
+    Root.Set("size", p.size)
+    for f = 1, rt.nfly do
+        if Root.Get("host" .. f) then Root.Sub("place", f) end
+    end
+    ns.Fire("Laid", "size")
+    return true
 end
 
 function Layout.Shut()

@@ -287,6 +287,11 @@ do
     W:Click(g.buttons.MultiBarBottomLeftButton2, "LeftButton", true)
     W:Click(g.buttons.MultiBarBottomLeftButton2, "LeftButton", false)
     eq("中-1：B 的技能沒被施放（按下吃掉、放開不施放）", (g.fired or 0) - f0, 0)
+    -- R2（審查 N2）：被吃掉按下的那一次只標「可疑」，第二次沒變動的放開才清（丟到地上最多多吃一次按下）
+    eq("中-1：第一次只標可疑、記號還在", root.attrs["st-carry"], 1)
+    W:Click(g.buttons.MultiBarBottomLeftButton2, "LeftButton", true)
+    W:Click(g.buttons.MultiBarBottomLeftButton2, "LeftButton", false)
+    eq("中-1：B 的技能還是沒被施放", (g.fired or 0) - f0, 0)
     eq("中-1：自我修復：記號清掉", root.attrs["st-carry"], nil)
     W:Click(g.buttons.MultiBarBottomLeftButton2, "LeftButton", false)
     eq("中-1：再點就開", root.attrs.open, 2)

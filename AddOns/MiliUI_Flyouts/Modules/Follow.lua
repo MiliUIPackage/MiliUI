@@ -25,6 +25,7 @@
 --        moved＝這次的結果算不算「玩家把它搬了」（拿在手上放下、或原本就知道它在哪）：Layout 只在這時改共用存檔的格號
 --   Follow.carry[fly]                            拿在手上的記錄 { exclude, hidden, t, combat }（以 flyout 表為鍵：
 --                                                刪除會讓編號位移）
+--   Follow.CombatSlotsChanged() → bool           戰鬥中記下的宿主格，脫戰比便宜的身分：真的換了沒（一次性，讀完清掉）
 --   Follow.DISCARD_DELAY = 0.2、Follow.SLOT_DELAY = 0.1
 ------------------------------------------------------------
 local _, ns = ...
@@ -174,7 +175,11 @@ function Follow.Resolve(fly, scan, taken, remembered)
     end
 
     local c = Follow.Pick(scan[key], current, nil, taken)
-    if c then return c.name, nil, c, current ~= nil end
+    -- moved（Layout 只在這時改共用存檔的主列格號）：
+    --   * 真的換了一顆（知道它原本在哪、現在不在那）——照記憶找到同一顆不算搬（共用設定檔的另一個角色重載時，
+    --     不能把共用存檔的主列格號清掉，審查 N1）
+    --   * 還沒有格號、找到的是主快捷列：記上（失聯後放回主列、還原後放上去；沒有格號換頁時會被當成別頁的）
+    if c then return c.name, nil, c, (current ~= nil and c.name ~= current) or (fly.slot == nil and c.paged) end
     return nil, "lost"
 end
 
@@ -205,10 +210,12 @@ local function Interesting(slot)
         local old = rt.slotSig[slot]
         return old == nil or ns.Layout.SlotSig(slot) ~= old
     end
-    if next(rt.lostKeys) then
+    -- 失聯的 main、剛丟掉還接得回來的（最近移除）出現在這一格：要整理
+    local back = ns.Trash and ns.Trash.ReturnKeys()
+    if next(rt.lostKeys) or (back and next(back)) then
         local e = A.FromAction(slot)
         local k = e and Follow.KeyOf(e)
-        if k and rt.lostKeys[k] then return true end
+        if k and (rt.lostKeys[k] or (back and back[k])) then return true end
     end
     return false
 end
@@ -237,14 +244,33 @@ local function OnCursor()
     end)
 end
 
+-- 戰鬥中宿主格的變動：只記格號（GetActionInfo 戰鬥中可以叫，但判斷留到脫戰一次做）
+local combatSlots = {}
+function Follow.CombatSlotsChanged()
+    if not next(combatSlots) then return false end
+    local rt = ns.Layout.rt
+    local hit = false
+    for slot in pairs(combatSlots) do
+        if slot == 0 then hit = true
+        elseif not hit then
+            local old = rt.slotSig[slot]
+            if old == nil or ns.Layout.SlotSig(slot) ~= old then hit = true end
+        end
+    end
+    wipe(combatSlots)
+    return hit
+end
+
 local ev = CreateFrame("Frame")
 ev:SetScript("OnEvent", function(_, event, arg1)
-    if ns.dormant or not ns.profile or #ns.profile.flyouts == 0 then return end
+    if ns.dormant or not ns.profile then return end
+    local back = ns.Trash and ns.Trash.ReturnKeys()
+    if #ns.profile.flyouts == 0 and not (back and next(back)) then return end
     if InCombatLockdown() then
-        -- 戰鬥中宿主那格變了（片段當場跟過去了）：記一筆，脫戰時整套結算（效能審查 M3 的旗標）
+        -- 戰鬥中宿主那格變了（片段當場跟過去了）：記格號，脫戰時比過才決定要不要整套結算（審查 N4）
         local rt = ns.Layout.rt
         if event == "ACTIONBAR_SLOT_CHANGED" and (not arg1 or arg1 == 0 or rt.hostSlot[arg1] or rt.pageSlot[arg1]) then
-            rt.combatDirty = true
+            combatSlots[arg1 or 0] = true
         end
         return
     end

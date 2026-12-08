@@ -19,9 +19,10 @@
 --   Root.Run(body) → bool, ...         root:Execute
 --   Root.Sub(name, ...) → bool         脫戰呼叫子程序（參數只收數字／字串／布林／nil，最多 4 個）
 --   Root.Wrap(frame, script, pre, post) → ok   包住並記成敗（Root.wraps[名字:script]）
---   Root.Guard(key, fn) → bool         脫戰立刻跑回 true；戰鬥中記 pending 回 false
---   Root.Pending() → { key… }          給 /mfly dump
+--   Root.Guard(key, fn) → bool         脫戰立刻跑回 true（xpcall：出錯回報、不往外丟）；戰鬥中記 pending 回 false
+--   Root.Pending() → { key… }          還排著的戰鬥閘 key（/mfly debug）
 --   Root.On(method, fn)                片段 owner:CallMethod(method, …) 的接收者（可多個，逐一 xpcall）
+--   Root.Off(method, fn)               拿掉一個接收者（追蹤模式關掉時用：平時不留任何多餘的接收者）
 ------------------------------------------------------------
 local _, ns = ...
 
@@ -29,8 +30,7 @@ local Root = {}
 ns.Root = Root
 
 local S = ns.Snippets
-local InCombatLockdown, xpcall, type, tostring, select = InCombatLockdown, xpcall, type, tostring, select
-local format = string.format
+local InCombatLockdown, xpcall, type, select = InCombatLockdown, xpcall, type, select
 
 Root.wraps = {}
 Root.frame = nil
@@ -45,9 +45,8 @@ local receivers = {}
 
 local METHODS = {
     "OnOpen", "OnShut", "OnHome", "OnUnhome", "OnPlaced", "OnPicked", "OnChanged", "OnRefused",
-    "OnHostMenu", "OnDropRequest", "OnDragRequest", "OnEntryPlace", "OnTailClick",
+    "OnHostMenu", "OnDropRequest", "OnDragRequest", "OnEntryPlace", "OnTailClick", "OnTrace",
 }
-Root.METHODS = METHODS
 
 function Root.On(method, fn)
     local list = receivers[method]
@@ -58,6 +57,14 @@ function Root.On(method, fn)
     list[#list + 1] = fn
 end
 
+function Root.Off(method, fn)
+    local list = receivers[method]
+    if not list then return end
+    for i = #list, 1, -1 do
+        if list[i] == fn then table.remove(list, i) end
+    end
+end
+
 local function Dispatch(method, ...)
     local list = receivers[method]
     if not list then return end
@@ -65,7 +72,6 @@ local function Dispatch(method, ...)
         xpcall(list[i], ns.ReportError, ...)
     end
 end
-Root.Dispatch = Dispatch
 
 ------------------------------------------------------------
 -- 屬性
@@ -102,17 +108,6 @@ function Root.Run(body)
     f:Execute(body)
     return true
 end
-
--- 參數照受限片段的字面量（%q 會跳脫引號與換行；這裡只會有按鈕名、鍵名、形狀代號）——/mfly debug 印參數用
-local function Literal(v)
-    local t = type(v)
-    if v == nil then return "nil" end
-    if t == "number" then return tostring(v) end
-    if t == "boolean" then return v and "true" or "false" end
-    if t == "string" then return format("%q", v) end
-    error("Root.Sub: unsupported argument type " .. t, 3)
-end
-Root.Literal = Literal
 
 -- 子程序名與參數寫進 root 的固定屬性，再 Execute **同一條**字串：受限環境照字串快取編譯結果，
 -- 參數拼進字串的話每一組（子程序, 參數）都是新字串、每次都要重編一次（效能審查 L5）
@@ -162,13 +157,15 @@ end
 ------------------------------------------------------------
 local pending, order = {}, {}
 
+-- 脫戰也包 xpcall：一次佈置裡某筆資料或某支 API 丟錯，回報出來就好，不往外丟到呼叫端
+-- （呼叫端多半是事件處理器或片段回呼的延一幀，丟出去只會讓後面該做的收尾跟著不做，審查 2-1）
 function Root.Guard(key, fn)
     if InCombatLockdown() then
         if not pending[key] then order[#order + 1] = key end
         pending[key] = fn
         return false
     end
-    fn()
+    xpcall(fn, ns.ReportError)
     return true
 end
 
