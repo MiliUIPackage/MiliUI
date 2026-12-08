@@ -191,7 +191,7 @@ Root.On(method, fn)／Root.Off(method, fn)：片段 owner:CallMethod 的接收�
    OnDropRequest(f, where, i) OnDragRequest(f, i) OnEntryPlace(f, i) OnTailClick(f) OnTrace(殼名, …)
    why（OnUnhome）："carried"|"asleep"|"bumped"|"dissolved"|"lost"|"reset"|"error"
    why（OnChanged）："add"|"replace"|"swap"|"remove"|"dissolved"；i＝剛放進去的那一格
-   reason（OnRefused）：A.RejectText 的那幾種＋"empty"（自動彈出列一顆都沒有）
+   reason（OnRefused）：A.RejectText 的那幾種＋"empty"（一顆都看不到：自動彈出列吃完，或一般的全用完又開著「隱藏用完的物品」）
    ⚠ 接收者跑在片段執行中途：不准同步 Root.Run／Sub（要動屬性用 Layout.Later 延一幀）
 
 Frames.Ensure(f) → set|nil；Get(f)；Entry(f, i)；count；EnableTail(on)；Art(frame) → 美術層（普通子框）
@@ -338,7 +338,7 @@ lead 規則（片段 `ident` 與插件側 `Layout.LeadOf` **同一套**，測試
 | `place(f)` | 選單縮放／位置／大小、各格、「+」格、grip（緊貼的邊縮進宿主）、strata／level；回報 `OnPlaced(…, tuck)` |
 | `home(f, 名)`／`unhome(f, why)` | 掛上／卸下 |
 | `page` | 主列換頁、寫 `petbattle`／`nobars`（變了重綁） |
-| `settle(名)` | 戰鬥中拖走／放下／點一下放下之後對照格子重新判斷；拿在手上的記號清掉時一併清 `st-ate`／`st-sus` |
+| `settle(名)` | 戰鬥中拖走／放下／點一下放下之後對照格子重新判斷；有變動、或拿在手上的記號清掉時一併清 `st-ate`／`st-sus`（它們屬於「這一次拿在手上」） |
 | `setentry`／`copy`／`rehold`／`changed(f, why, i)` | 寫一格、搬一格、重建 holds、變動收尾 |
 | `insert`／`remove` | 插入（到 `cap<f>` 回 "full"）／移除（剩 ≤1 顆解散） |
 | `refuse`／`drop`／`dragout` | 拒收、放下的判定與執行（鍵跟著圖示走）、拖出 |
@@ -403,7 +403,7 @@ lead 規則（片段 `ident` 與插件側 `Layout.LeadOf` **同一套**，測試
 - 游標拿著東西（脫戰）：滑鼠點圖示＝取代；鍵盤照常施放。
 - 自動補的修飾鍵版本（宿主鍵 `ALT-Q` 時的 `ALT-1`…）不做自我／專注施法判斷。
 - 寵物對戰期間宿主的鍵一個都不綁、選單不開。
-- 自動彈出列一顆都沒有：點宿主或按鍵都不開空框，紅字「背包裡沒有」（跟灰圖、提示同一句）。
+- 一顆都看不到（自動彈出列吃完；一般的全是物品、全用完又開著「隱藏用完的物品」）：點宿主或按鍵都不開空框，紅字「背包裡沒有」。
 - 快速鍵位綁定模式中滑鼠點圖示不施放（跟暴雪自己的按鈕一樣）。
 - ESC 等關閉鍵放開時關；grip 滑鼠左鍵按下時切換、右鍵放開＝開圖示視窗（同宿主右鍵）。
 - 連按兩次（`twice`）：開著、沒在按住時，宿主的鍵改綁到上次那顆。
@@ -462,12 +462,12 @@ lead 規則（片段 `ident` 與插件側 `Layout.LeadOf` **同一套**，測試
 - 不進的：重置設定檔、刪自訂組合（都有確認框）；自動彈出列（它的巨集放回列上會被 `Auto.Adopt` 認回來）。
 - 還原：`/mfly undo`（最新一筆）、設定「一般」頁的清單（還原鈕）；技能不在任何列上時拿到游標上。
 - 自動接回：只限 `discard`、10 分鐘內、技能又出現在**看得到的**按鈕上、設定檔裡沒有同身分的彈出列、`autoBack` 開著——接回一次並聊天說明；
-  接回後又被丟掉的那筆記成 `again`，不再自動接回。
+  接回後又被丟掉的那筆記成 `again`，不再自動接回（「接回過」與「同身分」都比 `Follow.KeyOf(main)`，不比含主列格號的 FlyKey）。
 - `Trash.ReturnKeys()` 有快取（最早一筆過時限才重算），Follow 判斷「這格值不值得整理」時用。
 
 ### 6.9 成功回饋（Feedback）
 - 新建／還原／加到關著的選單：宿主四周一圈（`RingColor`，2px）＋圖示上白色薄膜，0.45 秒淡掉；加到開著的選單：剛放進去的那一顆白色薄膜 0.35 秒。
-- AnimationGroup 淡出，播完就藏、不掛 OnUpdate；戰鬥中片段的 `OnChanged(f, "add"|"replace"|"swap", i)` 也會閃。
+- AnimationGroup 淡出，播完或被停（框變不可見時遊戲會停掉動畫）都藏起來、不掛 OnUpdate；戰鬥中片段的 `OnChanged(f, "add"|"replace"|"swap", i)` 也會閃。
 - 第一次建立（`db.taught`）聊天教下一步：點按鈕或按它的鍵打開，再按 1、2、3。
 
 ### 6.10 追蹤模式（Trace）

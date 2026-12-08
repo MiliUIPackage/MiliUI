@@ -150,7 +150,7 @@ SUB.shut = [[
 ]]
 
 -- show(f)：寵物對戰中不開（那時宿主的鍵要讓給寵物技能，決策 R1-5）；
---   一顆都沒有（自動彈出列吃完了）不開空框：通知插件說明（宿主上已經是灰圖、提示寫「背包裡沒有」）
+--   一顆都沒有（自動彈出列吃完了，或一般的全用完又開著「隱藏用完的物品」）不開空框：通知插件說明「背包裡沒有」
 SUB.show = [[
     local f = ...
     if not f or not owner:GetAttribute("host" .. f) then return end
@@ -547,6 +547,7 @@ SUB.page = [[
 --   * 這顆原本掛著 g、格子已經不是 g 的 main → g 被擠出來（跟著被拿在手上的 main 走）
 --   * 有 flyout 正被拿在手上（st-carry）、格子現在是它的 main → 掛到這顆
 --   回傳有沒有變動（點一下放下的路徑靠它自我修復：沒變動＝游標上其實沒東西）
+--   有變動或沒在拿了：st-ate／st-sus 清掉——它們屬於「這一次拿在手上」，換成拿另一個時不能沿用（審查 F3-2）
 ------------------------------------------------------------
 SUB.settle = [[
     local name = ...
@@ -579,7 +580,7 @@ SUB.settle = [[
         moved = true
     end
     owner:SetAttribute("st-carry", carry)
-    if not carry then
+    if moved or not carry then
         owner:SetAttribute("st-ate", nil)
         owner:SetAttribute("st-sus", nil)
     end

@@ -36,7 +36,9 @@ local ipairs, type, tostring = ipairs, type, tostring
 
 Trash.WINDOW = 600
 
--- 這次登入自動接回過的（FlyKey）：它再被丟掉時那筆記成 again，不再自動接回
+-- 這次登入自動接回過的（Follow.KeyOf(main)）：它再被丟掉時那筆記成 again，不再自動接回。
+-- 不用 FlyKey：接回時主列格號清掉、放上主快捷列又記上新的格號，FlyKey 會變，用它當鍵會認不出「接回過」
+-- 而無限自動接回（審查 F3-1）
 local back = {}
 local cache, cacheUntil       -- ReturnKeys 的快取與它到期的時間（最早一筆過時限的時候）
 
@@ -75,7 +77,7 @@ end
 function Trash.Push(fly, why)
     local p = ns.profile
     if not p or fly.auto then return end
-    local key = ns.Layout.FlyKey(fly)
+    local key = ns.Follow.KeyOf(fly.main) or ""
     local item = { fly = Trash.Copy(fly), t = Now(), why = why, again = back[key] or nil }
     back[key] = nil
     p.trash = p.trash or {}
@@ -110,9 +112,10 @@ function Trash.ReturnKeys()
     return cache
 end
 
+-- 同身分比的是 main（Follow.KeyOf），不比主列格號：同一個技能已經有彈出列，再接回一個就是重複（審查 F3-1）
 local function HasFly(p, key)
     for _, fly in ipairs(p.flyouts) do
-        if ns.Layout.FlyKey(fly) == key then return true end
+        if ns.Follow.KeyOf(fly.main) == key then return true end
     end
     return false
 end
@@ -125,13 +128,21 @@ local function Shown(cands)
     return false
 end
 
--- 放回設定檔：主列格號清掉，讓 Follow 照它現在在哪重新認（放到主快捷列會再記上那一頁的格號）
-local function Insert(p, i)
+-- 主列格號那一格現在還放著它的 main（例：解散後換到別頁、變形中才還原）
+local function HoldsMain(fly)
+    local e = fly.slot and A.FromAction(fly.slot)
+    return e ~= nil and ns.Follow.KeyOf(e) == ns.Follow.KeyOf(fly.main)
+end
+
+-- 放回設定檔：主列格號清掉，讓 Follow 照它現在在哪重新認（放到主快捷列會再記上那一頁的格號）。
+-- keep（手動還原）：那一格還放著它就留著——清掉的話，不在目前這一頁的主列格子掃不到，會被當成不在列上、
+-- 把技能拿到游標上（審查 F3-5）。自動接回不留：它是「放回列上」才觸發的，照放的那一格重新認
+local function Insert(p, i, keep)
     local item = table.remove(p.trash, i)
     if #p.trash == 0 then p.trash = nil end
     Invalidate()
     local fly = item.fly
-    fly.slot = nil
+    if not (keep and HoldsMain(fly)) then fly.slot = nil end
     p.flyouts[#p.flyouts + 1] = fly
     ns.Fire("TrashChanged")
     return fly
@@ -146,9 +157,9 @@ function Trash.AutoReturn(p, scan)
     for i = #p.trash, 1, -1 do
         local item = p.trash[i]
         local k = Eligible(p, item, now) and ns.Follow.KeyOf(item.fly.main)
-        if k and Shown(scan[k]) and not HasFly(p, ns.Layout.FlyKey(item.fly)) then
+        if k and Shown(scan[k]) and not HasFly(p, k) then
             local fly = Insert(p, i)
-            back[ns.Layout.FlyKey(fly)] = true
+            back[k] = true
             ns.Print(L["The flyout on %s is back. To remove it for good, take it off the bar again."]:format(Trash.Label(fly)))
             if ns.Feedback then ns.Layout.Later(function() ns.Feedback.Done(fly, "new") end) end
         end
@@ -163,7 +174,7 @@ function Trash.Restore(i)
         ns.Warn(L["Can't change settings during combat"])
         return false
     end
-    local fly = Insert(p, i)
+    local fly = Insert(p, i, true)
     ns.Layout.All("restore")
     local f = ns.Layout.IndexOf(fly)
     local why = f and ns.Layout.rt.why[f]

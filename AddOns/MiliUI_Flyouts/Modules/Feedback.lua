@@ -28,7 +28,9 @@ Feedback.played = { host = 0, entry = 0 }
 
 local HOST_TIME, ENTRY_TIME = 0.45, 0.35
 
--- 淡出動畫：播完就藏（AnimationGroup 由遊戲驅動，不是我們的 OnUpdate）
+-- 淡出動畫：播完就藏（AnimationGroup 由遊戲驅動，不是我們的 OnUpdate）。
+-- 播到一半被停（遊戲在框變不可見時會停掉動畫：選單剛閃完就關、宿主換頁、grip 卸下）也要藏起來——
+-- 只認 OnFinished 的話，框會以 alpha 1 留著，下次選單打開、grip 再出現時那層白膜／外圈就卡在上面（審查 F3-3）
 local function Fader(frame, duration)
     local ag = frame.CreateAnimationGroup and frame:CreateAnimationGroup()
     if not ag then return nil end
@@ -39,20 +41,21 @@ local function Fader(frame, duration)
         a:SetDuration(duration)
         if a.SetSmoothing then a:SetSmoothing("OUT") end
     end
-    ag:SetScript("OnFinished", function() frame:Hide() end)
+    local function Done() frame:Hide() end
+    ag:SetScript("OnFinished", Done)
+    ag:SetScript("OnStop", Done)
+    frame:SetScript("OnHide", function() if ag:IsPlaying() then ag:Stop() end end)
     return ag
 end
 
+-- 先停舊的（OnStop 會藏框）再顯示、再播；沒有動畫可用就不顯示（不留一層不會消失的膜）
 local function Play(frame)
+    local ag = frame.mfFade
+    if not ag then return end
+    ag:Stop()
     frame:SetAlpha(1)
     frame:Show()
-    local ag = frame.mfFade
-    if ag then
-        ag:Stop()
-        ag:Play()
-    else
-        frame:Hide()
-    end
+    ag:Play()
 end
 
 ------------------------------------------------------------

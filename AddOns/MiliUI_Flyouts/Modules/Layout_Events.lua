@@ -161,9 +161,12 @@ ns.OnStart("secure", function()
     end)
     Root.On("OnRefused", function(f, why)
         -- 空的自動彈出列不開空框（片段 show）：說明跟宿主的灰圖、提示同一句
+        -- 一般彈出列也會一顆都看不到：東西全用完、又開著「隱藏用完的物品」（審查 F3-4）
         local fly = rt.fly[f]
         if why == "empty" and fly and fly.auto and ns.Auto then
             ns.Warn(ns.Auto.EmptyText(fly.auto))
+        elseif why == "empty" then
+            ns.Warn(ns.L["None of these in your bags."])
         else
             ns.Warn(A.RejectText(why))
         end
