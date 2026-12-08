@@ -118,6 +118,40 @@ end
 ------------------------------------------------------------
 -- 各元件的表單 spec
 ------------------------------------------------------------
+-- 自由排列的「排回一直線」鈕：把每一格的座標丟掉、照方向與間距從第一格重新排（Core/UnitFrame.lua 的 ns.SeedFreeSlots）。
+-- ⚠ 同下面的測試鈕：要宣告在 FrameSpecs 之前（寫在後面的話 FrameSpecs 抓到的是同名全域 nil）
+-- 沒開自由排列時沒有東西可重排 ⇒ 變暗點不動。custom 列的 refresh 只在開面板時跑，所以另外聽 SettingsApplied
+-- （開關被點之後會來）；面板重建時同一個鍵蓋掉上一顆按鈕的處理器
+local function FreeLayoutSeed(unitKey, reset)
+    local udb = ns.GetUnitDB(unitKey)
+    if not (udb and udb.frame) then return end
+    if reset then udb.frame.slots = {} end
+    ns.SeedFreeSlots({ db = udb, unitKey = unitKey })
+end
+local function FreeLayoutResetRow(unitKey)
+    return function(parent, x, y)
+        local btn = W.CreateButton(parent, L["Line up again"], "normal", 200, 22)
+        btn:SetPoint("LEFT", parent, "TOPLEFT", x, y - 15)
+        btn:SetScript("OnClick", function()
+            local udb = ns.GetUnitDB(unitKey)
+            if not (udb and udb.frame and udb.frame.freeLayout) then return end
+            FreeLayoutSeed(unitKey, true)
+            ns.ApplySettings(unitKey)
+        end)
+        local function Update()
+            local udb = ns.GetUnitDB(unitKey)
+            local on = udb and udb.frame and udb.frame.freeLayout and true or false
+            btn:SetEnabled(on)
+            btn:SetAlpha(on and 1 or 0.4)
+        end
+        Update()
+        ns.RegisterCallback("SettingsApplied", "freeLayoutReset_" .. unitKey, function(key)
+            if key == unitKey then Update() end
+        end)
+        return 30, Update
+    end
+end
+
 -- 驅散類型高亮的「測試」鈕：真的去中減益才看得到太麻煩，而且設定面板開著時真實框
 -- 是藏著的 ⇒ 在預覽孿生上把六種顏色輪播一遍（Elements/DispelHighlight.lua 的 DH.Test）。
 -- ⚠ 要宣告在 FrameSpecs 之前：local 寫在後面的話，FrameSpecs 裡抓到的是同名全域 nil
@@ -723,39 +757,6 @@ local function ThresholdRow(unitKey)
             ns.HealthThresholds.Open(unitKey, UpdateText)
         end)
         return 30, UpdateText
-    end
-end
-
--- 自由排列的「排回一直線」鈕：把每一格的座標丟掉、照方向與間距從第一格重新排（Core/UnitFrame.lua 的 ns.SeedFreeSlots）。
--- 沒開自由排列時沒有東西可重排 ⇒ 變暗點不動。custom 列的 refresh 只在開面板時跑，所以另外聽 SettingsApplied
--- （開關被點之後會來）；面板重建時同一個鍵蓋掉上一顆按鈕的處理器
-local function FreeLayoutSeed(unitKey, reset)
-    local udb = ns.GetUnitDB(unitKey)
-    if not (udb and udb.frame) then return end
-    if reset then udb.frame.slots = {} end
-    ns.SeedFreeSlots({ db = udb, unitKey = unitKey })
-end
-local function FreeLayoutResetRow(unitKey)
-    return function(parent, x, y)
-        local btn = W.CreateButton(parent, L["Line up again"], "normal", 200, 22)
-        btn:SetPoint("LEFT", parent, "TOPLEFT", x, y - 15)
-        btn:SetScript("OnClick", function()
-            local udb = ns.GetUnitDB(unitKey)
-            if not (udb and udb.frame and udb.frame.freeLayout) then return end
-            FreeLayoutSeed(unitKey, true)
-            ns.ApplySettings(unitKey)
-        end)
-        local function Update()
-            local udb = ns.GetUnitDB(unitKey)
-            local on = udb and udb.frame and udb.frame.freeLayout and true or false
-            btn:SetEnabled(on)
-            btn:SetAlpha(on and 1 or 0.4)
-        end
-        Update()
-        ns.RegisterCallback("SettingsApplied", "freeLayoutReset_" .. unitKey, function(key)
-            if key == unitKey then Update() end
-        end)
-        return 30, Update
     end
 end
 
