@@ -502,10 +502,9 @@ function Skin.ShowTail(on)
     end
 end
 
-ns.RegisterCallback("FramesCreated", "Skin", function(f, set)
-    Build(set)
-    Skin.Apply(f)
-end)
+-- 建零件與上色分兩段（Secure/Frames.lua 的說明）：上色要用到別的模組建的圖示與冷卻，不能跟建零件同一段
+ns.RegisterCallback("FramesCreated", "Skin", function(_, set) Build(set) end)
+ns.RegisterCallback("FramesBuilt", "Skin", function(f) Skin.Apply(f) end)
 
 ns.OnStart("secure", function()
     Root.On("OnPlaced", function(f) Skin.Relayout(f) end)

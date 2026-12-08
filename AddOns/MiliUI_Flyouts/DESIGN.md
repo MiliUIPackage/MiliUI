@@ -109,7 +109,7 @@ ns.OnStart(stage, fn)   -- stage: "data" | "secure" | "layout" | "ui"，數字�
 ```
 `secure` 只建 root；pager 與對暴雪動作按鈕的包裝**延到第一次佈置出 ≥1 個 flyout**；`layout` 第一次佈置與就緒重試；
 `ui` 外觀、提示、「+」格、自動 flyout、追蹤模式（`db.trace` 開著就重新打開）。
-其他廣播：`ProfileChanged(reason)`、`CombatStarting`、`CombatEnded(flushed)`、`FramesCreated(f, set)`、`Laid(reason, f?)`、
+其他廣播：`ProfileChanged(reason)`、`CombatStarting`、`CombatEnded(flushed)`、`FramesCreated(f, set)`（只建零件）、`FramesBuilt(f, set)`（上色；一定在前者之後）、`Laid(reason, f?)`、
 `Ready`、`SkinChanged`、`TrashChanged`、`OptionsShown／Hidden／Laid`、`ShowOptionsTab(id)`。
 
 ### 3.1 Model（★）

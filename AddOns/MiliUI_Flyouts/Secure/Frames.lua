@@ -99,6 +99,10 @@ function Frames.Ensure(f)
     sets[f] = set
     Frames.count = Frames.count + 1
     ns.Fire("FramesCreated", f, set)
+    -- 兩段廣播：FramesCreated 各模組只「建零件」，FramesBuilt 才「上色」。
+    -- 廣播的順序不保證（訂閱者存在雜湊表裡）：上色跟建零件擠在同一段時，外觀可能比圖示貼圖先跑，
+    -- 圖示就沒被裁邊、冷卻沒對位，整組看起來像沒套外觀，直到玩家去改一次外觀才好（實機 2026-12-09）。
+    ns.Fire("FramesBuilt", f, set)
     return set
 end
 
