@@ -13,6 +13,8 @@
 -- GetUnit 給的是 "target"／"nameplate2" 這類別的 token 時就用那個 token 畫（頭像框上 mouseover 對不起來）。
 -- 2026-12-07 加頭像槽（face，新版排版的方形頭像改畫 3D）：只在有面板（host）時畫、底色載好才顯示、
 -- 放棄或面板退場就藏起來露出 2D 頭像；跟全身各自開關。設定頁預覽的假 NPC 走 ShowSample（範例模型）。
+-- 2026-12-08 玩家回報（指著自己時全身和頭像持續閃、不會停）：同一個單位的提示重跑（OnTooltipCleared → Release、
+-- post-call 同一幀進來）沿用已載好／正在等的模型、不再 SetUnit；沒人認領下一幀才清；換人、自己變身照常重載。
 ------------------------------------------------------------
 local here = (arg and arg[0] or ""):match("^(.*)[/\\][^/\\]*$") or "."
 local H = dofile(here .. "/helpers.lua")
@@ -31,6 +33,7 @@ local function Setup()
     local u = {   -- mouseover 的狀態，測試中途可改
         exists = true, visible = true, isPlayer = true, name = "Bob", guid = "Player-1-0001",
         setUnitRet = true, fileID = 12345,
+        form = nil,    -- 自己的變身型態（GetShapeshiftFormID）
         tokens = {},   -- mouseover 以外的 token → GUID（指著的單位同時是目標／有名條時，暴雪給的是這些）
     }
     local env = H.Env({
@@ -47,6 +50,7 @@ local function Setup()
         end,
         IsControlKeyDown = function() return false end,
         IsAltKeyDown = function() return false end,
+        GetShapeshiftFormID = function() return u.form end,
     })
     local calls = {}   -- 每次 SetUnit：{ unit, visible }
     local models, watcher = {}, nil
@@ -113,6 +117,9 @@ local function Setup()
         watcher = watcher, Tick = Tick, panel = panel, Face = Face, models = models,
         Hover = function(unit) ns.Model.OnUnit(env.GameTooltip, state, unit or "mouseover") end,
         Clear = function() ns.Model.Clear(env.GameTooltip) end,
+        -- OnTooltipCleared／skin OnHide（Skin.ClearTransient）走的是這支：延一幀才清
+        Release = function() ns.Model.Release(env.GameTooltip) end,
+        NextFrame = function() env.FlushTimers() end,
     }
 end
 
@@ -421,6 +428,139 @@ do
     t2.skin.shown = true
     t2.ns.Model.ShowSample(t2.env.GameTooltip, { showModel = false, portraitModel = true }, 16074)
     eq("範例沒面板：頭像不畫", #t2.calls, 0)
+end
+
+-- 13. 同一個單位的提示重跑（資料更新／頭像框 0.2 秒／我們自己的 Show）：Release＋同一幀 OnUnit ⇒ 沿用，不重載、不藏
+do
+    local t = Setup()
+    t.skin.shown = true
+    t.ns.db.unit.player.portraitModel = true
+    t.ns.Model.SetHost(t.env.GameTooltip, t.panel)
+    t.Hover()
+    eq("重跑：先載兩個槽", #t.calls, 2)
+    local body, face = t.state.model, t.Face()
+    local bodyClears, faceClears = body.clears, face.model.clears
+    for _ = 1, 10 do
+        t.Release()
+        t.Hover()
+        t.NextFrame()
+        t.Tick(0.2)
+    end
+    eq("重跑：不再 SetUnit", #t.calls, 2)
+    eq("重跑：全身沒被清", body.clears, bodyClears)
+    eq("重跑：頭像沒被清", face.model.clears, faceClears)
+    eq("重跑：全身一直顯示", body.shown, true)
+    eq("重跑：頭像一直顯示", face.holder.shown, true)
+    eq("重跑：頭像底色一直蓋著", face.bg.shown, true)
+    check("重跑：有記錄", Logged(t.logs, "同一個來源重跑"))
+end
+
+-- 13b. 同一隻換了 token（這次 "target"、下次 "mouseover"）：還是沿用，token 換成新的
+do
+    local t = Setup()
+    t.skin.shown = true
+    t.u.tokens.target = t.u.guid
+    t.Hover("target")
+    eq("換 token：先載一次", #t.calls, 1)
+    t.Release()
+    t.Hover("mouseover")
+    t.NextFrame()
+    eq("換 token：不重載", #t.calls, 1)
+    eq("換 token：記成新的 token", t.state.modelSlots.body.unit, "mouseover")
+end
+
+-- 14. Release 之後換成非單位的提示（沒有 OnUnit）：下一幀才清，而且一定清
+do
+    local t = Setup()
+    t.skin.shown = true
+    t.Hover()
+    t.Release()
+    eq("沒人認領：當幀還在", t.state.model.shown, true)
+    t.NextFrame()
+    eq("沒人認領：下一幀藏起來", t.state.model.shown, false)
+    check("沒人認領：模型清掉", t.state.model.loaded == nil)
+    -- 再指同一個人：重新載（藏過了，不能沿用）
+    t.Hover()
+    eq("沒人認領：再指上去重新載", #t.calls, 2)
+end
+
+-- 14b. 提示收起來（skin OnHide → Release）：下一幀清掉，不會掛到下一次顯示
+do
+    local t = Setup()
+    t.skin.shown = true
+    t.Hover()
+    t.skin.shown = false
+    t.Release()
+    t.NextFrame()
+    eq("收起來：藏起來", t.state.model.shown, false)
+end
+
+-- 15. Release＋同一幀換成別人：照常重載；排著的清除不會把新的清掉
+do
+    local t = Setup()
+    t.skin.shown = true
+    t.Hover()
+    t.Release()
+    t.u.guid = "Player-1-0002"
+    t.Hover()
+    eq("換人：重載", #t.calls, 2)
+    t.NextFrame()
+    eq("換人：下一幀還顯示", t.state.model.shown, true)
+    eq("換人：下一幀還是載好的", t.state.model.loaded, "mouseover")
+end
+
+-- 16. 指著自己：變身不換 GUID ⇒ 型態併進來源，變身就重載、沒變就沿用；別人不問型態
+do
+    local t = Setup()
+    t.skin.shown = true
+    t.u.tokens.player = t.u.guid
+    t.Hover("player")
+    eq("自己：先載一次", #t.calls, 1)
+    t.Release(); t.Hover("player"); t.NextFrame()
+    eq("自己：沒變身沿用", #t.calls, 1)
+    t.u.form = 1                                    -- 變熊
+    t.Release(); t.Hover("player"); t.NextFrame()
+    eq("自己：變身重載", #t.calls, 2)
+    t.Release(); t.Hover("player"); t.NextFrame()
+    eq("自己：同一型態沿用", #t.calls, 2)
+
+    local t2 = Setup()
+    t2.skin.shown = true
+    t2.u.tokens.player = "Player-1-9999"            -- 自己是別人
+    t2.Hover()
+    t2.u.form = 1
+    t2.Release(); t2.Hover(); t2.NextFrame()
+    eq("別人：不看自己的型態", #t2.calls, 1)
+end
+
+-- 17. 正在重試中（SetUnit 回 false）又重跑：不重置次數，上限照算
+do
+    local t = Setup()
+    t.skin.shown = true
+    t.u.setUnitRet = false
+    t.Hover()
+    for _ = 1, 20 do
+        t.Release(); t.Hover(); t.NextFrame()
+        t.Tick(0.3)
+    end
+    eq("重試中重跑：上限還是 4 次", #t.calls, 4)
+    -- 提示真的換掉（沒人認領）之後再指同一隻：重新試
+    t.Release(); t.NextFrame()
+    t.Hover()
+    eq("放棄後換過提示：再指上去重新試", #t.calls, 5)
+end
+
+-- 18. 預覽的假 NPC 重畫（設定改了）：同一個範例模型沿用
+do
+    local t = Setup()
+    t.skin.shown = true
+    local cfg = { showModel = true }
+    t.ns.Model.ShowSample(t.env.GameTooltip, cfg, 16074)
+    t.Release()
+    t.ns.Model.ShowSample(t.env.GameTooltip, cfg, 16074)
+    t.NextFrame()
+    eq("範例重畫：不重載", #t.calls, 1)
+    eq("範例重畫：還顯示", t.state.model.shown, true)
 end
 
 H.finish("Model_test")

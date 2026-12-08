@@ -352,5 +352,6 @@ function Skin.ClearTransient(tip)
     state.factionBig:Hide()
     Skin.ResetColors(tip)
     if ns.Bar then ns.Bar.Deactivate(tip) end
-    if ns.Model then ns.Model.Clear(tip) end
+    -- 模型延一幀才清：同一個單位的提示重跑（OnTooltipCleared → post-call）會在同一幀認領回去，不重載（Modules/Model.lua 檔頭）
+    if ns.Model then ns.Model.Release(tip) end
 end

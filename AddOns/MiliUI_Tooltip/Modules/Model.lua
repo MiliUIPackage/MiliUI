@@ -37,6 +37,13 @@
 --     PORTRAITS_UPDATED（頭像資源串流完成）時還是空的再補一次。
 --   * 每次試之前確認 token 還是同一個 GUID：滑鼠離開後 mouseover 是空的（SetUnit 會退回畫玩家自己）、
 --     名條會被回收給別的單位。
+--   * **同一個單位的提示重跑，模型不重載**。暴雪會對同一個單位一直重跑提示：資料更新（TOOLTIP_DATA_UPDATE
+--     → RefreshData）、暴雪頭像框每 0.2 秒的 UnitFrame_UpdateTooltip、我們自己的 tip:Show()（目標行、重排）。
+--     每次都是 OnTooltipCleared → post-call 同一個呼叫堆疊。舊寫法 OnTooltipCleared 當場清空、post-call 再
+--     SetUnit，而**對同一個單位再 SetUnit 也會重新串流、空一兩幀**（.claude/notes/wow-playermodel-setunit-restreams.md）
+--     ⇒ 2026-12-08 玩家回報：指著自己的時候全身和頭像都持續閃、不會停（自己的提示重跑得特別勤），別人正常。
+--     ⇒ OnTooltipCleared／提示藏起來走 Model.Release：先不清，下一幀還沒被認領才清（同 Panel.Release）；
+--       post-call 進來是同一個來源（同 GUID；指著自己再加變身型態，變身不換 GUID）就沿用已載好的（或正在等的）模型。
 -- 為什麼沒畫，/mtip log 會記（Log 的「Model」開頭那幾行）。
 ------------------------------------------------------------
 local _, ns = ...
@@ -78,6 +85,19 @@ local function DrawToken(unit)
     return unit
 end
 
+-- 自己的變身型態（沒變身 0）。變身不換 GUID 但模型完全不同，指著自己時併進來源比對
+local function SelfForm()
+    local f = GetShapeshiftFormID and S.SafeCall(GetShapeshiftFormID)
+    if type(f) ~= "number" or S.IsSecret(f) then return 0 end
+    return f
+end
+
+-- 兩個來源是不是同一個（見檔頭「重跑不重載」）：範例模型比 displayID；單位比 GUID＋變身型態，GUID 拿不到一律當不同
+local function SameSource(a, b)
+    if a.display or b.display then return a.display == b.display end
+    return a.guid ~= nil and a.guid == b.guid and a.form == b.form
+end
+
 local function FileID(model)
     if not model.GetModelFileID then return nil end
     local ok, fid = pcall(model.GetModelFileID, model)
@@ -85,8 +105,9 @@ local function FileID(model)
     return fid
 end
 
--- 槽：{ kind, model, holder（face 才有：底色框，model 夾在裡面）, bg, want, loaded, unit, guid, display, heals }
--- want：{ unit, guid } 畫單位；{ display } 畫範例模型（預覽的假 NPC，沒有單位可驗）
+-- 槽：{ kind, model, holder（face 才有：底色框，model 夾在裡面）, bg, want, loaded, unit, guid, form, display, heals,
+--       gaveUp（重試到上限放棄的那個來源） }
+-- want：{ unit, guid, form } 畫單位；{ display } 畫範例模型（預覽的假 NPC，沒有單位可驗）
 -- body 的 model 同時記在 state.model、face 的底色框記在 state.modelFace（Skin.RaiseAccents 抬層級認這兩個欄位）
 local function Slots(state)
     local slots = state.modelSlots
@@ -133,7 +154,8 @@ end
 
 -- 清空並藏起來（⚠ 一定要藏：ClearModel 清不乾淨，見檔頭）
 local function ClearSlot(slot)
-    slot.want, slot.loaded, slot.unit, slot.guid, slot.display = nil, nil, nil, nil, nil
+    slot.want, slot.loaded, slot.unit, slot.guid, slot.form, slot.display = nil, nil, nil, nil, nil, nil
+    slot.gaveUp = nil
     if slot.model then
         slot.model:ClearModel()
         Outer(slot):Hide()
@@ -162,7 +184,7 @@ local function Load(slot)
     if pok and ret ~= false then
         Camera(slot)
         slot.want = nil
-        slot.unit, slot.guid, slot.display = want.unit, want.guid, want.display
+        slot.unit, slot.guid, slot.form, slot.display = want.unit, want.guid, want.form, want.display
         slot.heals, slot.loaded = want.heals, true
         if slot.bg then slot.bg:Show() end      -- face：載好才蓋掉底下的 2D 頭像
         Log("%s SetUnit 成功（第 %d 次）fileID=%s", slot.kind, want.tries, tostring(FileID(model)))
@@ -172,6 +194,7 @@ local function Load(slot)
     if want.tries >= RETRY_MAX then
         Log("%s 放棄：SetUnit %s，試了 %d 次", slot.kind, pok and "回 false" or "出錯", want.tries)
         ClearSlot(slot)
+        slot.gaveUp = want      -- 這一輪同一個來源重跑不再重試（見 Start）；提示真的換掉（Release 沒人認領）才清
     else
         Log("%s SetUnit %s（第 %d 次），%.2f 秒後再試", slot.kind, pok and "回 false" or "出錯", want.tries, RETRY_INTERVAL)
         want.nextTry = GetTime() + RETRY_INTERVAL
@@ -215,15 +238,28 @@ local function Ensure(tip, state, slot)
     return model
 end
 
--- want：{ unit, guid } 或 { display }（見 Slots 上面的註解）
+-- want：{ unit, guid, form } 或 { display }（見 Slots 上面的註解）
 local function Start(tip, state, slot, want)
     local model = Ensure(tip, state, slot)
+    -- 同一個來源的提示重跑（見檔頭）：已經載好、或正在等著載 ⇒ 沿用，不碰模型。
+    -- token 換成這次的（同一隻可能這次給 "target"、下次給 "mouseover"），之後重試／補救用新的
+    local pending = slot.want
+    if (slot.loaded and SameSource(slot, want)) or (pending and SameSource(pending, want)) then
+        if pending then pending.unit = want.unit else slot.unit = want.unit end
+        Outer(slot):Show()
+        model:Show()
+        Log("%s 同一個來源重跑，沿用%s", slot.kind, pending and "正在等的" or "已載好的模型")
+        return
+    end
+    -- 同一個來源剛放棄過（重試到上限）：重跑不再從頭試，藏著露出 2D 頭像。不然提示重跑得勤的時候每次都再試四次
+    if slot.gaveUp and SameSource(slot.gaveUp, want) then return end
     -- 先 Show：SetUnit 要等 model 看得見（見檔頭）。face 的底色等載好才顯示
     if slot.bg then slot.bg:Hide() end
     Outer(slot):Show()
     model:Show()
     model:ClearModel()
-    slot.loaded, slot.unit, slot.guid, slot.display = nil, nil, nil, nil
+    slot.loaded, slot.unit, slot.guid, slot.form, slot.display = nil, nil, nil, nil, nil
+    slot.gaveUp = nil
     want.tries, want.heals, want.nextTry = 0, want.heals or 0, 0
     slot.want = want
     if model:IsVisible() then
@@ -257,9 +293,15 @@ local function Drawable(tip)
     return tip == GameTooltip or (tip ~= nil and tip == _G.MiliUITip_Preview)
 end
 
+-- 這次 post-call 認領了模型：作廢排著的 Release（見 Model.Release）。底下不畫的分支自己 Clear
+local function Claim(state)
+    state.modelReleaseToken = (state.modelReleaseToken or 0) + 1
+end
+
 function Model.OnUnit(tip, state, unit)
     if not Drawable(tip) then return end
     if not ns.db then return end
+    Claim(state)
     local P, N = ns.db.unit.player, ns.db.unit.npc
     -- 四個開關都關著就整個不進來：這支是「要不要畫」的派發器，
     -- 設定關了也會被每個單位提示呼叫一次，先擋掉省去後面的判斷
@@ -295,8 +337,10 @@ function Model.OnUnit(tip, state, unit)
     end
 
     local slots, guid = Slots(state), PlainGuid(unit)
-    if wantBody then Start(tip, state, slots.body, { unit = unit, guid = guid }) else ClearSlot(slots.body) end
-    if wantFace then Start(tip, state, slots.face, { unit = unit, guid = guid }) else ClearSlot(slots.face) end
+    -- 指著自己：變身型態併進來源（見 SelfForm）。別的單位問不到型態，只比 GUID
+    local form = (guid ~= nil and guid == PlainGuid("player")) and SelfForm() or nil
+    if wantBody then Start(tip, state, slots.body, { unit = unit, guid = guid, form = form }) else ClearSlot(slots.body) end
+    if wantFace then Start(tip, state, slots.face, { unit = unit, guid = guid, form = form }) else ClearSlot(slots.face) end
 end
 
 -- 設定頁預覽的假 NPC（沒有單位）：照 cfg 的兩個開關畫範例模型。要在面板顯示之後叫（頭像槽貼面板的頭像）
@@ -304,6 +348,7 @@ function Model.ShowSample(tip, cfg, displayID)
     if not Drawable(tip) or not cfg then return end
     local state = Skin.Get(tip)
     if not state then return end
+    Claim(state)
     local slots = Slots(state)
     local wantFace = cfg.portraitModel and state.modelHost and state.modelHost.icon
     if cfg.showModel then Start(tip, state, slots.body, { display = displayID }) else ClearSlot(slots.body) end
@@ -318,6 +363,28 @@ function Model.Clear(tip)
     ClearSlot(slots.face)
 end
 
+-- 內容被清掉（OnTooltipCleared）、提示藏起來（skin OnHide）：先不清，下一幀還沒被 OnUnit／ShowSample 認領才清
+-- （見檔頭「重跑不重載」；同 Panel.Release／Panel.OnSkinHide）。
+-- 代價：從單位換成非單位的提示，上一個模型多留 1 幀（面板也是），看不出來
+function Model.Release(tip)
+    local state = Skin.Get(tip)
+    local slots = state and state.modelSlots
+    if not slots then return end
+    local active = false
+    for _, slot in pairs(slots) do
+        -- 放棄過的槽是藏著的，也要排：下一次再指同一隻要重新試
+        if slot.gaveUp or (slot.model and Outer(slot):IsShown()) then active = true end
+    end
+    if not active then return end
+    Claim(state)
+    local token = state.modelReleaseToken
+    C_Timer.After(0, function()
+        if state.modelReleaseToken ~= token then return end    -- 同一幀被認領了
+        Log("Release：下一幀沒人認領 ⇒ 清掉")
+        Model.Clear(tip)
+    end)
+end
+
 -- 頭像資源串流完成：載成功但還是空的（fileID nil）再補一次
 local function Heal()
     for _, tip in ipairs({ GameTooltip, _G.MiliUITip_Preview }) do
@@ -330,7 +397,7 @@ local function Heal()
                     Log("%s PORTRAITS_UPDATED：模型還是空的，補 SetUnit", slot.kind)
                     local heals = slot.heals or 0
                     slot.loaded = nil
-                    slot.want = { unit = slot.unit, guid = slot.guid, display = slot.display,
+                    slot.want = { unit = slot.unit, guid = slot.guid, form = slot.form, display = slot.display,
                                   tries = 0, heals = heals + 1, nextTry = 0 }
                     Load(slot)
                 end
