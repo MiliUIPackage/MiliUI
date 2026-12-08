@@ -154,6 +154,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-miliui-uf-refresh-journal.md](project-miliui-uf-refresh-journal.md) | 單位框「換目標後名字停在上一個」的診斷：`/muf debug` 重畫時間線＋看門狗只記不修；根因至今未在實機抓到；全同步引擎不能抄 |
 | [project-miliui-unit-frame.md](project-miliui-unit-frame.md) | MiliUI_UnitFrames（v1.4.8）十個單位框；MergeDefaults 兩道閘（刪條目記 false、版本號不回收）；疊加層走全域 API、計算器 getter 先落地；模型永遠 Show、父框秘密 alpha 不繼承；ENCOUNTER_START 時 boss token 還不存在；只看自己單位的事件綁 token；提示走 GameTooltip_SetDefaultAnchor；符文數字二選一別再改 |
 | [project-miliui-uf-party-styles.md](project-miliui-uf-party-styles.md) | 隊伍框架 party1-4（預設關、stackIndex 與 bossIndex 分工、換人比 GUID）；樣式快速選擇＝一包設定值（PRESERVE 保留清單、試穿走 Preview.SetOverride、快照只留一層）；樣式版面數字未實機 |
+| [project-miliui-uf-party-free-layout.md](project-miliui-uf-party-free-layout.md) | 隊伍框自由排列（frame.freeLayout／slots：第 n＋1 格的座標、各格獨立、ns.StackDragDB）與依職責排列（frame.roleSlots：直線緊密排、自由排列時坦／補／輸出固定格）；兩階段都未實機 |
 | [project-miliui-uf-raid-style.md](project-miliui-uf-raid-style.md) | 團隊風格樣式、重要減益／減傷（多組 AuraGroup、DB v42）、隊伍框包含自己（frameKey≠單位）；全部未實機 |
 | [project-miliui-uf-ink-styles.md](project-miliui-uf-ink-styles.md) | 水墨四款樣式（潑墨／水墨／朱墨／一筆）：框後面墊 Gemini 墨跡（Core/Ink.lua 的 Geometry 純函式）、圓形頭像強制 2D＋圓相、光暈只框條（含魔力小條）、錨定推開；未實機 |
 | [project-miliui-uf-shape-styles.md](project-miliui-uf-shape-styles.md) | 形狀樣式八款分三批：Core/Shapes.lua 的端蓋遮罩、襯底、三段陰影、frame.decor、斜切底板；1a 斜切／膠囊的數字與未實機 |
