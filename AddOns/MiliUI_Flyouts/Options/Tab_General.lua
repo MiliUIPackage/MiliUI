@@ -64,18 +64,33 @@ end
 ------------------------------------------------------------
 -- 自畫的列
 ------------------------------------------------------------
--- 「跟快捷鍵一樣大」：圖示 30 → 宿主 45（150%）
+-- 大小的兩個基準：跟快捷列按鈕一樣大（存檔值 1.5＝設定頁的 100%，預設）、跟遊戲內建的彈出列一樣大（存檔值 1）。
+-- 按鈕是兩者之間的切換：現在已經跟快捷列一樣大，就提供「改成內建那麼大」，否則提供「改回跟快捷列一樣大」
+local MATCH = ns.Shape.M.BASE / ns.Shape.M.ICON
+local function IsMatched()
+    local size = ns.profile and ns.profile.size or MATCH
+    return math.abs(size - MATCH) < 0.01
+end
+
 local function BuildMatch(parent, x, y)
-    local b = W.CreateButton(parent, L["Same size as the button"], "normal", 150, 22)
-    W.FitButton(b, 150, 22)
+    local b = W.CreateButton(parent, L["Same size as the action bar"], "normal", 220, 22)
     b:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y - 3)
+    local shown
+    local function Relabel()
+        local matched = IsMatched()
+        if matched == shown then return end
+        shown = matched
+        b:SetText(matched and L["Same size as Blizzard's flyouts"] or L["Same size as the action bar"])
+        W.FitButton(b, 150, 22)
+    end
     b:SetScript("OnClick", function()
         if InCombatLockdown() or not ns.profile then return end
-        ns.profile.size = ns.Shape.M.BASE / ns.Shape.M.ICON
+        ns.profile.size = IsMatched() and 1 or MATCH
         lastKey = "size"
         Apply()
     end)
-    return 28, function() b:SetEnabled(not InCombatLockdown()) end
+    Relabel()
+    return 28, function() Relabel(); b:SetEnabled(not InCombatLockdown()) end
 end
 
 -- 外觀的小預覽：一組示意選單（三顆＋宿主），畫法走 Skin 的實際那一套，切外觀立刻跟著變。
@@ -93,7 +108,7 @@ local function BuildPreview(parent, x, y)
         ns.Skin.PaintCell(host, host, "icon", 136243, 1)
         ns.Skin.PaintSample(set)
         local shape = { side = "RIGHT", run = "RIGHT", mid = false }
-        ns.Skin.LayoutSample(set, host, 3, shape, { size = ns.profile and ns.profile.size or 1 })
+        ns.Skin.LayoutSample(set, host, 3, shape, { size = ns.profile and ns.profile.size or MATCH })
         for i = 1, 3 do ns.Display.SampleEntry(set.entries[i], SAMPLE_ICONS[i], tostring(i)) end
     end
     ns.RegisterCallback("SkinChanged", "generalPreview", function() if box:IsVisible() then Paint() end end)
@@ -152,8 +167,9 @@ end
 
 local CONTROLS = {
     { type = "header", label = L["Size and look"] },
-    { type = "slider", key = "size", label = L["Menu size"], min = 0.5, max = 2, step = 0.05, scale = 100, requires = Options.PEACE },
-    { type = "text",   label = L["100% matches Blizzard's own flyouts. The menu also follows the size of the button it opens from."] },
+    -- 滑桿的 min／max／step 用「顯示單位」寫（共用層的規矩）：顯示值＝存檔值 × scale，100＝跟快捷列按鈕一樣大
+    { type = "slider", key = "size", label = L["Menu size (%)"], min = 50, max = 150, step = 5, scale = 100 / MATCH, requires = Options.PEACE },
+    { type = "text",   label = L["At 100% the menu is the same size as your action bar buttons. It also scales with the button it opens from."] },
     { type = "custom", label = "", build = BuildMatch },
     { type = "dropdown", key = "skin", label = L["Style"], items = SkinItems },
     { type = "custom", label = L["Preview"], build = BuildPreview },
