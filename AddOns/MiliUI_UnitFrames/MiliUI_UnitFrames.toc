@@ -9,7 +9,7 @@
 ## Category-zhTW: 頭像
 ## Category-zhCN: 头像
 ## Author: Mili
-## Version: 2.1.0
+## Version: 2.1.2
 ## X-Website: https://github.com/MiliUIPackage/MiliUI
 ## IconTexture: Interface\Icons\inv_pet_riverotter_red
 ## SavedVariables: MiliUI_UnitFrames_DB
@@ -39,6 +39,7 @@ Core\Init.lua
 Core\Secret.lua
 Core\Media.lua
 Core\DB.lua
+Core\Migrations.lua
 Core\Styles.lua
 Core\Styles\Basic.lua
 Core\Styles\Layout.lua

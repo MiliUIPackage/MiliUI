@@ -612,12 +612,35 @@ local function InitAuraButton(auraButton, style, sizeW, sizeH, rec)
     sizeH = sizeH or sizeW
     auraButton:SetIgnoringChildrenForBounds(true)
     auraButton:SetSize(sizeW, sizeH)
+    -- 滑鼠提示：光環內容是秘密值，插件畫不出提示 —— 開 motion 讓 AuraButton 自己顯示暴雪的光環提示
+    -- （AuraButtonTooltip，跟單位提示的 GameTooltip 是兩顆）。跟著一般設定的「顯示單位提示／戰鬥中隱藏」走
+    local function ArmTooltip()
+        if auraButton.SetHideTooltipInCombat then
+            pcall(auraButton.SetHideTooltipInCombat, auraButton, style.tipHideInCombat and true or false)
+        end
+        if auraButton.SetTooltipAnchorPoint then
+            pcall(auraButton.SetTooltipAnchorPoint, auraButton, "ANCHOR_RIGHT")
+        end
+    end
     if style.noMouse then
-        -- 蓋在單位框上的光環（重要減益、減傷、收進框內的增益）：吃到滑鼠的話框的滑鼠高亮、提示與點擊
-        -- （補師點框施法）全部失效。三道都下，任一支哪天被鎖住還有另外兩道（同 Elements/DispelHighlight.lua）
-        pcall(auraButton.EnableMouse, auraButton, false)
+        -- 蓋在單位框上的光環（重要減益、減傷、收進框內的增益）：點擊一律不收（補師點框施法要穿過去）。
+        -- 移動事件：開著才有光環提示，但圖示會把框的 OnEnter 搶走（高亮、單位提示、mouseover 施法全斷）⇒
+        -- 一定要配 SetPropagateMouseMotion 往下傳，兩個一起成立才開。那支戰鬥中對任何框都封鎖
+        -- （HasRestrictions，封鎖不是 Lua error、pcall 攔不住）⇒ 戰鬥中建的按鈕不開，維持整顆不收滑鼠
         pcall(auraButton.SetMouseClickEnabled, auraButton, false)
-        pcall(auraButton.SetMouseMotionEnabled, auraButton, false)
+        local hover = false
+        if style.tooltips and not InCombatLockdown() and auraButton.SetPropagateMouseMotion then
+            hover = pcall(auraButton.SetPropagateMouseMotion, auraButton, true)
+        end
+        if hover then
+            hover = pcall(auraButton.SetMouseMotionEnabled, auraButton, true)
+        end
+        if hover then
+            ArmTooltip()
+        else
+            pcall(auraButton.EnableMouse, auraButton, false)
+            pcall(auraButton.SetMouseMotionEnabled, auraButton, false)
+        end
     else
         -- 右鍵取消：交給 AuraButton 內建的 OnClick（暴雪安全端呼叫 CancelAuraByInstanceID）。
         -- 插件只登記「哪個鍵會取消」，碰不到 auraInstanceID（秘密值），也不掛自己的 OnClick。
@@ -627,16 +650,9 @@ local function InitAuraButton(auraButton, style, sizeW, sizeH, rec)
             cancelOn = pcall(auraButton.SetCancelAuraButtons, auraButton, "RightButtonUp")
         end
         auraButton:SetMouseClickEnabled(cancelOn)
-        -- 滑鼠提示：光環內容是秘密值，插件畫不出提示——開啟 motion 讓 AuraButton
-        -- 自己顯示暴雪的光環提示（12.1 build 68914 的按鈕 API）
-        if style.tooltips ~= false then
+        if style.tooltips then
             pcall(auraButton.SetMouseMotionEnabled, auraButton, true)
-            if auraButton.SetHideTooltipInCombat then
-                pcall(auraButton.SetHideTooltipInCombat, auraButton, false)
-            end
-            if auraButton.SetTooltipAnchorPoint then
-                pcall(auraButton.SetTooltipAnchorPoint, auraButton, "ANCHOR_RIGHT")
-            end
+            ArmTooltip()
         else
             pcall(auraButton.SetMouseMotionEnabled, auraButton, false)
         end
@@ -850,7 +866,8 @@ end
 local function BuildSignature(edb, records, style)
     return table.concat({
         AR.RecordsKey(records), tostring(edb.num), tostring(edb.border), tostring(edb.level),
-        tostring(style.noMouse), tostring(style.dispelKey), tostring(style.px),
+        tostring(style.noMouse), tostring(style.tooltips), tostring(style.tipHideInCombat),
+        tostring(style.dispelKey), tostring(style.px),
         tostring(edb.w), tostring(edb.h),
         tostring(edb.maxCount), tostring(edb.perRow), tostring(edb.growth),
         tostring(edb.spacing), tostring(edb.showStack), tostring(edb.stackSize),
@@ -1299,7 +1316,12 @@ local function BuildStyle(spec, edb, uf)
         s.durationPoints = AR.DurationColorPoints(edb)
         s.durationFallbackPoints = AR.DurationColorPoints({ durationThreshold = edb.durationThreshold })
     end
-    -- 蓋在框上的一排（重要減益、減傷）一律不收滑鼠；增益／減益列由 noMouse 鍵決定（預設 nil ＝ 照舊）
+    -- 光環提示跟一般設定的單位提示同一組開關（設定頁那行說明寫的就是這個）；烘在按鈕裡 ⇒ 進簽章
+    local g = ns.db and ns.db.global
+    s.tooltips = not (g and g.showTooltip == false)
+    s.tipHideInCombat = g and g.tooltipHideInCombat and true or false
+    -- 蓋在框上的一排（重要減益、減傷）不收點擊、滑鼠移動往下傳給框（提示照開，見 InitAuraButton）；
+    -- 增益／減益列由 noMouse 鍵決定（預設 nil ＝ 照舊）
     if spec.row or edb.noMouse == true then s.noMouse = true end
     if spec.row then
         -- 一個實體像素（照單位框自己的有效縮放：框可以有自己的縮放，見 wow-1px-border-rules 成因 ②）

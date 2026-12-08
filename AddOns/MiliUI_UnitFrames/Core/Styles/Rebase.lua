@@ -14,7 +14,7 @@
 --
 -- 範圍：
 --   * 只管有 udb.style 的單位（套用過樣式、或全新安裝的經典）。沒套過樣式的舊玩家照舊——預設值的改動
---     仍然要手寫遷移（Core/DB.lua 的 PROFILE_MIGRATIONS）。
+--     仍然要手寫遷移（Core/Migrations.lua 的 PROFILE_MIGRATIONS）。
 --   * 保留清單（PRESERVE：位置、顏色、開關、過濾…）的路徑不進基準、永遠不動：那些是玩家對這個框的選擇。
 --     ⇒ 樣式自己帶的貼法／位置（STYLE_ANCHOR／STYLE_FORCE／STYLE_POS）改了**不會**自動跟，那種還是要遷移。
 --   * 文字清單（鍵名 texts，條數由玩家決定）：整串還是樣式的原樣 ⇒ 整串換新；條數三邊一樣 ⇒ 逐條逐欄合併；

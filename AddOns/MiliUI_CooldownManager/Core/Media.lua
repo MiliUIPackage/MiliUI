@@ -62,7 +62,7 @@ M.OMBRE_TEXTURE_NAME = "MiliUI Ombre"
 -- 玩家問「施法條能不能多點皮膚」）。貼圖全部是腳本算的、不帶別人的檔：彩虹是技能 miliui-cdm-rainbow-texture、
 -- 其餘是 miliui-cdm-castbar-fx（fx.py 第一批四款、fx_themes.py 第二批七款與第三批六款）。
 --   tex     靜態那張：當 StatusBar 填充（進度前進時逐段露出），也是登記進 LSM 的那張 ⇒ 本插件所有長條的材質下拉都選得到
---   layers  施法條效果層的畫法（Modules/Castbar.lua「效果層」；玩家施法條與專注目標施法條都做，後者借 ns.Castbar.Fx），由下往上：
+--   layers  施法條效果層的畫法（Modules/CastbarCore.lua「效果層」；玩家施法條與專注目標施法條共用，ns.CastbarCore.Fx／ns.Castbar.Fx），由下往上：
 --     kind = "scroll"  整條寬、REPEAT 平鋪，貼圖座標動畫橫向捲，period 秒捲完一輪（貼圖兩端要接得起來）；
 --                      blend（預設一般混色，"ADD" ＝ 黑底貼圖加亮）、alpha、twinkle = { lo, period }（alpha 在 lo～原值之間來回）；
 --                      vy ＝ 同一輪裡直向捲幾個貼圖高（整數；正＝往下飄、負＝往上升；貼圖上下也要接得起來）。

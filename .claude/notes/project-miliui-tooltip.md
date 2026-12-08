@@ -41,7 +41,7 @@ skinMoreFrames 大清單、BattlePetTooltip、LSM border、SavedVariablesPerChar
 設定介面說明不提 TinyTooltip（關於頁致謝除外，原作者 55510696）。
 
 **切換**：TinyTooltip-Remake 整包從套組移除，`MiliUI/Enhance/LegacyAddons.lua` 的 REPLACED 加了 TinyTooltip-Remake → MiliUI_Tooltip（自動停用玩家殘留資料夾）。
-**從套組移除插件時要同步列進 LegacyAddons**，不然解壓縮覆蓋的玩家永遠留著（Leatrix_Plus 與 MBB 就是漏列，2026-09-15 補上）。
+**從套組移除插件時要同步列進 LegacyAddons**，不然解壓縮覆蓋的玩家永遠留著（Leatrix_Plus 與 MBB 就是漏列，2026-09-15 補上）。⚠ 2026-12-07 使用者要求把 Leatrix_Plus 從自動停用清單拿掉（玩家想留著用它的其他功能），改成只處理撞車的單項功能；它的提示增強（TipModEnable，按固定行號覆寫提示第 1–3 行）因此可能再跟米利的滑鼠提示同時跑；使用者選的處理方式是只提醒不代改：登入時 `LeaPlusDB.TipModEnable == "On"` 就在聊天視窗請玩家自己關（Api.lua 檔尾），不寫它的存檔、不讓路。
 
 ## 戰鬥中敵方顯示成上一個友方（2026-08-23 log 破案，兩層）
 

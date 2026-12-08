@@ -109,9 +109,19 @@ local function QuestCostsSomething()
     return false
 end
 
+-- Leatrix Plus 自己在自動接／交的那一項，我們讓路（判定在檔案後面的 AQ.LeatrixConflict）。
+-- 讀的是登入當下的值，整個工作階段不會變，所以只算一次。
+local yieldTo
+local function Yield()
+    if yieldTo == nil then yieldTo = AQ.LeatrixConflict() or false end
+    return yieldTo
+end
+
 local function CanTurnIn()
     local c = Cfg()
     if not c.autoTurnIn then return false end
+    local y = Yield()
+    if y and y.turnIn then return false end
     if Paused() then return false end
     if c.skipCostQuests and QuestCostsSomething() then return false end
     return true
@@ -120,6 +130,8 @@ end
 local function CanAccept()
     local c = Cfg()
     if not c.autoAccept then return false end
+    local y = Yield()
+    if y and y.accept then return false end
     if Paused() then return false end
     return true
 end
@@ -529,7 +541,7 @@ local function OnEvent(_, event)
 end
 
 ------------------------------------------------------------
--- 跟 Leatrix Plus 撞車的偵測
+-- 跟 Leatrix Plus 撞車的偵測 —— 撞到的那一項我們讓路（CanTurnIn／CanAccept）
 --
 -- Leatrix 的執行期設定表是檔案內的 local，外面拿不到，所以沒辦法「幫他關掉」，
 -- 也沒辦法即時同步 —— 只能讀他的 SavedVariables。那份是登入當下的值，玩家在
@@ -569,14 +581,14 @@ ns.RegisterCallback("Init", "autoquest", function()
     end
     evt:SetScript("OnEvent", OnEvent)
 
-    -- 兩邊都開著的話會各自呼叫一次 AcceptQuest／GetQuestReward。第二次多半是
-    -- 空包彈，但玩家看到的是「偶爾跳錯誤訊息」，不講他不會知道原因。
+    -- 兩邊都開著的話會各自呼叫一次 AcceptQuest／GetQuestReward，所以撞到的那一項
+    -- 我們不動手。要講一聲，不然玩家只看到「這裡的開關開著卻沒反應」。
     -- 延後幾秒再說，不然會淹在登入時的一堆插件訊息裡
     C_Timer.After(8, function()
         local conflict = AQ.LeatrixConflict()
         if not conflict then return end
         local mine = Cfg()
         if not (mine.autoTurnIn or mine.autoAccept) then return end
-        ns.Print("|cffff9900" .. ns.L["Leatrix Plus is also automating quests. Turn one of the two off, or they will both answer the same NPC."] .. "|r")
+        ns.Print("|cffff9900" .. ns.L["Leatrix Plus is automating quests, so the quest automation here is standing aside. Turn its \"Automate quests\" off and reload to use this one."] .. "|r")
     end)
 end)

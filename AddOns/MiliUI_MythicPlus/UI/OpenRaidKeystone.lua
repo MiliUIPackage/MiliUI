@@ -123,6 +123,11 @@ local function ParsePITB(text, sender)
 end
 
 local PARSERS = { [PREFIX] = ParseLRS, PITB = ParsePITB, EQKS = ParseEQKS }
+-- LRS 是 LibOpenRaid 所有資料共用的前綴（冷卻、裝備、天賦…），團隊裡量很大，而 LibDeflate 是
+-- 純 Lua 解壓。鑰石那一種的明文只有三、四十個字元，壓縮編碼後不會超過這個長度；更長的、
+-- 以及切成多段的（超過一則 255 位元組才會切）一定不是鑰石，不解。EQKS 的明文更短，同一條。
+-- PITB 走原生解壓、整包本來就可能多段，不設限。
+local MAX_KEYSTONE_LEN = { [PREFIX] = 128, EQKS = 128 }
 local GROUP_CHANNELS = { PARTY = true, RAID = true, INSTANCE_CHAT = true }
 
 -- AceComm 多段訊息的暫存：[前綴\t頻道\t寄件者] = { 片段… }
@@ -136,6 +141,8 @@ local function OnMessage(prefix, text, channel, sender)
 
     local b = text:byte(1)
     if not b then return end
+    local maxLen = MAX_KEYSTONE_LEN[prefix]
+    if maxLen and ((b >= 1 and b <= 3) or #text > maxLen) then return end
     if b >= 1 and b <= 3 then
         local key = prefix .. "\t" .. channel .. "\t" .. sender
         local body = text:sub(2)
@@ -163,7 +170,17 @@ for prefix in pairs(PARSERS) do C_ChatInfo.RegisterAddonMessagePrefix(prefix) en
 
 local f = CreateFrame("Frame")
 f:RegisterEvent("CHAT_MSG_ADDON")
-f:SetScript("OnEvent", function(_, _, prefix, text, channel, sender)
+f:RegisterEvent("GROUP_ROSTER_UPDATE")
+f:SetScript("OnEvent", function(_, event, prefix, text, channel, sender)
+    if event == "GROUP_ROSTER_UPDATE" then
+        -- 離開隊伍：別人的鑰石與接到一半的多段訊息都丟掉，不讓表整場只增不減
+        if not IsInGroup() and (next(data) or next(spool)) then
+            wipe(data)
+            wipe(spool)
+            if onUpdate then onUpdate() end
+        end
+        return
+    end
     prefix = Sec.PlainText(prefix)
     if not (prefix and PARSERS[prefix]) then return end
     text, channel, sender = Sec.PlainText(text), Sec.PlainText(channel), Sec.PlainText(sender)

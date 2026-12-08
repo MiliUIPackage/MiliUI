@@ -1,0 +1,102 @@
+## Interface: 120100, 120105, 120107, 16001
+## Title: MiliUI Flyouts
+## Title-zhTW: |cff0099FF[彈出]|r 米利的彈出快捷列
+## Title-zhCN: |cff0099FF[弹出]|r 米利的弹出动作条
+## Notes: Stack several spells, items, toys, mounts or macros on one action button: click the button (or press its key) to open a small menu, then press 1, 2, 3 to pick. Opens, casts and takes new entries in combat too. Drag things onto the + beside a button to build one; automatic flyouts fill themselves with your food, drink, potions, elixirs, flasks, scrolls, bandages or mage portals. Three styles, per-icon keys, profiles.|n|nInspired by Fallen's Flyouts by justawower. Written from scratch: it contains none of that add-on's code, text or art.|n|n|cffffd200Usage: |r/mfly opens settings and a step-by-step guide.
+## Notes-zhTW: MiliUI Flyouts|n|n米利的彈出快捷列。|n|n把好幾個技能、物品、玩具、坐騎或巨集疊在同一顆快捷列按鈕上：點按鈕（或按它的快捷鍵）展開小選單，再按 1、2、3 挑選。戰鬥中照樣能開、能施放、能加入新的。把東西拖到按鈕旁的「+」就能建立；自動彈出列會自己填入背包裡的食物、飲料、藥水、藥劑、精煉藥劑、卷軸、繃帶或法師的傳送門。三種外觀、每顆圖示可設自己的鍵、設定檔。|n|n構想受 Fallen's Flyouts（作者 justawower）啟發；本插件從頭重寫，不含它的任何程式碼、文字或美術。|n|n|cffffd200使用方法: |r/mfly 開啟設定與圖文說明。
+## Notes-zhCN: MiliUI Flyouts|n|n米利的弹出动作条。|n|n把好几个技能、物品、玩具、坐骑或宏叠在同一个动作条按钮上：点按钮（或按它的快捷键）展开小菜单，再按 1、2、3 挑选。战斗中照样能开、能施放、能加入新的。把东西拖到按钮旁的“+”就能创建；自动弹出条会自己填入背包里的食物、饮料、药水、药剂、合剂、卷轴、绷带或法师的传送门。三种外观、每个图标可设置自己的按键、配置文件。|n|n构想受 Fallen's Flyouts（作者 justawower）启发；本插件从头重写，不含它的任何代码、文字或美术。|n|n|cffffd200使用方法: |r/mfly 打开设置与图文说明。
+## Category: Action Bars
+## Category-zhTW: 快捷列
+## Category-zhCN: 动作条
+## Author: Mili
+## Version: 1.0.0
+## X-Website: https://github.com/MiliUIPackage/MiliUI
+## IconTexture: Interface\Icons\INV_Misc_Bag_EnchantedRunecloth
+## SavedVariables: MiliUI_Flyouts_DB
+## AddonCompartmentFunc: MiliUIFlyouts_OnAddonCompartmentClick
+
+# 零相依的共用層最前面：Core 在檔案層就用 ns.Secret／ns.Errors／ns.P
+Libs\MiliUIWidgets\PixelPerfect.lua
+Libs\MiliUIWidgets\Secret.lua
+Libs\MiliUIWidgets\Errors.lua
+Libs\MiliUIWidgets\Metro.lua
+# Callbacks 的 Fire 用 ns.ReportError，要在 Errors 之後
+Libs\Callbacks.lua
+Libs\MiliUIDB.lua
+
+# Locale.lua 建 ns.L，要在各語系檔之前；全部要在 Core\Init.lua 之前
+Locales\Locale.lua
+Locales\zhTW.lua
+Locales\zhCN.lua
+Locales\koKR.lua
+Locales\jaJP.lua
+Locales\deDE.lua
+Locales\frFR.lua
+Locales\esES.lua
+Locales\ruRU.lua
+
+# Init 在 Media 之前：Media／Env 會用 ns.playerClass
+Core\Init.lua
+Core\Media.lua
+# 三支純邏輯（不碰 WoW API），DB 的正規化會用到
+Core\Model.lua
+Core\Keys.lua
+Core\Shape.lua
+Core\AutoRules.lua
+Core\DB.lua
+Core\Profiles.lua
+# Actions 用 Media 的後備圖示與 Model；Bars 用 Keys 正規化宿主的鍵
+Core\Actions.lua
+Core\Bars.lua
+
+# Secure：片段字串（純資料）→ root（裝子程序、戰鬥閘、回呼）→ 框池 → 換頁驅動器
+Secure\Snippets.lua
+Secure\Snippets_Edit.lua
+Secure\Root.lua
+Secure\Frames.lua
+Secure\Pager.lua
+
+# Modules：Layout 在檔案層就拿 Root／Frames；Display／Skin／HostOverlay 在檔案層拿 Layout
+Modules\Layout_Rules.lua
+Modules\Layout.lua
+Modules\Layout_Events.lua
+Modules\Follow.lua
+Modules\Display.lua
+Modules\Skin.lua
+Modules\HostOverlay.lua
+# A3 編輯體驗：Gap（讓位引擎）在檔案層拿 Skin；Drop／Move 在檔案層拿 Gap
+Modules\Gap.lua
+Modules\Drop.lua
+Modules\Move.lua
+Modules\Turn.lua
+Modules\Tooltip.lua
+Modules\KeybindMode.lua
+Modules\Auto.lua
+Modules\Diag.lua
+# R2：最近移除、成功回饋、追蹤模式（都只在執行期叫別的模組）
+Modules\Trash.lua
+Modules\Feedback.lua
+Modules\Trace.lua
+
+# 共用設定介面：Env 讀語系／字型／職業色，排在 Core 之後；Widgets 檔案層就建字型
+Libs\MiliUIWidgets\Env.lua
+Libs\MiliUIWidgets\Widgets.lua
+Libs\MiliUIWidgets\ContextMenu.lua
+Libs\MiliUIWidgets\Controls.lua
+Libs\MiliUIWidgets\Window.lua
+Libs\MiliUIWidgets\BlizzOptions.lua
+
+# 設定介面：檔案層只登記回呼，框全部第一次開才建（DESIGN §6.5、§7）。Confirm／Panel 在各分頁之前；
+# Tab_Keys 定義 Options.CaptureKey，IconWindow 執行期才用
+Options\Confirm.lua
+Options\Panel.lua
+Options\Tab_Guide.lua
+Options\Tab_General.lua
+Options\Tab_Keys.lua
+Options\Tab_Auto.lua
+Options\Tab_Profiles.lua
+Options\Tab_About.lua
+Options\IconWindow.lua
+Options\Blizzard.lua
+
+Api.lua

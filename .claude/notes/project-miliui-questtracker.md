@@ -234,7 +234,7 @@ BugGrabber 本 session 相關錯誤；被動記錄 SCENARIO_*／WORLD_STATE_TIME
 
 ## 跟別的插件的關係
 
-- **Leatrix Plus**（已不在套組）：`LeaPlusLC` 是檔案內 local，只能讀 `_G.LeaPlusDB`（登入當下的值），玩家自己裝回來才會存在；偵測到就在設定頁與聊天視窗警告，
+- **Leatrix Plus**（已不在套組）：`LeaPlusLC` 是檔案內 local，只能讀 `_G.LeaPlusDB`（登入當下的值），玩家自己裝回來才會存在；2026-12-07 起偵測到就**讓路**（使用者選的：它開著接／交的哪一項，我們那一項不動手，`CanTurnIn`／`CanAccept` 裡的 `Yield()`；玩家在遊戲中改它的開關要 /reload 才跟上），設定頁與聊天視窗說明，
   文案要講清楚「改完要 /reload 才會重判」。
 - **WarpDeplete**（2026-09-05 整支移出套組）：M+ 藏清單改由我們負責。`MiliUI/Enhance/LegacyAddons.lua` 的 `REMOVED` 有一筆讓還留著資料夾的玩家收到刪除提醒（不自動停用）。
   **改預設值的遷移範本**：`ns.DB_VERSION` 1→2，`DB.lua` 的 `Migrate(db)` 在 `MergeDefaults` **之前**看 `schemaVersion`（merge 之後會被補成最新；全新存檔沒版本號直接跳過）。

@@ -973,6 +973,8 @@ local function RequestChannelUpdate(forceDelay)
     end)
 end
 
+local rosterParts, rosterSig = {}, nil
+
 loader:SetScript("OnEvent", function(self, event)
     if event == "CHAT_MSG_CHANNEL_NOTICE" or event == "CHANNEL_UI_UPDATE" or event == "PLAYER_ENTERING_WORLD" or event == "UPDATE_CHAT_WINDOWS" or event == "CHANNEL_FLAGS_UPDATED" then
         if event == "PLAYER_ENTERING_WORLD" then
@@ -993,7 +995,20 @@ loader:SetScript("OnEvent", function(self, event)
     end
 
     if event == "GROUP_ROSTER_UPDATE" or event == "PLAYER_GUILD_UPDATE" then
+        -- 團隊名單一變動就連發；真正會影響聊天列的只有「哪幾顆該顯示」和
+        -- 「副本隊伍／一般團隊」這兩件事，沒變就不重排（重排＝排序＋全部按鈕重錨＋重畫連結）
+        local n = 1
+        rosterParts[1] = InInstanceChat() and "i" or "r"
+        for _, bu in ipairs(buttonList) do
+            n = n + 1
+            rosterParts[n] = IsButtonVisible(bu) and "1" or "0"
+        end
+        for i = n + 1, #rosterParts do rosterParts[i] = nil end
+        local sig = table.concat(rosterParts)
+        if sig == rosterSig then return end
         RefreshGroupLinks()
+        -- 戰鬥中 UpdateButtonVisibility 不會動，簽章不記，讓脫戰後的下一發照常重排
+        if not InCombatLockdown() then rosterSig = sig end
         UpdateButtonVisibility()
         return
     end

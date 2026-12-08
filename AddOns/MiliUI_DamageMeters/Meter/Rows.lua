@@ -38,27 +38,28 @@ local function PaintBar(W, bar, src, ctx, rank)
     -- ⚠ 還要連解析出來的專精一起記：別人的 specIconID 常常是 nil，專精是查觀察快取
     --   （照這一段綁的專精表）補的。觀察問到、切到換專精之前的分段、同職業兩個隊友換排名，
     --   職業與 specIconID 都沒變，只比輸入就會停在舊圖。
-    -- ⚠ 職業與 specIconID 文件都標 NeverSecret，**specIconID 實測戰鬥中是秘密值**
-    --   （2026-11-06，直接拿來比就是每次重畫一個錯）。兩個都先過守衛再進備忘：
+    -- ⚠ **specIconID 是秘密值**（12.1.7 起文件標 SecretValue；2026-11-06 實測戰鬥中就是了，
+    --   直接拿來比是每次重畫一個錯）。職業與它都先過守衛再進備忘：
     --   備忘裡只放明碼，秘密的那一項這一趟不比。
-    --   看不見專精的時候（specIconID 是秘密值；或沒給、而 GUID 是秘密值查不了快取）
-    --   專精當作沒變，沿用上一次畫的 —— 職業變了照樣重畫，那時備忘記的是 nil
-    --   （「這一格畫的是沒有專精的圖」），脫戰讀得到就會再畫一次。
+    -- ⚠ 戰鬥中認不出這一列是誰（specIconID 與 GUID 都是秘密值）時，專精由 D.SourceSpec
+    --   照職業推；推不出來就是 nil，**照樣跟備忘比、畫成職業圖**。以前這裡是「專精當作沒變，
+    --   沿用上一次畫的」—— 但長條照排名回收，推不出來正好是「同職業的隊友專精不只一種」，
+    --   同職業的兩個人一換排名，留下來的就是前一個人的專精圖。不知道就畫職業圖，不猜。
     local classFile  = D.SafeClass(src.classFilename)
     local classKey   = classFile or ""      -- 不用 nil：清過備忘的列第一次一定要畫（把圖示藏掉）
     local specIcon   = src.specIconID
     local iconSecret = D.IsSecret(specIcon)
     if iconSecret then specIcon = nil end
-    local spec  = D.SourceSpec(src, ctx.specMap)
-    local blind = spec == nil and (iconSecret or D.IsSecret(src.sourceGUID))
+    local spec = D.SourceSpec(src, ctx.specMap, ctx.specWide)
     if classKey ~= bar._class
         or (not iconSecret and specIcon ~= bar._specIcon)
-        or (not blind and spec ~= bar._spec) then
+        or spec ~= bar._spec then
         bar._class    = classKey
         bar._specIcon = specIcon
         bar._spec     = spec
         bar._colorClass = nil
-        local offset = D.ResolveIcon(src, bar.icon, ctx.barH, ctx.iconStyle, ctx.iconZoom, ctx.specMap)
+        local offset = D.ResolveIcon(src, bar.icon, ctx.barH, ctx.iconStyle, ctx.iconZoom,
+            ctx.specMap, ctx.specWide)
         Win.AnchorBarFill(bar, offset)
         if s.barBgUseClassColor then Win.ApplyBarBg(bar) end
     end
@@ -428,8 +429,9 @@ local function RenderPane(W, pane, session, dmType, ctx, side)
     -- 右欄沒資料時不能讓左欄的分段留在 ctx 裡給下一趟用
     local sessType, sessID = D.PaneSession(W, side)
     ctx.sessType, ctx.sessID = sessType, sessID
-    -- 這一欄的分段開打時的專精表：換專精之前的分段畫當時的專精
-    ctx.specMap = ns.ItemLevel.SpecMap(sessType, sessID)
+    -- 這一欄的分段開打時的專精表：換專精之前的分段畫當時的專精。
+    -- specWide＝這一欄會不會有已經離隊的人（戰鬥中照職業推專精時拿哪一份名單）
+    ctx.specMap, ctx.specWide = ns.ItemLevel.SpecMap(sessType, sessID)
     -- 預覽的範例戰鬥只有一場：停在「總計」也照樣印死亡時間（Meter/Preview.lua）
     ctx.isOverall = (not sessID and sessType == D.S.Overall) and not (session and session.isPreview)
 

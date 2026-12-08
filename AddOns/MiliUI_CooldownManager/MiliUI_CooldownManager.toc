@@ -9,7 +9,7 @@
 ## Category-zhTW: 戰鬥
 ## Category-zhCN: 战斗
 ## Author: Mili
-## Version: 1.9.9
+## Version: 1.9.11
 ## X-Website: https://github.com/MiliUIPackage/MiliUI
 ## IconTexture: Interface\Icons\Spell_Nature_TimeStop
 ## SavedVariables: MiliUI_CooldownManager_DB
@@ -91,6 +91,7 @@ Modules\CustomBars.lua
 Modules\ProcDeck.lua
 Modules\ProcDeckRows.lua
 Modules\Interrupt.lua
+Modules\CastbarCore.lua
 Modules\Castbar.lua
 Modules\FocusCastbar.lua
 Modules\AssistIcon.lua

@@ -85,17 +85,19 @@ local function Anchor(card, hasIcon)
     card.sub:SetPoint("RIGHT", card.right2, "LEFT", -RIGHT_GAP, 0)
 end
 
--- src = { name, classFilename, specIconID, guid, isOwn, sessType, sessID }
+-- src = { name, classFilename, specIconID, guid, isOwn, sessType, sessID,
+--         sourceCreatureID, sourceDisplayType }
 -- sessType／sessID＝這個人是在哪一段被點開的：專精要畫那一段開打時的，不是他現在的
+-- 最後兩個照那一列的原樣帶過來：戰鬥中認不出是誰時，D.SourceSpec 靠它們排掉 NPC 與敵方玩家
 function Card.Fill(card, src)
     card._src = src
     card._guid = D.PlainGUID(src.guid)
     if not card._size then Card.Layout(card) end
     local s = ns.DB.Style()
     -- 每次都重新解析：觀察回來重填時，分段可能才剛綁上專精表
-    local specMap = IL.SpecMap(src.sessType, src.sessID)
+    local specMap, wide = IL.SpecMap(src.sessType, src.sessID)
 
-    local shown = D.ResolveIcon(src, card.icon, card._size, s.iconStyle or "mili", s.iconZoom, specMap) > 0
+    local shown = D.ResolveIcon(src, card.icon, card._size, s.iconStyle or "mili", s.iconZoom, specMap, wide) > 0
     Anchor(card, shown)
 
     local r, g, b = M.ClassColor(src.classFilename)
@@ -107,7 +109,7 @@ function Card.Fill(card, src)
     local classFile = D.SafeClass(src.classFilename)
     if not classFile then card.sub:SetText(""); return end
     local className = (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[classFile]) or classFile
-    local info = D.SourceSpec(src, specMap)
+    local info = D.SourceSpec(src, specMap, wide)
     local text = info and info.name and (info.name .. " " .. className) or className
     local lvl = IL.Get(src.guid, src.isOwn)
     if lvl then

@@ -700,10 +700,26 @@ end
 -- The spell ID we return is our own loop variable, never `aura.spellId`,
 -- so it is always readable. Everything read off the aura itself is secret
 -- while auras are restricted and gets sanitised here, once, at the source.
+--
+-- `lastDebuffSpellID` is the one that hit last time. While the lockout is
+-- up (ten minutes) every player aura change lands here, and asking for
+-- that one first turns up to six lookups into one.
+local lastDebuffSpellID
 local function ScanForLustDebuff()
+    if lastDebuffSpellID then
+        local aura = C_UnitAuras.GetPlayerAuraBySpellID(lastDebuffSpellID)
+        if aura then
+            return lastDebuffSpellID,
+                   SafeValue(aura.name, DEFAULT_LUST_NAME),
+                   SafeNumber(aura.expirationTime, nil),
+                   SafeValue(aura.auraInstanceID, nil)
+        end
+        lastDebuffSpellID = nil
+    end
     for _, spellID in ipairs(LUST_DEBUFFS) do
         local aura = C_UnitAuras.GetPlayerAuraBySpellID(spellID)
         if aura then
+            lastDebuffSpellID = spellID
             return spellID,
                    SafeValue(aura.name, DEFAULT_LUST_NAME),
                    SafeNumber(aura.expirationTime, nil),
@@ -712,6 +728,9 @@ local function ScanForLustDebuff()
     end
     return nil
 end
+
+local LUST_BUFF_SET = {}
+for _, spellID in ipairs(LUST_BUFFS) do LUST_BUFF_SET[spellID] = true end
 
 local function GetLustBuffInfo()
     for _, spellID in ipairs(LUST_BUFFS) do
@@ -781,25 +800,9 @@ end
 local suppressPlayUntil = 0
 local SUPPRESS_GRACE = 5
 
-local function OnUnitAura(unit, updateInfo)
-    if unit ~= "player" then return end
-
-    -- Full updates fire at login/zone-in; a genuine new lust cast always
-    -- arrives as an incremental addedAuras payload. Treat full updates
-    -- (and a missing payload) as state-sync only — never playback.
-    --
-    -- 12.1: `isFullUpdate` is a secret boolean whenever auras are
-    -- restricted, and boolean-testing a secret boolean is a hard error —
-    -- this line is what used to crash. When it's unreadable we assume
-    -- incremental: full updates only really happen around loading
-    -- screens, and the PLAYER_ENTERING_WORLD grace window below already
-    -- covers those. Guessing "full" instead would mute every lust cast
-    -- in combat, i.e. all of them.
-    local isFullUpdate = (updateInfo == nil) or SafeBool(updateInfo.isFullUpdate, false)
-
-    -- Fast path: bail out on pure stack/refresh updates.
-    if not isFullUpdate and CanSkipUpdate(updateInfo) then return end
-
+-- The scan itself. `isFullUpdate` is true only when every UNIT_AURA that
+-- led here was a full update (see OnUnitAura below).
+local function ProcessAura(isFullUpdate)
     if debugMode then
         DebugPrint("UNIT_AURA relevant, lustDetected=", lustDetected, "inCombat=", InCombatLockdown())
     end
@@ -848,6 +851,14 @@ local function OnUnitAura(unit, updateInfo)
         -- Already tracking. Update instance ID (in case debuff was refreshed)
         -- and try to upgrade bar with real buff info when it becomes readable.
         trackedDebuffInstanceID = debuffInstanceID
+        -- The only thing left to learn is the real buff, and only while the
+        -- bar is still showing the debuff as a stand-in. Once we have it —
+        -- or the 40s window is over and the buff is gone — the eleven buff
+        -- lookups can only miss, on every aura change for ten minutes.
+        if not activeLustExpiration or LUST_BUFF_SET[activeLustSpellID]
+           or GetTime() >= activeLustExpiration then
+            return
+        end
         local buffID, buffName, buffIcon, buffDuration, buffExpiration = GetLustBuffInfo()
         if buffID and activeLustSpellID ~= buffID then
             activeLustSpellID    = buffID
@@ -869,6 +880,50 @@ local function OnUnitAura(unit, updateInfo)
         activeLustExpiration    = nil
         activeLustDuration      = nil
     end
+end
+
+-- Several auras landing on the player in one frame (pull, big raid
+-- cooldowns) each raise their own UNIT_AURA. The scan only looks at the
+-- aura state as it is *now*, so one run after the last of them answers for
+-- all: the first relevant event schedules it for the next frame and the
+-- rest of the batch just piggyback. The music starts a frame later, which
+-- nobody can hear.
+--
+-- Full vs incremental is the one thing taken from the payloads: the batch
+-- counts as a full update only if every event in it was one, so a real
+-- cast that shares a frame with a full update still plays.
+local auraPending, auraAllFull = false, true
+
+local function FlushAura()
+    local allFull = auraAllFull
+    auraPending, auraAllFull = false, true
+    ProcessAura(allFull)
+end
+
+local function OnUnitAura(_, updateInfo)
+    -- No unit check: the event is registered for "player" only, and in 12.1
+    -- the token itself can be a secret string that must not be compared.
+
+    -- Full updates fire at login/zone-in; a genuine new lust cast always
+    -- arrives as an incremental addedAuras payload. Treat full updates
+    -- (and a missing payload) as state-sync only — never playback.
+    --
+    -- 12.1: `isFullUpdate` is a secret boolean whenever auras are
+    -- restricted, and boolean-testing a secret boolean is a hard error —
+    -- this line is what used to crash. When it's unreadable we assume
+    -- incremental: full updates only really happen around loading
+    -- screens, and the PLAYER_ENTERING_WORLD grace window below already
+    -- covers those. Guessing "full" instead would mute every lust cast
+    -- in combat, i.e. all of them.
+    local isFullUpdate = (updateInfo == nil) or SafeBool(updateInfo.isFullUpdate, false)
+
+    -- Fast path: bail out on pure stack/refresh updates.
+    if not isFullUpdate and CanSkipUpdate(updateInfo) then return end
+
+    if not isFullUpdate then auraAllFull = false end
+    if auraPending then return end
+    auraPending = true
+    C_Timer.After(0, FlushAura)
 end
 
 ----------------------------------------------------------------------

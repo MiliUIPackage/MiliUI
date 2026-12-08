@@ -5,7 +5,9 @@
 local _, ns = ...
 
 ns.Events = {}
-ns.Metro = {}
+-- 共用層的 Libs/MiliUIWidgets/Metro.lua 先載入、已經放了 ns.Metro.New；這裡往同一張表
+-- 加 Add／Remove／Bind，不整張換掉（換掉會讓共用層那支變成死碼）
+ns.Metro = ns.Metro or {}
 
 local eventFrame = CreateFrame("Frame")
 

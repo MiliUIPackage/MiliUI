@@ -50,8 +50,20 @@ local frame = CreateFrame("Frame")
 
 local reportedDead = {} -- guid -> true when already reported this death
 
+-- UNIT_HEALTH fires for every unit token (target, nameplateN, boss1...), not just the
+-- roster. Only group members are worth announcing; without this gate every mob the group
+-- kills gets reported too. Match on the token itself rather than asking UnitInParty /
+-- UnitInRaid: the token can be a secret string, and those return secret booleans for
+-- identity-restricted units.
+local function IsRosterToken(unit)
+    if F.IsSecretValue and F.IsSecretValue(unit) then return false end
+    if type(unit) ~= "string" then return false end
+    return unit == "player" or unit:match("^party%d+$") ~= nil or unit:match("^raid%d+$") ~= nil
+end
+
 local function OnUnitHealth(unit)
     if not unit then return end
+    if not IsRosterToken(unit) then return end
     local guid = UnitGUID(unit)
     -- Secret GUIDs can't be used as table keys.
     if F.IsSecretValue and F.IsSecretValue(guid) then return end

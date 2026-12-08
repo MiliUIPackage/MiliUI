@@ -1023,6 +1023,125 @@ local function DebugAuras(p)
     end
 end
 
+-- /muf debug 的一段：光環過濾的第一手診斷（玩家回報「減傷列跑出精煉／藥水」這類問題時要看的）
+--   ① 隊伍框每個光環元件的設定值（過濾送什麼是設定決定的：篩選模式、只顯示我放的、名單筆數、顆數與大小）
+--   ② 引擎實測：對自己與隊友身上每一顆增益，問引擎「這條 filter 認不認它」（C_UnitAuras.IsAuraFilteredOutByInstanceID）
+--      —— 過濾在 C 端做，「某個 token 到底放行了什麼」只有這裡問得到。
+-- 光環受限時（戰鬥中、副本裡）資料是秘密值、依 index 取光環會直接報錯 ⇒ 每一步都 pcall、秘密的那一顆跳過；
+-- 要在城裡或野外脫戰時跑。只讀不寫，不碰任何框。
+local PROBE_FILTERS = {
+    { "BIG",    "HELPFUL|BIG_DEFENSIVE" },
+    { "EXT",    "HELPFUL|EXTERNAL_DEFENSIVE" },
+    { "EXT-B",  "HELPFUL|EXTERNAL_DEFENSIVE|!BIG_DEFENSIVE" },
+    { "RIC",    "HELPFUL|RAID_IN_COMBAT" },
+    { "RIC+P",  "HELPFUL|RAID_IN_COMBAT|PLAYER" },
+    { "PLAYER", "HELPFUL|PLAYER" },
+    { "RAID",   "HELPFUL|RAID" },
+    { "CANCEL", "HELPFUL|CANCELABLE" },
+}
+local PROBE_MAX = 40
+
+local function DumpAuraSettings(p, edb)
+    local keys = {}
+    for k in pairs(edb) do keys[#keys + 1] = tostring(k) end
+    table.sort(keys)
+    local parts = {}
+    for _, k in ipairs(keys) do
+        local v = edb[k]
+        if type(v) == "table" then
+            if k == "blacklist" or k == "whitelist" then
+                local n = 0
+                for _, on in pairs(v) do if on then n = n + 1 end end
+                parts[#parts + 1] = k .. "=#" .. n
+            elseif k == "cats" then
+                local c = {}
+                for ck, cv in pairs(v) do c[#c + 1] = tostring(ck) .. ":" .. tostring(cv) end
+                table.sort(c)
+                parts[#parts + 1] = "cats{" .. table.concat(c, ",") .. "}"
+            end
+        else
+            parts[#parts + 1] = k .. "=" .. tostring(v)
+        end
+    end
+    return table.concat(parts, " ")
+end
+
+local function ProbeUnit(p, unit)
+    if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex and C_UnitAuras.IsAuraFilteredOutByInstanceID) then
+        p("   （這個客戶端沒有 IsAuraFilteredOutByInstanceID，測不了）")
+        return
+    end
+    local shown, skipped = 0, 0
+    for i = 1, PROBE_MAX do
+        local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, "HELPFUL")
+        if not ok then
+            p("   " .. unit .. "：讀不到光環（受限中？）" .. SafeStr(aura))
+            return
+        end
+        if not aura then break end
+        local iid, id, name = aura.auraInstanceID, aura.spellId, aura.name
+        if ns.IsSecret(iid) or ns.IsSecret(id) or ns.IsSecret(name) then
+            skipped = skipped + 1
+        else
+            local pass = {}
+            for _, t in ipairs(PROBE_FILTERS) do
+                local fok, out = pcall(C_UnitAuras.IsAuraFilteredOutByInstanceID, unit, iid, t[2])
+                if not fok then
+                    pass[#pass + 1] = t[1] .. "?"
+                elseif ns.IsSecret(out) then
+                    pass[#pass + 1] = t[1] .. "<secret>"
+                elseif not out then
+                    pass[#pass + 1] = t[1]
+                end
+            end
+            local flags = {}
+            if C_UnitAuras.AuraIsBigDefensive then
+                local fok, v = pcall(C_UnitAuras.AuraIsBigDefensive, id)
+                if fok and v == true then flags[#flags + 1] = "bigDef" end
+            end
+            if C_Spell and C_Spell.IsExternalDefensive then
+                local fok, v = pcall(C_Spell.IsExternalDefensive, id)
+                if fok and v == true then flags[#flags + 1] = "extDef" end
+            end
+            shown = shown + 1
+            p(("   %-7s %-8s %-28s 通過[%s]%s"):format(unit, tostring(id), tostring(name),
+                table.concat(pass, " "), #flags > 0 and (" 旗標[" .. table.concat(flags, " ") .. "]") or ""))
+        end
+    end
+    if shown == 0 and skipped == 0 then p("   " .. unit .. "：沒有增益") end
+    if skipped > 0 then p(("   %s：%d 顆是秘密值、跳過"):format(unit, skipped)) end
+end
+
+local function DebugAuraFilters(p)
+    p("  光環過濾診斷：")
+    -- ① 設定值：隊伍框五格共用一份設定，印一次就好（自己那格優先）
+    local uf = ns.frames.partyplayer or ns.frames.party1
+    local els = uf and uf.db and uf.db.elements
+    if els then
+        p("   隊伍框設定（" .. tostring(uf.frameKey or uf.unit) .. "）：")
+        for _, name in ipairs(ns.AURA_ELEMENTS or { "buffs", "debuffs" }) do
+            if type(els[name]) == "table" then
+                p(("    %-10s %s"):format(name, DumpAuraSettings(p, els[name])))
+            end
+        end
+    else
+        p("   （沒有隊伍框）")
+    end
+    -- ② 引擎實測
+    if InCombatLockdown() then
+        p("   戰鬥中，跳過引擎實測（脫戰後再跑一次 /muf debug）")
+        return
+    end
+    local legend = {}
+    for _, t in ipairs(PROBE_FILTERS) do legend[#legend + 1] = t[1] .. "=" .. t[2]:gsub("|", "||") end
+    p("   引擎實測（每顆增益通過哪幾條 filter）：" .. table.concat(legend, "  "))
+    ProbeUnit(p, "player")
+    for i = 1, 4 do
+        local unit = "party" .. i
+        if UnitExists(unit) then ProbeUnit(p, unit) end
+    end
+end
+
 -- /muf debug 的一段：資源條
 local function DebugResources(p)
     -- 資源條：這個專精/型態/天賦下，每個資源為什麼在或不在
@@ -1204,6 +1323,7 @@ local function Debug()
     run(DebugCastAndAbsorb)
     run(DebugMisc)
     run(DebugAuras)
+    run(DebugAuraFilters)
     run(DebugResources)
     run(DebugEncounter)
     local text = table.concat(lines, "\n")

@@ -188,13 +188,22 @@ Comm.Register("SREQ", OnRequest)
 ------------------------------------------------------------
 -- 事件
 ------------------------------------------------------------
+local pendingPushAll = false
 local ev = CreateFrame("Frame")
 ev:SetScript("OnEvent", function(_, event)
     if event == "GROUP_ROSTER_UPDATE" then
         if not Comm.GroupChannel() then
             ClearStore()          -- 離開隊伍：別人的資料清掉
         elseif IsBroadcasting() then
-            C_Timer.After(2, Sync.PushAll)   -- 有人加入，等名單穩再推
+            -- 有人加入，等名單穩再推。名單事件會連發，兩秒內只排一次
+            -- （不合併的話每一發都把全部筆記再切塊排進送出佇列一次）
+            if not pendingPushAll then
+                pendingPushAll = true
+                C_Timer.After(2, function()
+                    pendingPushAll = false
+                    Sync.PushAll()
+                end)
+            end
         end
 
     elseif event == "PLAYER_ENTERING_WORLD" then

@@ -2233,10 +2233,12 @@ function D.Apply(item, rec, barKey, w, h, ring)
     -- 自訂法術／物品 Bars 不會放）
     local ringOn = style.ring ~= nil and ring ~= nil and not isBar and not rec.custom
     if ringOn then sig = sig .. "|rg" .. tostring(ring.ring) .. "," .. tostring(ring.tex) end
-    -- 隱藏圖示（逐法術 hideIcon，2026-10-24）：只對暴雪的增益圖示（圖示類的條、不是圓環；長條有自己的「圖示位置：無」）。
-    -- 藏的是貼圖、邊框、形狀陰影、轉圈（含邊緣）；倒數時間與層數照畫；不交給 Masque（皮的外框會留一圈）
-    local hideIcon = spell.hideIcon and not isBar and not ringOn and not rec.custom
-        and ns.Viewers.AURA_KIND[rec.barKey] == true or false
+    -- 隱藏圖示（逐法術 hideIcon，2026-10-24；2026-12-07 起冷卻格、自訂法術／物品格也收）：暴雪的格（增益圖示與冷卻格）
+    -- 與自訂框（光環格除外：它的圖示是引擎畫的）；圖示類的條、不是圓環（長條有自己的「圖示位置：無」）。
+    -- 藏的是貼圖、邊框、形狀陰影、轉圈（含邊緣、增益那一段的背景色、回充）、就緒閃光；
+    -- 倒數時間與層數照畫；不交給 Masque（皮的外框會留一圈）
+    local hideIcon = spell.hideIcon and not isBar and not ringOn
+        and not (rec.custom and rec.kind == "aura") or false
     -- 以增益取代：這顆增益 item 正頂著 A 的格（rec.replacing ＝ A），A 勾了「使用增益持續時間樣式」（預設）
     -- ⇒ 倒數整段照 A 的增益持續時間樣式（A 的 SpellStyle：換色開關＋三個顏色，沒覆寫退回這一條）。
     -- 沒勾 ⇒ aSpell nil，照增益原本的倒數樣式（不換色）
@@ -2264,7 +2266,7 @@ function D.Apply(item, rec, barKey, w, h, ring)
     -- 長條的遮罩／外框圖在下面長條那一段決定（暴雪樣式要裝回去）
     if not isBar then StripBlizzard(item, rec, false) end
     DimDebuffBorder(item, style.hideDebuffBorder or ringOn)     -- 圓環：方形的減益框一律熄
-    DimReadyFlash(item, style.hideReadyFlash)
+    DimReadyFlash(item, style.hideReadyFlash or hideIcon)       -- 隱藏圖示：轉好那一下的方形閃光一起熄
 
     -- 後掛勾讀的快取（暴雪下一次刷新時再套一次）
     local sr, sg, sb, sa = C4(style.swipeColor, 0, 0, 0, 0.8)
@@ -2280,11 +2282,6 @@ function D.Apply(item, rec, barKey, w, h, ring)
         dimNoAura  = (spell.dimNoAura == true and not isBar and not rec.custom
                       and not ns.Viewers.AURA_KIND[rec.barKey]) or nil,
     }
-    -- 隱藏圖示：轉圈透明、不畫邊緣（暴雪每次刷新都重寫轉圈色與邊緣，AfterCooldown 照這包蓋回去）
-    if hideIcon then
-        rec.style.swipe = { 0, 0, 0, 0 }
-        rec.style.drawEdge = false
-    end
     -- 回充的長相：方形圖示的冷卻格才有（長條、增益類不適用；圓環在下面清掉）。三個都關 ＝ nil，引擎整段跳過
     if not isBar and not ns.Viewers.AURA_KIND[rec.barKey]
         and (spell.chargeSwipe or spell.chargeHideEdge or spell.chargeHideTimer) then
@@ -2323,6 +2320,14 @@ function D.Apply(item, rec, barKey, w, h, ring)
         rec.style.durSwipe = nil
         rec.style.drawEdge = false
         rec.style.charge = nil
+    end
+    -- 隱藏圖示：轉圈透明（增益那一段的背景色也不畫 ⇒ durSwipe 清掉）、不畫邊緣（暴雪每次刷新都重寫轉圈色與邊緣，
+    -- AfterCooldown 照這包蓋回去；回充的邊緣在 ApplyChargeLook 跟著 drawEdge 走）。放在兩段顏色都決定之後
+    if hideIcon then
+        rec.style.swipe = { 0, 0, 0, 0 }
+        rec.style.durSwipe = nil
+        rec.style.drawEdge = false
+        rec.style.hideIcon = true         -- 自訂法術的回充（另一顆 .ChargeCooldown）讀這個收邊緣（Modules/Custom.lua）
     end
     if not rec.custom then itemOf[rec] = item end
 
@@ -2588,8 +2593,8 @@ function D.ApplyPreview(cell, barKey, id, w, h)
     else
         D.BarShadow(cell, nil)
         local icon = cell.Icon
-        -- 隱藏圖示（同真實格：暴雪的增益圖示＝預覽的增益格）：貼圖、邊框、形狀陰影、轉圈都藏，不交 Masque
-        local hideIcon = spell.hideIcon and cell.aura and not cell.custom or false
+        -- 隱藏圖示（同真實格：暴雪的格與自訂法術／物品格；光環格不算）：貼圖、邊框、形狀陰影、轉圈都藏，不交 Masque
+        local hideIcon = spell.hideIcon and not (cell.custom and cell.aura) or false
         local skinned = false
         if masque and icon and not hideIcon then
             skinned = masque.Sync(cell, cell, { Icon = icon, Cooldown = cell.Cooldown }, masque.TypeFor(barKey), w, h)

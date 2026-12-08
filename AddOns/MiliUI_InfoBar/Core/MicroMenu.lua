@@ -605,8 +605,8 @@ function ns.Blocks.micromenu.create()
         EnsurePulseHooks()
         EnsureHelpTipHook()
         -- 頭像要跟著換裝／換形象更新；別的圖示是 atlas，不會變
-        ns.Events.Register("UNIT_PORTRAIT_UPDATE", "micromenu", function(unit)
-            if unit ~= "player" then return end
+        -- RegisterUnit：C 端只送玩家的；arg1 可能是秘密字串，不拿來比
+        ns.Events.RegisterUnit("UNIT_PORTRAIT_UPDATE", "player", "micromenu", function()
             local tile = inst.buttons.char
             if tile and not tile._blockHidden then ApplyIconStyle(tile) end
         end)

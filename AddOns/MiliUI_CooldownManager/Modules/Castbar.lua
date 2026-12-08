@@ -18,8 +18,8 @@
 -- UI-CastingBar-Filling-Standard、去飽和，顏色照下面的上色流程（施法／引導／不可打斷／斷法就緒／蓄力
 -- 最後都是對填充貼圖 SetVertexColor）。一般施法與引導用同一張，**不依不可打斷換圖**（那是秘密布林）。
 --
--- 動畫材質（Core/Media.lua 的 M.FX：彩虹／宇宙星辰／閃電／熔岩／火焰；專注目標施法條 2026-11-06 也接上，見 CB.Fx）：顏色烤在圖裡 ⇒ 選到時底色自動白（不然被施法色染髒），
--- 蓄力／斷法就緒／不可打斷／打斷照舊乘上去；animate 開著再疊「效果層」（見下面，全程引擎跑）。
+-- 動畫材質（Core/Media.lua 的 M.FX：彩虹／宇宙星辰／閃電／熔岩／火焰；專注目標施法條 2026-11-06 也接上，畫法共用 Modules/CastbarCore.lua 的 Core.Fx）：顏色烤在圖裡 ⇒ 選到時底色自動白（不然被施法色染髒），
+-- 蓄力／斷法就緒／不可打斷／打斷照舊乘上去；animate 開著再疊「效果層」（畫法在 Modules/CastbarCore.lua，全程引擎跑）。
 --
 -- 刻度、延遲、蓄力分階都要「明文的時間軸」（開始／結束讀得到）：讀不到就不畫，
 -- 條本身照樣由 duration 物件驅動。位置一律用設定算出來的寬度（不讀框的幾何）。
@@ -32,8 +32,9 @@
 ------------------------------------------------------------
 local _, ns = ...
 
--- 關掉貼圖的像素貼齊（Core/Media.lua 的 ns.NoSnap；離線測試沒載 Media 時是空操作）
-local function NoSnap(t) if ns.NoSnap then ns.NoSnap(t) end return t end
+-- 跟專注目標施法條真正相同的那一半（純函式、效果層、零件與版面的共同段、狀態色串接、施法資訊的讀法）在 Modules/CastbarCore.lua
+local Core = ns.CastbarCore
+local NoSnap = Core.NoSnap
 
 local L = ns.L
 
@@ -41,82 +42,28 @@ ns.Castbar = {}
 local CB = ns.Castbar
 
 local IsSecret = ns.IsSecret
-local Eval = C_CurveUtil and C_CurveUtil.EvaluateColorValueFromBoolean
 
-local SOLID = "Interface\\BUTTONS\\WHITE8X8"
-local FADE_TIME = 0.3
+local SOLID = Core.SOLID
 local INTERRUPT_HOLD = 0.4
-local PREVIEW_TIME = 10
-local PREVIEW_ICON = "Interface\\Icons\\Spell_Nature_TimeStop"
+local PREVIEW_TIME = Core.PREVIEW_TIME
+local PREVIEW_ICON = Core.PREVIEW_ICON
 local PREVIEW_LAG = 120           -- 預覽的假延遲（毫秒）
 local MAX_MARKS = 24
 
-local function Plain(v)
-    if type(v) ~= "number" or IsSecret(v) then return nil end
-    return v
-end
-
-local function PlainStr(v)
-    if type(v) ~= "string" or IsSecret(v) then return nil end
-    return v
-end
+local Plain = Core.Plain
+local PlainStr = Core.PlainStr
 
 local function Cfg() return ns.DB and ns.DB.ConfigTable("castbar") end
 CB.Cfg = Cfg
 
-local function SecretsActive()
-    local S = C_Secrets
-    if not (S and S.HasSecretRestrictions) then return false end
-    local ok, v = pcall(S.HasSecretRestrictions)
-    if not ok or IsSecret(v) then return true end      -- 讀不到就當受限（走 duration 物件那條）
-    return v and true or false
-end
-CB.SecretsActive = SecretsActive          -- 專注目標施法條（Modules/FocusCastbar.lua）共用
-
-local function TimerDir(isChannel, isEmpowered)
-    if isChannel and not isEmpowered then
-        return Enum.StatusBarTimerDirection.RemainingTime
-    end
-    return Enum.StatusBarTimerDirection.ElapsedTime
-end
+-- 純函式住在 Modules/CastbarCore.lua；ns.Castbar 上的這幾個欄位照舊（設定頁、測試、別的模組用）
+local SecretsActive = Core.SecretsActive
+CB.SecretsActive = SecretsActive
+local TimerDir = Core.TimerDir
 CB.TimerDir = TimerDir
-
--- 時間文字（timeFormat）：
---   remainTotal 剩餘/總 0.3/1.5 ｜ elapsedTotal 已唱/總 1.2/1.5 ｜ remain 0.3 ｜ elapsed 1.2
--- 拿不到總長（total=0）時：含總長的格式退化成不含；剩餘算不出來就留白
-function CB.FormatTime(fmt, elapsed, total)
-    fmt = fmt or "remainTotal"
-    if elapsed < 0 then elapsed = 0 end
-    if total > 0 then
-        if elapsed > total then elapsed = total end
-        local remain = total - elapsed
-        if fmt == "remainTotal" then return string.format("%.1f/%.1f", remain, total)
-        elseif fmt == "elapsedTotal" then return string.format("%.1f/%.1f", elapsed, total)
-        elseif fmt == "remain" then return string.format("%.1f", remain)
-        else return string.format("%.1f", elapsed) end
-    end
-    if fmt == "elapsed" or fmt == "elapsedTotal" then
-        return string.format("%.1f", elapsed)
-    end
-    return ""
-end
+CB.FormatTime = Core.FormatTime
 local FormatTime = CB.FormatTime
-
--- 法術名截字（UTF-8 字元數）。秘密字串原樣回傳（不能取長度也不能切）
-function CB.Truncate(s, n)
-    n = tonumber(n) or 0
-    if n <= 0 then return s end
-    local p = PlainStr(s)
-    if not p then return s end
-    local count, i, len = 0, 1, #p
-    while i <= len do
-        count = count + 1
-        if count > n then return p:sub(1, i - 1) .. "…" end
-        local c = p:byte(i)
-        i = i + ((c >= 240 and 4) or (c >= 224 and 3) or (c >= 192 and 2) or 1)
-    end
-    return p
-end
+CB.Truncate = Core.Truncate
 
 ------------------------------------------------------------
 -- 引導刻度：固定跳數表（spellID → 跳數），天賦會改跳數的幾顆在天賦變動時重算。
@@ -185,63 +132,16 @@ function CB.TickCount(spellID, name)
 end
 
 ------------------------------------------------------------
--- 填充材質
+-- 填充材質（Modules/CastbarCore.lua）
+--
+-- 材質選單多一項「暴雪施法條」（texture ＝ "blizzard"）只有這條的設定頁有，填充的畫法跟專注目標施法條共用
 ------------------------------------------------------------
-local BLIZZARD_FILL_ATLAS = "UI-CastingBar-Filling-Standard"
-CB.BLIZZARD_TEXTURE = "blizzard"
-
--- 純函式：材質 token → 填充用的 圖檔路徑, 圖集名（兩者擇一）
-function CB.FillTexture(token)
-    if token == CB.BLIZZARD_TEXTURE then return nil, BLIZZARD_FILL_ATLAS end
-    return ns.Media.Texture(token), nil
-end
-
--- 圖集查得到才用（名字打錯時 SetStatusBarTexture 不報錯、只會畫出缺圖的綠塊）
-local function AtlasExists(atlas)
-    local fn = C_Texture and C_Texture.GetAtlasInfo
-    if not fn then return true end
-    local ok, info = pcall(fn, atlas)
-    return ok and info ~= nil
-end
-
--- 換填充材質。⚠ 火花錨在填充貼圖上：呼叫端在這之後才下錨點
-local function SetFillTexture(bar, token)
-    local path, atlas = CB.FillTexture(token)
-    if atlas and AtlasExists(atlas) then
-        -- SetStatusBarTexture 收圖集名（暴雪自己的施法條就是這樣設）；不收的版本退回貼圖 SetAtlas
-        local ok = pcall(bar.SetStatusBarTexture, bar, atlas)
-        local tex = bar:GetStatusBarTexture()
-        if not ok or not tex then
-            bar:SetStatusBarTexture(SOLID)
-            tex = bar:GetStatusBarTexture()
-            if tex then pcall(tex.SetAtlas, tex, atlas, false) end
-        end
-        -- 去飽和成灰階漸層，顏色交給 ApplyColor 的 SetVertexColor
-        if tex then tex:SetDesaturated(true) end
-        NoSnap(bar)
-        return
-    end
-    bar:SetStatusBarTexture(path or SOLID)
-    local tex = bar:GetStatusBarTexture()
-    if tex then tex:SetDesaturated(false) end
-    NoSnap(bar)              -- 填充跟 1px 黑邊相接：不貼齊（換材質後再關一次；專注目標施法條也走這支）
-end
+CB.BLIZZARD_TEXTURE = Core.BLIZZARD_TEXTURE
+CB.FillTexture = Core.FillTexture
+local SetFillTexture = Core.SetFillTexture
 CB.SetFillTexture = SetFillTexture
-
--- 填充貼圖上色：材質選了漸染（Core/Media.lua 的 M.PaintBar）就畫雙色漸層，否則就是 SetVertexColor。
--- r／g／b 可能是秘密數字（斷法就緒／不可打斷的染色）：PaintBar 自己先擋、是秘密就退單色。離線測試沒載 Media 時照舊。
--- 專注目標施法條也走這支
-function CB.PaintFill(tex, token, r, g, b, a)
-    local M = ns.Media
-    if M and M.PaintBar then return M.PaintBar(tex, token, r, g, b, a) end
-    tex:SetVertexColor(r, g, b, a)
-end
-
--- 材質 token 是不是動畫材質（判定在 Core/Media.lua；離線測試沒載 Media 時一律不是）
-function CB.IsFx(token)
-    local M = ns.Media
-    return (M and M.IsFx and M.IsFx(token)) and true or false
-end
+CB.PaintFill = Core.PaintFill
+CB.IsFx = Core.IsFx
 
 ------------------------------------------------------------
 -- 框
@@ -252,39 +152,17 @@ local container, f, ev
 local S = { displayToken = 0, castUnit = "player" }
 CB.state = S
 
-local function Width(cfg)
-    local w = tonumber(cfg.width) or 0
-    if w <= 0 then
-        w = ns.Bars and ns.Bars.AutoWidth and ns.Bars.AutoWidth("castbar") or 0
-        if w <= 0 then w = 200 end
-    end
-    return w
-end
+local function Width(cfg) return Core.Width(cfg, "castbar") end
 CB.Width = Width
 
-local function MinSize()
-    local cfg = Cfg() or {}
-    return Width(cfg), tonumber(cfg.height) or 20
-end
+local function MinSize() return Core.MinSize(Cfg(), "castbar") end
 
 -- 一條玩家施法條的零件（圖示、條、效果層、刻度與延遲區、火花、文字、打斷震動）建在框 h 上。畫面上那條（f）與設定頁的
 -- 內嵌樣本（CB.CreateSample）各建一份；版面、刻度、上色、名字、火花也都走同一批收 (h, st) 的函式——st 是那一條的施法
 -- 狀態表（畫面上那條是 S，樣本是它自己的小表）⇒ 樣本的呼叫順序與疊層跟畫面上的一模一樣，不會各畫各的
 local function BuildParts(h)
-    h.iconFrame = CreateFrame("Frame", nil, h, "BackdropTemplate")
-    h.icon = NoSnap(h.iconFrame:CreateTexture(nil, "ARTWORK"))     -- 圖示、底跟 1px 黑邊相接：不貼齊
-    h.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-
-    h.barHolder = CreateFrame("Frame", nil, h, "BackdropTemplate")
-    h.bgTex = NoSnap(h.barHolder:CreateTexture(nil, "BACKGROUND"))
-    h.bgTex:SetTexture(SOLID)
-    h.bar = CreateFrame("StatusBar", nil, h.barHolder)
-    h.bar:SetStatusBarTexture(SOLID)
-    h.bar:SetMinMaxValues(0, 1)
-    h.bar:SetValue(0)
-
-    -- 效果層（見「效果層」）：裁切框 → host → 每一層一張貼圖；貼圖是池化的、用到才建，錨點與動畫在 Layout 設
-    CB.FxHost(h, h.bar)
+    -- 圖示、條身、效果層（Modules/CastbarCore.lua）
+    Core.BuildBody(h)
 
     -- 刻度、蓄力分階、延遲區：一層蓋在填充（與效果層）上
     h.marks = CreateFrame("Frame", nil, h.bar)
@@ -292,26 +170,15 @@ local function BuildParts(h)
     h.markPool = {}
 
     -- 火花：只建立、不錨定（錨點要對到填充貼圖，Layout 設完材質才錨）。掛在刻度那一層，才不會被效果層蓋掉半邊
-    h.spark = h.marks:CreateTexture(nil, "OVERLAY")
-    h.spark:SetTexture("Interface\\CastingBar\\UI-CastingBar-Spark")
-    h.spark:SetBlendMode("ADD")
-    h.spark:Hide()
+    h.spark = Core.NewSpark(h.marks)
     h.latency = NoSnap(h.marks:CreateTexture(nil, "OVERLAY", nil, 6))
     h.latency:SetTexture(SOLID)
     h.latency:SetVertexColor(1, 0, 0, 0.5)
     h.latency:Hide()
 
-    h.textFrame = CreateFrame("Frame", nil, h)
-    h.textFrame:SetAllPoints(h.barHolder)
-    -- ⚠ 先給字型才能 SetText
-    h.nameText = h.textFrame:CreateFontString(nil, "OVERLAY")
-    ns.Media.SetFont(h.nameText, 12, "OUTLINE")
-    h.nameText:SetJustifyH("LEFT")
-    h.nameText:SetWordWrap(false)
-    h.timeText = h.textFrame:CreateFontString(nil, "OVERLAY")
-    ns.Media.SetFont(h.timeText, 12, "OUTLINE")
-    h.timeText:SetJustifyH("RIGHT")
-    h.timeText:SetWordWrap(false)
+    Core.NewTextFrame(h)
+    h.nameText = Core.NewText(h.textFrame, 12, "LEFT")
+    h.timeText = Core.NewText(h.textFrame, 12, "RIGHT")
 
     -- 打斷震動：數值照暴雪自己施法條的 InterruptShakeAnim（停 0.1 秒後每 0.05 秒跳一次，
     -- 四段位移加總歸零）。Translation 只動畫面上的位置，不改錨點
@@ -333,259 +200,28 @@ local function Build()
     f:Hide()
 end
 
-local function Mark(h, i)
-    local t = h.markPool[i]
-    if not t then
-        t = NoSnap(h.marks:CreateTexture(nil, "OVERLAY", nil, 7))
-        t:SetTexture(SOLID)
-        h.markPool[i] = t
-    end
-    return t
-end
-
-local function HideMarks(h, from)
-    for i = from or 1, #h.markPool do h.markPool[i]:Hide() end
-end
+-- 刻度線的池與畫法在 Modules/CastbarCore.lua（專注目標施法條的蓄力分階共用）
+local HideMarks = Core.HideMarks
 
 -- 在條上 p（0～1，沿填充方向從起點算）畫一條線
 local function PlaceMark(h, st, i, p, r, g, b, a)
-    local t = Mark(h, i)
-    local x = st.barW * p
-    if st.reversed then x = st.barW - x end
-    t:ClearAllPoints()
-    t:SetSize(ns.P.Pixel(1), st.barH)
-    t:SetPoint("CENTER", h.marks, "LEFT", x, 0)
-    t:SetVertexColor(r, g, b, a)
-    t:Show()
+    Core.PlaceMark(h, h.marks, i, p, st.barW, st.barH, st.reversed, r, g, b, a)
 end
 
 ------------------------------------------------------------
--- 效果層（材質是動畫材質、animate 開著才用；2026-11-04 彩虹、11-06 改成通用）
---
--- StatusBar 自己管填充貼圖的座標，填充本身動不了 ⇒ 另外疊一層：裁切框 f.flowClip（SetClipsChildren）兩點錨在條的起點與
--- **填充貼圖的前緣**（跟火花同一招——錨在秘密尺寸的貼圖上沒問題，只要不讀幾何），框裡照 Core/Media.lua 的 M.FX[token].layers
--- 由下往上疊貼圖 ⇒ 效果只露出已填的那一截。全程引擎跑，沒有每幀 Lua，秘密模式照常。兩種層：
---   捲動（scroll）  整條寬、REPEAT 平鋪，循環的貼圖座標動畫往填充方向捲一整個週期（反向填充反著捲）；可加明暗來回（twinkle）；
---                   帶 vy 的同一個動畫裡直向也捲 vy 個貼圖高（花瓣飄落、天燈上升；直向也 REPEAT）
---   序列圖（flip）  FlipBook 換格；pause > 0 的在同一個循環裡接一段看不見的停頓（閃電：打一道、停一下）；
---                   overflow 的往條的上緣外多畫一截（火舌），裁切框跟著加高
--- 兩種層各用各的貼圖池（播過 FlipBook 的貼圖，座標不保證還原），序列圖再分「有停頓／連續」兩池（動畫組的組成不同）。
--- 速度：每個動畫的秒數除以 animSpeed（不靠動畫組的速度倍率）。
--- 狀態色要露出來時把這層壓透明，底下的填充貼圖照 ApplyColor 的顏色：不可打斷 → 裁切框的 alpha、斷法就緒 → host 的
--- alpha（兩個布林各管一層，秘密布林餵 SetAlphaFromBoolean、明文直接 SetAlpha）。打斷／失敗／收條時停動畫、藏層。
+-- 效果層（材質是動畫材質、animate 開著才用）：畫法在 Modules/CastbarCore.lua 的「效果層」，宿主各一份（CB.FxHost）。
+-- 這條的用法：狀態色要露出來時把這層壓透明（讓位），底下的填充貼圖照 ApplyColor 的顏色——不可打斷 → 裁切框的 alpha、
+-- 斷法就緒 → host 的 alpha（FlowAlpha）。打斷／失敗時凍結並整層染色，收條時停動畫、藏層。
 ------------------------------------------------------------
--- 效果層的宿主 h：帶 flowClip／flowHost／fxScroll／fxFlip／fxActive 這幾欄的表。玩家施法條是 f 自己，
--- 設定頁的內嵌樣本（CB.CreateSample）另有一份 ⇒ 下面幾支都收 h，不直接摸 f／S
-function CB.FxHost(h, bar)
-    h.flowClip = CreateFrame("Frame", nil, bar)
-    h.flowClip:SetClipsChildren(true)
-    h.flowClip:Hide()
-    h.flowHost = CreateFrame("Frame", nil, h.flowClip)
-    h.flowHost:SetAllPoints(bar)
-    h.fxBar = bar
-    h.fxScroll, h.fxFlip = {}, {}
-    h.fxActive = {}                     -- 這次版面用到的層（FxPlay／FxStop 走這張）
-end
-
--- 這份設定要畫哪些效果層（不用 ＝ nil）
-local function FxWanted(cfg)
-    if cfg.animate == false then return nil end
-    local M = ns.Media
-    return M and M.FxLayers and M.FxLayers(cfg.texture) or nil
-end
-
--- ⚠ CreateAnimation 的型別名是 "TextureCoord"，不是 XML 標籤的 "TextureCoordTranslation"（2026-11-04 實機：
--- 給後者客戶端不報錯、回一個一般 Animation，SetOffset 是 nil）。兩個都試，拿到有 SetOffset 的才算
-local function ScrollLayer(h, i)
-    local L = h.fxScroll[i]
-    if L then return L end
-    L = { tex = NoSnap(h.flowHost:CreateTexture(nil, "ARTWORK")) }
-    L.group = L.tex:CreateAnimationGroup()
-    L.group:SetLooping("REPEAT")
-    for _, kind in ipairs({ "TextureCoord", "TextureCoordTranslation" }) do
-        local ok, a = pcall(L.group.CreateAnimation, L.group, kind)
-        if ok and type(a) == "table" and a.SetOffset then
-            L.scroll = a
-            break
-        end
-        pcall(L.group.RemoveAnimations, L.group)
-    end
-    L.twGroup = L.tex:CreateAnimationGroup()
-    L.twGroup:SetLooping("BOUNCE")
-    L.twinkle = L.twGroup:CreateAnimation("Alpha")
-    L.twinkle:SetSmoothing("IN_OUT")
-    h.fxScroll[i] = L
-    return L
-end
-
--- 序列圖層：FlipBook 換格；paused 的多兩段 Alpha（播放那段全亮、停頓那段看不見），做法照天空騎術的閃電
-local function FlipLayer(h, i, paused)
-    local key = (paused and "p" or "c") .. i
-    local L = h.fxFlip[key]
-    if L then return L end
-    L = { tex = NoSnap(h.flowHost:CreateTexture(nil, "ARTWORK")) }
-    L.group = L.tex:CreateAnimationGroup()
-    L.group:SetLooping("REPEAT")
-    L.flip = L.group:CreateAnimation("FlipBook")
-    L.flip:SetOrder(1)
-    if paused then
-        L.lit = L.group:CreateAnimation("Alpha")
-        L.lit:SetFromAlpha(1)
-        L.lit:SetToAlpha(1)
-        L.lit:SetOrder(1)
-        L.dark = L.group:CreateAnimation("Alpha")
-        L.dark:SetFromAlpha(0)
-        L.dark:SetToAlpha(0)
-        L.dark:SetOrder(2)
-    end
-    h.fxFlip[key] = L
-    return L
-end
-
-local function FxHideAll(h)
-    for _, L in pairs(h.fxScroll) do
-        L.group:Stop()
-        L.twGroup:Stop()
-        L.tex:Hide()
-    end
-    for _, L in pairs(h.fxFlip) do
-        L.group:Stop()
-        L.tex:Hide()
-    end
-    for i = #h.fxActive, 1, -1 do h.fxActive[i] = nil end
-end
-
--- 照 layers 把池裡的貼圖設好（不播放）。reversed ＝ 反向填充、barH ＝ 條身的高。
--- 回傳 成功與否, 往上多畫的高度；捲動動畫建不出來（舊客戶端）＝ 失敗、整層不用
-local function FxSetup(h, layers, cfg, reversed, barH)
-    FxHideAll(h)
-    local bar = h.fxBar
-    local speed = tonumber(cfg.animSpeed) or 1
-    if speed < 0.25 then speed = 0.25 elseif speed > 4 then speed = 4 end
-    local dir = reversed and 1 or -1
-    local overflow, nScroll, nFlip = 0, 0, 0
-    for n, def in ipairs(layers) do
-        local L
-        if def.kind == "flip" then
-            nFlip = nFlip + 1
-            local pause = tonumber(def.pause) or 0
-            L = FlipLayer(h, nFlip, pause > 0)
-            L.tex:SetTexture(def.tex)
-            pcall(L.flip.SetFlipBookRows, L.flip, def.rows)
-            pcall(L.flip.SetFlipBookColumns, L.flip, def.cols)
-            pcall(L.flip.SetFlipBookFrames, L.flip, def.frames)
-            pcall(L.flip.SetFlipBookFrameWidth, L.flip, 0)
-            pcall(L.flip.SetFlipBookFrameHeight, L.flip, 0)
-            L.flip:SetDuration(def.time / speed)
-            if L.lit then
-                L.lit:SetDuration(def.time / speed)
-                L.dark:SetDuration(pause / speed)
-            end
-            local ov = (tonumber(def.overflow) or 0) * (barH or 0)
-            if ov > overflow then overflow = ov end
-            L.tex:ClearAllPoints()
-            L.tex:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, ov)
-            L.tex:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 0, 0)
-            L.tw = false
-        else
-            nScroll = nScroll + 1
-            L = ScrollLayer(h, nScroll)
-            if not L.scroll then
-                FxHideAll(h)
-                return false, 0
-            end
-            -- 直向分量 vy（正＝往下飄）：貼圖座標往反方向移，畫面上的東西才往那邊走（跟橫向 dir 同一個道理）
-            local vy = tonumber(def.vy) or 0
-            L.tex:SetTexture(def.tex, "REPEAT", vy ~= 0 and "REPEAT" or "CLAMP")
-            L.scroll:SetOffset(dir, -vy)
-            L.scroll:SetDuration(def.period / speed)
-            L.tex:ClearAllPoints()
-            L.tex:SetAllPoints(bar)
-            L.tw = def.twinkle and true or false
-            if L.tw then
-                L.twinkle:SetFromAlpha(def.alpha or 1)
-                L.twinkle:SetToAlpha(def.twinkle.lo)
-                L.twinkle:SetDuration(def.twinkle.period / speed)
-            end
-        end
-        L.tex:SetDrawLayer("ARTWORK", n)
-        L.tex:SetBlendMode(def.blend or "BLEND")
-        L.alpha = def.alpha or 1              -- 這一層登記的 alpha（FxTint 染色時要一起帶，不然被洗成 1）
-        L.tex:SetVertexColor(1, 1, 1, 1)
-        L.tex:SetAlpha(L.alpha)               -- alpha 最後寫（貼圖的 SetAlpha 跟頂點色第四個參數是同一個值）
-        L.tex:Show()
-        h.fxActive[#h.fxActive + 1] = L
-    end
-    return true, overflow
-end
-
--- 裁切框的前緣錨在填充貼圖 tex 上（換材質後貼圖是新的，跟火花一樣每次版面重下）；
--- 有往上竄的層（火舌）時裁切框的上緣跟著加高 overflow
-local function FxAnchor(h, tex, reversed, overflow)
-    h.flowClip:ClearAllPoints()
-    if reversed then
-        h.flowClip:SetPoint("TOPLEFT", tex, "TOPLEFT", 0, overflow)
-        h.flowClip:SetPoint("BOTTOMRIGHT", h.fxBar, "BOTTOMRIGHT", 0, 0)
-    else
-        h.flowClip:SetPoint("TOPLEFT", h.fxBar, "TOPLEFT", 0, overflow)
-        h.flowClip:SetPoint("BOTTOMRIGHT", tex, "BOTTOMRIGHT", 0, 0)
-    end
-end
-
-local function FxPlay(h)
-    h.flowClip:Show()
-    for _, L in ipairs(h.fxActive) do
-        if not L.group:IsPlaying() then L.group:Play() end
-        if L.tw and not L.twGroup:IsPlaying() then L.twGroup:Play() end
-    end
-end
-
-local function FxStop(h)
-    for _, L in ipairs(h.fxActive) do
-        L.group:Stop()
-        if L.twGroup then L.twGroup:Stop() end
-    end
-    h.flowClip:Hide()
-end
-
--- 凍結：動畫停在當下那一格、整層照樣顯示。**收條前的過場（唱完的淡出、打斷的停留）用這支或乾脆照播，不要用 FxStop**——
--- Stop 會把貼圖座標歸零、再把層藏起來露出底下那張不會動的靜態填充，圖案的位置跟動畫當下不一樣，
--- 淡出那 0.3 秒看起來就是「跳回第一格閃一下」（2026-11-10 使用者回報）。Play 會從凍結的地方接著播
-local function FxPause(h)
-    for _, L in ipairs(h.fxActive) do
-        L.group:Pause()
-        if L.tw and L.twGroup then L.twGroup:Pause() end
-    end
-end
+CB.FxHost = Core.FxHost
+CB.Fx = Core.Fx
+local Fx = Core.Fx
+local FxPlay, FxStop, FxPause, FlowAlpha, FxTint = Fx.Play, Fx.Stop, Fx.Pause, Fx.Alpha, Fx.Tint
 
 local function StopFlow()
     if not f.flowClip then return end
     FxStop(f)
 end
-
--- 一個旗標（nil／明文／秘密布林）→ 框的 alpha：真 ＝ 0（讓底下的狀態色露出來）、假或沒有 ＝ 1
-local function FlowAlpha(frame, flag)
-    if flag == nil then frame:SetAlpha(1) return end
-    if IsSecret(flag) then
-        if not (frame.SetAlphaFromBoolean and pcall(frame.SetAlphaFromBoolean, frame, flag, 0, 1)) then
-            frame:SetAlpha(1)
-        end
-        return
-    end
-    frame:SetAlpha(flag and 0 or 1)
-end
-
--- 效果層整層染色（專注目標施法條用：狀態色乘在動畫上，動畫照播）。r／g／b 可能是秘密數字：只交給 SetVertexColor，
--- 跟填充貼圖染色是同一招；各層自己的 alpha 照登記表帶回去（頂點色第四個參數就是貼圖的 alpha）
-local function FxTint(h, r, g, b)
-    for _, L in ipairs(h.fxActive) do
-        L.tex:SetVertexColor(r, g, b, L.alpha or 1)
-    end
-end
-
--- 效果層給專注目標施法條（Modules/FocusCastbar.lua）共用：同一套貼圖池、同一套畫法，宿主各一份（CB.FxHost）
-CB.Fx = { Wanted = FxWanted, Setup = FxSetup, HideAll = FxHideAll, Anchor = FxAnchor,
-          Play = FxPlay, Stop = FxStop, Pause = FxPause, Alpha = FlowAlpha, Tint = FxTint }
 
 ------------------------------------------------------------
 -- 版面（全部來自設定，不讀框的幾何）
@@ -593,98 +229,36 @@ CB.Fx = { Wanted = FxWanted, Setup = FxSetup, HideAll = FxHideAll, Anchor = FxAn
 -- 零件的版面：W／H 是整條的寬高（呼叫端已經換算好）。st.castState 是施法中（1／2）時火花、效果層、刻度與延遲區照著重設
 local DrawMarksOn
 local function LayoutParts(h, st, cfg, W, H)
-    local showIcon = cfg.showIcon ~= false
-    local iconW = showIcon and H or 0
-    local gap = showIcon and ns.P.Scale(tonumber(cfg.iconGap) or 1) or 0
-    local left = cfg.iconSide ~= "RIGHT"
-    h.iconFrame:SetShown(showIcon)
-    h.iconFrame:ClearAllPoints()
-    h.iconFrame:SetSize(iconW > 0 and iconW or 1, H)
-    h.iconFrame:SetPoint(left and "TOPLEFT" or "TOPRIGHT", h, left and "TOPLEFT" or "TOPRIGHT", 0, 0)
-    local edge = ns.P.Pixel(1)
-    h.iconFrame:SetBackdrop({ bgFile = SOLID, edgeFile = SOLID, edgeSize = edge })
-    if ns.NoSnapBackdrop then ns.NoSnapBackdrop(h.iconFrame) end
-    h.iconFrame:SetBackdropColor(0, 0, 0, 1)
-    h.iconFrame:SetBackdropBorderColor(0, 0, 0, 1)
-    h.icon:ClearAllPoints()
-    h.icon:SetPoint("TOPLEFT", h.iconFrame, "TOPLEFT", edge, -edge)
-    h.icon:SetPoint("BOTTOMRIGHT", h.iconFrame, "BOTTOMRIGHT", -edge, edge)
+    -- 圖示（Modules/CastbarCore.lua 的 LayoutIcon）、條身外框貼在圖示的對邊
+    local showIcon, iconW, gap, left = Core.LayoutIcon(h, cfg, H)
 
     local barW = W - iconW - gap
     if barW < 4 then barW = 4 end
     h.barHolder:ClearAllPoints()
     h.barHolder:SetSize(barW, H)
     h.barHolder:SetPoint(left and "TOPRIGHT" or "TOPLEFT", h, left and "TOPRIGHT" or "TOPLEFT", 0, 0)
-    -- 1px 黑邊畫在外框上；條與底色內縮同一個厚度（見 project-miliui-pixel-snapping）
-    local inset = ns.Media.BorderInset(1)
-    h.barHolder:SetBackdrop({ edgeFile = SOLID, edgeSize = inset })
-    if ns.NoSnapBackdrop then ns.NoSnapBackdrop(h.barHolder) end
-    h.barHolder:SetBackdropBorderColor(0, 0, 0, 1)
-    h.bgTex:ClearAllPoints()
-    h.bgTex:SetPoint("TOPLEFT", h.barHolder, "TOPLEFT", inset, -inset)
-    h.bgTex:SetPoint("BOTTOMRIGHT", h.barHolder, "BOTTOMRIGHT", -inset, inset)
-    local bg = cfg.bgColor or { r = 0.1, g = 0.1, b = 0.1, a = 0.8 }
-    h.bgTex:SetVertexColor(bg.r or 0.1, bg.g or 0.1, bg.b or 0.1, bg.a or 0.8)
-    h.bar:ClearAllPoints()
-    h.bar:SetPoint("TOPLEFT", h.barHolder, "TOPLEFT", inset, -inset)
-    h.bar:SetPoint("BOTTOMRIGHT", h.barHolder, "BOTTOMRIGHT", -inset, inset)
-    SetFillTexture(h.bar, cfg.texture)
-    st.reversed = ns.FillReversed(cfg)
-    h.bar:SetReverseFill(st.reversed)
+    local inset, reversed = Core.LayoutBody(h, cfg)
+    st.reversed = reversed
     st.barW, st.barH = barW - inset * 2, H - inset * 2
 
     -- 層級：底 L → 條 L+1 → 效果層 L+2 → 刻度（含火花）L+3 → 文字 L+4；圖示 L+1
-    local lvl = h:GetFrameLevel()
-    h.barHolder:SetFrameLevel(lvl)
-    h.bar:SetFrameLevel(lvl + 1)
-    h.flowClip:SetFrameLevel(lvl + 2)
-    h.marks:SetFrameLevel(lvl + 3)
-    h.textFrame:SetFrameLevel(lvl + 4)
-    h.iconFrame:SetFrameLevel(lvl + 1)
+    Core.LayoutLevels(h, h.marks)
 
-    -- 邊緣陰影（Core/Shape.lua）：條身與圖示各一圈；陰影框都是 h 的子框、層級 h − 1 ⇒ 圖示那圈不會蓋到條身的黑邊。
-    -- 圖示藏著時只有條身一圈
-    local SH = ns.Shape
-    if SH then
-        local spx, sa = SH.ShadowOf(cfg.shadow, cfg.shadowSize, cfg.shadowAlpha)
-        SH.EdgeShadow(h, h.barHolder, spx, sa)
-        SH.EdgeShadow(h, h.iconFrame, showIcon and spx or nil, sa)
-    end
+    -- 邊緣陰影（Core/Shape.lua）：條身與圖示各一圈
+    Core.EdgeShadows(h, cfg, showIcon)
 
-    -- 名字（font／textSize）與時間（timeFont／timeTextSize）各一組，沒存字型 ＝ 跟隨通用字型
-    local general = ns.Setting(nil, "font")
-    local outline = ns.Media.ThemeOutline()
-    ns.Media.SetFont(h.nameText, tonumber(cfg.textSize) or 12, outline, ns.Media.ElementFont(cfg.font, general))
-    ns.Media.SetFont(h.timeText, tonumber(cfg.timeTextSize) or 12, outline, ns.Media.ElementFont(cfg.timeFont, general))
-    -- 錨點固定在左右兩緣的垂直中線（y ＝ 0 就是被動置中），位移照設定
-    local no = type(cfg.nameOffset) == "table" and cfg.nameOffset or {}
-    local to = type(cfg.timeOffset) == "table" and cfg.timeOffset or {}
-    h.timeText:ClearAllPoints()
-    h.timeText:SetPoint("RIGHT", h.textFrame, "RIGHT", tonumber(to.x) or -4, tonumber(to.y) or 0)
-    h.nameText:ClearAllPoints()
-    h.nameText:SetPoint("LEFT", h.textFrame, "LEFT", tonumber(no.x) or 4, tonumber(no.y) or 0)
-    h.nameText:SetPoint("RIGHT", h.timeText, "LEFT", -4, 0)
+    -- 名字（font／textSize）與時間（timeFont／timeTextSize）各一組，沒存字型 ＝ 跟隨通用字型；錨點在左右兩緣
+    Core.LayoutFonts(h, cfg)
+    Core.LayoutTextAnchors(h, cfg)
     h.nameText:SetShown(cfg.showName ~= false)
     h.timeText:SetShown(cfg.showTime ~= false)
 
-    -- 火花：跟著填充前緣。錨點在 SetStatusBarTexture 之後才下，換材質時要重下
-    h.spark:SetSize(10, H * 2.2)
-    h.spark:ClearAllPoints()
-    local tex = h.bar:GetStatusBarTexture()
-    if tex then h.spark:SetPoint("CENTER", tex, st.reversed and "LEFT" or "RIGHT", 0, 0) end
+    -- 火花：跟著填充前緣（換材質時要重下）
+    local tex = Core.LayoutSpark(h, H, st.reversed)
     h.spark:SetShown(cfg.showSpark ~= false and st.castState ~= nil and st.castState ~= 3 and st.castState ~= 4)
 
-    -- 效果層：裁切框的前緣錨在填充貼圖上（換材質後貼圖是新的，跟火花一樣在這裡重下）；
-    -- 有往上竄的層（火舌）時裁切框的上緣跟著加高。先停再設：動畫的秒數、方向可能都換了
-    FxStop(h)
-    local layers = tex and FxWanted(cfg) or nil
-    local okFx, overflow = false, 0
-    if layers then okFx, overflow = FxSetup(h, layers, cfg, st.reversed, st.barH) else FxHideAll(h) end
-    st.flow = okFx
-    if st.flow then
-        FxAnchor(h, tex, st.reversed, overflow)
-        if st.castState == 1 or st.castState == 2 then FxPlay(h) end
-    end
+    -- 效果層：錨在填充貼圖上，先停再設；施法中直接接著播
+    st.flow = Core.LayoutFx(h, cfg, tex, st.reversed, st.barH, st.castState == 1 or st.castState == 2)
 
     -- 施法中改了尺寸：刻度與延遲區照新寬度重畫
     if st.castState == 1 or st.castState == 2 then DrawMarksOn(h, st) end
@@ -693,24 +267,16 @@ end
 function CB.Layout()
     if not f then return end
     local cfg = Cfg() or {}
-    local W, H = Width(cfg), tonumber(cfg.height) or 20
-    W, H = ns.P.Scale(W), ns.P.Scale(H)
-    ns.Bars.SetPanelSize("castbar", W, H)
+    local W, H = Core.PanelSize(cfg, "castbar")
     LayoutParts(f, S, cfg, W, H)
 end
 
 ------------------------------------------------------------
 -- 顏色
 ------------------------------------------------------------
-local function Colors()
-    local cfg = Cfg()
-    return cfg and cfg.colors or {}
-end
+local function Colors() return Core.Colors(Cfg()) end
 
-local function C(c, dr, dg, db)
-    if type(c) == "table" and type(c.r) == "number" then return c.r, c.g, c.b end
-    return dr, dg, db
-end
+local C = Core.C
 
 -- 蓄力：現在放開會是第幾階（明文時間軸才算得出來；算不出來當第 1 階）
 local function EmpowerStage(st)
@@ -742,13 +308,8 @@ local function BaseColor(st)
     return C(c.cast, 0.906, 0.424, 0.2)
 end
 
-local function EvalTriple(cond, col, r, g, b)
-    local cr, cg, cb = C(col, r, g, b)
-    return Eval(cond, cr, r), Eval(cond, cg, g), Eval(cond, cb, b)
-end
-
--- 曲線串接的保險：第一次被擋就永久放掉斷法就緒色，保住「不可打斷灰」
-local chainOK = true
+-- 曲線串接的保險：第一次被擋就永久放掉斷法就緒色，保住「不可打斷灰」（這條自己一份；串接本身在 Core.StateColor）
+local chain = { ok = true }
 
 -- **畫面上那條（h ＝ f、st ＝ S）與設定頁的樣本（CB.CreateSample）共用**：樣本不另寫一份上色，餵明文的假狀態走同一條路
 -- ⇒ 樣本上看到的就是實際的套用結果（斷法就緒染色、動畫讓位都照演），這裡寫錯兩邊一起錯、看得出來。
@@ -759,41 +320,14 @@ local function PaintColorOn(h, st)
     local cfg = Cfg() or {}
     local c = Colors()
     local br, bg, bb = BaseColor(st)
-    local r, g, b = br, bg, bb
-    local tinted = false
+    -- 斷法就緒（設定開著才問；可能是秘密布林）→ 不可打斷（可能是秘密布林）：串接在 Modules/CastbarCore.lua 的 StateColor。
+    -- 明文就緒而沒設斷法就緒色 ＝ 不染（預設傳底色）
+    local ready, has
+    if cfg.interruptReady and chain.ok and ns.Interrupt then ready, has = ns.Interrupt.IsReady() end
     local flowReady                           -- 效果層要讓位的「斷法就緒」旗標（nil ＝ 沒這回事）
-    -- 斷法就緒（可能是秘密布林：只餵曲線）
-    if cfg.interruptReady and chainOK and ns.Interrupt then
-        local ready, has = ns.Interrupt.IsReady()
-        if has then
-            flowReady = ready
-            if IsSecret(ready) then
-                if Eval then
-                    local ok, rr, gg, b2 = pcall(EvalTriple, ready, c.interruptReady, r, g, b)
-                    if ok then r, g, b = rr, gg, b2; tinted = true end
-                end
-            elseif ready then
-                r, g, b = C(c.interruptReady, r, g, b)
-            end
-        end
-    end
-    -- 不可打斷（可能是秘密布林：只餵曲線）
+    if has then flowReady = ready end
     local ni = st.castNotInterruptible
-    if ni ~= nil then
-        if IsSecret(ni) then
-            if Eval then
-                local ok, rr, gg, b2 = pcall(EvalTriple, ni, c.uninterruptible, r, g, b)
-                if ok then
-                    r, g, b = rr, gg, b2
-                elseif tinted then
-                    chainOK = false
-                    r, g, b = EvalTriple(ni, c.uninterruptible, br, bg, bb)
-                end
-            end
-        elseif ni then
-            r, g, b = C(c.uninterruptible, 0.529, 0.529, 0.529)
-        end
-    end
+    local r, g, b = Core.StateColor(chain, br, bg, bb, ready, has, c.interruptReady, br, bg, bb, ni, c.uninterruptible)
     CB.PaintFill(tex, cfg.texture, r, g, b, 1)
     -- 效果層：不可打斷／斷法就緒時壓透明，讓上面算好的狀態色露出來
     if st.flow and h.flowClip then
@@ -887,27 +421,10 @@ local function ExtendTicks()
 end
 
 local function SetupStages(unit, numStages)
-    local n = Plain(numStages)
-    if not (S.castEmpowered and n and n > 0) then return end
-    local getStage = GetUnitEmpowerStageDuration
-    local getHold = GetUnitEmpowerHoldAtMaxTime
-    if not getStage then return end
-    local pts, sum = {}, 0
-    for i = 1, n do
-        local ok, d = pcall(getStage, unit, i - 1)
-        d = ok and Plain(d)
-        if not d then return end              -- 讀不到（秘密值）就整段不畫、顏色停在第 1 階
-        if d > 0 then
-            sum = sum + d / 1000
-            pts[#pts + 1] = sum
-        end
-    end
-    local hold = 0
-    if getHold then
-        local ok, h = pcall(getHold, unit)
-        hold = (ok and Plain(h) or 0) / 1000
-    end
-    S.stagePoints, S.stageTotal = pts, sum + hold
+    if not S.castEmpowered then return end
+    -- 讀不到（秘密值）就整段不畫、顏色停在第 1 階（Modules/CastbarCore.lua 的 EmpowerStages）
+    local pts, total = Core.EmpowerStages(unit, numStages)
+    if pts then S.stagePoints, S.stageTotal = pts, total end
 end
 
 ------------------------------------------------------------
@@ -964,14 +481,7 @@ local function HideBar()
 end
 CB.HideBar = function() if f then HideBar() end end
 
-local function FadeOnUpdate(self)
-    local t = GetTime() - (S.fadeStart or 0)
-    if t >= FADE_TIME then
-        HideBar()
-    else
-        self:SetAlpha(1 - t / FADE_TIME)
-    end
-end
+local function FadeOnUpdate(self) Core.FadeStep(self, S, HideBar) end
 
 local function EndFade(color, label)
     S.active = false
@@ -1029,24 +539,14 @@ local function ShowInterrupted()
     end)
 end
 
-local function Elapsed(now)
-    if S.tStart then return now - S.tStart end
-    return now - (S.localStart or now)
-end
-
 local function SecretTick()
     if not (S.active and S.castSecret) then
         if S.ticker then S.ticker:Cancel(); S.ticker = nil end
         return
     end
     local now = GetTime()
-    local elapsed = Elapsed(now)
-    if S.total > 0 then
-        if elapsed > S.total + 0.3 then HideBar() return end      -- STOP 事件漏掉也會收條
-    else
-        local u = S.castUnit or "player"
-        if UnitCastingInfo(u) == nil and UnitChannelInfo(u) == nil then HideBar() return end
-    end
+    local elapsed = Core.Elapsed(S, now)
+    if Core.CastGone(S, S.castUnit or "player", elapsed) then HideBar() return end      -- STOP 事件漏掉也會收條
     SetTimeText(FormatTime((Cfg() or {}).timeFormat, elapsed, S.total))
     ApplyColor()
 end
@@ -1087,27 +587,13 @@ local function StartDisplay()
     local cfg = Cfg()
     if not cfg or cfg.enabled == false then return end
     local unit = S.castUnit or "player"
-    local cName, _, cTex, cS4, cS5, _, cCastID, cNotInt, cSpellID = UnitCastingInfo(unit)
-    local isCast = cName ~= nil
-    local hName, hTex, hS4, hS5, hNotInt, hSpellID, hEmp, hStages
-    if not isCast then
-        local n, _, tex, s4, s5, _, ni, sid, emp, stages = UnitChannelInfo(unit)
-        hName, hTex, hS4, hS5, hNotInt, hSpellID, hEmp, hStages = n, tex, s4, s5, ni, sid, emp, stages
-    end
-    local isChannel = (not isCast) and (hName ~= nil)
-    if not (isCast or isChannel) then
+    -- 讀法（先施法後引導、蓄力旗標只認明文 true）在 Modules/CastbarCore.lua 的 ReadCast
+    local name, texture, notInt, s4, s5, spellID, isChannel, isEmpowered, castID, stages = Core.ReadCast(unit)
+    if name == nil then
         if not S.preview then HideBar() end
         return
     end
-
-    local name, texture, notInt, s4, s5, isEmpowered, spellID
-    if isCast then
-        name, texture, notInt, s4, s5, spellID, isEmpowered = cName, cTex, cNotInt, cS4, cS5, cSpellID, false
-    else
-        name, texture, notInt, s4, s5, spellID = hName, hTex, hNotInt, hS4, hS5, hSpellID
-        -- 蓄力旗標可能是秘密布林：只有明文 true 才算（讀不到就當一般引導，顏色照引導色）
-        isEmpowered = (hEmp ~= nil and not IsSecret(hEmp) and hEmp) and true or false
-    end
+    local isCast = not isChannel
 
     local wasPreview = S.preview
     S.preview = false
@@ -1116,7 +602,7 @@ local function StartDisplay()
     S.castEmpowered = isEmpowered
     S.castSpellID = spellID
     S.castState = isChannel and 2 or 1
-    S.castGUID = isCast and cCastID or nil
+    S.castGUID = isCast and castID or nil
     S.castNotInterruptible = notInt
     S.lastTime = nil
     f:SetScript("OnUpdate", nil)
@@ -1129,35 +615,19 @@ local function StartDisplay()
     local ps, pe = Plain(s4), Plain(s5)
     S.tStart = ps and ps / 1000 or nil
     S.tEnd = pe and pe / 1000 or nil
-    if isEmpowered and S.tEnd and GetUnitEmpowerHoldAtMaxTime then
-        local ok, h = pcall(GetUnitEmpowerHoldAtMaxTime, unit)
-        h = ok and Plain(h)
-        if h then S.tEnd = S.tEnd + h / 1000 end
-    end
+    if isEmpowered and S.tEnd then S.tEnd = S.tEnd + Core.EmpowerHold(unit) end
     S.total = (S.tStart and S.tEnd) and (S.tEnd - S.tStart) or 0
     ClearMarks()
     SetupTicks(spellID, name)
-    SetupStages(unit, hStages)
+    SetupStages(unit, stages)
 
     if SecretsActive() then
         S.castSecret = true
         S.localStart = GetTime()
-        local dur
-        if isChannel then
-            if isEmpowered and UnitEmpoweredChannelDuration then
-                dur = UnitEmpoweredChannelDuration(unit, true)
-            elseif UnitChannelDuration then
-                dur = UnitChannelDuration(unit)
-            end
-        elseif UnitCastingDuration then
-            dur = UnitCastingDuration(unit)
-        end
+        local dur = Core.CastDuration(unit, isChannel, isEmpowered)
         f.bar:SetMinMaxValues(0, 1)
         if dur and f.bar.SetTimerDuration then
-            if S.total <= 0 and dur.GetTotalDuration then
-                local ok, total = pcall(dur.GetTotalDuration, dur)
-                if ok and Plain(total) then S.total = total end
-            end
+            S.total = Core.DurationTotal(dur, S.total)
             f.bar:SetTimerDuration(dur, nil, TimerDir(isChannel, isEmpowered))
         else
             f.bar:SetValue(1)
@@ -1192,49 +662,19 @@ end
 local function ResyncTiming()
     if not S.active then return end
     local unit = S.castUnit or "player"
-    local s4, s5
+    -- 重讀起訖時間（秘密模式連 duration 物件一起）：Modules/CastbarCore.lua 的 ReadTiming
+    local found, s4, s5, dur, isChannel, isEmpowered = Core.ReadTiming(unit, S.castSecret)
+    if not found then return end
     if S.castSecret then
-        local castName = UnitCastingInfo(unit)
-        local dur, isChannel, isEmpowered
-        if castName ~= nil then
-            isChannel, isEmpowered = false, false
-            if UnitCastingDuration then dur = UnitCastingDuration(unit) end
-            local _, _, _, a, b = UnitCastingInfo(unit)
-            s4, s5 = a, b
-        else
-            local c1, _, _, c4, c5, _, _, _, c9 = UnitChannelInfo(unit)
-            if c1 == nil then return end
-            s4, s5 = c4, c5
-            isChannel = true
-            isEmpowered = (c9 ~= nil and not IsSecret(c9) and c9) and true or false
-            if isEmpowered and UnitEmpoweredChannelDuration then
-                dur = UnitEmpoweredChannelDuration(unit, true)
-            elseif UnitChannelDuration then
-                dur = UnitChannelDuration(unit)
-            end
-        end
         S.castEmpowered = isEmpowered
         if dur and f.bar.SetTimerDuration then
             f.bar:SetTimerDuration(dur, nil, TimerDir(isChannel, isEmpowered))
-        end
-    else
-        local castName, _, _, cs4, cs5 = UnitCastingInfo(unit)
-        if castName ~= nil then
-            s4, s5 = cs4, cs5
-        else
-            local c1, _, _, c4, c5 = UnitChannelInfo(unit)
-            if c1 == nil then return end
-            s4, s5 = c4, c5
         end
     end
     local ps, pe = Plain(s4), Plain(s5)
     if ps and pe then
         S.tStart, S.tEnd = ps / 1000, pe / 1000
-        if S.castEmpowered and S.stageTotal and GetUnitEmpowerHoldAtMaxTime then
-            local ok, h = pcall(GetUnitEmpowerHoldAtMaxTime, unit)
-            h = ok and Plain(h)
-            if h then S.tEnd = S.tEnd + h / 1000 end
-        end
+        if S.castEmpowered and S.stageTotal then S.tEnd = S.tEnd + Core.EmpowerHold(unit) end
         S.total = S.tEnd - S.tStart
     end
     ExtendTicks()
@@ -1303,7 +743,7 @@ function CB.IsPreviewing() return f and S.preview or false end
 -- （設定頁那一列的高是固定的）；以及它是循環的（SAMPLE_TIME 秒一輪、滿了停 SAMPLE_HOLD 秒，那一下火花收掉）。
 --   local s = CB.CreateSample(parent)   s 是框，位置由呼叫端擺；s:Refresh(maxW) 照目前設定重畫
 ------------------------------------------------------------
-local SAMPLE_TIME, SAMPLE_HOLD = 3, 0.6
+local SAMPLE_TIME, SAMPLE_HOLD = Core.SAMPLE_TIME, Core.SAMPLE_HOLD
 CB.SAMPLE_MAX_H = 24
 
 function CB.CreateSample(parent)
@@ -1337,10 +777,7 @@ function CB.CreateSample(parent)
 
     function s:Refresh(maxW)
         local cfg = Cfg() or {}
-        local W, H = ns.P.Scale(Width(cfg)), ns.P.Scale(tonumber(cfg.height) or 20)
-        if maxW and W > maxW then W = maxW end
-        if W < 80 then W = 80 end
-        if H > CB.SAMPLE_MAX_H then H = CB.SAMPLE_MAX_H elseif H < 6 then H = 6 end
+        local W, H = Core.SampleSize(cfg, "castbar", maxW, CB.SAMPLE_MAX_H)
         self:SetSize(W, H)
         -- 設定改了：CB.Apply → CB.Layout（st 是施法中 ⇒ 火花、效果層、刻度與延遲區都在裡面照著重設）
         LayoutParts(self, st, cfg, W, H)
@@ -1378,13 +815,7 @@ local START_EVENTS = {
     UNIT_SPELLCAST_EMPOWER_START = true,
 }
 
-local CAST_EVENTS = {
-    "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_EMPOWER_START",
-    "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_CHANNEL_STOP", "UNIT_SPELLCAST_EMPOWER_STOP",
-    "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_FAILED",
-    "UNIT_SPELLCAST_DELAYED", "UNIT_SPELLCAST_CHANNEL_UPDATE", "UNIT_SPELLCAST_EMPOWER_UPDATE",
-    "UNIT_SPELLCAST_INTERRUPTIBLE", "UNIT_SPELLCAST_NOT_INTERRUPTIBLE",
-}
+local CAST_EVENTS = Core.CAST_EVENTS
 
 local function InVehicle()
     local fn = UnitHasVehicleUI
@@ -1675,14 +1106,13 @@ function CB.Apply()
     else
         ApplyColor()
     end
-    if InCombatLockdown() then ns.Bars.Request("castbar", "structure") else ns.Bars.ApplyStructure("castbar") end
-    if ns.Visibility then ns.Visibility.Apply("castbar") end
+    Core.ApplyPanel("castbar")
 end
 
 ------------------------------------------------------------
 -- 除錯
 ------------------------------------------------------------
-local STATE_NAME = { [1] = "施法", [2] = "引導", [3] = "淡出", [4] = "打斷停留" }
+local STATE_NAME = Core.STATE_NAME
 
 function CB.DebugLines()
     local out = {}

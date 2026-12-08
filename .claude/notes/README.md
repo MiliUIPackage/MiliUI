@@ -58,6 +58,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [wow-12x-addon-restrictions.md](wow-12x-addon-restrictions.md) | AddOnRestrictionType 六型別；**ChallengeMode 整趟鑰石都算**、聊天封鎖時連填聊天輸入框都被擋、狀態事件派送當下讀不到終值 |
 | [wow-1215-api-changes.md](wow-1215-api-changes.md) | 12.1.5：相容層全拔（`GetItemInfo` 等舊全域變 nil、`X and X()` 靜默失效）、`SetAuraBorder` 刪除→`AddDispelTypeTexture`、小地圖新座標框要 Hide、`GetInventoryItemCooldown` 第 4 回傳、保護 Cooldown 不能 SetCooldown；Cell 本來就走 AddDispelTypeTexture；Ketho＋wow-ui-source 比對步驟 |
 | [wow-1217-api-changes.md](wow-1217-api-changes.md) | 12.1.7 API 變動與套組受影響清單（PTR）：GUID spawnID 混淆、TOC `[Game]` 整行跳過、74 個全域改 mixin、GetFrameStrata 新秘密 aspect |
+| [wow-122-api-changes.md](wow-122-api-changes.md) | 12.2 API 變動與套組受影響清單（PTR 快照，上線前重比）：秘密值 Quantity 標記、LUA_WARNING 移除、冷卻管理器框戰鬥中拒絕存取、編輯模式列舉位移 |
 | [wow-forever-vs-retail-api.md](wow-forever-vs-retail-api.md) | 《魔獸世界：永恆》（camelot／forever，Interface 16001）vs 正式服：API 文件是超集、差在哪些 Blizzard 插件不載入（冒險指南、LFG、M+、首領時間軸）與哪些面板被 Camelot 版整檔取代（角色、天賦、觀察）；**全域 `GetSpecialization` 系列在 Forever 是 nil**；結論不另外打造，正式服專屬插件用 `## AllowLoadGameType: standard` 閘掉；wow-ui-source `forever` 分支比對法 |
 | [wow-121-setdesaturation-acegui.md](wow-121-setdesaturation-acegui.md) | 移除的 FrameXML 全域：SetDesaturation（AceConfig 面板全空白）、AnimateTexCoords（按鈕發光每幀報錯） |
 | [wow-121-chat-reply-secret-taint.md](wow-121-chat-reply-secret-taint.md) | **插件開聊天輸入框只能走超連結**（`|Hchannel:…|h` ＋ propagate 給 ChatFrameTemplate 框，2026-09-16 根治）；前半是密語回覆在秘密名字下的死路史，鏡射／`/r` 降級全是治標 |
@@ -120,6 +121,8 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [wow-inspect-ready-slots-not-settled.md](wow-inspect-ready-slots-not-settled.md) | `INSPECT_READY` 當下物品沒進快取的格子 link 與 ID **一起 nil**、跟空格分不開；觀察裝等要等值穩定 0.5 秒＋跟暴雪整數對帳才收 |
 | [wow-unit-power-update-2s.md](wow-unit-power-update-2s.md) | `UNIT_POWER_UPDATE` 在回能／衰減期間**兩秒才送一次** ——「能量要 2 秒才更新」的成因；掛 `UNIT_POWER_FREQUENT`，UPDATE 留 force 當「回滿」的保底 |
 | [wow-transmog-roll-chat-garbage.md](wow-transmog-roll-chat-garbage.md) | 團隊骰裝按**塑形**聊天印出 `u`、`]` 之類怪字元：GlobalStrings 缺塑形的 `_SELF` 字串，客戶端把首領編號的原始位元組當訊息（**位元組當整數解回來＝lootHistory 編號**是指紋）；GlobalStrings 可從 wago.tools 整張抓；含四條看起來很像真的錯路 |
+| [wow-secure-flyout-pattern.md](wow-secure-flyout-pattern.md) | 戰鬥中可開合／施法／改內容的自訂 flyout 做法：SecureHandler 總管、WrapScript 包暴雪動作按鈕、片段內 SetBindingClick、CallMethod 單向通知；片段寫法規矩與資源成本（讀 FallensFlyouts 整理，授權不准搬碼） |
+| [project-miliui-flyouts.md](project-miliui-flyouts.md) | 米利的彈出快捷列 MiliUI_Flyouts：自製 secure flyout（2026-12-08，三輪審查、**全部未實機**、只在本機 master）；文件位置、三個最可能壞的引擎假設、出問題先要 `/mfly trace show`、push 前要處理的事 |
 | [wow-combat-drag-release.md](wow-combat-drag-release.md) | 拖曳保護框進戰會黏著游標放不開；`PLAYER_REGEN_DISABLED` 是強制鬆開的窗口；**隱式保護沿錨點鏈遞迴傳** —— 排版鏈尾巴一顆 secure 鈕，前面整排都成保護框，要直接錨父框 |
 | [wow-repopme-release-suppressed.md](wow-repopme-release-suppressed.md) | `RepopMe` 在遭遇壓制釋放／禁止釋放光環／墜落中是空操作，自動釋放要照暴雪 DEATH 彈窗三條件重試、不能固定延遲單發；`GetSelfResurrectOptions` 要看 `canUse`（冷卻中的也會列） |
 | [wow-hasrestrictions-mouse-apis.md](wow-hasrestrictions-mouse-apis.md) | `SetPassThroughButtons`／`SetPropagateMouseClicks`／`SetPropagateMouseMotion` 戰鬥中對**任何**框都封鎖（API 文件標 HasRestrictions，不是 IsProtectedFunction）；懶建的列池要在戰鬥外預建 |
@@ -268,7 +271,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-tinyinspect-secret-guid.md](project-tinyinspect-secret-guid.md) | TinyInspect 秘密 GUID —— 讀不到就退回比對 unit token |
 
 <!-- notes-index:start -->
-## 全部筆記（自動產生，共 196 篇）
+## 全部筆記（自動產生，共 199 篇）
 
 由 `python3 .claude/scripts/notes-index.py` 從各篇 frontmatter 的 `description` 產生；`sync-notes.sh` 匯出後會自動重寫。上面的分組索引是人手整理的，這裡保證不漏篇。
 
@@ -294,6 +297,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [wow-121-unitpopup-menu.md](wow-121-unitpopup-menu.md) | 12.1 右鍵單位選單的完整地雷圖——togglemenu 誤判、tainted 重開的代價、ClickBindings 閘、CopyToClipboard 是保護函式 |
 | [wow-1215-api-changes.md](wow-1215-api-changes.md) | 12.1.5（120105）對插件有影響的 API 變動與 MiliUI 系列已修清單：相容層全拔（GetItemInfo 等舊全域變 nil）、SetAuraBorder 刪除、小地圖新座標框、GetInventoryItemCooldown 第 4 回傳、保護 Cooldown 不能 SetCooldown、ChatFrameTemplate 收件框要補 ScrollToBottomButton；怎麼用 Ketho＋wow-ui-source 比對 |
 | [wow-1217-api-changes.md](wow-1217-api-changes.md) | 12.1.7（120107，2026-12-01 上線）對插件有影響的 API 變動與套組受影響清單：Forever 程式碼合回 Mainline、單位提示行開始標 UnitLevel／UnitType（玩家專精行＝UnitType）、GUID spawnID 混淆、TOC [Game] 整行跳過（Plumber 中招）、74 個 FrameXML 全域改 mixin（Mail/ProfessionsBook/GameTime/ComboFrame 等，MiliUI_Skin 與 Postal 斷）、GetFrameStrata 新秘密 aspect、LossOfControl 秘密、DamageMeter specIconID 變秘密、Edit Mode 新系統與 enum 位移；2026-11-08 掃完 |
+| [wow-122-api-changes.md](wow-122-api-changes.md) | 12.2.0「Eclipse」（TOC 120200，2026-12-07 仍在 PTR）對插件有影響的 API 變動與套組受影響清單：秘密值新增 Quantity 標記（StatusBar／TexCoord／曲線／FormatNumber 只收血量能量吸收類秘密值，層數／充能／冷卻／傷害統計金額被擋）、SetDesaturated 不收秘密布林、冷卻管理器的框戰鬥中拒絕插件存取、LUA_WARNING 移除改 SCRIPT_ERROR、提示框五支方法標保護、編輯模式首領框索引 6→9、法術資料永遠已載入。PTR 快照，上線前要重比一次 |
 | [wow-12x-addon-restrictions.md](wow-12x-addon-restrictions.md) | 12.x 的插件限制系統：AddOnRestrictionType 六型別、聊天封鎖整趟 M+ 都算、連填聊天輸入框都被擋；巨集書裡的具名巨集是唯一能在 M+ 送聊天的路 |
 
 ### 暴雪 UI 通則與工具
@@ -357,6 +361,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [wow-playermodel-setunit-restreams.md](wow-playermodel-setunit-restreams.md) | PlayerModel:SetUnit 對「已經載好的同一個單位」再呼叫一次也會重新串流、空一兩幀；UNIT_MODEL_CHANGED 不是可靠的「模型換了」訊號 |
 | [wow-repopme-release-suppressed.md](wow-repopme-release-suppressed.md) | RepopMe（釋放靈魂）在遭遇壓制釋放／禁止釋放光環／墜落中是空操作，自動釋放要照暴雪 DEATH 彈窗的三個條件重試，不能固定延遲單發；自我復活選項要看 canUse |
 | [wow-secret-key-table-lookup.md](wow-secret-key-table-lookup.md) | How to fix \"attempted to index a table that cannot be indexed with secret keys\" in WoW addons |
+| [wow-secure-flyout-pattern.md](wow-secure-flyout-pattern.md) | 戰鬥中可開合、可施法、可改內容的自訂 flyout（快捷列彈出選單）怎麼做——SecureHandler 總管＋WrapScript 包暴雪動作按鈕＋片段內 SetBindingClick；讀 FallensFlyouts 1.2.1 原始碼整理的架構、片段寫法、限制與資源成本，給自製時當藍圖 |
 | [wow-securegroupheader-refresh-snippet.md](wow-securegroupheader-refresh-snippet.md) | 給 SecureGroupHeader 的格子掛額外的次要按鈕（寵物、目標）時，unit 只能在 refreshUnitChange snippet 裡派；Lua 端唯一的開關是「動 header 的任一個屬性」（值沒變別重設，那是整排重排） |
 | [wow-setpoint-nil-relativeto.md](wow-setpoint-nil-relativeto.md) | SetPoint 的 relativeTo 傳 nil 不會報錯，會靜默退成父層；配合 GetStatusBarTexture() 在 SetStatusBarTexture 之前回 nil 就是「元件錨錯位置」的成因 |
 | [wow-setscale-offset-units.md](wow-setscale-offset-units.md) | SetScale 之後 SetPoint 的位移量會被縮放乘一次——「框放大了順便跑掉位置」的成因 |
@@ -417,6 +422,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-miliui-damagemeters.md](project-miliui-damagemeters.md) | 自製傷害統計 MiliUI_DamageMeters —— 走 C_DamageMeter 渲染器路線，架構決策、標題列按鈕看板與發佈、遷移鏈（DB v5）、踩過的點、除錯分頁、預覽模式 |
 | [project-miliui-debug-mode.md](project-miliui-debug-mode.md) | MiliUI 本體的除錯模式（/miliui debug on\|off、插件總覽頁按鈕）—— 只留本體／!BugGrabber／BugSack，記錄存 MiliUI_DB.debugMode，All／Some 兩種範圍分開還原；另含好友名單職業色 |
 | [project-miliui-esc-menu-window-migration.md](project-miliui-esc-menu-window-migration.md) | 爆發藥水助手／嗜血音樂／快捷聊天列改用 MiliUIWidgets 自製設定視窗（2026-08-23）——三支小插件的標準結構、AceLocale 宿主的差異、踩過的點 |
+| [project-miliui-flyouts.md](project-miliui-flyouts.md) | 米利的彈出快捷列 MiliUI_Flyouts —— 自製的 secure flyout 插件（2026-12-08 一夜做完、三輪審查，**全部未實機**、只合進本機 master 沒 push）；文件在哪、怎麼驗、三個最可能壞的引擎假設、push 前要處理的事 |
 | [project-miliui-focus-addon.md](project-miliui-focus-addon.md) | MiliUI_Focus「米利的專注目標助手」——從套組拆出的獨立插件（Shift 點擊設專注目標＋自動標記、標記列、隊友同步、宣告、專注目標施法條）；一次性 SV 遷移的印記設計；宣告走巨集書具名巨集（M+ 可送、點鈕才喊、戰鬥中內容不更新）；施法條在秘密值下的四條繞法、重要法術發光、斷法巨集；原 project-focuser-castbar 已併入 |
 | [project-miliui-font-pack.md](project-miliui-font-pack.md) | 套組字型檔改用思源黑體的現況、基底配置、典藏庫位置與待辦 |
 | [project-miliui-glow-vendor.md](project-miliui-glow-vendor.md) | MiliUIGlow —— 取代 LibCustomGlow 的自製發光引擎，走 vendor 複製不走 LibStub，唯一 source 在 MiliUI 本體；共用 driver 的三個要點、Attach API（引擎光環按鈕子樹用，宣告式動畫組）、秘密 alpha 不能讀回做算術 |
