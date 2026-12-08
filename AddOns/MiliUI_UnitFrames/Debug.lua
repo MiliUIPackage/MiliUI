@@ -431,6 +431,75 @@ local function DebugElements(p)
         p("  玩家文字：玩家框不存在")
     end
 
+    ------------------------------------------------------------
+    -- 玩家框疊層：「文字有畫（上面 shown／font／text 都正常）但畫面上看不到」時看這裡
+    --   visible=false           ⇒ 某一層祖先藏著（看最下面的祖先鏈）
+    --   有效alpha=0／字色 a=0    ⇒ 透明
+    --   矩形跑到框外／寬高 0     ⇒ 錨點或尺寸錯
+    --   以上都正常              ⇒ 被別的東西蓋住：比文字與頭像模型的 strata／level
+    -- 讀回來的值可能是秘密（12.1.7 的 FrameStrata 面向、戰鬥中的矩形）⇒ 一律 pcall＋SafeStr，只印不算
+    ------------------------------------------------------------
+    if uf then
+        local function Get(obj, method)
+            if not obj or type(obj[method]) ~= "function" then return "無" end
+            local ok, a, b, c, d = pcall(obj[method], obj)
+            if not ok then return "失敗" end
+            if method == "GetRect" or method == "GetTextColor" then
+                local parts = {}
+                for i, v in ipairs({ a, b, c, d }) do
+                    parts[i] = (not ns.IsSecret(v) and type(v) == "number") and ("%.1f"):format(v) or SafeStr(v)
+                end
+                return table.concat(parts, ",")
+            end
+            if not ns.IsSecret(a) and type(a) == "number" then return ("%.2f"):format(a) end
+            return SafeStr(a)
+        end
+        local function Layer(tag, f)
+            if not f then p("   " .. tag .. "：沒建"); return end
+            p(("   %s shown=%s visible=%s strata=%s level=%s alpha=%s 有效alpha=%s 縮放=%s 矩形=%s"):format(
+                tag, Get(f, "IsShown"), Get(f, "IsVisible"), Get(f, "GetFrameStrata"), Get(f, "GetFrameLevel"),
+                Get(f, "GetAlpha"), Get(f, "GetEffectiveAlpha"), Get(f, "GetEffectiveScale"), Get(f, "GetRect")))
+        end
+        p("  玩家框疊層（文字有畫卻看不到時看這段）：")
+        Layer("單位框", uf)
+        Layer("文字 holder", uf.elements.texts)
+        local pf = uf.elements.portrait
+        Layer("頭像框", pf)
+        if pf then
+            Layer("頭像模型", pf.model)
+            p(("     模型 fileID=%s modelAlpha=%s 2D圖顯示=%s 底色顯示=%s 設定 mode=%s level=%s shape=%s"):format(
+                Get(pf.model, "GetModelFileID"), SafeStr(pf.modelAlpha),
+                Get(pf.tex2d, "IsShown"), Get(pf.bg, "IsShown"),
+                SafeStr(uf.db.elements.portrait and uf.db.elements.portrait.mode),
+                SafeStr(uf.db.elements.portrait and uf.db.elements.portrait.level),
+                SafeStr(uf.db.elements.portrait and uf.db.elements.portrait.shape)))
+        end
+        Layer("血條", uf.elements.hpbar)
+        Layer("能量條", uf.elements.mpbar)
+        local firstText
+        for _, list in ipairs(ns.TEXT_LISTS) do
+            for i, f in pairs(ns.TextFramesOf(uf, list) or {}) do
+                firstText = firstText or f
+                Layer(("文字[%s#%d]"):format(list, i), f)
+                local fs = f.fontstring
+                local _, size = fs:GetFont()
+                p(("     字串 visible=%s alpha=%s 字級=%s 字色=%s 層=%s 裁切=%s"):format(
+                    Get(fs, "IsVisible"), Get(fs, "GetAlpha"), SafeStr(size), Get(fs, "GetTextColor"),
+                    Get(fs, "GetDrawLayer"), tostring(f.clipFrame and f.clipFrame:IsShown() or false)))
+            end
+        end
+        -- 祖先鏈：從文字框一路往上到 UIParent，哪一層藏著／透明／strata 不同一眼看得出來
+        if firstText then
+            p("   祖先鏈（文字框 → UIParent）：")
+            local node, depth = firstText:GetParent(), 0
+            while node and depth < 10 do
+                Layer("    ↑ " .. SafeStr(node.GetName and node:GetName() or nil), node)
+                if node == UIParent then break end
+                node, depth = node:GetParent(), depth + 1
+            end
+        end
+    end
+
     -- 召喚物：倒數改由引擎跑（duration 物件）之後，「沒有數字」有好幾種斷法，
     -- 每一段都印出來才分得出是哪一段
     if ns.TotemsDebug then
