@@ -193,6 +193,11 @@ local function Probe(unit)
     if unit == "player" or unit == "vehicle" then return true end
     if PlainBool(UnitIsUnit(unit, "player")) then return true end
 
+    -- 不可見（別的分流／地圖、開放世界遠到沒載入）一定超出距離。這種單位下面的探針全部答不出來
+    -- （IsSpellInRange 回 nil、UnitInRange 沒檢查）⇒ 以前落到「判不出來＝不淡出」，走最遠的隊友反而不變暗
+    -- （2026-12 玩家實機回報）。秘密值不下結論，照舊往下問
+    if PlainBool(UnitIsVisible(unit)) == false then return false end
+
     local canAttack = ns.ToBool(UnitCanAttack("player", unit))
 
     -- 近戰專精先問近戰探針。答得出來就是答案（那才是「我打得到嗎」）。

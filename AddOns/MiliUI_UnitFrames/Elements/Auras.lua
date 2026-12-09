@@ -1103,12 +1103,24 @@ local function ApplyGate(uf, name)
     local entry = uf.auraContainers and uf.auraContainers[name]
     local g = uf.auraGates and uf.auraGates[name]
     if not (entry and g) then return end
-    local hide = GateHidden(uf.unit)
+    -- gateNeeded == false：這一排送的是裸 filter（增益列選「全部」又沒勾只看自己的、沒有名單），引擎丟不丟都一樣 ⇒ 不藏
+    local hide = entry.gateNeeded ~= false and GateHidden(uf.unit)
     local was = entry.gateHidden
     entry.gateHidden = hide
     g:SetAlpha(hide and 0 or 1)
     -- 藏著的那段時間引擎解析的是丟掉 candidateFilters 的結果；回來時重掃一次
     if was and not hide and IsEnabled(uf, name) then Bounce(entry.container, entry.tag) end
+end
+
+-- 開放世界走遠／走回來沒有事件：距離輪詢（Core/UnitFrame.lua 的 rangeFn，有開超出距離淡出的框才有）每一輪順手問一次。
+-- 只在「藏不藏」變了才動手；平常就是三個便宜的 C 呼叫
+function ns.AuraGateRefresh(uf)
+    local gates = uf.auraGates
+    if not gates then return end
+    local hide = GateHidden(uf.unit)
+    if hide == uf.auraGateSeen then return end
+    uf.auraGateSeen = hide
+    for name in pairs(gates) do ApplyGate(uf, name) end
 end
 
 ------------------------------------------------------------
@@ -1386,6 +1398,8 @@ local function MakeElement(spec)
         uf.auraContainers[elementName] = { container = container, signature = signature,
                                            filter = records[1].filter, hasCand = records[1].cand ~= nil,
                                            records = records,
+                                           gateNeeded = not (#records == 1 and records[1].cand == nil
+                                               and (records[1].filter == "HELPFUL" or records[1].filter == "HARMFUL")),
                                            tag = uf.unit .. "/" .. elementName }
         uf.elements[elementName] = container
         container:Show()
@@ -1460,7 +1474,9 @@ end
 ------------------------------------------------------------
 local ELEMENT_SPECS = {
     buffs = {
-        order = 60,
+        -- 身分閘：看不見／離線的隊友，引擎連 filter 字串裡的 PLAYER、RAID_IN_COMBAT 都判不了 ⇒ 整排變成「全部增益」
+        -- （2026-12 玩家實機回報：副本外走遠的隊友，增益列與減傷列畫出同一批增益）。送裸 HELPFUL 的不必藏（gateNeeded）
+        order = 60, gated = true,
         records = function(edb)
             local f, cand = BuildFilter("HELPFUL", edb)
             return { { key = "main", filter = f, cand = cand } }
@@ -1491,7 +1507,8 @@ local ELEMENT_SPECS = {
         records = function(edb) return AR.ImportantRecords(edb, ValidFilter) end,
     },
     defensives = {
-        order = 63,
+        -- 同上：看不見的隊友兩組都退成「全部增益」，而且超過顆數上限
+        order = 63, gated = true,
         records = function(edb) return AR.DefensiveRecords(edb, ValidFilter) end,
     },
 }

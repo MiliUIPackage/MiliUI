@@ -1124,7 +1124,11 @@ function ns.ApplyFrameFade(uf)
         --   只是被「只在小隊」藏住 ⇒ 整場團隊四格白輪詢。藏著就不算，閘框重新顯示時
         --   OnGateShown 會補套一次透明度（Core/Visibility.lua）。
         uf.rangeFn = uf.rangeFn or function()
-            if uf:IsVisible() then ns.Visibility.ApplyAlpha(uf) end
+            if uf:IsVisible() then
+                ns.Visibility.ApplyAlpha(uf)
+                -- 走遠到看不見／走回來沒有事件，光環的身分閘借這一輪重判（Elements/Auras.lua）
+                if uf.auraGates and ns.AuraGateRefresh then ns.AuraGateRefresh(uf) end
+            end
         end
         -- ⚠ 距離沒有事件可訂閱（WoW 不發「距離變了」），只能輪詢 ⇒ **間隔就是延遲**。
         -- 0.3 秒時肉眼看得出遮罩／淡出慢半拍（實測回報）。收到 0.15：
