@@ -424,7 +424,7 @@ do
     -- 插在兩顆之間：放在第 2 格靠第 1 格那側（往上排 → y 小的那側是前面）
     W:Click(set.grip, "LeftButton", true)
     check("戰鬥中點 grip 開", set.menu.shown)
-    W.mouse[set.entries[2]] = { 0.5, 0.1 }
+    W.mouse[set.entries[2]] = { 0.5, 0.05 }   -- 兩端各 10%（Shape.EDGE）才是「之間」
     W.cursor = { "item", 5512 }
     W:Drag(set.entries[2], "OnReceiveDrag")
     eq("插入第 2 格", set.entries[2].attrs.ident, "item:5512")
@@ -437,7 +437,7 @@ do
     eq("放下後那一下不施放", #W.actions, n0)
     -- 巨集
     W.cursor = { "macro", 7 }
-    W.mouse[set.entries[4]] = { 0.5, 0.9 }
+    W.mouse[set.entries[4]] = { 0.5, 0.95 }
     W:Drag(set.entries[4], "OnReceiveDrag")
     eq("巨集插在第 4 格之後", set.entries[5].attrs.ident, "macro:7")
     eq("巨集用編號施放", set.entries[5].attrs.macro, 7)

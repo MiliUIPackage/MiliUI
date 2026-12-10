@@ -22,6 +22,8 @@
 --   DB.SKINS                        { black = true, class = true, blizzard = true }
 --   DB.TRASH_MAX                    「最近移除」每個設定檔留幾筆（決策 R2-1）
 --   DB.CleanFly(fly) → fly|nil      一筆 flyout 的清洗（設定檔與最近移除共用）
+--   DB.AutoCloseSecs(p) → 秒        自動收起實際生效的秒數（0＝關）：開關 autoCloseOn 與秒數 autoClose 合起來算（決策 I-2）
+--   DB.AUTOCLOSE_DEFAULT            秒數的預設（玩家打開開關而秒數是舊存檔的 0 時，寫成這個）
 ------------------------------------------------------------
 local _, ns = ...
 
@@ -35,7 +37,8 @@ DB.LIMITS = {
     -- 設定頁顯示成「相對快捷列按鈕」的百分比（1.5 → 100%），範圍 50%–150%；0.025 一格讓兩種基準都落在格點上
     size      = { 0.75, 2.25, 0.025 },
     backAlpha = { 0, 1, 0.05 },
-    -- 選單開著、滑鼠不在它身上幾秒就自動收起；0＝關掉（決策 G-4）
+    -- 選單開著、滑鼠不在它身上幾秒就自動收起（決策 G-4）。開關另存 autoCloseOn（決策 I-2）；
+    -- 下限維持 0：早先的存檔用 0 代表「關」，夾成 1 會把它變成「開、1 秒」（照舊解讀，不遷移）
     autoClose = { 0, 10, 1 },
 }
 
@@ -72,9 +75,20 @@ function DB.ProfileDefaults()
         closeOutside = true,     -- 點選單外面就關（只在脫戰有效；決策 D8）
         rangeTint = false,       -- 超出射程時整顆圖示染紅（A3；預設跟暴雪快捷列一樣只染鍵位文字）
         autoBack = true,         -- 丟掉按鈕上的技能後 10 分鐘內放回列上：彈出列自動接回（一次；決策 R2-1）
-        autoClose = 5,           -- 自動收起的秒數（0＝不收）。既有設定檔沒有這欄：MergeDefaults／NormalizeProfile 補成 5，不寫遷移
+        autoClose = 5,           -- 自動收起的秒數。既有設定檔沒有這欄：MergeDefaults／NormalizeProfile 補成 5，不寫遷移
+        autoCloseOn = true,      -- 自動收起的開關（關掉時秒數留著；決策 I-2）。舊存檔的 autoClose = 0 仍算「關」：見 DB.AutoCloseSecs
         -- spotKeys = nil：沒設＝預設 1 2 3 … - =（Keys.DEFAULT）
     }
+end
+
+DB.AUTOCLOSE_DEFAULT = 5
+
+-- 自動收起實際生效的秒數：開關沒關、秒數大於 0 才有效。讀的地方（發佈屬性、設定頁的勾選）一律走這支，
+-- 早先存檔裡的 autoClose = 0（當時的「關」）照樣解讀成關，不必改寫存檔
+function DB.AutoCloseSecs(p)
+    if not p or p.autoCloseOn == false then return 0 end
+    local s = tonumber(p.autoClose) or 0
+    return s > 0 and s or 0
 end
 
 local function Snap(v, lo, hi, step)
@@ -138,7 +152,7 @@ function DB.NormalizeProfile(p)
         p[key] = Snap(p[key], lim[1], lim[2], lim[3]) or def[key]
     end
     if not DB.SKINS[p.skin] then p.skin = def.skin end
-    for _, key in ipairs({ "background", "hideLacking", "keepRanks", "twice", "showLast", "closeOutside", "rangeTint", "autoBack" }) do
+    for _, key in ipairs({ "background", "hideLacking", "keepRanks", "twice", "showLast", "closeOutside", "rangeTint", "autoBack", "autoCloseOn" }) do
         if type(p[key]) ~= "boolean" then p[key] = def[key] end
     end
 

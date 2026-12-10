@@ -24,6 +24,9 @@
 --   Display.KeyText(key) → s   鍵的短名（遊戲的 GetBindingText 短版）
 --   Display.PaintCooldown(cd, how, a, b, c)／Display.PaintCount(fs, text)   冷卻轉圈與數量字（宿主疊圖也用）
 --   Display.SetWatch(key, on)  A3：選單關著也要聽冷卻類事件的理由（"host"＝有宿主在疊「上次用的」）；全部沒有才取消
+--   Display.TEXT_SCALE         選單裡的字相對快捷列字型物件的字級比例（＝ICON／BASE＝30／45；決策 I-5）
+--   Display.SyncFonts() → fonts   鍵位字與數量字用的兩個字型物件（{ hotkey, count }）：照快捷列的字型物件重抄、字級 × TEXT_SCALE；
+--                              來源沒變就什麼都不做。建框、每次 Refresh（打開）、每次佈置完、設定頁示意都會叫
 --
 -- A3：
 --   * 超出射程整顆染色（profile.rangeTint，預設關）：射程本來就在輪詢，染色只是多一個 SetVertexColor。
@@ -57,6 +60,62 @@ local RANGE_DOT = RANGE_INDICATOR or "●"
 local open                   -- 開著的是第幾個（OnOpen／OnShut 維護）
 
 ------------------------------------------------------------
+-- 鍵位字與數量字的字型（決策 I-5）
+--
+-- 選單座標裡圖示固定 30、整個選單 SetScale（大小 100%＝跟快捷列按鈕一樣大＝縮放 1.5，決策 A2-3）。
+-- 字直接掛快捷列的字型物件（給 45 的按鈕用的字級）的話，會被同一個 1.5 放大：預設大小下是快捷列的 1.5 倍。
+-- 所以自己建兩個字型物件，從快捷列那兩個抄（字型、旗標、陰影、顏色），字級 × 30／45：
+--   選單 100% 時實際像素＝快捷列；選單調大調小時字跟圖示等比縮放（除的是固定比例，不是目前的縮放）。
+-- 別的插件全域換了快捷列字型物件：下一次 SyncFonts（打開選單、佈置、外觀重套）就跟上——比對來源的
+-- 字型／字級／旗標／陰影，有變才重抄。FontString 一建好就 SetFontObject（先有字型才 SetText）。
+-- 冷卻倒數數字是 Cooldown 內建的，這裡不管（決策 I-5 末段：要實機確認）。
+------------------------------------------------------------
+Display.TEXT_SCALE = ns.Shape.M.ICON / ns.Shape.M.BASE
+-- 字距角落的位移（快捷列按鈕單位，100% 時的像素）：換成選單座標要乘同一個比例，距離才不會變 1.5 倍
+local HOTKEY_X, HOTKEY_Y, COUNT_X, COUNT_Y = 1, 2, 1, 2
+-- 來源字型物件拿不到時的後備（暴雪 FontStyles：NumberFontNormalSmall 12、NumberFontNormal 14，都描邊）
+local FONT_SRC = { hotkey = ns.Media.HOTKEY_FONT, count = ns.Media.COUNT_FONT }
+local FONT_FALLBACK = { hotkey = 12, count = 14 }
+local fonts, fontSig = {}, {}
+
+local function Sig(src)
+    if not (src and src.GetFont) then return nil end
+    local path, size, flags = src:GetFont()
+    if not (path and size) then return nil end
+    local sx, sy = 0, 0
+    if src.GetShadowOffset then sx, sy = src:GetShadowOffset() end
+    local r, g, b, a = 0, 0, 0, 0
+    if src.GetShadowColor then r, g, b, a = src:GetShadowColor() end
+    local tr, tg, tb = 1, 1, 1
+    if src.GetTextColor then tr, tg, tb = src:GetTextColor() end
+    return table.concat({ tostring(path), size, tostring(flags), sx or 0, sy or 0, r or 0, g or 0, b or 0, a or 0,
+        tr or 1, tg or 1, tb or 1 }, "|"), path, size, flags
+end
+
+function Display.SyncFonts()
+    local k = Display.TEXT_SCALE
+    for which, srcName in pairs(FONT_SRC) do
+        local f = fonts[which]
+        if not f then
+            f = CreateFont("MiliUIFlyouts_" .. which .. "Font")
+            fonts[which] = f
+        end
+        local src = _G[srcName]
+        local sig, path, size, flags = Sig(src)
+        if not sig then
+            sig, path, size, flags = "fallback", ns.Media.Font(), FONT_FALLBACK[which], "OUTLINE"
+            src = nil
+        end
+        if fontSig[which] ~= sig then
+            fontSig[which] = sig
+            if src and f.CopyFontObject then f:CopyFontObject(src) end   -- 陰影、顏色、對齊一起抄
+            f:SetFont(path, size * k, flags or "")
+        end
+    end
+    return fonts
+end
+
+------------------------------------------------------------
 -- 建框上的東西（每顆 entry 一次）
 ------------------------------------------------------------
 local function Build(e)
@@ -84,18 +143,23 @@ local function Build(e)
     local art = Frames.Art(e)
     art:SetFrameLevel(e:GetFrameLevel() + 3)
     -- 鍵位文字與數量放在 OVERLAY 最上層（7）：原生外觀的框（6）與「取代」標記的白色薄膜（5）不會壓到字（審查 外觀 3）
-    local hk = art:CreateFontString(nil, "OVERLAY", ns.Media.HOTKEY_FONT)
+    -- 字型＝快捷列同一套、字級 × TEXT_SCALE（決策 I-5）；位移是選單座標，跟著乘同一個比例
+    local fo = Display.SyncFonts()
+    local k = Display.TEXT_SCALE
+    local hk = art:CreateFontString(nil, "OVERLAY")
+    hk:SetFontObject(fo.hotkey)
     hk:SetDrawLayer("OVERLAY", 7)
-    hk:SetPoint("TOPRIGHT", art, "TOPRIGHT", -1, -2)
-    hk:SetPoint("TOPLEFT", art, "TOPLEFT", 1, -2)
+    hk:SetPoint("TOPRIGHT", art, "TOPRIGHT", -HOTKEY_X * k, -HOTKEY_Y * k)
+    hk:SetPoint("TOPLEFT", art, "TOPLEFT", HOTKEY_X * k, -HOTKEY_Y * k)
     hk:SetJustifyH("RIGHT")
     hk:SetWordWrap(false)
     if hk.SetMaxLines then hk:SetMaxLines(1) end
     e.mfHotkey = hk
 
-    local count = art:CreateFontString(nil, "OVERLAY", ns.Media.COUNT_FONT)
+    local count = art:CreateFontString(nil, "OVERLAY")
+    count:SetFontObject(fo.count)
     count:SetDrawLayer("OVERLAY", 7)
-    count:SetPoint("BOTTOMRIGHT", art, "BOTTOMRIGHT", -1, 2)
+    count:SetPoint("BOTTOMRIGHT", art, "BOTTOMRIGHT", -COUNT_X * k, COUNT_Y * k)
     count:SetJustifyH("RIGHT")
     e.mfCount = count
 end
@@ -117,6 +181,7 @@ end
 function Display.Refresh(f)
     local set = Frames.Get(f)
     if not set then return end
+    Display.SyncFonts()   -- 快捷列字型被換過就在打開時跟上（沒變只是比對一次）
     local n = Root.Get("count" .. f) or 0
     for i = 1, MAX do
         local e = set.entries[i]
@@ -138,6 +203,7 @@ end
 
 -- 設定頁示意的一顆（Skin.Sample 的 entry）：圖示與鍵位文字的畫法同 Refresh，狀態是明文的假資料
 function Display.SampleEntry(e, icon, key, state)
+    Display.SyncFonts()
     e.mfIcon:SetTexture(icon)
     e.mfHotkey:SetText(Display.KeyText(key))
     e.mfHotkey:SetTextColor(0.75, 0.75, 0.75)
@@ -442,6 +508,7 @@ end
 
 -- 佈置完：開著的重畫、其餘記過期；單一 flyout（"one"）只碰它自己（效能審查 M4）
 ns.RegisterCallback("Laid", "Display", function(reason, f)
+    Display.SyncFonts()
     local rt = Layout.rt
     if reason == "one" and f then
         Touch(f)

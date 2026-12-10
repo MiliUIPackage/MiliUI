@@ -1,8 +1,10 @@
 ------------------------------------------------------------
 -- 「一般」分頁：大小、背景、外觀、行為選項（對照表 §9.1 主頁；設定檔與按鍵另有分頁）
 --
+-- 小節：大小與外觀／行為／關閉選單（自動收起、點外面關閉；決策 I-1）／最近移除。
 -- 戰鬥中：只動貼圖的（外觀、背景、顯示上次用的、射程染色、提示行、點外面關閉）照樣能改；
--- 會動 secure 狀態的（大小＝片段 place、隱藏用完的／等級排序＝選單內容、連按兩次／自動收起＝屬性）反灰（requires＝Options.PEACE）。
+-- 會動 secure 狀態的（大小＝片段 place、隱藏用完的／等級排序＝選單內容、連按兩次＝屬性）反灰（requires＝Options.PEACE）；
+-- 自動收起的開關與秒數也是屬性（片段的拍數）：開關反灰（PEACE），秒數滑桿另外要開關開著（Options.AUTOCLOSE；決策 I-2）。
 -- 最下面是「最近移除」（決策 R2-1）：清單、還原鈕、自動接回的開關。
 -- 「再按一次用上次的」開啟前先用自己的確認框講清楚副作用（地雷 35：開了之後宿主的鍵不再能關選單）。
 ------------------------------------------------------------
@@ -38,8 +40,8 @@ local function Apply()
     lastKey = nil
     if key and COSMETIC[key] then
         Cosmetic()
-    elseif key == "autoClose" then
-        -- 只有一個屬性（片段的拍數）：不整套佈置（滑桿每動一格都會走到）
+    elseif key == "autoClose" or key == "autoCloseOn" then
+        -- 只有一個屬性（片段的拍數）：不整套佈置（滑桿每動一格都會走到；開關同一個屬性）
         if ns.profile then ns.Root.Guard("globals", function() ns.Layout.PublishGlobals(ns.profile) end) end
     elseif key == "autoBack" then
         if ns.Trash then ns.Trash.Invalidate() end
@@ -186,14 +188,29 @@ local CONTROLS = {
     { type = "text",   label = L["The action button shows the icon, cooldown and count of the one you used last. Clicking it still opens the menu."] },
     { type = "toggle", key = "hideLacking", label = L["Hide items you're out of"], requires = Options.PEACE },
     { type = "text",   label = L["Off: items you're out of stay in place, greyed out. On: they leave the menu and come back to the same spot when you get more."] },
-    { type = "slider", key = "autoClose", label = L["Close by itself after (seconds)"], min = 0, max = 10, step = 1, requires = Options.PEACE },
-    { type = "text",   label = L["An open menu closes by itself when the mouse has been off it for this many seconds. It waits while the mouse is on the menu or its button, or while you hold the button's key. Works in combat too. 0 turns it off."] },
-    { type = "toggle", key = "closeOutside", label = L["Click outside to close"] },
-    { type = "text",   label = L["Clicking anywhere else closes an open menu. Out of combat only: in combat the game doesn't let add-ons close it, so use its key, Esc, or the button."] },
     { type = "toggle", key = "rangeTint", label = L["Tint icons out of range"] },
     { type = "text",   label = L["Off: only the key text turns red, like Blizzard's action bars. On: the whole icon turns red."] },
     { type = "toggle", key = "hints", account = true, label = L["Show hints in tooltips"] },
     { type = "text",   label = L["The grey lines at the bottom of tooltips that explain dragging and right-clicking. This one is shared by all characters."] },
+
+    -- 關閉選單的兩種方式集中在一節（決策 I-1）。自動收起＝開關＋秒數（決策 I-2）：
+    -- 勾選框顯示「實際有沒有效」（舊存檔的秒數 0 也算關）；打開時秒數是 0 就寫成預設；關掉時秒數留著
+    { type = "header", label = L["Closing the menu"] },
+    { type = "toggle", key = "autoCloseOn", label = L["Close by itself"], requires = Options.PEACE,
+      get = function(p) return ns.DB.AutoCloseSecs(p) > 0 end,
+      set = function(p, on)
+          p.autoCloseOn = on and true or false
+          if on and (tonumber(p.autoClose) or 0) <= 0 then p.autoClose = ns.DB.AUTOCLOSE_DEFAULT end
+      end },
+    { type = "text",   label = L["An open menu closes by itself when the mouse has been off it for a while. It waits while the mouse is on the menu or its button, or while you hold the button's key. Works in combat too."] },
+    -- 下限 1（0 不再代表「關」，關是上面的勾選）；存檔是 0 的舊值顯示成打開時會用的預設
+    { type = "slider", key = "autoClose", label = L["Seconds before it closes"], min = 1, max = 10, step = 1, requires = Options.AUTOCLOSE,
+      get = function(p)
+          local v = tonumber(p.autoClose) or 0
+          return v > 0 and v or ns.DB.AUTOCLOSE_DEFAULT
+      end },
+    { type = "toggle", key = "closeOutside", label = L["Click outside to close"] },
+    { type = "text",   label = L["Clicking anywhere else closes an open menu. Out of combat only: in combat the game doesn't let add-ons close it, so use its key, Esc, or the button."] },
 
     { type = "header", label = L["Recently removed"] },
     { type = "text",   label = L["A flyout that disappears (its button's spell was taken off the bar, or it went down to one icon) waits here. Restore puts it back. If its spell isn't on your bars, it goes on your cursor."] },
@@ -202,10 +219,16 @@ local CONTROLS = {
     { type = "text",   label = L["Put the spell back on a bar within 10 minutes and its flyout comes back by itself, once."] },
 }
 
--- 等級排序只在永恆版有意義（正式服沒有法術等級，決策 A3-11）
+-- 等級排序只在永恆版有意義（正式服沒有法術等級，決策 A3-11）：插在「隱藏用完的物品」那一列的說明之後。
+-- 照 key 找位置，不寫死索引（前面的列增減時不會插錯地方；決策 I-1）
 if ns.IS_FOREVER then
-    table.insert(CONTROLS, 16, { type = "toggle", key = "keepRanks", label = L["Keep spell ranks in order"], requires = Options.PEACE })
-    table.insert(CONTROLS, 17, { type = "text", label = L["Different ranks of the same spell stay in rank order, moving only among the spots they already take."] })
+    local at
+    for i, spec in ipairs(CONTROLS) do
+        if spec.key == "hideLacking" then at = i + 2 break end   -- 那一列＋它底下的說明
+    end
+    at = at or (#CONTROLS + 1)
+    table.insert(CONTROLS, at, { type = "toggle", key = "keepRanks", label = L["Keep spell ranks in order"], requires = Options.PEACE })
+    table.insert(CONTROLS, at + 1, { type = "text", label = L["Different ranks of the same spell stay in rank order, moving only among the spots they already take."] })
 end
 
 local function Init()

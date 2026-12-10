@@ -264,7 +264,7 @@ do
     g.SetCombat(true); g.Fire("PLAYER_REGEN_DISABLED")
     local E3 = W.frames.MiliUIFlyoutsEntry1_3
     W:Drag(E3, "OnDragStart")
-    W.mouse[W.frames.MiliUIFlyoutsEntry1_1] = { 0.5, 0.9 }
+    W.mouse[W.frames.MiliUIFlyoutsEntry1_1] = { 0.5, 0.95 }
     W:Drag(W.frames.MiliUIFlyoutsEntry1_1, "OnReceiveDrag")   -- 放回同一個選單、兩顆之間
     g.SetCombat(false); g.Fire("PLAYER_REGEN_ENABLED"); g.RunTimers()
     check("高-3：拖出再放回之間：帶回自己的鍵", dump(p.flyouts[1].entries):find("spell:133[Q]", 1, true) ~= nil, dump(p.flyouts[1].entries))

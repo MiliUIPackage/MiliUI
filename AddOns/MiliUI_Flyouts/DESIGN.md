@@ -145,9 +145,11 @@ Keys.Capture(input, alt, ctrl, shift, meta) → "cancel"|"clear"|鍵|nil
 Shape.LIST（16 種）／DIR／M（基準尺寸）；Valid / Equal / Id / FromId / Straight；Index / Resolve（測試用）
 Shape.Auto(vertical, hostX, hostY, sw, sh)；Shape.Normalize(s, auto)（往外＋等於自動 → nil）
 Shape.Metrics(hostW, size)；Shape.Layout(s, n, m, hostW, hostH, tail?) → lay；Shape.EndPoint；Shape.Fits
-Shape.Dist2；SWITCH_RATIO = 0.6；ShouldSwitch；Nearest(…) → shape|nil, d2；HitTest(lay, x, y)
+Shape.Dist2；SWITCH_RATIO = 0.6；ShouldSwitch；Nearest(…) → shape|nil, d2；HitTest(lay, x, y)；EDGE = 0.1
 ```
 形狀 id：`"TOP"`（往外）、`"TOP>RIGHT"`（沿上邊往右）、`"TOP=MID"`（上方置中）。尾端「+」格＝第 n+1 格。
+落點（`HitTest`）：圖示間的縫＋每顆圖示沿排列方向兩端各 `EDGE`（圖示的 10%）＝「之間」（插入），中間 80%＝「正中」（取代）；
+兩顆之間的「之間」區一共 10 單位寬（3＋縫 4＋3）。戰鬥中片段 `ENTRY_DROP_PRE` 在載入時把同一個 `EDGE` 組進字串（決策 I-4）。
 
 ### 3.4 Actions
 ```
@@ -225,7 +227,7 @@ Skin：Apply(f)；ApplyAll()；Current()；Relayout(f)；ShowTail(on)；TailStat
 HostOverlay：Parts[f]；Refresh(f)；Paint(f)／PaintAll()；★Pick(o)；Want(fly, p?, char?, empty?)；Shown(f)
   DropHint(on)；SetEmpty(f, icon)；UseEntry(f, i)；RestoreFirst(f)；Watch()／UpdateCooldowns()；SetHover(f)；Sample／PaintSample
 Gap：M；Geom(f)；★Cell／Rect／Hit／Dwell／Order；Begin(f, opts)；Target；Mouse；CellOnScreen；End(restore, deferred)；sess
-Drop：cur；plate；Active()；CommitPlate()；CommitMenu(f, where?, i?)；IsFull(f)；GRACE／GAP_DWELL／CENTER_DWELL／PLATE_DWELL
+Drop：cur；plate；Active()；CommitPlate()；CommitMenu(f, where?, i?)；IsFull(f)；GRACE／GAP_DWELL／PLATE_DWELL
   ★Verdict(fly, e, main, base?) → "new"|"add"|"full"|"dupe"|"auto"|"same"|"autohost"|"invalid"
   ★PlateAt／PlateAvoid／Overlaps／InUnion／FromSnippet
 Move：Start(f, i)；Cancel(deferred)；Active()；LAND／GAP_DWELL／CENTER_DWELL／SHRINK；★Result；★Outside
@@ -266,7 +268,9 @@ MiliUI_Flyouts_DB = {
       trash = { { fly = {…同上，不含 auto}, t = time(), why = "discard"|"dissolved", again = true? }, … }?,  -- 新的在前，最多 5
       size = 1, background = true, backAlpha = 1, skin = "black"|"class"|"blizzard",
       hideLacking = false, keepRanks = true, twice = false, showLast = false, closeOutside = true,
-      rangeTint = false, autoBack = true, autoClose = 5,   -- autoClose：0＝不自動收起、1–10 秒
+      rangeTint = false, autoBack = true,
+      autoCloseOn = true, autoClose = 5,  -- 自動收起：開關＋秒數（1–10）。實際秒數＝DB.AutoCloseSecs（開關關或秒數 0＝關；
+                                          -- 1.4 以前的存檔用 autoClose = 0 表示關，照舊解讀、不遷移；決策 I-2）
       spotKeys = { [1..12] = 鍵名 }?,     -- 沒有＝預設 1 2 3 4 5 6 7 8 9 0 - =
   } },
   chars  = { [角色鍵] = { profile, name, laid = { [宿主名] = { way, scale } }, last = { [FlyKey] = entry },
@@ -415,7 +419,8 @@ lead 規則（片段 `ident` 與插件側 `Layout.LeadOf` **同一套**，測試
 - `RegisterUnitWatch(框, true)`（狀態模式）：每拍算 `UnitExists(unit) or UnitIsVisible(unit)`，跟框的 `state-unitexists` **不同才寫**；登記當下同步檢查一次。
 - 受限環境的白名單有 `RegisterUnitWatch`／`UnregisterUnitWatch`／`UnitWatchRegistered`（收 frame handle，轉成框再交給全域那支），戰鬥中由片段叫可以。
 - 心跳框的 `_onstate-unitexists` 收到 true 就把自己寫回 false（再進來一次、newstate＝false 直接回），下一拍又不同 ⇒ 每拍呼叫一次 root 的 `beat`。
-- 只在選單開著時登記（`show`→`arm`；`shut` 到沒有開著的就取消）；`acticks` 沒值（設定 0）連登記都不做。
+- 只在選單開著時登記（`show`→`arm`；`shut` 到沒有開著的就取消）；`acticks` 沒值（功能關掉）連登記都不做。
+  `acticks`＝`DB.AutoCloseSecs(設定檔)`×5，開關與秒數合起來算；設定頁改開關或秒數只重發佈這一個屬性（決策 I-2）。
 - 「滑鼠在上面」：`IsUnderMouse()`（只看框自己的矩形）問選單、尾端「+」、grip、心跳框（錨在按鈕上，片段不讀宿主 handle）。
   不用 `recursive`：暴雪那支遇到第一個不中的子框就只往它底下找，不可靠。
 - 暫停：`st-held`（按住宿主鍵）、`st-carry`（戰鬥中拿在手上）、`carrying`（脫戰游標有東西）、`binding`（快速鍵位綁定）、`acpause`
@@ -439,7 +444,7 @@ lead 規則（片段 `ident` 與插件側 `Layout.LeadOf` **同一套**，測試
 - 「點選單外面就關閉」（預設開、僅脫戰）：`GLOBAL_MOUSE_DOWN` 落點沿父框往上找不到我們這個 flyout 的框就關；禁用框當成外面；
   戰鬥中打開、脫戰時還開著的，脫戰後補聽。
 - 右鍵宿主：脫戰開圖示視窗；戰鬥中不開、紅字說明。
-- 自動收起（預設 5 秒、0＝關，戰鬥中也有效，§5.6）：滑鼠不在選單、尾端「+」、箭頭、按鈕上連續 N 秒就關，跟 Esc 同一條 `shut`。
+- 自動收起（預設開、5 秒，可關、關掉時秒數留著；戰鬥中也有效，§5.6）：滑鼠不在選單、尾端「+」、箭頭、按鈕上連續 N 秒就關，跟 Esc 同一條 `shut`。
   滑回來從頭算；按住按鈕的鍵、游標上有東西、拖曳／改方向、快速鍵位綁定、設定視窗或圖示視窗開著時暫停（暫停結束從頭算）。
   秒數是心跳拍數（一秒五拍），換目標、按修飾鍵等會多一拍，實際可能略短。
 - 滑鼠指向施法：增益對可協助、傷害對可攻擊、兩種都是的看游標下能打或能幫；兩種都不是不改目標。
@@ -453,8 +458,12 @@ lead 規則（片段 `ident` 與插件側 `Layout.LeadOf` **同一套**，測試
 - **脫戰、選單關著**：游標上有可收的東西、在名單上的按鈕（格子裡有可當宿主的動作）停 0.15 秒，旁邊出現「+」格（淡入 0.1 秒），
   貼在 flyout 會開出去那側；蓋住另一顆看得到的按鈕就換到對側。放上去：沒有 flyout＝新建〔原動作, 新的〕；有＝加在最後。
   放在按鈕本身仍是遊戲原生的替換。自動彈出列的宿主巨集不出「+」（多半是要放到列上）。
-- **有選單開著**：游標在選單上＝讓位預覽（空位停 0.08 秒才移、正中停 0.15 秒＝取代）；離開選單（含寬限）就照常給別顆按鈕出「+」
-  （開著的那一顆除外：要加進去用尾端「+」）。尾端「+」＝加在最後；自動彈出列的宿主巨集放進來紅字拒收。
+- **有選單開著**：游標在選單上＝讓位預覽。**畫面上亮的是什麼，放開就是什麼**（決策 I-3）：
+  - 移到某顆的正中（中間 80%）＝立刻亮起取代；尾端「+」立刻亮；第一次進選單的落點也立刻生效。
+  - 空位移動（兩顆之間：縫＋兩端各 10%）停 0.08 秒才移，掃過時不沿路抖；停留期間畫面維持舊狀態，放開也照舊狀態。
+  - 空位開著時移到某顆正中：空位留著（空的、不畫預覽圖）、那顆亮起取代——不收空位，圖示就不會移位、亮的永遠是游標底下那顆。
+  - 放開時照畫面顯示的狀態做（`Drop.CommitMenu` 讀預覽的 where／i），沒有預覽才用片段算的落點。
+  離開選單（含寬限）就照常給別顆按鈕出「+」（開著的那一顆除外：要加進去用尾端「+」）。尾端「+」＝加在最後；自動彈出列的宿主巨集放進來紅字拒收。
 - **戰鬥中、選單關著**：不能新建。grip 箭頭換成「+」、外圈亮；放上去＝加在最後。
 - 「+」的樣子跟目前外觀同一套框；滑入時換成游標那顆的圖；`full`／`dupe`／`auto`／`same` 變紅。
 
@@ -486,6 +495,9 @@ lead 規則（片段 `ident` 與插件側 `Layout.LeadOf` **同一套**，測試
 - 宿主疊圖的滑過／按下薄膜跟疊圖同一個圓角遮罩。
 - grip 一半伸出宿主外；那一邊緊貼別顆看得到的按鈕（間距小於伸出去的長度）時，grip 變窄、整條縮進宿主裡（`gt-<名>`），不吃隔壁按鈕的點擊。
 - 1px 邊一律照 `.claude/notes/wow-1px-border-rules.md`；切外觀不需要重載、不需要脫戰。
+- 鍵位字與數量字：快捷列同一組字型物件（`NumberFontNormalSmallGray`／`NumberFontNormal`）抄成自己的兩個字型物件、字級 × 30／45
+  （`Display.TEXT_SCALE`）——選單整個被 `SetScale`，100%（縮放 1.5）時實際像素＝快捷列，調大調小時跟圖示等比縮放；離角落的位移也乘同一個比例。
+  快捷列字型物件被別的插件換掉：打開選單、佈置完、設定頁示意時比對來源，有變才重抄（決策 I-5）。冷卻倒數數字是 Cooldown 內建的，沒動。
 - 選單大小：存檔值是相對遊戲內建彈出列的倍率（1＝內建大小、1.5＝跟快捷列按鈕一樣大，預設 1.5）；設定頁顯示成相對快捷列按鈕的百分比（100%＝存檔 1.5），範圍 50%–150%。按鈕在「跟快捷列一樣大」與「跟遊戲內建彈出列一樣大」之間切換。
 
 ### 6.8 最近移除（Trash）
@@ -522,8 +534,11 @@ lead 規則（片段 `ident` 與插件側 `Layout.LeadOf` **同一套**，測試
 - 戰鬥中：視窗照開；標題列右側紅字條（放不下時換成兩行）；會動 secure 狀態的控件反灰。
 - 說明：四步（拖到「+」→ 點一下打開 → 按 1、2、3 → 拖曳整理），示意走實際的繪製函式；補充：按鈕上要先有東西、之後點按鈕是開選單、
   小把手改方向、丟掉按鈕上的技能＝移除但能還原；下面「戰鬥中可以／只能在非戰鬥中」對照。
-- 一般：大小（只重排位置）＋在「跟快捷列一樣大」與「跟遊戲內建彈出列一樣大」之間切換的按鈕、外觀與預覽、背景與透明度、連按兩次（確認框）、顯示上次用的、隱藏用完的、等級排序（只永恆版）、
-  自動收起（滑桿 0–10 秒，0＝關）、點外面關閉、射程染色、提示行；最下面「最近移除」清單與「技能放回快捷列時自動恢復」。
+- 一般（四節）：
+  - 大小與外觀：大小（只重排位置）＋在「跟快捷列一樣大」與「跟遊戲內建彈出列一樣大」之間切換的按鈕、外觀與預覽、背景與透明度。
+  - 行為：連按兩次（確認框）、顯示上次用的、隱藏用完的、等級排序（只永恆版，照 key 插在「隱藏用完的」說明之後）、射程染色、提示行。
+  - 關閉選單（決策 I-1）：自動收起（勾選框＋秒數滑桿 1–10；勾選框顯示實際有沒有效，滑桿在關掉或戰鬥中反灰；決策 I-2）、點外面關閉。
+  - 最近移除：清單與「技能放回快捷列時自動恢復」。
 - 按鍵：12 個挑選鍵；每個彈出列各顆專屬的鍵。自動頁、設定檔頁、關於頁（聲明、指令、可複製的診斷＋追蹤）。
 - 圖示視窗：宿主右鍵開；確定才寫回；開著期間重排過照 flyout 表找回編號，真的不在了紅字說明。
   圖示表與名稱索引留到過期（法術書、巨集、設定檔變了；名稱索引另看背包），下次開窗才重建；第一次分幀建（決策 H-5）。
@@ -551,7 +566,7 @@ lead 規則（片段 `ident` 與插件側 `Layout.LeadOf` **同一套**，測試
 | 狀態 | 允許的成本 |
 |---|---|
 | 閒置 | **零 OnUpdate、零 ticker、零單位監看登記**。事件：`ACTIONBAR_SLOT_CHANGED`（有 flyout 或有可自動接回的才處理；宿主格比便宜的身分）、`UPDATE_BINDINGS`（零 flyout 或戰鬥中不看）、`CURSOR_CHANGED`、`PLAYER_REGEN_*`、`UPDATE_MACROS`、背包類（只在有自動 flyout 或「隱藏用完的」而且有物品時）、`CVAR_UPDATE`（只認兩個）、格線（0.2 秒重算層級一次）、UI 縮放 |
-| 選單開著 | 冷卻類事件與換圖事件（`SPELL_UPDATE_ICON`、修飾鍵、形態；下一幀合併畫一次）；有物品資料還沒到時多聽兩個到貨事件（到齊就取消）；射程 0.2 秒一次；自動收起的心跳（受限片段，0.2 秒一拍：讀 ≤8 個屬性＋4 次矩形檢查；功能設 0 時不登記） |
+| 選單開著 | 冷卻類事件與換圖事件（`SPELL_UPDATE_ICON`、修飾鍵、形態；下一幀合併畫一次）；有物品資料還沒到時多聽兩個到貨事件（到齊就取消）；射程 0.2 秒一次；自動收起的心跳（受限片段，0.2 秒一拍：讀 ≤8 個屬性＋4 次矩形檢查；功能關掉時不登記） |
 | 游標上有東西 | 「+」格偵測 0.05 秒 Metro＋`GetMouseFoci` 查表；選單預覽時每幀（Gap） |
 | 拖曳／改方向中 | 每幀（OnUpdate 只在這段期間掛上） |
 | 選單開著（脫戰） | 小把手的附近偵測 0.1 秒 |
@@ -582,7 +597,8 @@ lead 規則（片段 `ident` 與插件側 `Layout.LeadOf` **同一套**，測試
 - 整合：`Layout_test`、`Follow_test`、`EditFlow_test`、`Auto_test`（後半）、`Init_test`。
 - 設定介面：`Options_test`、`OptionsSmoke_test`；語系：`Locale_test`（九語載入、格式符、原始碼用到的 key、官方用語抽查）。
 - 回歸：`Review1_test`、`Review2_test`、`Review3_test`、`Review4_test`（每段對應一筆，修之前紅；含引擎假設不成立時的退路、最近移除、成功回饋、追蹤模式；
-  Review4＝1.3.0 對照的三個問題與法師編號；Review5＝1.4／1.5 對照的 bug 批，DECISIONS H 節）。
+  Review4＝1.3.0 對照的三個問題與法師編號；Review5＝1.4／1.5 對照的 bug 批，DECISIONS H 節；Review6＝1.4／1.5 對照的行為批，
+  DECISIONS I 節——設定頁的分節與自動收起的勾選框在 `OptionsSmoke_test`）。
 - 自動收起：`AutoClose_test`（harness 的單位監看：`W:UnitWatchTick()` 推進一拍、`W.watch`／`W.watchRegs` 看登記、`W.mouse[框]` 放滑鼠）。
 
 ```lua
@@ -672,7 +688,7 @@ zhTW 用暴雪官方詞彙（快捷列、巨集、坐騎、裝備設定、造型
 | 診斷 | 開 issue 網址、What's New、歡迎視窗、版本更新提示 | ➖ | 套組走網站與公告；新手引導是聊天一行＋說明頁 |
 | 時機 | 事件、計時器、登入時序 | ✅ | 沒有常駐 ticker |
 | 範圍 | 第三方動作條 | ➖ | 只支援暴雪八條列 |
-| 開合 | 逾時自動收起 | ✅ | 預設 5 秒、戰鬥中也有效（§5.6） |
+| 開合 | 逾時自動收起 | ✅ | 預設開、5 秒，勾選框＋秒數、戰鬥中也有效（§5.6） |
 | 對外 | KeyTarget、Watch、收納區、具名框架 | ✅ | `MiliUIFlyoutsAPI` |
 | 對外 | 修飾鍵層的提供者介面、Layers | 🔜 | 留了 `KeyTarget` |
 | 手把 | 手把功能整份 | 🔜 | 擴充點見 §10 |
