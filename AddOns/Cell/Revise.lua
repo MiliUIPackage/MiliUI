@@ -3925,6 +3925,36 @@ function F.Revise()
         auraIconOptions["durationTimeFormat"] = "mmss"
     end
 
+    --! fix from MiliUI (2026-12-11): buff rects and buff blocks can carry SEVERAL remaining-time
+    --! colour thresholds per type. The two fixed slots of their colours table ({en, fraction,
+    --! col} and {en, seconds, col}; rect 2/3, block 3/4) become the first rows of
+    --! colors.timeBands = { pct = {...}, sec = {...} } (F.EnsureTimeBands in Utils.lua). The
+    --! old slots stay and keep following the first row, so nothing that still reads them
+    --! breaks, and an older build simply sees the first threshold of each type.
+    --! ⚠ Buff rect / block only -- the two types on the engine-driven path with the grouped
+    --!   widget. Debuff ones and bars keep the two slots (readers take either shape).
+    --! ⚠ A block saved in "stack" mode is skipped: its slots are stack thresholds; the
+    --!   settings page resets those and builds the list itself.
+    --! ⚠ One-shot marker, not dbRevision (that gate needs the TOC "## Version" bumped, a
+    --!   release signal the user owns). A layout imported later from an old export has no
+    --!   list -- readers fall back to the slots, and the settings page builds the list the
+    --!   first time the indicator is opened.
+    if not CellDB["miliuiTimeBandsList"] then
+        CellDB["miliuiTimeBandsList"] = true
+        for _, layout in pairs(CellDB["layouts"] or {}) do
+            for _, t in pairs(layout["indicators"] or {}) do
+                if type(t) == "table" and t["auraType"] == "buff" and type(t["colors"]) == "table"
+                    and t["colors"].timeBands == nil then
+                    if t["type"] == "rect" then
+                        F.EnsureTimeBands(t["colors"], 2, 3)
+                    elseif t["type"] == "block" and t["colors"][1] == "duration" then
+                        F.EnsureTimeBands(t["colors"], 3, 4)
+                    end
+                end
+            end
+        end
+    end
+
     CellDB["revise"] = Cell.version
     if CellCharacterDB then
         CellCharacterDB["revise"] = Cell.version

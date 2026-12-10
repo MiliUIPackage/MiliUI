@@ -2390,6 +2390,7 @@ local function ShowIndicatorSettings(id)
             local colors = indicatorTable["colors"]
             if colors[1] ~= "duration" then
                 colors[1] = "duration"
+                colors.timeBands = nil -- rebuilt from the two slots below (F.EnsureTimeBands)
                 colors[3][1] = false
                 colors[4][1] = false
                 colors[3][2] = 0.5

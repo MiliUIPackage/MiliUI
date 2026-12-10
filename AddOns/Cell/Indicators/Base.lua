@@ -1849,23 +1849,32 @@ local function Rect_OnUpdateColor(frame)
     -- companion slots, Pandemic is AddPandemicRegion) and stack in this same order. This
     -- function only runs for the options preview and for the manual fallback when no
     -- container could be built -- and for debuff rects, which never left the manual path.
-    if frame.colors[3][1] and frame._remain <= frame.colors[3][2] then
-        if frame.state ~= 3 then
-            frame.state = 3
-            frame.tex:SetColorTexture(frame.colors[3][3][1], frame.colors[3][3][2], frame.colors[3][3][3], frame.colors[3][3][4])
-        end
+    -- fix from MiliUI: each type is a list now (F.GetTimeBands, smallest threshold first), so
+    -- the first one the remaining time is under is the most urgent of its type.
+    local hit
+    for i, b in ipairs(frame._secBands) do
+        if frame._remain <= b.thr then hit = b; frame._hitState = "s" .. i; break end
+    end
     -- Pandemic (buff rects only). Neither the preview nor the manual fallback has the
     -- engine's window, so "the last 30%" stands in for it -- the usual carry-over cap.
-    elseif frame.pandemic and frame._remain <= frame._duration * 0.3 then
+    if not hit and frame.pandemic and frame._remain <= frame._duration * 0.3 then
         if frame.state ~= 4 then
             frame.state = 4
             local c = frame.pandemic
             frame.tex:SetColorTexture(c[1], c[2], c[3], c[4])
         end
-    elseif frame.colors[2][1] and frame._remain <= frame._duration * frame.colors[2][2] then
-        if frame.state ~= 2 then
-            frame.state = 2
-            frame.tex:SetColorTexture(frame.colors[2][3][1], frame.colors[2][3][2], frame.colors[2][3][3], frame.colors[2][3][4])
+        return
+    end
+    if not hit then
+        for i, b in ipairs(frame._pctBands) do
+            if frame._remain <= frame._duration * b.thr then hit = b; frame._hitState = "p" .. i; break end
+        end
+    end
+    if hit then
+        if frame.state ~= frame._hitState then
+            frame.state = frame._hitState
+            local c = hit.color
+            frame.tex:SetColorTexture(c[1], c[2], c[3], c[4])
         end
     elseif frame.state ~= 1 then
         frame.state = 1
@@ -1873,79 +1882,10 @@ local function Rect_OnUpdateColor(frame)
     end
 end
 
-local function Rect_OnUpdate(frame, elapsed)
-    frame._remain = frame._duration - (GetTime() - frame._start)
-    if frame._remain < 0 then frame._remain = 0 end
-
-    frame._elapsed = frame._elapsed + elapsed
-    if frame._elapsed >= 0.1 then
-        frame._elapsed = 0
-        -- update color
-        Rect_OnUpdateColor(frame)
-    end
-
-    if frame._remain > frame._threshold then
-        frame.duration:SetText("")
-        return
-    end
-
-    -- format
-    if frame._remain > 60 then
-        frame.duration:SetFormattedText("%dm", frame._remain / 60)
-    else
-        if Cell.vars.iconDurationRoundUp then
-            frame.duration:SetFormattedText("%d", ceil(frame._remain))
-        else
-            if Cell.vars.iconDurationDecimal and frame._remain < Cell.vars.iconDurationDecimal then
-                frame.duration:SetFormattedText("%.1f", frame._remain)
-            else
-                frame.duration:SetFormattedText("%d", frame._remain)
-            end
-        end
-    end
-end
-
-local function Rect_SetCooldown(frame, start, duration, debuffType, texture, count)
-    if duration == 0 then
-        Shared_SetGlowWindow(frame, false) -- no duration, no window
-        frame.tex:SetColorTexture(unpack(frame.colors[1]))
-        frame:SetScript("OnUpdate", nil)
-        frame.duration:Hide()
-        frame._start = nil
-        frame._duration = nil
-        frame._remain = nil
-        frame._elapsed = nil
-        frame._threshold = nil
-    else
-        if not frame.showDuration then
-            frame._threshold = -1
-            frame.duration:Hide()
-        else
-            if frame.showDuration == true then
-                frame._threshold = duration
-            elseif frame.showDuration >= 1 then
-                frame._threshold = frame.showDuration
-            else -- < 1
-                frame._threshold = frame.showDuration * duration
-            end
-            frame.duration:Show()
-        end
-
-        frame._start = start
-        frame._duration = duration
-        -- options preview: every 13s cycle re-decides the glow window from scratch
-        if frame._isPreview then frame._glowWindow = nil end
-        frame._elapsed = 0.1 -- update immediately
-        frame:SetScript("OnUpdate", Rect_OnUpdate)
-    end
-
-    frame.stack:SetText(_StackText(count))
-    frame:Show()
-end
-
 local function Rect_SetColors(frame, colors)
     frame.state = nil
     frame.colors = colors
+    frame._pctBands, frame._secBands = F.GetTimeBands(colors, 2, 3)
     frame:SetBackdropBorderColor(colors[4][1], colors[4][2], colors[4][3], colors[4][4])
 end
 
@@ -2738,27 +2678,35 @@ local function Block_OnUpdate_Duration(frame, elapsed)
         -- update color. Most urgent first: seconds band > Pandemic > percent band > normal --
         -- the same order the buff block's engine-driven layers stack in on the container
         -- path (AuraDisplay's EFFECT_LAYER); see Rect_OnUpdateColor.
-        if frame.colors[4][1] and frame._remain <= frame.colors[4][2] then
-            if frame.state ~= 3 then
-                frame.state = 3
-                frame:SetBackdropColor(frame.colors[4][3][1], frame.colors[4][3][2], frame.colors[4][3][3], frame.colors[4][3][4])
-            end
+        -- fix from MiliUI: each type is a list now (F.GetTimeBands, smallest threshold first)
+        local hit
+        for i, b in ipairs(frame._secBands) do
+            if frame._remain <= b.thr then hit = b; frame._hitState = "s" .. i; break end
+        end
         -- Pandemic (buff blocks only). Neither the preview nor the manual fallback has the
         -- engine's window, so "the last 30%" stands in for it -- the usual carry-over cap.
-        elseif frame.pandemic and frame._remain <= frame._duration * 0.3 then
+        if not hit and frame.pandemic and frame._remain <= frame._duration * 0.3 then
             if frame.state ~= 4 then
                 frame.state = 4
                 local c = frame.pandemic
                 frame:SetBackdropColor(c[1], c[2], c[3], c[4])
             end
-        elseif frame.colors[3][1] and frame._remain <= frame._duration * frame.colors[3][2] then
-            if frame.state ~= 2 then
-                frame.state = 2
-                frame:SetBackdropColor(frame.colors[3][3][1], frame.colors[3][3][2], frame.colors[3][3][3], frame.colors[3][3][4])
+        else
+            if not hit then
+                for i, b in ipairs(frame._pctBands) do
+                    if frame._remain <= frame._duration * b.thr then hit = b; frame._hitState = "p" .. i; break end
+                end
             end
-        elseif frame.state ~= 1 then
-            frame.state = 1
-            frame:SetBackdropColor(frame.colors[2][1], frame.colors[2][2], frame.colors[2][3], frame.colors[2][4])
+            if hit then
+                if frame.state ~= frame._hitState then
+                    frame.state = frame._hitState
+                    local c = hit.color
+                    frame:SetBackdropColor(c[1], c[2], c[3], c[4])
+                end
+            elseif frame.state ~= 1 then
+                frame.state = 1
+                frame:SetBackdropColor(frame.colors[2][1], frame.colors[2][2], frame.colors[2][3], frame.colors[2][4])
+            end
         end
     end
 
@@ -2923,6 +2871,8 @@ local function Block_SetColors(frame, colors)
     frame:SetBackdropBorderColor(colors[5][1], colors[5][2], colors[5][3], colors[5][4])
     frame.state = nil
     frame.colors = colors
+    -- duration mode only: in stack mode [3]/[4] are stack thresholds (Block_OnUpdate_Stack)
+    frame._pctBands, frame._secBands = F.GetTimeBands(colors, 3, 4)
 end
 
 -- pc = the indicator's pandemicColor {enabled, {r,g,b,a}}; absent or off = no Pandemic band.

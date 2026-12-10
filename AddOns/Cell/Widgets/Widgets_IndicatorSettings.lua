@@ -2337,19 +2337,23 @@ end
 
 -- Colours of a BUFF rect / BUFF block (12.1). Both render through an AuraContainer, where the
 -- remaining time is secret -- yet every time-based row here is still honoured, because the
--- ENGINE does the timing: the two remaining-time bands are |T fills picked by a breakpoint
--- formatter on companion slots (AuraDisplay's BuildBandSlot), and Pandemic is the engine's own
--- window (AddPandemicRegion -- it shows our fill while recasting would waste none of the aura's
--- remaining time). The countdown's colour curve is the separate durationColor widget.
+-- ENGINE does the timing: the remaining-time bands are colour curves on companion slots
+-- (AuraDisplay's BuildBandSlot), and Pandemic is the engine's own window (AddPandemicRegion
+-- -- it shows our fill while recasting would waste none of the aura's remaining time). The
+-- countdown's colour curve is the separate durationColor widget.
 -- Debuff rects keep the shared `colors` widget, debuff blocks the full `blockColors` one.
 -- ⚠ A separate widget on purpose: the shared one treats [5] as a bar's background colour.
--- One builder, two layouts: the two types keep the same five things at different slots of
--- their colours table (block prepends its "Color By" mode), so the builder takes an index map
+-- One builder, two layouts: the two types keep the same things at different slots of their
+-- colours table (block prepends its "Color By" mode), so the builder takes an index map
 --   rect  {normal = 1, pct = 2, sec = 3, border = 4}
 --   block {normal = 2, pct = 3, sec = 4, border = 5}   ([1] stays "duration", see Indicators.lua)
 -- Each type still gets its OWN widget instance: settingWidgets caches by key.
--- SetDBValue(colors, pandemicColor): colors = the indicator's colours table ([normal] colour,
--- [pct] {en, fraction, col}, [sec] {en, sec, col}, [border] colour); pandemicColor =
+-- fix from MiliUI (2026-12-11): GROUPED BY TYPE, several thresholds per type. The rows of a
+-- type are colors.timeBands.pct / .sec (F.EnsureTimeBands -- the old [pct] / [sec] slots
+-- follow the first row). No ordering control on purpose: within a type the smaller
+-- threshold is the more urgent one, and between types it is always
+-- seconds > Pandemic > percent (AuraDisplay's EFFECT_LAYER).
+-- SetDBValue(colors, pandemicColor): colors = the indicator's colours table; pandemicColor =
 -- {en, {r,g,b,a}}.
 -- SetFunc(func): func(key, value), key being "colors" or "pandemicColor".
 local function CreateTimeColorsWidget(parent, key, frameName, IX)
@@ -2359,99 +2363,160 @@ local function CreateTimeColorsWidget(parent, key, frameName, IX)
         widget = Cell.CreateFrame(frameName, parent, 240, 96)
         settingWidgets[key] = widget
 
+        local ROW, TITLE = 22, 18
+        local PCT_CHOICES = {0.9, 0.75, 0.6, 0.5, 0.4, 0.3, 0.25, 0.2, 0.1}
+        local PCT_NEW = {0.5, 0.3, 0.75, 0.25, 0.1, 0.9}
+        local SEC_NEW = {3, 5, 10, 1, 15, 2}
+        local Refresh
+
+        -- every change goes out as "colors": on the container path a band is structural
+        -- (thresholds and colours are baked into its slot), and nothing else would push it
+        local function Fire()
+            F.EnsureTimeBands(widget.colorsTable, IX.pct, IX.sec)
+            widget.func("colors", widget.colorsTable)
+        end
+
+        local function Place(region, x, y)
+            region:ClearAllPoints()
+            region:SetPoint("TOPLEFT", widget, "TOPLEFT", x, -y)
+        end
+
+        local function Title(text)
+            local fs = widget:CreateFontString(nil, "OVERLAY", font_class_name)
+            fs:SetText(text)
+            return fs
+        end
+
         local normalColor = Cell.CreateColorPicker(widget, L["Normal"], true, function(r, g, b, a)
             local c = widget.colorsTable[IX.normal]
             c[1], c[2], c[3], c[4] = r, g, b, a
             widget.func("colors", widget.colorsTable)
         end)
-        normalColor:SetPoint("TOPLEFT", 5, -8)
 
-        -- remaining < N% (colors[IX.pct]) and remaining < N sec (colors[IX.sec]): the same two
-        -- rows as the shared `colors` widget. Unlike there, ticking a box fires too -- on the
-        -- container path a band is a structural change (its slot is added or dropped), and
-        -- nothing else would push it.
-        local percentColor, percentDropdown
-        local percentCB = Cell.CreateCheckButton(widget, "", function(checked)
-            widget.colorsTable[IX.pct][1] = checked
-            Cell.SetEnabled(checked, percentColor, percentDropdown)
-            widget.func("colors", widget.colorsTable)
-        end)
-        percentCB:SetPoint("TOPLEFT", normalColor, "BOTTOMLEFT", 0, -8)
+        -- one pooled row: checkbox, colour, threshold (dropdown for percent, edit box for
+        -- seconds), delete. row.data is the {enabled, threshold, colour} it currently shows.
+        local rows = { pct = {}, sec = {} }
+        local function CreateRow(kind, index)
+            local row = { parts = {} }
 
-        percentColor = Cell.CreateColorPicker(widget, L["Remaining Time"].." <", true, function(r, g, b, a)
-            local c = widget.colorsTable[IX.pct][3]
-            c[1], c[2], c[3], c[4] = r, g, b, a
-            widget.func("colors", widget.colorsTable)
-        end)
-        percentColor:SetPoint("TOPLEFT", percentCB, "TOPRIGHT", 2, 0)
+            row.cb = Cell.CreateCheckButton(widget, "", function(checked)
+                row.data[1] = checked
+                Cell.SetEnabled(checked, row.color, row.value, row.unit)
+                Fire()
+            end)
 
-        percentDropdown = Cell.CreateDropdown(widget, 60)
-        percentDropdown:SetPoint("LEFT", percentColor.label, "RIGHT", 5, 0)
-        local percentItems = {}
-        for _, item in ipairs({{"75%", 0.75}, {"50%", 0.5}, {"30%", 0.3}, {"25%", 0.25}}) do
-            local v = item[2]
-            percentItems[#percentItems + 1] = {
-                ["text"] = item[1],
-                ["value"] = v,
-                ["onClick"] = function()
-                    widget.colorsTable[IX.pct][2] = v
-                    widget.func("colors", widget.colorsTable)
-                end,
-            }
-        end
-        percentDropdown:SetItems(percentItems)
+            row.color = Cell.CreateColorPicker(widget, "<", true, function(r, g, b, a)
+                local c = row.data[3]
+                c[1], c[2], c[3], c[4] = r, g, b, a
+                Fire()
+            end)
+            row.color:SetPoint("TOPLEFT", row.cb, "TOPRIGHT", 2, 0)
 
-        local secColor, secEditBox, secText
-        local secCB = Cell.CreateCheckButton(widget, "", function(checked)
-            widget.colorsTable[IX.sec][1] = checked
-            Cell.SetEnabled(checked, secColor, secEditBox, secText)
-            widget.func("colors", widget.colorsTable)
-        end)
-        secCB:SetPoint("TOPLEFT", percentCB, "BOTTOMLEFT", 0, -8)
-
-        secColor = Cell.CreateColorPicker(widget, L["Remaining Time"].." <", true, function(r, g, b, a)
-            local c = widget.colorsTable[IX.sec][3]
-            c[1], c[2], c[3], c[4] = r, g, b, a
-            widget.func("colors", widget.colorsTable)
-        end)
-        secColor:SetPoint("TOPLEFT", secCB, "TOPRIGHT", 2, 0)
-
-        secEditBox = Cell.CreateEditBox(widget, 43, 20, false, false, true)
-        secEditBox:SetPoint("LEFT", secColor.label, "RIGHT", 5, 0)
-        secEditBox:SetMaxLetters(4)
-
-        secEditBox.confirmBtn = Cell.CreateButton(widget, "OK", "accent", {27, 20})
-        secEditBox.confirmBtn:SetPoint("LEFT", secEditBox, "RIGHT", -1, 0)
-        secEditBox.confirmBtn:Hide()
-        secEditBox.confirmBtn:SetScript("OnHide", function()
-            secEditBox.confirmBtn:Hide()
-        end)
-        secEditBox.confirmBtn:SetScript("OnClick", function()
-            -- a blank / zero entry would store nil (or a band that can never fire): keep the old
-            local newSec = tonumber(secEditBox:GetText())
-            if newSec and newSec > 0 then
-                widget.colorsTable[IX.sec][2] = newSec
-            end
-            secEditBox:SetText(widget.colorsTable[IX.sec][2])
-            secEditBox:ClearFocus()
-            secEditBox.confirmBtn:Hide()
-            widget.func("colors", widget.colorsTable)
-        end)
-
-        secEditBox:SetScript("OnTextChanged", function(self, userChanged)
-            if userChanged then
-                local newSec = tonumber(self:GetText())
-                if newSec and newSec > 0 and newSec ~= widget.colorsTable[IX.sec][2] then
-                    secEditBox.confirmBtn:Show()
-                else
-                    secEditBox.confirmBtn:Hide()
+            if kind == "pct" then
+                row.value = Cell.CreateDropdown(widget, 60)
+                row.value:SetPoint("LEFT", row.color.label, "RIGHT", 5, 0)
+                local items = {}
+                for _, v in ipairs(PCT_CHOICES) do
+                    items[#items + 1] = {
+                        ["text"] = (v * 100) .. "%",
+                        ["value"] = v,
+                        ["onClick"] = function()
+                            row.data[2] = v
+                            Fire()
+                        end,
+                    }
                 end
-            end
-        end)
+                row.value:SetItems(items)
+            else
+                local eb = Cell.CreateEditBox(widget, 43, 20, false, false, true)
+                row.value = eb
+                eb:SetPoint("LEFT", row.color.label, "RIGHT", 5, 0)
+                eb:SetMaxLetters(4)
 
-        secText = widget:CreateFontString(nil, "OVERLAY", font_name)
-        secText:SetPoint("LEFT", secEditBox, "RIGHT", 5, 0)
-        secText:SetText(L["sec"])
+                eb.confirmBtn = Cell.CreateButton(widget, "OK", "accent", {27, 20})
+                eb.confirmBtn:SetPoint("LEFT", eb, "RIGHT", -1, 0)
+                eb.confirmBtn:Hide()
+                eb.confirmBtn:SetScript("OnHide", function()
+                    eb.confirmBtn:Hide()
+                end)
+                eb.confirmBtn:SetScript("OnClick", function()
+                    -- a blank / zero entry would store a band that can never fire: keep the old
+                    local newSec = tonumber(eb:GetText())
+                    if newSec and newSec > 0 then
+                        row.data[2] = newSec
+                    end
+                    eb:SetText(row.data[2])
+                    eb:ClearFocus()
+                    eb.confirmBtn:Hide()
+                    Fire()
+                end)
+                eb:SetScript("OnTextChanged", function(self, userChanged)
+                    if userChanged then
+                        local newSec = tonumber(self:GetText())
+                        if newSec and newSec > 0 and newSec ~= row.data[2] then
+                            eb.confirmBtn:Show()
+                        else
+                            eb.confirmBtn:Hide()
+                        end
+                    end
+                end)
+
+                row.unit = widget:CreateFontString(nil, "OVERLAY", font_name)
+                row.unit:SetPoint("LEFT", eb, "RIGHT", 5, 0)
+                row.unit:SetText(L["sec"])
+            end
+
+            row.del = Cell.CreateButton(widget, "×", "red-hover", {18, 18}, false, false, "CELL_FONT_SPECIAL", "CELL_FONT_SPECIAL")
+            row.del:SetScript("OnClick", function()
+                local list = widget.colorsTable.timeBands[kind]
+                tremove(list, row.index)
+                Fire()
+                Refresh()
+            end)
+
+            function row:SetShown(shown)
+                self.cb:SetShown(shown)
+                self.color:SetShown(shown)
+                self.value:SetShown(shown)
+                self.del:SetShown(shown)
+                if self.unit then self.unit:SetShown(shown) end
+                if not shown and self.value.confirmBtn then self.value.confirmBtn:Hide() end
+            end
+
+            rows[kind][index] = row
+            return row
+        end
+
+        local function FirstUnused(list, choices)
+            for _, v in ipairs(choices) do
+                local used
+                for _, b in ipairs(list) do
+                    if b[2] == v then used = true; break end
+                end
+                if not used then return v end
+            end
+            return choices[1]
+        end
+
+        local addBtn = {}
+        for _, kind in ipairs({"pct", "sec"}) do
+            addBtn[kind] = Cell.CreateButton(widget, L["Add"], "accent-hover", {60, 18})
+            addBtn[kind]:SetScript("OnClick", function()
+                local list = widget.colorsTable.timeBands[kind]
+                if #list >= F.TIME_BAND_MAX then return end
+                if kind == "pct" then
+                    list[#list + 1] = { true, FirstUnused(list, PCT_NEW), { 1, 1, 0, 1 } }
+                else
+                    list[#list + 1] = { true, FirstUnused(list, SEC_NEW), { 1, 0, 0, 1 } }
+                end
+                Fire()
+                Refresh()
+            end)
+        end
+
+        local pctTitle = Title(L["Remaining Percent"])
+        local pandemicTitle = Title(L["Pandemic"])
+        local secTitle = Title(L["Remaining Seconds"])
 
         local pandemicColor
         local pandemicCB = Cell.CreateCheckButton(widget, "", function(checked)
@@ -2459,7 +2524,6 @@ local function CreateTimeColorsWidget(parent, key, frameName, IX)
             Cell.SetEnabled(checked, pandemicColor)
             widget.func("pandemicColor", widget.pandemicTable)
         end)
-        pandemicCB:SetPoint("TOPLEFT", secCB, "BOTTOMLEFT", 0, -8)
 
         pandemicColor = Cell.CreateColorPicker(widget, L["Pandemic"], true, function(r, g, b, a)
             local c = widget.pandemicTable[2]
@@ -2468,21 +2532,96 @@ local function CreateTimeColorsWidget(parent, key, frameName, IX)
         end)
         pandemicColor:SetPoint("TOPLEFT", pandemicCB, "TOPRIGHT", 2, 0)
 
-        -- the option's explanation, on its own grey line under the control
-        local desc = widget:CreateFontString(nil, "OVERLAY", font_name)
-        desc:SetPoint("TOPLEFT", pandemicCB, "BOTTOMLEFT", 0, -4)
-        desc:SetWidth(230)
-        desc:SetJustifyH("LEFT")
-        desc:SetWordWrap(true)
-        desc:SetTextColor(0.72, 0.72, 0.72, 1)
-        desc:SetText(L["Recolor while the aura is in the window where recasting wastes none of its remaining time (Blizzard calls this \"Pandemic\")."])
+        local function GreyText(text)
+            local fs = widget:CreateFontString(nil, "OVERLAY", font_name)
+            fs:SetWidth(230)
+            fs:SetJustifyH("LEFT")
+            fs:SetWordWrap(true)
+            fs:SetTextColor(0.72, 0.72, 0.72, 1)
+            fs:SetText(text)
+            return fs
+        end
+
+        -- the options' explanations, each on its own grey line under its control
+        local desc = GreyText(L["Recolor while the aura is in the window where recasting wastes none of its remaining time (Blizzard calls this \"Pandemic\")."])
+        local orderNote = GreyText(L["Several colors can apply at once: the smaller threshold of a type wins, and between types it is seconds > Pandemic > percent."])
 
         local borderColor = Cell.CreateColorPicker(widget, L["Border Color"], true, function(r, g, b, a)
             local c = widget.colorsTable[IX.border]
             c[1], c[2], c[3], c[4] = r, g, b, a
             widget.func("colors", widget.colorsTable)
         end)
-        borderColor:SetPoint("TOPLEFT", desc, "BOTTOMLEFT", 0, -6)
+
+        -- lay everything out top to bottom; called on load and after every add / delete
+        Refresh = function()
+            local colors, pandemic = widget.colorsTable, widget.pandemicTable
+            local tb = F.EnsureTimeBands(colors, IX.pct, IX.sec)
+            local y = 8
+
+            normalColor:SetColor(colors[IX.normal])
+            Place(normalColor, 5, y)
+            y = y + ROW
+
+            local function Group(kind, title)
+                Place(title, 5, y + 2)
+                y = y + TITLE
+                local list = tb[kind]
+                for i = 1, math.max(#list, #rows[kind]) do
+                    local data = list[i]
+                    local row = rows[kind][i]
+                    if data and i <= F.TIME_BAND_MAX then
+                        row = row or CreateRow(kind, i)
+                        row.index, row.data = i, data
+                        if type(data[3]) ~= "table" then data[3] = { 1, 1, 1, 1 } end
+                        row:SetShown(true)
+                        Place(row.cb, 5, y)
+                        row.del:ClearAllPoints()
+                        row.del:SetPoint("TOPRIGHT", widget, "TOPRIGHT", -5, -(y - 2))
+                        row.cb:SetChecked(data[1])
+                        row.color:SetColor(data[3])
+                        if kind == "pct" then
+                            row.value:SetSelectedValue(data[2])
+                        else
+                            row.value:SetText(data[2])
+                            row.value.confirmBtn:Hide()
+                        end
+                        Cell.SetEnabled(data[1], row.color, row.value, row.unit)
+                        y = y + ROW
+                    elseif row then
+                        row:SetShown(false)
+                    end
+                end
+                local canAdd = #list < F.TIME_BAND_MAX
+                addBtn[kind]:SetShown(canAdd)
+                if canAdd then
+                    Place(addBtn[kind], 5, y - 2)
+                    y = y + ROW
+                end
+            end
+
+            Group("pct", pctTitle)
+
+            Place(pandemicTitle, 5, y + 2)
+            y = y + TITLE
+            Place(pandemicCB, 5, y)
+            pandemicCB:SetChecked(pandemic[1])
+            pandemicColor:SetColor(pandemic[2])
+            Cell.SetEnabled(pandemic[1], pandemicColor)
+            y = y + ROW - 4
+            Place(desc, 5, y)
+            y = y + math.ceil(desc:GetStringHeight()) + 6
+
+            Group("sec", secTitle)
+
+            Place(orderNote, 5, y)
+            y = y + math.ceil(orderNote:GetStringHeight()) + 8
+
+            borderColor:SetColor(colors[IX.border])
+            Place(borderColor, 5, y)
+            y = y + ROW
+
+            P.Height(widget, y)
+        end
 
         function widget:SetFunc(func)
             widget.func = func
@@ -2491,26 +2630,7 @@ local function CreateTimeColorsWidget(parent, key, frameName, IX)
         function widget:SetDBValue(colorsTable, pandemicTable)
             widget.colorsTable = colorsTable
             widget.pandemicTable = pandemicTable
-            normalColor:SetColor(colorsTable[IX.normal])
-
-            percentCB:SetChecked(colorsTable[IX.pct][1])
-            Cell.SetEnabled(colorsTable[IX.pct][1], percentColor, percentDropdown)
-            percentColor:SetColor(colorsTable[IX.pct][3])
-            percentDropdown:SetSelectedValue(colorsTable[IX.pct][2])
-
-            secCB:SetChecked(colorsTable[IX.sec][1])
-            Cell.SetEnabled(colorsTable[IX.sec][1], secColor, secEditBox, secText)
-            secColor:SetColor(colorsTable[IX.sec][3])
-            secEditBox:SetText(colorsTable[IX.sec][2])
-            secEditBox.confirmBtn:Hide()
-
-            pandemicCB:SetChecked(pandemicTable[1])
-            pandemicColor:SetColor(pandemicTable[2])
-            Cell.SetEnabled(pandemicTable[1], pandemicColor)
-
-            borderColor:SetColor(colorsTable[IX.border])
-            -- five rows (Cell's colours widgets are 12 + rows*21) plus the wrapped description
-            P.Height(widget, 12 + 5 * 21 + math.ceil(desc:GetStringHeight()) + 2)
+            Refresh()
         end
     else
         widget = settingWidgets[key]
