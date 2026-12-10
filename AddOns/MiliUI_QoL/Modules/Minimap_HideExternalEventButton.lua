@@ -33,9 +33,24 @@ local function IsEnabled()
 end
 
 local hidden            -- 隱藏用的父層，用到才建
+local hooked            -- 已經掛過 SetParent 的那顆按鈕
+local queued            -- 已經排了一次下一幀的 Apply
+local returns = 0       -- 被別人搬回去、我們又搬走的次數（/mqol debug 看）
 local ev = CreateFrame("Frame")
+local Apply
 
-local function Apply()
+-- 掛勾與事件都走這裡：**只排程，不當場動手**。SetParent 的掛勾跑在呼叫者的堆疊裡
+-- （可能是暴雪的安全流程），在裡面同步再搬一次等於把我們的 taint 帶進去。
+local function Queue()
+    if queued then return end
+    queued = true
+    C_Timer.After(0, function()
+        queued = false
+        Apply()
+    end)
+end
+
+function Apply()
     local btn, bd = Button()
     if not btn then return end
     -- 普通框戰鬥中也能搬；萬一哪一版把它做成保護框，就等脫戰
@@ -46,7 +61,20 @@ local function Apply()
     if IsEnabled() then
         if not hidden then
             hidden = CreateFrame("Frame")
-            hidden:Hide()
+        end
+        -- 每次都補一次：父層要是被誰 Show 起來，底下的按鈕就整顆現形
+        hidden:Hide()
+        -- 玩家回報（2026-12-10，國服）：出副本／過讀取畫面之後按鈕會自己回來，要取消再
+        -- 勾選才藏得住＝有人在那之後把它搬離了隱藏父層。暴雪這一版的原始碼裡找不到
+        -- 是誰（國服的版本可能不同），所以不猜來源：掛 SetParent，被搬走就排一次補搬。
+        if hooked ~= btn then
+            hooked = btn
+            hooksecurefunc(btn, "SetParent", function(_, parent)
+                if hidden and parent ~= hidden and IsEnabled() then
+                    returns = returns + 1
+                    Queue()
+                end
+            end)
         end
         if btn:GetParent() ~= hidden then btn:SetParent(hidden) end
     elseif hidden and btn:GetParent() == hidden then
@@ -57,9 +85,14 @@ end
 
 ev:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_REGEN_ENABLED" then ev:UnregisterEvent(event) end
-    Apply()
+    if event == "PLAYER_LOGIN" then Apply() else Queue() end
 end)
 ev:RegisterEvent("PLAYER_LOGIN")
+-- 保險：每次過讀取畫面、活動連結狀態變動（按鈕自己的 Refresh 就是聽這個）都對一次帳。
+-- 沒有那顆按鈕的客戶端 Apply 第一行就回去了。活動事件只有帶這個系統的版本才有，
+-- 登記不存在的事件會報錯，所以包起來。
+ev:RegisterEvent("PLAYER_ENTERING_WORLD")
+pcall(ev.RegisterEvent, ev, "EXTERNAL_EVENT_URL_CHANGED")
 
 ------------------------------------------------------------
 -- 對內 API（給 Options/Controls.lua 用；走 ns，不開全域）
@@ -67,6 +100,17 @@ ev:RegisterEvent("PLAYER_LOGIN")
 ns.HideExternalEventButton = {
     -- 這個客戶端有沒有那顆按鈕（沒有就不列設定）
     Exists     = function() return Button() ~= nil end,
+    -- /mqol debug 用：按鈕現在掛在誰底下、看不看得到、被搬回去幾次
+    DebugLine  = function()
+        local btn, bd = Button()
+        if not btn then return nil end
+        local parent = btn:GetParent()
+        local where = parent == hidden and "hidden" or parent == bd and "MinimapBackdrop"
+            or (parent and (parent.GetName and parent:GetName() or tostring(parent))) or "nil"
+        return ("eventButton: enabled=%s parent=%s shown=%s visible=%s hiddenShown=%s returns=%d"):format(
+            tostring(IsEnabled()), where, tostring(btn:IsShown()), tostring(btn:IsVisible()),
+            tostring(hidden and hidden:IsShown() or false), returns)
+    end,
     IsEnabled  = IsEnabled,
     SetEnabled = function(v)
         if not ns.db then return end
