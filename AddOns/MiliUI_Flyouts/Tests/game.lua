@@ -21,6 +21,23 @@
 --   * 暴雪按鈕的點擊：g.casts＝交還給暴雪按鈕的點擊次數（按下放開都算）；g.fired＝真的會施放的那一下
 --     （ActionButtonUseKeyDown 開：按下；關：放開，照 W.keyDownCVar）。
 --   * 寵物對戰：g.petbattle = true 時受限環境的 SecureCmdOptionParse("[petbattle] …") 成立。
+--
+-- 1.4／1.5 對照的 bug 批（Review5_test）補的：
+--   * 覆蓋法術：g.override[基礎] = 目前的覆蓋（C_Spell.GetOverrideSpell／C_SpellBook.FindBaseSpellByID 照它算；沒寫＝沒有覆蓋）
+--   * 套裝：g.sets[名稱] = 編號（GetEquipmentSetID／GetEquipmentSetInfo；不在表裡＝被刪或改名）
+--   * 坐騎日誌：g.mounts[坐騎編號] = { 名稱, 召喚法術, 圖示 }；SummonByID 記到 g.summoned
+--   * 物品資料晚到：g.uncached[物品] = true 時 IsItemDataCachedByID 回 false、問不到是不是消耗品；
+--     RequestLoadItemDataByID 記到 g.requested
+--   * 背包載入：g.bagSlots（預設 16；0＝還沒載入）給 C_Container.GetContainerNumSlots
+--   * 提示框照暴雪 TooltipDataHandler 的回傳：有資料 true；SetEquipmentSet 收到不是數字＝錯誤交給錯誤處理器
+--     （記到 g.tipErrors）、回 nil；g.tipNoData[方法名] = true＝回 false 並把提示框藏起來（擁有者清掉）
+--
+-- 彈出列搬出設定檔（決策 J-1）之後補的：
+--   * g.F：目前角色「在用的彈出列」的陣列視圖（讀＝Store.Active()；寫 g.F[i] = fly＝把 fly 登記進帳號清單（還沒有 id 的
+--     編一個）並讓這個角色照這個順序用它們；g.F[i] = nil／table.remove(g.F, i)＝不再用。寫進去的 fly 帶著舊欄位 slot
+--     的話搬到使用記錄）。給測試擺場景用，執行期程式不走這條。
+--   * g.Use(fly) → 這個角色對它的使用記錄（host／slot／last）；g.Recent() → 最近拿掉的（每筆帶 fly）
+--   * g.SetChar(guid, name, class)：Boot 之前換角色（同一份存檔的兩個角色，J 節的測試用）
 ------------------------------------------------------------
 local here = (arg and arg[0] or ""):match("^(.*)[/\\][^/\\]*$") or "."
 local Env = dofile(here .. "/env.lua")
@@ -87,7 +104,8 @@ function G.New(opts)
     local W = R.New({ state = {} })
     PatchFrame(W)
     local g = { W = W, bar = {}, page = 1, keys = {}, timers = {}, tickers = {}, macros = {}, bag = {}, toys = {},
-        now = 0, seq = 0 }
+        now = 0, seq = 0, override = {}, sets = {}, mounts = {}, summoned = {}, uncached = {}, requested = {}, bagSlots = 16,
+        tipErrors = 0, tipNoData = {}, tipCalls = {} }
     -- g.cursor ＝ W.cursor（同一個游標）
     setmetatable(g, {
         __index = function(_, k) if k == "cursor" then return W.cursor end end,
@@ -127,6 +145,33 @@ function G.New(opts)
         NewTicker = function(_, fn) local t = { fn = fn }; t.Cancel = function() t.dead = true end; g.tickers[#g.tickers + 1] = t; return t end,
     }
     env.GetTime = function() return g.now or 0 end
+    -- 字型物件（決策 I-5）：記下 SetFont／CopyFontObject，GetFont 照記的回。快捷列那兩個照暴雪 FontStyles 的值；
+    -- g.fonts[名字] 是 CreateFont 建的（插件自己的），g.SetFontObject 數 FontString 有沒有先拿到字型
+    g.fonts = {}
+    local function Font(name, path, size, flags)
+        local f = { name = name, path = path, size = size, flags = flags, sx = 1, sy = -1, copies = 0, sets = 0 }
+        function f:GetFont() return self.path, self.size, self.flags end
+        function f:SetFont(p2, s2, fl) self.path, self.size, self.flags = p2, s2, fl; self.sets = self.sets + 1 end
+        function f:GetShadowOffset() return self.sx, self.sy end
+        function f:GetShadowColor() return 0, 0, 0, 1 end
+        function f:GetTextColor() return 1, 1, 1, 1 end
+        function f:CopyFontObject(src)
+            self.path, self.size, self.flags = src:GetFont()
+            self.sx, self.sy = src:GetShadowOffset()
+            self.copies = self.copies + 1
+            self.from = src.name
+        end
+        return f
+    end
+    g.Font = Font
+    env.NumberFontNormal = Font("NumberFontNormal", "Fonts\\ARIALN.TTF", 14, "OUTLINE")
+    env.NumberFontNormalSmallGray = Font("NumberFontNormalSmallGray", "Fonts\\ARIALN.TTF", 12, "OUTLINE")
+    env.CreateFont = function(name)
+        local f = Font(name)
+        g.fonts[name] = f
+        if name then env[name] = f end
+        return f
+    end
     -- 牆上時間（「最近移除」的 10 分鐘時限跨重載要算得出來）：跟著 g.now 走
     env.time = function() return 1700000000 + math.floor(g.now or 0) end
     env.RegisterStateDriver = function(frame, state, cond) frame.driver = { state, cond } end
@@ -148,13 +193,36 @@ function G.New(opts)
         HasTempShapeshiftActionBar = function() return false end,
         HasBonusActionBar = function() return false end,
     }
+    local function BaseOf(id)
+        for b, o in pairs(g.override) do if o == id then return b end end
+        return id
+    end
     env.C_Spell = {
         GetSpellTexture = function(id) return 1000 + id end,
-        PickupSpell = function(id) g.cursor = { "spell", 1, "spell", id, id } end,
+        -- 游標：第四個值是目前的覆蓋、第五個是基礎（暴雪 GetCursorInfo 的 spell 形狀）
+        PickupSpell = function(id) local b = BaseOf(id); g.cursor = { "spell", 1, "spell", g.override[b] or b, b } end,
+        GetOverrideSpell = function(id) return g.override[id] or id end,
+        GetSpellName = function(id) return "spell" .. id end,
     }
+    env.C_SpellBook = { FindBaseSpellByID = function(id) return BaseOf(id) end }
     env.C_Item = {
         PickupItem = function(id) g.cursor = { "item", id } end,
         GetItemCount = function(id) return g.bag[id] end,
+        IsItemDataCachedByID = function(id) return not g.uncached[id] end,
+        RequestLoadItemDataByID = function(id) g.requested[id] = (g.requested[id] or 0) + 1 end,
+        IsConsumableItem = function(id) if g.uncached[id] then return nil end return true end,
+    }
+    env.C_Container = {
+        GetContainerNumSlots = function(bag) if bag == 0 then return g.bagSlots end return 0 end,
+        GetContainerItemID = function() return nil end,
+    }
+    env.C_EquipmentSet = {
+        GetEquipmentSetID = function(name) return g.sets[name] end,
+        GetEquipmentSetInfo = function(id) for n, i in pairs(g.sets) do if i == id then return n, 5000 + id end end end,
+    }
+    env.C_MountJournal = {
+        GetMountInfoByID = function(id) local m = g.mounts[id]; if m then return m[1], m[2], m[3] end end,
+        SummonByID = function(id) g.summoned[#g.summoned + 1] = id end,
     }
     env.PlayerHasToy = function(id) return g.toys[id] == true end
     env.C_ToyBox = {
@@ -198,8 +266,22 @@ function G.New(opts)
     function tip:Show() self.shown = true end
     function tip:Hide() self.shown = false; self.owner = nil end
     function tip:IsShown() return self.shown end
-    function tip:SetSpellByID(id) self.lines = { "spell:" .. id }; return true end
-    function tip:SetItemByID(id) self.lines = { "item:" .. id }; return true end
+    -- 照暴雪 TooltipDataHandler：有資料 true；沒資料 false 而且藏起來（擁有者清掉）；處理出錯交給錯誤處理器、回 nil
+    local function Access(self, method, ok, line)
+        g.tipCalls[#g.tipCalls + 1] = method
+        if not ok then g.tipErrors = g.tipErrors + 1; return nil end
+        if g.tipNoData[method] then self:Hide(); return false end
+        self.lines = { line }
+        return true
+    end
+    function tip:SetSpellByID(id, isPet, showSubtext, dontOverride)
+        self.spellArgs = { id, isPet, showSubtext, dontOverride }
+        return Access(self, "SetSpellByID", type(id) == "number", "spell:" .. tostring(id))
+    end
+    function tip:SetItemByID(id) return Access(self, "SetItemByID", type(id) == "number", "item:" .. tostring(id)) end
+    function tip:SetEquipmentSet(id) return Access(self, "SetEquipmentSet", type(id) == "number", "set:" .. tostring(id)) end
+    function tip:SetMountBySpellID(id) return Access(self, "SetMountBySpellID", type(id) == "number", "mount:" .. tostring(id)) end
+    function tip:GetAnchorType() return "ANCHOR_RIGHT" end
     function tip:SetAction(slot) local a = g.bar[slot]; self.lines = { a and (a[1] .. ":" .. tostring(a[2])) or "" }; return a ~= nil end
     env.GameTooltip = tip
     g.tip = tip
@@ -332,6 +414,48 @@ function G.New(opts)
         return f
     end
 
+    -- 角色（UnitGUID／UnitName／UnitClass）：g.SetChar 在 Boot 之前改
+    g.char = { guid = "Player-1-0000AAAA", name = "Mili", class = "MAGE" }
+    function g.SetChar(guid, name, class) g.char = { guid = guid, name = name, class = class or "MAGE" } end
+
+    local function Store() return g.ns.store end
+    g.F = setmetatable({}, {
+        __index = function(_, i) return g.ns.Store.Active()[i] end,
+        __len = function() return #g.ns.Store.Active() end,
+        __newindex = function(_, i, v)
+            local st = Store()
+            local cur, n = {}, #st.list
+            for k, f in ipairs(st.list) do cur[k] = f end
+            cur[i] = v
+            local c = st:Char()
+            local old = {}
+            for _, u in ipairs(c.use) do old[u.id] = u end
+            local use, seen = {}, {}
+            for k = 1, math.max(n, i) do
+                local f = cur[k]
+                if f then
+                    if not f.id or st.sv.flyouts[f.id] ~= f then st:New(f) end
+                    if not seen[f.id] then
+                        seen[f.id] = true
+                        local u = old[f.id] or { id = f.id }
+                        if f.slot then u.slot = f.slot; f.slot = nil end
+                        use[#use + 1] = u
+                    end
+                end
+            end
+            c.use = use
+            st:Rebuild()
+        end,
+    })
+    function g.Use(fly) return Store():UseOf(fly) end
+    function g.Recent()
+        local out = {}
+        for _, r in ipairs(Store():Recent()) do
+            out[#out + 1] = { id = r.id, t = r.t, why = r.why, again = r.again, slot = r.slot, fly = Store():Get(r.id) }
+        end
+        return out
+    end
+
     function g.Boot()
         local UI_ONLY = {
             ["Libs\\MiliUIWidgets\\Env.lua"] = true, ["Libs\\MiliUIWidgets\\Widgets.lua"] = true,
@@ -346,6 +470,9 @@ function G.New(opts)
         end
         env.SlashCmdList = {}
         env.GetBuildInfo = function() return "12.1.7", "70000", "Dec 1 2026", 120107 end
+        env.UnitGUID = function() return g.char.guid end
+        env.UnitName = function() return g.char.name end
+        env.UnitClass = function() return "Mage", g.char.class, 8 end
         g.ns = Env.Load(env, files)
         g.Fire("PLAYER_LOGIN")
         g.root = W.frames.MiliUIFlyoutsRoot

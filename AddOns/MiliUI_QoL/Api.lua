@@ -59,6 +59,8 @@ SlashCmdList.MILIUIQOL = function(msg)
             print("  " .. L["Character sheet: %s"]:format(#built > 0 and table.concat(built, " ") or L["not built yet"])
                 .. (#ns.CharSheet.missing > 0 and ("  " .. L["Not found: %s"]:format(table.concat(ns.CharSheet.missing, L[", "]))) or ""))
         end
+        local eventLine = ns.HideExternalEventButton and ns.HideExternalEventButton.DebugLine()
+        if eventLine then print("  " .. eventLine) end
         if #ns.errors == 0 then
             print(L["  No errors recorded"])
         else

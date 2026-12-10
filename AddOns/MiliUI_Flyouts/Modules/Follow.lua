@@ -10,7 +10,7 @@
 --   PLAYER_REGEN_ENABLED    由 Layout 的結算整套重佈置（這裡的 Resolve 會收尾戰鬥中拿在手上的）
 --
 -- 判定（Follow.Resolve）
---   主快捷列的 flyout（fly.slot）：那一格還是 main → 目前頁就掛，別頁就「睡著」；那格換了東西＝被搬走，照一般規則找
+--   主快捷列的 flyout（這個角色的 use.slot，Layout.SlotOf）：那一格還是 main → 目前頁就掛，別頁就「睡著」；那格換了東西＝被搬走，照一般規則找
 --   一般：目前的宿主看得到而且還放著 main → 留著；否則照 Follow.Pick 挑（同技能兩顆只掛一顆，地雷 14、15）
 --   宿主的格子變了、游標上正是 main → 「拿在手上」：記下當時還有哪些按鈕放著它（放下時優先排除，地雷 14）
 --   都找不到 → 「失聯」：資料留著、不顯示，之後出現就掛回去
@@ -21,10 +21,15 @@
 --   Follow.AfterDrop(cands, exclude, hostHidden, taken) → cand|nil  ★純函式：nil＝丟棄
 --   Follow.Scan() → { [key] = { cand… } }        cand = { name, shown, paged, slot, bar }
 --   Follow.Resolve(fly, scan, taken, remembered) → name|nil, why, cand, moved
---        remembered＝這個角色記下的上次宿主框名（chars.hosts，決策 R1-1）：執行期沒有 hostOf 時（剛重載、剛建）當目前的宿主
---        moved＝這次的結果算不算「玩家把它搬了」（拿在手上放下、或原本就知道它在哪）：Layout 只在這時改共用存檔的格號
---   Follow.carry[fly]                            拿在手上的記錄 { exclude, hidden, t, combat }（以 flyout 表為鍵：
---                                                刪除會讓編號位移）
+--        remembered＝這個角色記下的上次宿主框名（use.host，決策 R1-1／J-2）：執行期沒有 hostOf 時（剛重載、剛建）當目前的宿主
+--        moved＝這次的結果算不算「玩家把它搬了」（拿在手上放下、或原本就知道它在哪）：Layout 只在這時改主列格號
+--        why 多一種 "unplaced"：從「你的彈出列」頁拿到游標上、沒放到列上就放掉了（Layout 靜靜地讓這個角色不再用它）
+--   Follow.carry[fly]                            拿在手上的記錄 { exclude, hidden, t, combat, place? }（以 flyout 表為鍵：
+--                                                刪除會讓編號位移）。place＝從頁面拿起來的（Follow.Place 設）：
+--                                                { fresh＝這次才開始用（沒放成就不再用）, ask＝從別的角色那份複製來的來源 id,
+--                                                  temp＝這份是為了這次放置才複製的（沒放成就從清單刪掉） }
+--   Follow.Place(fly, place)                     頁面把它的 main 拿到游標上之後叫：之後照「拿在手上」判定放到哪
+--   Follow.landed[fly] = place                   放成了（佈置完 Layout 廣播 "Placed"，同步小框靠它）
 --   Follow.CombatSlotsChanged() → bool           戰鬥中記下的宿主格，脫戰比便宜的身分：真的換了沒（一次性，讀完清掉）
 --   Follow.DISCARD_DELAY = 0.2、Follow.SLOT_DELAY = 0.1
 ------------------------------------------------------------
@@ -40,6 +45,8 @@ local pairs, ipairs, type, next, wipe = pairs, ipairs, type, next, wipe
 Follow.DISCARD_DELAY = 0.2
 Follow.SLOT_DELAY = 0.1
 Follow.carry = {}
+Follow.landed = {}
+Follow.dropped = {}       -- [fly] = place：從頁面拿起來、沒放成（Layout 照 place.temp 決定只是不用、還是連複本一起收掉）
 
 ------------------------------------------------------------
 -- ★純函式
@@ -144,16 +151,25 @@ function Follow.Resolve(fly, scan, taken, remembered)
         if cur and Follow.KeyOf(cur) == key then return nil, "carried" end
         local c = Follow.AfterDrop(scan[key], carry.exclude, carry.hidden, taken)
         Follow.carry[fly] = nil
-        if not c then return nil, "discard" end
+        if not c then
+            -- 從頁面拿起來的：這次才開始用的＝當作沒發生；本來就在用（失聯）的照舊失聯
+            if carry.place then
+                if carry.place.fresh then Follow.dropped[fly] = carry.place; return nil, "unplaced" end
+                return nil, "lost"
+            end
+            return nil, "discard"
+        end
+        if carry.place then Follow.landed[fly] = carry.place end
         return c.name, nil, c, true
     end
 
-    if fly.slot then
-        if Holds(fly.slot, key) then
-            local page, idx = Bars.SplitSlot(fly.slot)
+    local slot = ns.Layout.SlotOf(fly)
+    if slot then
+        if Holds(slot, key) then
+            local page, idx = Bars.SplitSlot(slot)
             if Bars.CurrentPage() == page then
                 local name = "ActionButton" .. idx
-                if _G[name] then return name, nil, { name = name, paged = true, slot = fly.slot, shown = true } end
+                if _G[name] then return name, nil, { name = name, paged = true, slot = slot, shown = true } end
             end
             return nil, "asleep"
         end
@@ -179,8 +195,17 @@ function Follow.Resolve(fly, scan, taken, remembered)
     --   * 真的換了一顆（知道它原本在哪、現在不在那）——照記憶找到同一顆不算搬（共用設定檔的另一個角色重載時，
     --     不能把共用存檔的主列格號清掉，審查 N1）
     --   * 還沒有格號、找到的是主快捷列：記上（失聯後放回主列、還原後放上去；沒有格號換頁時會被當成別頁的）
-    if c then return c.name, nil, c, (current ~= nil and c.name ~= current) or (fly.slot == nil and c.paged) end
+    if c then return c.name, nil, c, (current ~= nil and c.name ~= current) or (slot == nil and c.paged) end
     return nil, "lost"
+end
+
+-- 「你的彈出列」頁把 main 拿到游標上之後：當成拿在手上，放開時照 AfterDrop 判定（決策 J-10）。
+-- 排除名單＝現在就放著它的按鈕（要放到「新的」那一顆才算放成）
+function Follow.Place(fly, place)
+    local key = Follow.KeyOf(fly.main)
+    local ex = {}
+    for _, c in ipairs(Follow.Scan()[key] or {}) do ex[c.name] = true end
+    Follow.carry[fly] = { exclude = ex, hidden = false, t = GetTime(), place = place or {} }
 end
 
 ------------------------------------------------------------
@@ -269,7 +294,7 @@ ev:SetScript("OnEvent", function(_, event, arg1)
     if ns.dormant or not ns.profile then return end
     local back = ns.Trash and ns.Trash.ReturnKeys()
     -- 一個彈出列都沒有時多半不必看——除非有待認領的自動彈出列巨集：玩家第一次把它放上列，就是靠這裡發現的（G-1）
-    if #ns.profile.flyouts == 0 and not (back and next(back)) and not (ns.Auto and ns.Auto.AnyClaimable()) then return end
+    if #ns.Store.Active() == 0 and not (back and next(back)) and not (ns.Auto and ns.Auto.AnyClaimable()) then return end
     if InCombatLockdown() then
         -- 戰鬥中宿主那格變了（片段當場跟過去了）：記格號，脫戰時比過才決定要不要整套結算（審查 N4）
         local rt = ns.Layout.rt

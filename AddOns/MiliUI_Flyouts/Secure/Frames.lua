@@ -53,6 +53,8 @@ local function NewEntry(f, i, menu)
     e:SetAttribute("checkselfcast", true)
     e:SetAttribute("checkfocuscast", true)
     e:SetAttribute("useOnKeyDown", true)
+    -- 坐騎的自訂動作型別（type = A.MOUNT_TYPE）：暴雪 PerformAction 用 rawget 找這個欄位（自己的框，不是暴雪的；決策 H-3）
+    e[ns.Actions.MOUNT_TYPE] = ns.Actions.SummonMount
     e:Hide()
     Root.Ref("e" .. f .. "_" .. i, e)
     Root.Wrap(e, "OnClick", S.ENTRY_CLICK_PRE, S.ENTRY_CLICK_POST)

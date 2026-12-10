@@ -63,7 +63,7 @@ end
 ------------------------------------------------------------
 do
     local g, ns, W = World(function(g) g.bar[61] = { "spell", 100 } end)
-    ns.profile.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
     ns.Layout.All("t")
     ns.Root.On("OnOpen", function() ns.Root.Sub("place", 1) end)
     W:Click(g.buttons.MultiBarBottomLeftButton1, "LeftButton", false)
@@ -78,8 +78,8 @@ do
     local g, ns, W, root, p = World(function(g)
         g.bar[1] = { "summonmount", 50 }    -- 插件側看得到編號；受限版只給種類（harness 照暴雪過濾）
     end)
-    p.flyouts[1] = ns.Model.New({ kind = "mount", id = 50 }, { kind = "spell", id = 133 })
-    p.flyouts[1].slot = 1
+    g.F[1] = ns.Model.New({ kind = "mount", id = 50 }, { kind = "spell", id = 133 })
+    g.Use(g.F[1]).slot = 1
     ns.Layout.All("t")
     eq("B1：lead 照受限版的規則只認種類", root.attrs.lead1, "summonmount")
     eq("B1：主快捷列上的坐騎 flyout 掛著（沒被 page 卸下）", root.attrs.host1, "ActionButton1")
@@ -117,8 +117,8 @@ do
         g.bar[1] = { "spell", 100 }
         g.keys["ACTIONBUTTON1"] = { "1" }
     end)
-    p.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
-    p.flyouts[1].slot = 1
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
+    g.Use(g.F[1]).slot = 1
     ns.Layout.All("t")
     eq("H1：平時 1 綁到 grip", W:BindingsOf(root), "1>MiliUIFlyoutsGrip1:1")
     W:Click(g.buttons.ActionButton1, "LeftButton", false)
@@ -145,9 +145,9 @@ do
         g.bar[1] = { "spell", 100 }; g.bar[61] = { "spell", 200 }
         g.keys["ACTIONBUTTON1"] = { "1" }; g.keys["MULTIACTIONBAR1BUTTON1"] = { "F" }
     end)
-    p.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
-    p.flyouts[1].slot = 1
-    p.flyouts[2] = ns.Model.New({ kind = "spell", id = 200 }, { kind = "spell", id = 233 })
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
+    g.Use(g.F[1]).slot = 1
+    g.F[2] = ns.Model.New({ kind = "spell", id = 200 }, { kind = "spell", id = 233 })
     ns.Layout.All("t")
     eq("H1 附帶：平時兩個宿主鍵", W:BindingsOf(root), "1>MiliUIFlyoutsGrip1:1 F>MiliUIFlyoutsGrip2:F")
     g.SetCombat(true)
@@ -168,7 +168,7 @@ end
 ------------------------------------------------------------
 do
     local g, ns, W, root, p = World(function(g) g.bar[61] = { "spell", 100 } end)
-    p.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
     ns.Layout.All("t")
     W:Click(g.buttons.MultiBarBottomLeftButton1, "LeftButton", false)
     local set = ns.Frames.Get(1)
@@ -193,8 +193,8 @@ do
     local g, ns, W, root, p = World(function(g) g.bar[61] = { "spell", 100 } end)
     g.bag[5512] = 1
     p.hideLacking = true
-    p.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "item", id = 5512 })
-    ns.Model.Add(p.flyouts[1], { kind = "spell", id = 133 })
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "item", id = 5512 })
+    ns.Model.Add(g.F[1], { kind = "spell", id = 133 })
     ns.Layout.All("t")
     g.SetCombat(true); g.Fire("PLAYER_REGEN_DISABLED")
     g.cursor = { "spell", 1, "spell", 2061, 2061 }
@@ -206,7 +206,7 @@ do
     ns.Layout.One(1)
     eq("高-1：戰鬥中排著的只有一條整套", table.concat(ns.Root.Pending(), ","), "layout")
     g.SetCombat(false); g.Fire("PLAYER_REGEN_ENABLED"); g.RunTimers()
-    eq("高-1：脫戰存檔有戰鬥中加的那顆", dump(p.flyouts[1].entries), "spell:100,item:5512,spell:133,spell:2061")
+    eq("高-1：脫戰存檔有戰鬥中加的那顆", dump(g.F[1].entries), "spell:100,item:5512,spell:133,spell:2061")
     eq("高-1：讀回之後不再是 dirty", ns.Layout.rt.dirty[1], nil)
     eq("高-1：沒有的物品藏起來（看得到 3 顆）", root.attrs.count1, 3)
 end
@@ -233,7 +233,7 @@ do
     local g2, ns2 = Reload(g, setup)
     eq("高-2：重載後第一個還在 3 號", g2.root.attrs.host1, "MultiBarBottomLeftButton3")
     eq("高-2：重載後第二個還在 1 號（內容沒互換）", g2.root.attrs.host2, "MultiBarBottomLeftButton1")
-    eq("高-2：內容對得上", ns2.profile.flyouts[1].entries[2].id, 133)
+    eq("高-2：內容對得上", g2.F[1].entries[2].id, 133)
 end
 
 ------------------------------------------------------------
@@ -241,10 +241,10 @@ end
 ------------------------------------------------------------
 do
     local g, ns, W, root, p = World(function(g) g.bar[61] = { "spell", 100 } end)
-    p.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
-    ns.Model.Add(p.flyouts[1], { kind = "spell", id = 134 })
-    p.flyouts[1].entries[2].key = "Q"
-    p.flyouts[1].entries[3].key = "E"
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
+    ns.Model.Add(g.F[1], { kind = "spell", id = 134 })
+    g.F[1].entries[2].key = "Q"
+    g.F[1].entries[3].key = "E"
     ns.Layout.All("t")
     local E2 = W.frames.MiliUIFlyoutsEntry1_2
     g.SetCombat(true); g.Fire("PLAYER_REGEN_DISABLED")
@@ -253,21 +253,21 @@ do
     W.mouse[E2] = { 0.5, 0.5 }
     W:Drag(E2, "OnReceiveDrag")      -- 拖出後原樣放回第 2 格（現在是 134）的正中＝互換
     g.SetCombat(false); g.Fire("PLAYER_REGEN_ENABLED"); g.RunTimers()
-    eq("高-3：互換後兩顆各帶自己的鍵", dump(p.flyouts[1].entries), "spell:100,spell:134[E],spell:133[Q]")
+    eq("高-3：互換後兩顆各帶自己的鍵", dump(g.F[1].entries), "spell:100,spell:134[E],spell:133[Q]")
     g.SetCombat(true); g.Fire("PLAYER_REGEN_DISABLED")
     g.cursor = { "spell", 1, "spell", 999, 999 }
     W.mouse[E2] = { 0.5, 0.5 }
     W:Drag(E2, "OnReceiveDrag")
     g.cursor = nil
     g.SetCombat(false); g.Fire("PLAYER_REGEN_ENABLED"); g.RunTimers()
-    eq("高-3：取代＝新的接手那一格的鍵（同脫戰）", dump(p.flyouts[1].entries), "spell:100,spell:999[E],spell:133[Q]")
+    eq("高-3：取代＝新的接手那一格的鍵（同脫戰）", dump(g.F[1].entries), "spell:100,spell:999[E],spell:133[Q]")
     g.SetCombat(true); g.Fire("PLAYER_REGEN_DISABLED")
     local E3 = W.frames.MiliUIFlyoutsEntry1_3
     W:Drag(E3, "OnDragStart")
-    W.mouse[W.frames.MiliUIFlyoutsEntry1_1] = { 0.5, 0.9 }
+    W.mouse[W.frames.MiliUIFlyoutsEntry1_1] = { 0.5, 0.95 }
     W:Drag(W.frames.MiliUIFlyoutsEntry1_1, "OnReceiveDrag")   -- 放回同一個選單、兩顆之間
     g.SetCombat(false); g.Fire("PLAYER_REGEN_ENABLED"); g.RunTimers()
-    check("高-3：拖出再放回之間：帶回自己的鍵", dump(p.flyouts[1].entries):find("spell:133[Q]", 1, true) ~= nil, dump(p.flyouts[1].entries))
+    check("高-3：拖出再放回之間：帶回自己的鍵", dump(g.F[1].entries):find("spell:133[Q]", 1, true) ~= nil, dump(g.F[1].entries))
 end
 
 ------------------------------------------------------------
@@ -275,8 +275,8 @@ end
 ------------------------------------------------------------
 do
     local g, ns, W, root, p = World(function(g) g.bar[61] = { "spell", 100 }; g.bar[62] = { "spell", 200 } end)
-    p.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 101 })
-    p.flyouts[2] = ns.Model.New({ kind = "spell", id = 200 }, { kind = "spell", id = 201 })
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 101 })
+    g.F[2] = ns.Model.New({ kind = "spell", id = 200 }, { kind = "spell", id = 201 })
     ns.Layout.All("t")
     g.SetCombat(true); g.Fire("PLAYER_REGEN_DISABLED")
     g.buttons.MultiBarBottomLeftButton1.OnDragStart = function() g.bar[61] = nil; g.cursor = { "spell", 1, "spell", 100, 100 } end
@@ -304,7 +304,7 @@ end
 do
     local g, ns, W, root, p = World(function(g) g.bar[61] = { "spell", 100 } end)
     g.env.C_Spell.IsPressHoldReleaseSpell = function(id) return id == 357208 end
-    p.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 357208 })
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 357208 })
     ns.Layout.All("t")
     local e2 = W.frames.MiliUIFlyoutsEntry1_2
     W:Click(g.buttons.MultiBarBottomLeftButton1, "LeftButton", false)
@@ -337,7 +337,7 @@ do
     local fly = ns.Model.New({ kind = "spell", id = 100 }, { kind = "item", id = 9001 })
     ns.Model.Add(fly, { kind = "item", id = 9002 })
     for i = 1, 8 do ns.Model.Add(fly, { kind = "spell", id = 200 + i }) end
-    p.flyouts[1] = fly
+    g.F[1] = fly
     ns.Layout.All("t")
     eq("中-3：存檔 11 顆、看得到 9 顆", root.attrs.count1, 9)
     eq("中-3：上限＝12 減藏著的 2", root.attrs.cap1, 10)
@@ -348,8 +348,8 @@ do
     eq("中-3：第二顆被拒（滿了）", root.attrs.count1, 10)
     check("中-3：Drop 也判斷滿了", ns.Drop.IsFull(1))
     g.SetCombat(false); g.Fire("PLAYER_REGEN_ENABLED"); g.RunTimers()
-    eq("中-3：脫戰存檔 12 顆、加進去的那顆在", #p.flyouts[1].entries, 12)
-    check("中-3：301 在存檔裡", dump(p.flyouts[1].entries):find("spell:301", 1, true) ~= nil)
+    eq("中-3：脫戰存檔 12 顆、加進去的那顆在", #g.F[1].entries, 12)
+    check("中-3：301 在存檔裡", dump(g.F[1].entries):find("spell:301", 1, true) ~= nil)
 end
 
 ------------------------------------------------------------
@@ -357,14 +357,14 @@ end
 ------------------------------------------------------------
 do
     local g, ns, W, root, p = World(function(g) g.bar[61] = { "spell", 100 } end)
-    p.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
     ns.Layout.All("t")
     g.SetCombat(true); g.Fire("PLAYER_REGEN_DISABLED")
     g.cursor = { "spell", 1, "spell", 2061, 2061 }
     W:Drag(W.frames.MiliUIFlyoutsGrip1, "OnReceiveDrag")
     g.cursor = nil
     g.Fire("PLAYER_LOGOUT")
-    eq("中-4：登出時（還在戰鬥中）讀回存檔", dump(p.flyouts[1].entries), "spell:100,spell:133,spell:2061")
+    eq("中-4：登出時（還在戰鬥中）讀回存檔", dump(g.F[1].entries), "spell:100,spell:133,spell:2061")
 end
 
 ------------------------------------------------------------
@@ -376,8 +376,8 @@ do
     g.bag[5000] = 0
     g.bag[6000] = 0
     p.hideLacking = true
-    p.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "item", id = 5000 })
-    ns.Model.Add(p.flyouts[1], { kind = "item", id = 6000 })
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "item", id = 5000 })
+    ns.Model.Add(g.F[1], { kind = "item", id = 6000 })
     ns.Layout.All("t")
     eq("玩具：背包裡沒有也不藏（玩具在玩具箱）", root.attrs.count1, 2)
     eq("玩具：施放屬性是 toy", W.frames.MiliUIFlyoutsEntry1_2.attrs.type, "toy")
@@ -422,13 +422,13 @@ end
 ------------------------------------------------------------
 do
     local g, ns, W, root, p = World(function(g) g.bar[61] = { "spell", 100 }; g.bar[62] = { "spell", 200 } end)
-    p.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
-    p.flyouts[2] = ns.Model.New({ kind = "spell", id = 200 }, { kind = "spell", id = 233 })
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
+    g.F[2] = ns.Model.New({ kind = "spell", id = 200 }, { kind = "spell", id = 233 })
     ns.Layout.All("t")
     W:Click(g.buttons.MultiBarBottomLeftButton1, "LeftButton", false)
     W:Press("2", true); W:Press("2", false)
     eq("低-3：用過就記", root.attrs.lastid1, "spell:133")
-    table.remove(p.flyouts, 1)
+    table.remove(g.F, 1)
     ns.Layout.All("t")
     eq("低-3：刪掉第一個之後新的第一個不帶舊的 lastid", root.attrs.lastid1, nil)
     g.RunTimers()
@@ -439,7 +439,7 @@ end
 ------------------------------------------------------------
 do
     local g, ns, W, root, p = World(function(g) g.bar[61] = { "spell", 100 } end)
-    p.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
     ns.Layout.All("t")
     g.SetCombat(true); g.Fire("PLAYER_REGEN_DISABLED")
     g.buttons.MultiBarBottomLeftButton1.OnDragStart = function() g.bar[61] = nil; g.cursor = { "spell", 1, "spell", 100, 100 } end
@@ -451,7 +451,7 @@ do
     W:SetState(ns.Pager.frame, "page", "2")
     eq("低-4：換頁睡著", root.attrs.host1, nil)
     g.SetCombat(false); g.Fire("PLAYER_REGEN_ENABLED"); g.RunTimers()
-    eq("低-4：脫戰讀回格號", p.flyouts[1].slot, 5)
+    eq("低-4：脫戰讀回格號", g.Use(g.F[1]).slot, 5)
     eq("低-4：脫戰時在別頁＝睡著", ns.Layout.rt.why[1], "asleep")
     g.SetPage(1)
     W:SetState(ns.Pager.frame, "page", "1")
@@ -463,11 +463,11 @@ end
 ------------------------------------------------------------
 do
     local g, ns, W, root, p = World(function(g) g.bar[3] = { "spell", 999 }; g.bar[62] = { "spell", 100 } end)
-    p.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
-    p.flyouts[1].slot = 3
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
+    g.Use(g.F[1]).slot = 3
     ns.Layout.All("t")
     eq("低-5：掛到這個角色放著它的按鈕", root.attrs.host1, "MultiBarBottomLeftButton2")
-    eq("低-5：共用存檔的格號不動", p.flyouts[1].slot, 3)
+    eq("低-5：共用存檔的格號不動", g.Use(g.F[1]).slot, 3)
 end
 
 ------------------------------------------------------------
@@ -475,7 +475,7 @@ end
 ------------------------------------------------------------
 do
     local g, ns, W, root, p = World(function(g) g.bar[61] = { "spell", 100 } end)
-    p.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
     ns.Layout.All("t")
     W:Click(g.buttons.MultiBarBottomLeftButton1, "LeftButton", false)
     Cursor(g, 777)
@@ -486,7 +486,7 @@ do
     local placed = false
     for i = c0 + 1, #W.calls do if W.calls[i].method == "OnEntryPlace" then placed = true end end
     check("M4：沒有走「點一下取代」", not placed)
-    eq("M4：內容沒換", dump(p.flyouts[1].entries), "spell:100,spell:133")
+    eq("M4：內容沒換", dump(g.F[1].entries), "spell:100,spell:133")
     Cursor(g, nil)
 end
 
@@ -503,7 +503,7 @@ do
     W.api.PlayerCanAssist = function() return true end
     W.api.IsSpellHarmful = function(id) return id == 133 end
     g.env.C_Spell.IsSpellHarmful = function(id) return id == 133 end
-    p.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
     ns.Layout.All("t")
     root.attrs.mousecast = true
     W:Press("SHIFT-Q", true)
@@ -528,7 +528,7 @@ do
     local t0 = #g.timers
     g.Fire("UPDATE_BINDINGS")
     eq("M1：零 flyout 收到 UPDATE_BINDINGS 不排計時器", #g.timers, t0)
-    p.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
     ns.Layout.All("t")
     g.RunTimers()
     g.SetCombat(true)
@@ -546,7 +546,7 @@ do
     ns.Root.On("OnHome", function() homes = homes + 1 end)
     ns.Layout.All("again")
     eq("M4：沒變就不重掛", homes, 0)
-    p.flyouts[1].entries[2].key = "Q"
+    g.F[1].entries[2].key = "Q"
     ns.Layout.All("again")
     eq("M4：變了才重掛", homes, 1)
 end
@@ -559,7 +559,7 @@ do
         g.macros[1] = { "Heal", 134, "#showtooltip\n/cast [@mouseover] X" }
         g.bar[61] = { "macro", 1001, "spell", text = "Heal" }
     end)
-    p.flyouts[1] = ns.Model.New({ kind = "macro", id = "Heal", text = "#showtooltip\n/cast [@mouseover] X" }, { kind = "spell", id = 133 })
+    g.F[1] = ns.Model.New({ kind = "macro", id = "Heal", text = "#showtooltip\n/cast [@mouseover] X" }, { kind = "spell", id = 133 })
     ns.Layout.All("t")
     eq("H2：巨集宿主掛上", root.attrs.host1, "MultiBarBottomLeftButton1")
     g.RunTimers()
@@ -596,7 +596,7 @@ end
 ------------------------------------------------------------
 do
     local g, ns, W, root, p = World(function(g) g.bar[61] = { "spell", 100 } end)
-    p.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
     ns.Layout.All("t")
     local bodies = {}
     local exec = root.Execute

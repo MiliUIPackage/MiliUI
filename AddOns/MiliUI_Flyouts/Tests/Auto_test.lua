@@ -178,8 +178,8 @@ eq("建了一支巨集", #g.macros, 2)
 eq("巨集名稱＝種類名", g.macros[2][1], "飲料")
 eq("巨集內文是識別行", g.macros[2][3], "#mfly:drink")
 eq("巨集拿到游標上", g.cursor and g.cursor[1], "macro")
-eq("記錄建好", #p.flyouts, 1)
-local fly = p.flyouts[1]
+eq("記錄建好", #g.F, 1)
+local fly = g.F[1]
 eq("記錄的代號", fly.auto, "drink")
 check("main 是那支巨集", fly.main.kind == "macro" and fly.main.id == "飲料" and fly.main.text == "#mfly:drink")
 eq("內容：只有飲料", #fly.entries, 1)
@@ -192,13 +192,13 @@ check("有自動 flyout 才聽背包與升級", listening)
 Auto.Pickup("drink")
 g.RunTimers()
 eq("同一種不重建巨集", #g.macros, 2)
-eq("同一種不重建記錄", #p.flyouts, 1)
+eq("同一種不重建記錄", #g.F, 1)
 
 -- 藥水：等級太高的排除、物品等級高的在前
 bag[#bag + 1] = 1004
 Auto.Pickup("potion")
 g.RunTimers()
-local pot = p.flyouts[2]
+local pot = g.F[2]
 eq("藥水只有能用的那一個", #pot.entries, 1)
 eq("藥水是 1004", pot.entries[1].id, 1004)
 
@@ -244,12 +244,12 @@ g.RunTimers()
 eq("main 跟著巨集改名", fly.main.id, "My drinks")
 
 -- 一般巨集改內文（地雷 2）：手動 flyout 裡的那支跟著換
-p.flyouts[#p.flyouts + 1] = { main = { kind = "spell", id = 100 }, entries = {
+g.F[#g.F + 1] = { main = { kind = "spell", id = 100 }, entries = {
     { kind = "spell", id = 100 }, { kind = "macro", id = "Mine", text = "/cast X" } } }
 g.macros[1][3] = "/cast Y"
 g.Fire("UPDATE_MACROS")
 g.RunTimers()
-eq("巨集內文跟著換", p.flyouts[#p.flyouts].entries[2].text, "/cast Y")
+eq("巨集內文跟著換", g.F[#g.F].entries[2].text, "/cast Y")
 
 -- 巨集欄滿了
 env.MAX_ACCOUNT_MACROS, env.MAX_CHARACTER_MACROS = #g.macros, 0
@@ -276,7 +276,7 @@ check("第 8 個被拒", select(2, Auto.CreateMix({ "potion", "food" })) == "max
 check("拿起組合", Auto.Pickup("mix1"))
 g.RunTimers()
 local mixFly
-for _, f in ipairs(p.flyouts) do if f.auto == "mix1" then mixFly = f end end
+for _, f in ipairs(g.F) do if f.auto == "mix1" then mixFly = f end end
 check("組合的記錄", mixFly ~= nil)
 eq("組合內容：食物＋飲料", mixFly and #mixFly.entries, 3)
 check("改名換圖：巨集一起改", Auto.SetLook("mix1", "Snacks", "INV_X"))
@@ -289,7 +289,7 @@ check("刪除組合", Auto.DeleteMix("mix1"))
 g.RunTimers()
 eq("巨集一起刪", Auto.MacroOf("mix1"), nil)
 local still = false
-for _, f in ipairs(p.flyouts) do if f.auto == "mix1" then still = true end end
+for _, f in ipairs(g.F) do if f.auto == "mix1" then still = true end end
 check("記錄一起刪", not still)
 
 -- 指令代號

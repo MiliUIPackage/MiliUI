@@ -1987,6 +1987,26 @@ local function GrowPopupForText(popup, fs, baseH, btnH, btnPad, textTop)
     P.Height(popup, overlap > 0 and (baseH + overlap + 6) or baseH)
 end
 
+-- 彈窗按鈕的順序：**先跑動作、再收彈窗**（暴雪的 StaticPopup 也是先 OnAccept 才收）。
+-- 反過來的話，動作裡的 ReloadUI 會被擋：同一次點擊裡先把游標底下的框收掉再重載，
+-- C_UI.Reload() 被擋下、聊天跳「介面功能因插件而失效」、介面不重載（2026-12-11 快捷聊天列
+-- 「重置所有設定」實機：存檔清了卻沒重載；改成這個順序後使用者確認有效）。
+-- 動作裡如果又把同一個彈窗 Show 出來（換文字再問一次那種），就不收 —— 對已經顯示的框
+-- 呼叫 Show 不觸發 OnShow，所以用包一層 Show 的方式記。
+local function TrackReshow(popup)
+    local show = popup.Show
+    function popup:Show()
+        self._reshown = true
+        show(self)
+    end
+end
+
+local function AcceptThenHide(popup, fn)
+    popup._reshown = nil
+    if fn then fn() end
+    if not popup._reshown then popup:Hide() end
+end
+
 function W.CreateChoicePopup(parent, width, text, choices)
     width = width or 320
     local mask = CreateFrame("Frame", nil, parent, "BackdropTemplate")
@@ -2046,12 +2066,12 @@ function W.CreateChoicePopup(parent, width, text, choices)
         if textH > 0 then P.Height(self, 12 + textH + 14 + 22 + 12) end
     end)
     popup:SetScript("OnHide", function() mask:Hide() end)
+    TrackReshow(popup)
 
     for i, c in ipairs(choices) do
         local b = W.CreateButton(popup, c.text, c.color or "accent", 1, 22)
         b:SetScript("OnClick", function()
-            popup:Hide()
-            if c.onClick then c.onClick() end
+            AcceptThenHide(popup, c.onClick)
         end)
         buttons[i] = b
     end
@@ -2096,12 +2116,12 @@ function W.CreateConfirmPopup(parent, width, text, onAccept)
         GrowPopupForText(self, fs, 84, 22, 12, 14)
     end)
     popup:SetScript("OnHide", function() mask:Hide() end)
+    TrackReshow(popup)
 
     local yes = W.CreateButton(popup, L["Okay"], "green", 80, 22)
     yes:SetPoint("BOTTOMLEFT", 26, 12)
     yes:SetScript("OnClick", function()
-        popup:Hide()
-        if onAccept then onAccept() end
+        AcceptThenHide(popup, onAccept)
     end)
     local no = W.CreateButton(popup, L["Cancel"], "red", 80, 22)
     no:SetPoint("BOTTOMRIGHT", -26, 12)

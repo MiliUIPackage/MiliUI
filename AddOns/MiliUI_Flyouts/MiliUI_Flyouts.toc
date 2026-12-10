@@ -43,6 +43,8 @@ Core\Model.lua
 Core\Keys.lua
 Core\Shape.lua
 Core\AutoRules.lua
+# Store（★彈出列清單＋每角色的使用記錄）：DB.Init 的清洗會用到
+Core\Store.lua
 Core\DB.lua
 Core\Profiles.lua
 # Actions 用 Media 的後備圖示與 Model；Bars 用 Keys 正規化宿主的鍵
@@ -75,6 +77,8 @@ Modules\Auto.lua
 Modules\Diag.lua
 # R2：最近移除、成功回饋、追蹤模式（都只在執行期叫別的模組）
 Modules\Trash.lua
+# 「你的彈出列」的資料與操作（頁面、右鍵視窗的同步列、放下後的小框都只畫它給的）
+Modules\Library.lua
 Modules\Feedback.lua
 Modules\Trace.lua
 
@@ -92,6 +96,10 @@ Options\Confirm.lua
 Options\Panel.lua
 Options\Tab_Guide.lua
 Options\Tab_General.lua
+# 「你的彈出列」頁、放下後的小框、右鍵視窗的同步那一列（都只畫 Modules\Library.lua 給的；IconWindow 執行期才叫 SyncBox）
+Options\Tab_Flyouts.lua
+Options\SyncPrompt.lua
+Options\SyncBox.lua
 Options\Tab_Keys.lua
 Options\Tab_Auto.lua
 Options\Tab_Profiles.lua

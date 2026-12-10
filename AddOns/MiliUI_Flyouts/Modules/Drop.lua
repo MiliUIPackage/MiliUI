@@ -7,8 +7,13 @@
 --                    從按鈕移到「+」的路上不消失（按鈕∪格的範圍＋0.25 秒寬限）。滿了／重複／自動的變紅並說明。
 --                    兩道防誤放（決策 R1-2）：游標在按鈕上停 0.15 秒才出現（拖著東西掃過一排按鈕時沿路不閃）；
 --                    預設那一側會蓋住另一顆看得到的動作按鈕時換到對側（兩側都會蓋住才留在預設側）。
---   選單開著（脫戰） 滑進選單：空位跟著游標在圖示之間移動（Gap，讓位動畫），放下＝插在那裡；停在某顆正中＝取代
---                    （舊的回到游標）；尾端「+」＝加在最後。
+--   選單開著（脫戰） 滑進選單：空位跟著游標在圖示之間移動（Gap，讓位動畫），放下＝插在那裡；移到某顆正中＝取代
+--                    （立刻亮，舊的回到游標）；尾端「+」＝加在最後。
+--                    ⚠ 規則：**畫面上亮的是什麼，放開就是什麼**（決策 I-3）。放開時照畫面上顯示的狀態做，不另算落點：
+--                      * 取代、尾端「+」立刻亮（不等停留）；第一次進選單的落點也立刻生效（沒有「什麼都沒亮」的空窗）
+--                      * 讓位（空位移動）保留 GAP_DWELL 的短停留，掃過時圖示不一直滑來滑去；停留期間畫面維持舊狀態，放開也照舊狀態
+--                      * 空位打開之後移到某顆正中：空位**留著**（空的、不畫預覽圖）、那顆亮起取代。不收空位是為了不讓圖示
+--                        移位——收掉的話右邊的圖示往回滑，游標底下換成另一顆，亮的那顆跟游標對不上（拖曳重排本來就是這個樣子）
 --   戰鬥中           片段做拖放（grip／tail／entry 的殼）；這裡只畫提示：選單關著時 grip 變成「+」（HostOverlay.DropHint）
 --
 -- ⚠ 偵測「滑到哪顆按鈕」不掛暴雪按鈕的任何腳本：游標上有東西的期間才有一個 0.05 秒的 Metro，問「游標下是哪個框」
@@ -31,7 +36,7 @@
 --   Drop.Active() → bool          有沒有在預覽（Tooltip 用：預覽中不出圖示提示）
 --   Drop.CommitPlate()            放到「+」格上
 --   Drop.CommitMenu(f, where, i)  放到開著的選單上（where／i 是片段算的；有預覽時以預覽為準）
---   Drop.GRACE／GAP_DWELL／CENTER_DWELL／PLATE_DWELL
+--   Drop.GRACE／GAP_DWELL／PLATE_DWELL
 ------------------------------------------------------------
 local _, ns = ...
 
@@ -44,8 +49,7 @@ local L = ns.L
 local max = math.max
 
 Drop.GRACE = 0.25          -- 離開按鈕∪「+」之後多留多久
-Drop.GAP_DWELL = 0.08      -- 空位跟著游標移動前要停多久（太短會沿路抖）
-Drop.CENTER_DWELL = 0.15   -- 停在某顆正中多久才亮起「取代」
+Drop.GAP_DWELL = 0.08      -- 空位跟著游標移動前要停多久（太短會沿路抖）；取代與尾端「+」不等（決策 I-3）
 Drop.PLATE_DWELL = 0.15    -- 游標在按鈕上停多久「+」格才出現（決策 R1-2）
 
 ------------------------------------------------------------
@@ -320,17 +324,22 @@ local function MenuUpdate(s, now)
     if x then where, i = Gap.Hit(s.g, s.n, st.gap, x, y) end
     if where then
         st.grace = now + Drop.GRACE
-        local w, wi = Gap.Dwell(st.dw, where, i, now, where == "center" and Drop.CENTER_DWELL or Drop.GAP_DWELL)
+        -- 停留只用在「空位要移動」；取代、尾端、第一次進選單都立刻（決策 I-3）
+        local delay = (where == "between" and st.dw.w ~= nil) and Drop.GAP_DWELL or 0
+        local w, wi = Gap.Dwell(st.dw, where, i, now, delay)
         local gap, hi
         if st.auto then
             w = "tail"                      -- 自動 flyout：不讓位、尾端紅
-        elseif w == "between" and not st.full then
-            gap = wi
-        elseif w == "center" then
-            hi = wi
+        elseif w == "between" then
+            if not st.full then gap = wi end
+        else
+            -- 取代／尾端：已經開著的空位留著（空的），圖示不移位，游標底下還是亮的那一顆
+            gap = st.gap
+            if w == "center" then hi = wi end
         end
         st.where, st.i, st.gap, st.hi = w, wi, gap, hi
-        Gap.Target(s, gap, hi, gap and Drop.cur and A.Icon(Drop.cur), 0.6)
+        -- 預覽圖只在「放下＝插在空位」時畫在空位上；取代或加在最後時空位是空的
+        Gap.Target(s, gap, hi, (gap and w == "between") and Drop.cur and A.Icon(Drop.cur) or nil, 0.6)
         local tail = "plus"
         if st.auto or (st.full and w ~= "center") then tail = "bad" elseif w == "tail" then tail = "hot" end
         Skin.TailState(st.f, tail)
@@ -453,13 +462,13 @@ function Drop.CommitPlate()
     if v == "new" then
         local new = Model.New(main, e, A.BaseSpell)
         if not new then return end
-        if Bars.IsPaged(name) then new.slot = Bars.Slot(b) end
+        local slot = Bars.IsPaged(name) and Bars.Slot(b) or nil
         ClearCursor()
         HidePlate()
+        -- 進帳號層清單、這個角色開始用（決策 J-1）；主列格號與宿主框名記在使用記錄。
         -- 掛在玩家放的那一顆（opts.host）：同一個技能放在兩顆按鈕時，不能讓 Follow 挑列順序第一顆（審查 邏輯 高-2）
         Layout.Edit(new, function()
-            local list = ns.profile.flyouts
-            list[#list + 1] = new
+            ns.store:Create(new, { host = name, slot = slot })
         end, { all = true, reason = "new", host = name, feedback = "new" })
     elseif v == "add" then
         -- 加到關著的選單：回饋閃宿主（Feedback 看選單沒開就閃宿主）
@@ -474,6 +483,8 @@ function Drop.CommitPlate()
     end
 end
 
+-- 放到開著的選單上。有預覽時**照畫面上亮的做**（ms.where／ms.i 就是畫出來的狀態；決策 I-3），
+-- 沒有預覽（剛進來還沒輪到、或預覽被收掉了）才用片段算的落點
 function Drop.CommitMenu(f, where, i)
     if InCombatLockdown() then return end
     local fly = Layout.rt.fly[f]
@@ -486,7 +497,7 @@ function Drop.CommitMenu(f, where, i)
     local w, wi
     if ms and ms.f == f and ms.sess and Gap.sess == ms.sess and ms.where then
         w, wi = ms.where, ms.i
-        if w == "between" and not ms.gap then w = "tail" end
+        if w == "between" and not ms.gap then w = "tail" end   -- 滿了：沒有空位可插（Model.Add 會說「滿了」）
     else
         w, wi = Drop.FromSnippet(where, i)
     end

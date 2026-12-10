@@ -5,7 +5,7 @@
 --   /mfly help            指令一覽
 --   /mfly debug           聊天印摘要＋全文（不含角色名與伺服器；設定視窗「關於」頁可全選複製）
 --   /mfly profile [名稱]  列出／切換設定檔
---   /mfly undo            還原最近移除的彈出列（決策 R2-1）
+--   /mfly undo            把最近從列上拿掉的彈出列放回列上（決策 R2-1、J-2）
 --   /mfly trace [on|off|show]   追蹤模式：開關（不帶參數＝切換）、把記錄放到「關於」頁（決策 R2-4）
 --   /mfly <種類>          自動 flyout 拿到游標上：food drink potions elixirs flasks scrolls bandages portals teleports，
 --                         或各語系的種類名、自訂組合的名稱
@@ -14,7 +14,8 @@
 --
 -- 給其他插件（換皮、按鍵接管）：全域 MiliUIFlyoutsAPI
 --   API.Watch(fn) → 取消函式      每次排版完成叫 fn(reason)（保護呼叫：對方出錯不影響我們）
---   API.FlyoutOf(按鈕名) → info|nil   info = { index, count, open, auto, gripName, menuName }（只讀的複本）
+--   API.FlyoutOf(按鈕名) → info|nil   info = { index, id, synced, count, open, auto, gripName, menuName }（只讀的複本；
+--                                     id＝帳號層清單的編號、synced＝有別的角色跟它同步，決策 J-1／J-3）
 --   API.KeyTarget(按鈕名, 鍵) → 點擊目標框名, 按鍵名 | nil   會接管按鍵的插件把宿主的鍵導過來用
 --   API.Toggle(按鈕名) → bool     脫戰開關那顆的選單（戰鬥中 false：插件 Lua 動不了保護框）
 --   API.IsOpen() → 按鈕名|nil
@@ -84,7 +85,8 @@ function API.FlyoutOf(name)
     if not f then return nil end
     local fly = ns.Layout.rt.fly[f]
     return {
-        index = f, count = ns.Root.Get("count" .. f) or 0, open = ns.Root.Get("open") == f,
+        index = f, id = fly and fly.id or nil, synced = (fly and ns.store and ns.store:Synced(fly)) or false,   -- 人數有快取（Store:UserCount，決策 K-12）
+        count = ns.Root.Get("count" .. f) or 0, open = ns.Root.Get("open") == f,
         auto = fly and fly.auto or nil,
         gripName = ns.Snippets.GRIP .. f, menuName = ns.Snippets.MENU .. f,
     }
@@ -131,7 +133,7 @@ local function Help()
     ns.Print(L["Commands:"])
     print("  /mfly — " .. L["open settings"])
     print("  /mfly profile <name> — " .. L["switch profile"])
-    print("  /mfly undo — " .. L["bring back the last removed flyout"])
+    print("  /mfly undo — " .. L["put back the flyout you last took off your bars"])
     print("  /mfly food | drink | potions | elixirs | flasks | scrolls | bandages | portals | teleports — "
         .. L["put that automatic flyout on your cursor"])
     print("  /mfly debug — " .. L["status for bug reports"])

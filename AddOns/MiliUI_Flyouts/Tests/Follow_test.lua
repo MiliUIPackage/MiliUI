@@ -51,7 +51,7 @@ g.bar[63] = { "spell", 100 }      -- 另一顆也放著同一個技能
 local ns = g.Boot()
 local root = g.root
 local p = ns.profile
-p.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
+g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
 ns.Layout.All("test")
 eq("同技能兩顆只掛一顆（第一顆）", root.attrs.host1, "MultiBarBottomLeftButton1")
 eq("另一顆沒掛", root.attrs["host-MultiBarBottomLeftButton3"], nil)
@@ -76,7 +76,7 @@ g.cursor = nil
 g.Fire("CURSOR_CHANGED")
 g.RunTimers()
 eq("丟掉但別顆看得到放著同技能：留下", root.attrs.host1, "MultiBarBottomLeftButton3")
-eq("沒被刪", #p.flyouts, 1)
+eq("沒被刪", #g.F, 1)
 -- 3 那顆藏起來（整條列藏著）再拿起丟掉：宿主列本來就藏著 → 藏著的也算 —— 這裡只剩它自己被拿走，沒有別顆 ⇒ 刪除
 g.cursor = { "spell", 1, "spell", 100, 100 }
 g.bar[63] = nil
@@ -87,8 +87,9 @@ g.buttons.MultiBarBottomLeftButton7.shown = false
 g.cursor = nil
 g.Fire("CURSOR_CHANGED")
 g.RunTimers()
-eq("只有藏著的按鈕放著：刪除", #p.flyouts, 0)
-eq("刪除的進「最近移除」（決策 R2-1）", #(p.trash or {}), 1)
+eq("只有藏著的按鈕放著：這個角色不再用", #g.F, 0)
+eq("記進最近拿掉的（決策 R2-1、J-2）", #g.Recent(), 1)
+eq("清單裡還在（決策 J-2）", ns.store:Get(g.Recent()[1].id) ~= nil, true)
 -- 那顆列又顯示出來＝技能「再出現在列上」，會自動接回；這支測試只看判定本身，自動接回在 Review2_test
 p.autoBack = false
 g.buttons.MultiBarBottomLeftButton7.shown = true
@@ -97,7 +98,7 @@ g.buttons.MultiBarBottomLeftButton7.shown = true
 -- 整合：戰鬥中拿起、丟掉 → 脫戰時判定
 ------------------------------------------------------------
 g.bar[68] = { "spell", 400 }
-p.flyouts[1] = ns.Model.New({ kind = "spell", id = 400 }, { kind = "spell", id = 401 })
+g.F[1] = ns.Model.New({ kind = "spell", id = 400 }, { kind = "spell", id = 401 })
 ns.Layout.All("test")
 eq("掛上", root.attrs.host1, "MultiBarBottomLeftButton8")
 g.SetCombat(true)
@@ -105,11 +106,11 @@ local b8 = g.buttons.MultiBarBottomLeftButton8
 b8.OnDragStart = function() g.bar[68] = nil end
 g.W:Drag(b8, "OnDragStart")
 eq("戰鬥中拿起：片段卸下", root.attrs.host1, nil)
-check("Follow 記下拿在手上（戰鬥）", ns.Follow.carry[p.flyouts[1]] and ns.Follow.carry[p.flyouts[1]].combat)
+check("Follow 記下拿在手上（戰鬥）", ns.Follow.carry[g.F[1]] and ns.Follow.carry[g.F[1]].combat)
 g.SetCombat(false)
 g.Fire("PLAYER_REGEN_ENABLED")
 g.RunTimers()
-eq("脫戰：哪裡都沒有 ⇒ 丟掉刪除", #p.flyouts, 0)
+eq("脫戰：哪裡都沒有 ⇒ 丟掉刪除", #g.F, 0)
 eq("沒有錯誤", #ns.errors, 0, ns.errors[1])
 
 T.done()

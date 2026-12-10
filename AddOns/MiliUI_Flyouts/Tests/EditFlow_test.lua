@@ -61,8 +61,8 @@ check("同 strata、level 跟選單一樣", plate.strata == "MEDIUM" and plate.l
 check("預覽中（圖示不出提示）", Drop.Active())
 Drop.CommitPlate()
 g.RunTimers()
-eq("新建了一個", #p.flyouts, 1)
-local fly = p.flyouts[1]
+eq("新建了一個", #g.F, 1)
+local fly = g.F[1]
 eq("內容＝〔原動作, 新的〕", ids(fly), "100,133")
 eq("游標清掉", g.cursor, nil)
 eq("掛上", root.attrs.host1, "MultiBarBottomLeftButton1")
@@ -89,7 +89,7 @@ g.focus = B2
 g.Linger()
 check("沒 flyout 的按鈕放它自己：不建", plate.shown)
 Drop.CommitPlate()
-eq("一樣的不建", #p.flyouts, 1)
+eq("一樣的不建", #g.F, 1)
 eq("放它自己＝只清游標（審查 邏輯 低-8）", g.cursor, nil)
 g.focus = nil
 Cursor(nil)
@@ -101,7 +101,7 @@ W:Click(B1, "LeftButton", false)
 eq("選單開著", root.attrs.open, 1)
 local set = ns.Frames.Get(1)
 Cursor(4000)
-W.mouse[set.entries[2]] = { 0.5, 0.1 }          -- 往上開的直排：靠宿主那側＝插在前面
+W.mouse[set.entries[2]] = { 0.5, 0.05 }         -- 往上開的直排：靠宿主那側的 10% 內＝插在前面（決策 I-4）
 W:Drag(set.entries[2], "OnReceiveDrag")
 g.RunTimers()
 eq("插在第 2 顆前面", ids(fly), "100,4000,133,2061")
@@ -214,7 +214,7 @@ W.cursor = nil
 ------------------------------------------------------------
 -- 只剩一顆＝解散
 ------------------------------------------------------------
-p.flyouts[2] = ns.Model.New({ kind = "spell", id = 200 }, { kind = "spell", id = 201 })
+g.F[2] = ns.Model.New({ kind = "spell", id = 200 }, { kind = "spell", id = 201 })
 ns.Layout.All("test")
 g.RunTimers()
 W:Click(B2, "LeftButton", false)
@@ -226,7 +226,7 @@ Gap.Mouse = function() return 999, 999 end
 Gap.Step(0.016)
 Gap.Mouse = origMouse
 g.RunTimers()
-eq("解散：整個刪掉", #p.flyouts, 1)
+eq("解散：整個刪掉", #g.F, 1)
 check("拿到游標上", g.cursor and g.cursor[4] == 201)
 Cursor(nil)
 eq("沒有錯誤", #ns.errors, 0, ns.errors[1])
@@ -291,7 +291,7 @@ eq("名稱拿掉：原生的還原", nameRegion.alpha, 1)
 -- 上次用的
 if root.attrs.open ~= 1 then W:Click(B1, "LeftButton", false) end
 W:Press("3", true); W:Press("3", false)          -- 第 2 顆有自己的鍵（BUTTON4），「2」沒有綁；挑第 3 顆
-local last = ns.Profiles.mgr:Char().last[ns.Model.FlyKey(fly)]
+local last = g.Use(fly).last
 check("記下上次用的", last ~= nil)
 p.showLast = true
 ns.HostOverlay.PaintAll()

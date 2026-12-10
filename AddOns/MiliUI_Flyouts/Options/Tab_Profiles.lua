@@ -110,7 +110,7 @@ local function Init()
     users, y = Note(y, "")
     users:SetWordWrap(true)
     local _
-    _, y = Note(y, L["Each character starts on its own profile. Pick your class or Default to share one set of flyouts between characters."])
+    _, y = Note(y, L["Each character starts on its own profile. Pick your class or Default to share the same settings between characters. Profiles hold settings only: your flyouts are on the Your flyouts tab."])
 
     local mgr = Profiles.mgr
     local bx = x
@@ -146,7 +146,7 @@ local function Init()
         if not value then return end
         ns.Confirm.Show({
             text = L["Replace everything in this profile with a copy of \"%s\"?"]:format(Display(value)),
-            note = L["Its flyouts, keys and settings overwrite this profile's."],
+            note = L["Its settings and pick keys overwrite this profile's. Your flyouts aren't affected."],
             accept = L["Copy"], danger = true,
             onAccept = function() Profiles.Do("CopyFrom", value) end,
             onCancel = Refresh,
@@ -175,8 +175,8 @@ local function Init()
     Button((ns.WidgetsEnv.LABEL_W or 148) + 12, y, L["Reset this profile"], "red", function()
         ns.Confirm.Show({
             text = L["Reset this profile?"],
-            warn = L["All of its flyouts go away and every setting goes back to default. This can't be undone."],
-            note = L["The spells and items stay on your action bars."],
+            warn = L["Every setting goes back to default. This can't be undone."],
+            note = L["Your flyouts aren't affected."],
             accept = L["Reset"], danger = true,
             onAccept = function() Profiles.Do("Reset") end,
         })

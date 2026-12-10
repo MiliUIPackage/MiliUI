@@ -136,7 +136,7 @@ local function Step4(y)
     local modText = _G[(mod or "SHIFT") .. "_KEY_TEXT"]
     return StepText(y, "4", L["Drag to rearrange"],
         L["Drag an icon to move it, or off the menu to remove it (hold %s while your action bars are locked). To add more, drop things on the + at the end of the open menu, or between two icons. Drag the small handle at the menu's far end to change which way it opens. Right-click the button for its icon, name and tooltip."]:format(type(modText) == "string" and modText or (mod or "Shift"))
-            .. "\n" .. L["Taking the button's own spell off the bar removes the flyout. /mfly undo brings it back."], 90)
+            .. "\n" .. L["Taking the button's own spell off the bar takes the flyout off too. It stays in Your flyouts, and /mfly undo puts it back."], 90)
 end
 
 local function CanList()
@@ -202,6 +202,14 @@ local function Init()
     y = Step3(y)
     y = Step4(y)
     y = Columns(y)
+    -- 「你的彈出列」頁的流程（決策 J-13）：拉別的角色的、放下時問一次獨立／同步、之後在哪裡切換
+    local lib = content:CreateFontString(nil, "OVERLAY")
+    lib:SetFontObject(W.fontSmall)
+    lib:SetJustifyH("LEFT")
+    lib:SetWidth(Options.FORM_W - 40)
+    lib:SetPoint("TOPLEFT", content, "TOPLEFT", 16, y)
+    lib:SetText(L["The Your flyouts tab lists every flyout on your account, by character. Drag one to an action bar to use it on this character. Taking another character's asks once: keep a separate copy (the default), or sync so a change on one character shows up on the other. You can switch later on that tab or in the button's right-click window."])
+    y = y - lib:GetStringHeight() - 10
     local more = content:CreateFontString(nil, "OVERLAY")
     more:SetFontObject(W.fontSmall)
     more:SetJustifyH("LEFT")

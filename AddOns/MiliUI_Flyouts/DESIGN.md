@@ -24,7 +24,8 @@
 7. 九種語系：enUS（原句 fallback）、zhTW、zhCN、koKR、jaJP、deDE、frFR、esES（esMX 共用）、ruRU。
 8. 新手引導：不彈視窗；首次載入聊天印一行，設定視窗第一頁是圖文說明。
 9. 精品完成品：效能與外觀第一；照 MiliUI 慣例切檔、用共用庫；有離線測試。
-10. 資料不無聲消失：彈出列被移除時進「最近移除」，可還原（§6.8）。
+10. 資料不無聲消失：彈出列是帳號層的清單，從列上拿掉＝這個角色不再用、清單裡還在，可放回（§6.8）；真正刪除只在「你的彈出列」頁、要確認。
+11. 設定檔只裝設定；彈出列整個帳號一份清單，每個角色記自己用哪幾個、掛在哪（§4）。角色之間可以各自一份（獨立）或同一份（同步，§6.15）。
 
 ## 2. 跟同類插件不同、刻意改進的地方
 
@@ -43,7 +44,9 @@
 | 戰鬥中右鍵宿主 | 不開設定視窗（紅字說明） |
 | 「+」 | 跟按鈕一樣大的格；停 0.15 秒才出現、會避開鄰居 |
 | 自動 flyout 空了 | 宿主疊灰圖、提示寫「背包裡沒有」，點了不開空框 |
-| 移除 | 進「最近移除」，`/mfly undo` 或設定頁還原；丟掉的技能 10 分鐘內放回列上自動接回一次 |
+| 移除 | 從列上拿掉＝這個角色不再用（清單裡還在），`/mfly undo` 或「你的彈出列」頁放回；丟掉的技能 10 分鐘內放回列上自動接回一次 |
+| 彈出列與設定檔 | 分開：設定檔只裝設定；彈出列是帳號層清單＋每角色的使用記錄，換設定檔彈出列不變 |
+| 跨角色 | 「你的彈出列」頁看得到所有角色的；拿別的角色的＝獨立一份或同步同一份，之後隨時切換 |
 | 兩支同時載入 | 偵測到同類插件已載入就休眠，聊天說明（每次想開設定都再說一次） |
 | 實機診斷 | `/mfly debug` 全文＋`/mfly trace` 追蹤模式（§6.10） |
 
@@ -56,9 +59,10 @@ MiliUI_Flyouts/
 ├── Core/
 │   ├── Init.lua            ns、Print／Warn、啟動序、ns.CursorXY／ns.MouseFoci、衝突閘
 │   ├── Media.lua           貼圖路徑、字型
-│   ├── DB.lua              預設值、清洗（含 flyout 與最近移除）、DB_VERSION
-│   ├── Profiles.lua        設定檔（角色／職業／Default／自訂）、改名轉址
-│   ├── Model.lua           ★flyout 清單操作
+│   ├── DB.lua              預設值、清洗（帳號層、設定檔、每角色；彈出列的那一份在 Store）、DB_VERSION
+│   ├── Profiles.lua        設定檔（角色／職業／Default／自訂）、改名轉址；綁定 ns.store
+│   ├── Model.lua           ★一個彈出列的內容操作
+│   ├── Store.lua           ★帳號層的彈出列清單＋每角色的使用記錄（同步、獨立、刪除、清洗）
 │   ├── Keys.lua            ★挑選鍵分配、修飾鍵版本、鍵名正規化、按鍵擷取
 │   ├── Shape.lua           ★16 種形狀的幾何、自動方向、出界、落點命中
 │   ├── AutoRules.lua       ★自動 flyout 的分類、排序、發牌、預設名稱、巨集識別行
@@ -86,10 +90,12 @@ MiliUI_Flyouts/
 │   ├── KeybindMode.lua     暴雪快速鍵位綁定模式整合
 │   ├── Auto.lua            自動 flyout
 │   ├── Diag.lua            /mfly debug、被擋動作監看、記錄
-│   ├── Trash.lua           最近移除、還原、自動接回
+│   ├── Trash.lua           從列上拿掉、放回列上（Place）、最近拿掉的、自動接回
+│   ├── Library.lua         「你的彈出列」的資料與操作、放下後小框的狀態與逾時
 │   ├── Feedback.lua        成功回饋（閃一下）、第一次建立的教學
 │   └── Trace.lua           追蹤模式
-├── Options/                （視窗第一次開才建）Panel、Tab_Guide／General／Keys／Auto／Profiles／About、IconWindow、Confirm、Blizzard
+├── Options/                （視窗第一次開才建）Panel、Tab_Guide／General／Flyouts／Keys／Auto／Profiles／About、IconWindow、Confirm、Blizzard、
+│                            SyncPrompt（放下後的小框）、SyncBox（右鍵視窗的同步那一列）
 ├── Locales/  Locale.lua ＋ 九個語系檔
 ├── Tests/    env.lua restricted.lua game.lua *_test.lua（不進 TOC）
 └── Libs/     （vendor 共用層：MiliUIWidgets、Callbacks、MiliUIDB）
@@ -110,7 +116,8 @@ ns.OnStart(stage, fn)   -- stage: "data" | "secure" | "layout" | "ui"，數字�
 `secure` 只建 root；pager 與對暴雪動作按鈕的包裝**延到第一次佈置出 ≥1 個 flyout**；`layout` 第一次佈置與就緒重試；
 `ui` 外觀、提示、「+」格、自動 flyout、追蹤模式（`db.trace` 開著就重新打開）。
 其他廣播：`ProfileChanged(reason)`、`CombatStarting`、`CombatEnded(flushed)`、`FramesCreated(f, set)`（只建零件）、`FramesBuilt(f, set)`（上色；一定在前者之後）、`Laid(reason, f?)`、
-`Ready`、`SkinChanged`、`TrashChanged`、`OptionsShown／Hidden／Laid`、`ShowOptionsTab(id)`。
+`Ready`、`SkinChanged`、`TrashChanged`（拿掉／放回／自動接回）、`Placed(fly, place)`（從頁面拿起來的放成了）、`LibraryChanged`（清單或使用記錄變了）、
+`PromptChanged(why)`（放下後的小框出現／收掉）、`OptionsShown／Hidden／Laid`、`ShowOptionsTab(id)`。
 
 ### 3.1 Model（★）
 ```
@@ -125,9 +132,21 @@ Model.Swap(fly, i, j) / Move(fly, from, to)                         （測試用
 Model.Remove(fly, i, have?, hide?) → removed, dissolve               dissolve 看「可見」清單
 Model.WouldDissolve / Visible(fly, have?, hide?) → { 原始索引 }
 Model.SetKey(fly, i, key) → 被搶走鍵的舊主人
-Model.SortRanks(fly, rankOf) → changed；Model.Dedupe；Model.Normalize(fly) → 能不能用
+Model.SortRanks(fly, rankOf) → changed；Model.Dedupe；Model.Normalize(fly, base?) → 能不能用
+Model.Canon(fly, base) → changed      法術換回基礎法術（冪等；拿不到資料不動；換完去重，決策 H-2）
 ```
-`Key`：`"kind:id"`，巨集再接 `"#"..Hash(內文)`；`FlyKey`：main 的 Key，主列再接 `"@"..slot`。
+`Key`：`"kind:id"`，巨集再接 `"#"..Hash(內文)`；`FlyKey`：main 的 Key，有 slot 再接 `"@"..slot`（舊模型的每角色記錄用它當鍵；
+現在每角色的資料掛在使用記錄上，執行期不再用它，留給測試）。
+
+### 3.1b Store（★，決策 J-1～J-8）
+```
+Store.Bind(sv, me) → st；Store.Active() → 目前角色在用的 { fly… }（ns.store 沒綁時是空表）；Store.Clean(sv, cleanFly)
+Store.Content(fly) / SameContent(a, b) / CONTENT；RECENT_MAX = 10
+st:Char(key?) / Get(id) / List() / UseOf(fly|id, key?) → use, i / Users(id) / Others(id) / Synced(x) / Mine(key?) / Characters()
+st:New(fly) / Create(fly, use?) / Add(id, fields?, pend?) / Settle(x) / Unplace(x) / Pending(x) / Drop(x, why?, now?, again?) / Copy(id)
+st:Detach(x) / SyncWith(x, target) / Delete(id) / Recent() / RecentOf(x) / UserCount(x)（快取）
+st.list（Active 那張表，改動時就地重建）；st.uses[fly] = use（熱路徑查表）
+```
 
 ### 3.2 Keys（★）
 ```
@@ -144,9 +163,11 @@ Keys.Capture(input, alt, ctrl, shift, meta) → "cancel"|"clear"|鍵|nil
 Shape.LIST（16 種）／DIR／M（基準尺寸）；Valid / Equal / Id / FromId / Straight；Index / Resolve（測試用）
 Shape.Auto(vertical, hostX, hostY, sw, sh)；Shape.Normalize(s, auto)（往外＋等於自動 → nil）
 Shape.Metrics(hostW, size)；Shape.Layout(s, n, m, hostW, hostH, tail?) → lay；Shape.EndPoint；Shape.Fits
-Shape.Dist2；SWITCH_RATIO = 0.6；ShouldSwitch；Nearest(…) → shape|nil, d2；HitTest(lay, x, y)
+Shape.Dist2；SWITCH_RATIO = 0.6；ShouldSwitch；Nearest(…) → shape|nil, d2；HitTest(lay, x, y)；EDGE = 0.1
 ```
 形狀 id：`"TOP"`（往外）、`"TOP>RIGHT"`（沿上邊往右）、`"TOP=MID"`（上方置中）。尾端「+」格＝第 n+1 格。
+落點（`HitTest`）：圖示間的縫＋每顆圖示沿排列方向兩端各 `EDGE`（圖示的 10%）＝「之間」（插入），中間 80%＝「正中」（取代）；
+兩顆之間的「之間」區一共 10 單位寬（3＋縫 4＋3）。戰鬥中片段 `ENTRY_DROP_PRE` 在載入時把同一個 `EDGE` 組進字串（決策 I-4）。
 
 ### 3.4 Actions
 ```
@@ -155,10 +176,11 @@ A.FromAction(slot) → entry | nil, reason
 A.Accepts(kind, inCombat)（戰鬥中只收 spell／item／macro）；A.RejectText(reason)
    reason：combat full dupe auto secret pet autohost unsupported
 A.BaseSpell / Same / IsToy / SpellOf / ItemOf；A.MacroIndex(e) → index, unique；A.MacroIndexOfAction(slot, id, sub)
+A.Current(spellID)（目前的覆蓋）；A.Gone(e)（套裝被刪或改名）；A.BagsReady()（行囊 0 格＝背包還沒載入）
 A.EachMacro(fn(i, name, icon, body))；A.MacroSlots() → 一般幾支, 角色幾支, 一般上限, 角色上限；A.InvalidateMacros()
-A.Icon / Name / Count；A.Cooldown(e, sp?, it?)；A.Charges；A.Usable；A.InRange；A.Have；A.Rank
-A.Tooltip(tip, e)（失敗退下一種畫法，錯誤記診斷）；A.Pickup(e) → bool（失敗記診斷）
-A.Attributes(e) → 施放屬性表；A.ATTRS；A.RANDOM_MOUNT
+A.Icon(e, sp?) / Name / Count；A.Cooldown(e, sp?, it?)；A.Charges；A.Usable；A.InRange；A.Have（背包沒載入回 nil）；A.Rank
+A.Tooltip(tip, e)（存取器只認回傳 true；false／nil 退下一種畫法、記診斷、提示框接回擁有者）；A.Pickup(e) → bool（失敗記診斷）
+A.Attributes(e) → 施放屬性表；A.ATTRS；A.RANDOM_MOUNT；A.MOUNT_TYPE（"mfmount"）；A.SummonMount(btn)（entry 的 rawget 欄位）
 ```
 
 ### 3.5 Bars
@@ -202,19 +224,19 @@ Snippets.BEAT（心跳框名）；Snippets.BEATS_PER_SEC = 5（單位監看管�
 ### 3.8 Modules
 ```
 Layout（★純函式在 Layout_Rules.lua）
-  ★LeadOf(kind, id, sub)；LeadFromEntry(e)；MenuLevel(levels)；Merge(full, vis, newVis)；KeyList(keys)；FromIdent(ident, macroInfo)
+  ★LeadOf(kind, id, sub)；LeadFromEntry(e)；SpellLeads(base, cur)；MenuLevel(levels)；Merge(full, vis, newVis)；KeyList(keys)；FromIdent(ident, macroInfo)
   ★TightSides(rects) → { [名] = ";TOP;LEFT;"|nil }；SAFE_ACTION_TYPES
   All(reason) → ok, real；One(f)（戰鬥中＝排整套）；Resize()（只發佈大小、重排掛著的）；Shut()
   Edit(fly, fn, opts) → fn 的回傳：改存檔的單一入口（opts = { all, reason, host, feedback, at }）
-  IndexOf(fly) → f；Delete(fly, why?, snap?)（why＝"discard"|"dissolved" 進最近移除）
-  Harvest(f, force) → "kept"|"changed"|"deleted"|nil；EntryAt(f, i)；IdentOf(e)；FlyKey(fly)；SlotSig(slot)
+  IndexOf(fly) → f；Delete(fly, why?)（這個角色不再用；why＝"discard"|"dissolved" 記進最近拿掉的）；UseOf(fly) → use；SlotOf(fly) → 主列格號
+  Harvest(f, force) → "kept"|"changed"|"deleted"|nil；EntryAt(f, i)；IdentOf(e)；SlotSig(slot)
   SaveChar(prune)；CharRecord()；PublishButtons()／PublishGlobals(p)；KeysChanged()；WrapButtons()；Wrapped()（測試用）
   Later(fn, a, b, c)；Soon(reason)；OnClickOutside()；SyncHold()（自動收起的 acpause，延一幀算）
   rt = { fly, host, hostOf, why, vis, byIdent, dirty, hostSlot, pageSlot, lostKeys, slotSig, combatDirty, nfly }
 Follow
   KeyOf(e)；Scan() → { [key] = { {name, shown, paged, slot, bar}… } }
-  Resolve(fly, scan, taken, remembered) → 名|nil, why（"asleep"|"carried"|"lost"|"discard"）, cand, moved
-  carry[fly]；DISCARD_DELAY 0.2；SLOT_DELAY 0.1；CombatSlotsChanged() → bool
+  Resolve(fly, scan, taken, remembered) → 名|nil, why（"asleep"|"carried"|"lost"|"discard"|"unplaced"）, cand, moved
+  carry[fly]（place＝從頁面拿起來的）；Place(fly, place)；landed[fly]／dropped[fly]；DISCARD_DELAY 0.2；SLOT_DELAY 0.1；CombatSlotsChanged() → bool
   ★Pick(cands, current, exclude, taken)；★AfterDrop(cands, exclude, hostHidden, taken)
 Display：Refresh(f)；Update(f)；Range(f)；KeyText(key)；SetWatch(key, on)；Tint(e)；BuildEntry(e)；SampleEntry(…)
   PaintCooldown(cd, how, a, b, c)；PaintCount(fs, text)（宿主疊圖共用）
@@ -223,7 +245,7 @@ Skin：Apply(f)；ApplyAll()；Current()；Relayout(f)；ShowTail(on)；TailStat
 HostOverlay：Parts[f]；Refresh(f)；Paint(f)／PaintAll()；★Pick(o)；Want(fly, p?, char?, empty?)；Shown(f)
   DropHint(on)；SetEmpty(f, icon)；UseEntry(f, i)；RestoreFirst(f)；Watch()／UpdateCooldowns()；SetHover(f)；Sample／PaintSample
 Gap：M；Geom(f)；★Cell／Rect／Hit／Dwell／Order；Begin(f, opts)；Target；Mouse；CellOnScreen；End(restore, deferred)；sess
-Drop：cur；plate；Active()；CommitPlate()；CommitMenu(f, where?, i?)；IsFull(f)；GRACE／GAP_DWELL／CENTER_DWELL／PLATE_DWELL
+Drop：cur；plate；Active()；CommitPlate()；CommitMenu(f, where?, i?)；IsFull(f)；GRACE／GAP_DWELL／PLATE_DWELL
   ★Verdict(fly, e, main, base?) → "new"|"add"|"full"|"dupe"|"auto"|"same"|"autohost"|"invalid"
   ★PlateAt／PlateAvoid／Overlaps／InUnion／FromSnippet
 Move：Start(f, i)；Cancel(deferred)；Active()；LAND／GAP_DWELL／CENTER_DWELL／SHRINK；★Result；★Outside
@@ -231,11 +253,15 @@ Turn：Active()；Cancel()；IsMouseOver()；★Step；HOLD 0.08、LINGER 0.4
 Tooltip：Entry(e)；Host(tip, f)；★Hints(o)；★HostHints(combat)；★Anchor(side, run, rightHalf)
 KeybindMode：Active()；EntryTip(e)；Key(input)；★Compose；★Snapshot；★Restore
 Auto：Available／Name／Icon／Texture／EmptyText(code)；Pickup(code)；FromSlash(word)；Content(code)；Refresh(reason, noLayout)
-  OnProfile()；Adopt(p, scan) → bool；MacroWindowOpen()；Mixes／CreateMix／DeleteMix／SetLook；PartName／PARTS()
+  Adopt(scan) → bool（只認看得到的按鈕；接回這個角色自己的那一份）；MacroWindowOpen()；Mixes／CreateMix／DeleteMix／SetLook；PartName／PARTS()
   MacroOf(code) → index, name, icon, body；SyncMacros() → changed
   AnyClaimable() → bool（有待認領的 #mfly 巨集）；Claimable(e) → bool（這個動作格內容是待認領的 #mfly 巨集）
 Diag：Note(kind, text)；Lines()；Summary()；blocked
-Trash：Copy(fly)；Push(fly, why)；List()；Label(fly)；Restore(i)；Undo()；ReturnKeys()；AutoReturn(p, scan)；Invalidate()；WINDOW = 600
+Trash：Push(fly, why)；List()；Label(fly)；Place(fly, place?)；Restore(i)；Undo()；ReturnKeys()；AutoReturn(scan)；Invalidate()；WINDOW = 600
+Library：Chars()；Rows(key?)；CharName(key, plain?)；NameList(keys, max?)；CanUse(fly)；SyncInfo(fly, key?)；OnCursor(fly)；★PromptSpot(…)；
+  Place(fly)；Detach(fly)；SyncWith(fly, target, confirmed?)；SyncWithSource(fly)；AskSync(fly, target?, after?)；Copy(fly)；Delete(fly)；DeleteText(fly)
+  prompt；Choose("sync"|"separate")；ClosePrompt(why)；PROMPT_SECS = 8
+SyncPrompt：Paint()；Frame()（測試用）　SyncBox：Build(win, anchor)；Paint(win, fly, draft)；Dirty(fly, draft)（草稿改過＝切換前先確認，K-9）
 Feedback：Done(fly, kind, at)；Host(f)；Entry(f, i)；played（測試用）
 Trace：on；Start(silent?)；Stop()；Add(text)；Lines()；Show()；HasLines()；MAX = 400
 Options：Open(tab)／IsShown()／MakeCtx／PEACE／BACK／Refreshers／RefreshEverything；CaptureKey／CancelCapture／Capturing（測試用）
@@ -243,7 +269,7 @@ IconWindow：Open(f)／OpenMix(code)／Close()／Accept()；★Draft／SetDraftK
 Confirm：Show(spec)／Accept()／Cancel()
 ns.TipText(tip, text, r, g, b, wrap)：提示框第一行（ClearLines＋AddLine，不用 12.2 標成保護的 SetText）
 ns.CursorXY()／ns.MouseFoci()；ns.Print／ns.Warn／ns.PrintConflict
-全域 MiliUIFlyoutsAPI：Watch(fn) → 取消函式；FlyoutOf(按鈕名)；KeyTarget(按鈕名, 鍵)；Toggle(按鈕名)；IsOpen()；version
+全域 MiliUIFlyoutsAPI：Watch(fn) → 取消函式；FlyoutOf(按鈕名)（info 帶 id、synced）；KeyTarget(按鈕名, 鍵)；Toggle(按鈕名)；IsOpen()；version
 ```
 
 ## 4. 資料模型
@@ -251,24 +277,29 @@ ns.CursorXY()／ns.MouseFoci()；ns.Print／ns.Warn／ns.PrintConflict
 ```lua
 MiliUI_Flyouts_DB = {
   dbVersion = 1,
-  profiles = { [名稱] = {
-      flyouts = { {
-          main    = { kind, id, text? },  -- 宿主格上那個動作的身分（flyout 認它，不認格子）
-          slot    = number?,              -- 只有主快捷列（會換頁）才有：絕對格號
-          entries = { { kind, id, text?, key? }, … },   -- 第一筆是 main 的複本；最多 12
-          shape   = { side, run, mid }?,  -- 沒有＝自動
-          name, icon, tipMode, tip,       -- 宿主的自訂
-          hostIcon = "last"|"entry"|"custom"|nil, first = {…}?, showLast = true|false|nil,
-          auto    = "food"|"mix3"|nil,
-      }, … },
-      trash = { { fly = {…同上，不含 auto}, t = time(), why = "discard"|"dissolved", again = true? }, … }?,  -- 新的在前，最多 5
+  flyouts = { [id] = {                -- 整個帳號一份清單（決策 J-1）；id 單調遞增、不重用
+      id, owner = 角色鍵,               -- 建立它的角色（頁面上「誰的」、沒人用時列在誰底下）
+      src = id?,                       -- 從哪一份複製來的（獨立的複本；「跟來源同步」用。來源被刪就清掉）
+      main    = { kind, id, text? },  -- 宿主格上那個動作的身分（flyout 認它，不認格子）
+      entries = { { kind, id, text?, key? }, … },   -- 第一筆是 main 的複本；最多 12
+      shape   = { side, run, mid }?,  -- 沒有＝自動
+      name, icon, tipMode, tip,       -- 宿主的自訂
+      hostIcon = "last"|"entry"|"custom"|nil, first = {…}?, showLast = true|false|nil,
+      auto    = "food"|"mix3"|nil,
+  } },
+  nextFly = n,
+  profiles = { [名稱] = {              -- 只裝設定（決策 J-1）
       size = 1, background = true, backAlpha = 1, skin = "black"|"class"|"blizzard",
       hideLacking = false, keepRanks = true, twice = false, showLast = false, closeOutside = true,
-      rangeTint = false, autoBack = true, autoClose = 5,   -- autoClose：0＝不自動收起、1–10 秒
+      rangeTint = false, autoBack = true,
+      autoCloseOn = true, autoClose = 5,  -- 自動收起：開關＋秒數（1–10）。實際秒數＝DB.AutoCloseSecs（決策 I-2）
       spotKeys = { [1..12] = 鍵名 }?,     -- 沒有＝預設 1 2 3 4 5 6 7 8 9 0 - =
   } },
-  chars  = { [角色鍵] = { profile, name, laid = { [宿主名] = { way, scale } }, last = { [FlyKey] = entry },
-               hosts = { [FlyKey] = { [第幾個同身分的 flyout] = 按鈕名 } } } },
+  chars  = { [角色鍵] = { profile, name, class,          -- class：頁面上角色名的職業色
+               laid = { [宿主名] = { way, scale } },
+               use = { { id, host?, slot?, last?, pend? }, … },  -- 這個角色在用哪幾個（順序＝佈置的編號）、掛在哪顆、主列格號、上次用的；
+                                                         -- pend＝從頁面拿到游標上、還沒放成（{ temp?, ask? }；登入清洗退掉，決策 K-4）
+               recent = { { id, t, why, again?, slot? }, … }? } },   -- 最近從列上拿掉的（新的在前，最多 Store.RECENT_MAX）
   moved  = { [舊名] = 新名 },
   hints = true, seen = false, taught = false, trace = false,   -- 帳號層
   mixes  = { list = { { id = "mix1", parts = { "food", "c8", … }, name?, icon? }, … }, next = n },   -- 最多 7
@@ -277,18 +308,26 @@ MiliUI_Flyouts_DB = {
 }
 ```
 
-- **宿主框名存每角色**（`chars[…].hosts`）：同一個技能放兩顆時挑宿主不跳顆；不進設定檔（可能被列配置不同的角色共用）。
-  宿主仍以 `main`（＋`slot`）為準。`slot` 只在「真的搬了」或「還沒有格號、找到的是主快捷列」時改（§6.6）。
-  每次佈置後重建；登入就緒與登出時清掉 `last`（看所有設定檔）與 `laid` 的孤兒。
-- 「隱藏用完的物品」不改存檔：`entries` 永遠是完整清單，可見子集執行期算。「上次用的」存 `chars.last`。
+- **跟著彈出列走的**（`Store.CONTENT`）：內容與外觀——main、entries（含每顆專屬的鍵）、形狀（方向）、名稱、圖示、提示、按鈕圖示來源、showLast、auto。
+  **跟角色走的**（`use`）：掛在哪顆（`host`）、主列格號（`slot`）、上次用的（`last`）；方向的最後實測（`laid`）。決策 J-4。
+- **只出現在放過的角色**：佈置只看這個角色的 `use`。列上有同樣的技能，也不會長出別的角色的彈出列（決策 J-1）。
+- **同步＝好幾個角色的 `use` 指著同一個 id；獨立＝各自一份**（複製成新 id，`src` 記來源）。沒有「共用旗標」：有沒有在同步就是看幾個角色在用。
+  一邊改內容，另一邊下次登入（或下次佈置）就是新內容。§6.15。
+- 從列上拿掉＝這個角色的 `use` 拿掉、清單裡還在；`discard`／`dissolved` 另外記進 `recent`（拿掉時的主列格號一起記，放回時那一格還是它就沿用）。
+- 「隱藏用完的物品」不改存檔：`entries` 永遠是完整清單，可見子集執行期算。
 - 宿主的自訂：`name`（≤16 字）、`icon`、`tipMode`＝`"name"`｜`"text"`｜`nil`、`tip`（≤200 字）、
   `hostIcon`＝`"last"`｜`"entry"`（宿主格真的換成選單裡某一顆，原本的 main 記在 `first`）｜`"custom"`｜`nil`。
   疊圖優先序（HostOverlay.Pick）：空了的灰圖 → 戰鬥中選的那顆 → 上次用的（還在選單裡才算）→ 自訂圖 → 原本的。
-- 角色鍵：GUID；拿不到或是秘密值時用「名字-伺服器」。`/mfly debug` 與追蹤記錄都不印角色名與伺服器。
+- 角色鍵：GUID；拿不到或是秘密值時用「名字-伺服器」。`/mfly debug` 與追蹤記錄都不印角色名與伺服器（同步只印人數）。
 - 種類：`spell`／`item`（玩具執行期判斷）／`macro`（名稱＋內文）／`mount`／`battlepet`／`equipmentset`／`outfit`。
-- 自動 flyout 的記錄：`{ auto = 代號, main = { kind = "macro", id = 巨集名, text = "#mfly:代號" }, entries = 執行期填 }`。
-- 清洗（`DB.CleanFly`，設定檔與最近移除共用）：代號不合法、Normalize 失敗的整筆丟；名稱與提示去掉 `|` 與引號；
-  形狀、鍵正規化；`hostIcon` 缺對應資料就清。最近移除：型別不對、原因不合法的丟、超過 `DB.TRASH_MAX` 截掉。
+- 法術存**基礎法術**（會變成另一個法術的技能：存變身前的那個；施放它＝遊戲施放目前的覆蓋，同暴雪自己的彈出列）。舊資料裡變身後的編號在清洗與佈置時
+  冪等校正（不是版本遷移，決策 H-2）。套裝存名稱（施放屬性也收名稱），改名或刪除後那一顆灰掉、提示說明，不自動刪。
+- 自動 flyout 的記錄：`{ auto = 代號, main = { kind = "macro", id = 巨集名, text = "#mfly:代號" }, entries = 執行期填 }`。**一律獨立、不能同步**
+  （宿主巨集與內容都是每個角色的；決策 J-5），每個角色每一種最多用一份。
+- 清洗（`DB.Init` → `Store.Clean`＋`DB.CleanFly`）：代號不合法、Normalize 失敗的彈出列整筆丟；名稱與提示去掉 `|` 與引號；形狀、鍵正規化；
+  `hostIcon` 缺對應資料就清。使用記錄：指著不存在的（別的角色刪掉的）、同一個 id 第二筆、型別壞的丟；`recent` 同理。
+  **沒有任何人用的彈出列留著**（頁面上列在擁有者底下「沒在用」），不自動清。擁有者的角色記錄不在了：頁面寫「不明的角色」。
+- 舊模型（彈出列在設定檔裡）的欄位：`profiles[*].flyouts`／`trash`、`chars[*].hosts`／`last` 在載入清洗時**直接丟，不轉換**（決策 J-7）。
 - 新欄位靠 nil-merge 補預設；**改既有預設值要配遷移，寫遷移前先問使用者**（套組規矩）。
 
 ## 5. Secure 引擎
@@ -313,12 +352,12 @@ MiliUI_Flyouts_DB = {
 | 範圍 | 屬性 |
 |---|---|
 | 全域 | `acticks`（自動收起：幾拍沒人碰就關；nil＝功能關）`acpause`（插件脫戰設的「先別關」）`open` `size` `twice` `mousecast` `mousemod` `barslocked` `carrying`（脫戰游標有東西）`binding`（快速鍵位綁定模式）`plugindrag`（脫戰拖放交給插件）`trace`（追蹤模式）`nfly` `defkeys` `ckeys` `spot<i>` `mlevel` `page` `petbattle` `nobars` `rs-call` `rs-a1..4` |
-| flyout f | `host<f>` `count<f>` `cap<f>`（戰鬥中最多看得到幾顆）`shape<f>` `lead<f>`（main 的動作格身分）`auto<f>` `slot<f>` `gone<f>` `holds<f>` `lastid<f>` `side<f>` `run<f>` `ek<f>_<i>` `pk<f>_<j>`／`pe<f>_<j>`／`pkn<f>`／`pkb<f>`（挑選鍵計畫） |
+| flyout f | `host<f>` `count<f>` `cap<f>`（戰鬥中最多看得到幾顆）`shape<f>` `lead<f>`（main 的動作格身分）`leads<f>`（法術 main：`";spell:<基礎>;spell:<目前的覆蓋>;"`）`anyspell<f>`（主列那一格脫戰確認過是 main）`auto<f>` `slot<f>` `gone<f>` `holds<f>` `lastid<f>` `side<f>` `run<f>` `ek<f>_<i>` `pk<f>_<j>`／`pe<f>_<j>`／`pkn<f>`／`pkb<f>`（挑選鍵計畫） |
 | 按鈕名 | `host-<名>` `slot-<名>` `paged-<名>` `bkeys-<名>` `bw-`／`bh-<名>`（UIParent 單位）`way-<名>` `gw-`／`gh-<名>`（宿主自己單位）`bs-`／`bl-<名>`（strata／level）`gt-<名>`（緊貼別顆按鈕的邊：`";TOP;LEFT;"`）；frameref `b-<名>` |
 | 格號 | `page-<絕對格號>`（→ f） |
-| 跨呼叫狀態 | `st-held` `st-hkey` `st-picked` `st-armed` `st-carry` `st-setdown` `st-outf` `st-outi` `st-outid` `st-outkey` `st-ate` `st-sus` `st-acn`（自動收起連續幾拍沒人碰）（`reset` 清掉） |
+| 跨呼叫狀態 | `st-held` `st-hkey` `st-picked` `st-armed` `st-carry` `st-setdown` `st-outf` `st-outi` `st-outid` `st-outkey` `st-ate` `st-sus` `st-acn`（自動收起連續幾拍沒人碰）`st-cid`（戰鬥中拖走宿主當下那一格的身分）（`reset` 清掉） |
 | 框參照 | `menu<f>` `grip<f>` `tail<f>` `e<f>_<i>` `b-<名>` `beat`（心跳框） |
-| entry 自己 | `fly` `idx` `ident` `alias` `ekey` `help` `harm` ＋施放屬性 |
+| entry 自己 | `fly` `idx` `ident` `alias`（法術：目前的覆蓋，去重用）`ekey` `help` `harm` ＋施放屬性（坐騎：`type=mfmount`＋`mountid`） |
 
 片段**不讀宿主 handle 的任何讀取方法**（12.2 的存取限制會把碰過的框設成 forbidden）：寬高、strata、level 由插件脫戰發佈成屬性，
 宿主 handle 只當 `SetPoint`／`SetParent` 的相對框。
@@ -326,7 +365,9 @@ MiliUI_Flyouts_DB = {
 身分有兩種：**ident**（選單內容；巨集是 `macro:<巨集編號>`）與 **lead**（動作格；受限版 `GetActionInfo` 的 `kind:id`）。
 lead 規則（片段 `ident` 與插件側 `Layout.LeadOf` **同一套**，測試逐種比對）：受限環境只對 spell／companion／item／macro／flyout／outfit
 給編號，其他只認種類；一鍵輔助只認 `assistedcombat`；巨集沒有子類型時是 `macro:<編號>`、帶子類型只認 `macro`。
-`match`：兩邊都是巨集就當同一支（§5.5 假設 2）。
+`match`：兩邊都是巨集就當同一支（§5.5 假設 2）；也認 `leads<f>`；換頁（`page`）時 `anyspell<f>` 有值就「兩邊都是法術就認」——
+會變成另一個法術的技能，動作格回報目前的覆蓋，受限環境沒有換回基礎的 API，變身又可能戰鬥中才第一次發生（決策 H-2）。
+戰鬥中拖走有彈出列的宿主時記 `st-cid`（那一格當下的身分），放到別顆 `settle` 也認它。
 
 ### 5.3 片段
 
@@ -374,7 +415,8 @@ lead 規則（片段 `ident` 與插件側 `Layout.LeadOf` **同一套**，測試
   `SetDrawBling`（疊圖期間關、拿掉照脫戰記下的原值還原；讀不到明文時照暴雪模板值：冷卻／失控 false、充能 true）（脫戰記下、可還原；失敗記診斷）、
   `PlaceAction`（宿主換成選單裡某一顆，脫戰）、`MacroFrame:IsShown`（只讀，開著時不動巨集）。
 - 我們自己的 secure 框上掛的：entry／tail／grip 的 `OnEnter`／`OnLeave`（HookScript）、menu 的 `OnReceiveDrag`（SetScript）、
-  快速鍵位綁定模式期間 entry 的 `OnMouseWheel`。
+  快速鍵位綁定模式期間 entry 的 `OnMouseWheel`；entry 的欄位 `mfmount`（坐騎的自訂動作型別：暴雪 `PerformAction` 用 `rawget` 找到後
+  `forceinsecure` 呼叫，裡面只叫不受保護的 `C_MountJournal.SummonByID`；決策 H-3）。
 
 ### 5.5 引擎假設與退路
 
@@ -408,7 +450,8 @@ lead 規則（片段 `ident` 與插件側 `Layout.LeadOf` **同一套**，測試
 - `RegisterUnitWatch(框, true)`（狀態模式）：每拍算 `UnitExists(unit) or UnitIsVisible(unit)`，跟框的 `state-unitexists` **不同才寫**；登記當下同步檢查一次。
 - 受限環境的白名單有 `RegisterUnitWatch`／`UnregisterUnitWatch`／`UnitWatchRegistered`（收 frame handle，轉成框再交給全域那支），戰鬥中由片段叫可以。
 - 心跳框的 `_onstate-unitexists` 收到 true 就把自己寫回 false（再進來一次、newstate＝false 直接回），下一拍又不同 ⇒ 每拍呼叫一次 root 的 `beat`。
-- 只在選單開著時登記（`show`→`arm`；`shut` 到沒有開著的就取消）；`acticks` 沒值（設定 0）連登記都不做。
+- 只在選單開著時登記（`show`→`arm`；`shut` 到沒有開著的就取消）；`acticks` 沒值（功能關掉）連登記都不做。
+  `acticks`＝`DB.AutoCloseSecs(設定檔)`×5，開關與秒數合起來算；設定頁改開關或秒數只重發佈這一個屬性（決策 I-2）。
 - 「滑鼠在上面」：`IsUnderMouse()`（只看框自己的矩形）問選單、尾端「+」、grip、心跳框（錨在按鈕上，片段不讀宿主 handle）。
   不用 `recursive`：暴雪那支遇到第一個不中的子框就只往它底下找，不可靠。
 - 暫停：`st-held`（按住宿主鍵）、`st-carry`（戰鬥中拿在手上）、`carrying`（脫戰游標有東西）、`binding`（快速鍵位綁定）、`acpause`
@@ -432,7 +475,7 @@ lead 規則（片段 `ident` 與插件側 `Layout.LeadOf` **同一套**，測試
 - 「點選單外面就關閉」（預設開、僅脫戰）：`GLOBAL_MOUSE_DOWN` 落點沿父框往上找不到我們這個 flyout 的框就關；禁用框當成外面；
   戰鬥中打開、脫戰時還開著的，脫戰後補聽。
 - 右鍵宿主：脫戰開圖示視窗；戰鬥中不開、紅字說明。
-- 自動收起（預設 5 秒、0＝關，戰鬥中也有效，§5.6）：滑鼠不在選單、尾端「+」、箭頭、按鈕上連續 N 秒就關，跟 Esc 同一條 `shut`。
+- 自動收起（預設開、5 秒，可關、關掉時秒數留著；戰鬥中也有效，§5.6）：滑鼠不在選單、尾端「+」、箭頭、按鈕上連續 N 秒就關，跟 Esc 同一條 `shut`。
   滑回來從頭算；按住按鈕的鍵、游標上有東西、拖曳／改方向、快速鍵位綁定、設定視窗或圖示視窗開著時暫停（暫停結束從頭算）。
   秒數是心跳拍數（一秒五拍），換目標、按修飾鍵等會多一拍，實際可能略短。
 - 滑鼠指向施法：增益對可協助、傷害對可攻擊、兩種都是的看游標下能打或能幫；兩種都不是不改目標。
@@ -446,26 +489,35 @@ lead 規則（片段 `ident` 與插件側 `Layout.LeadOf` **同一套**，測試
 - **脫戰、選單關著**：游標上有可收的東西、在名單上的按鈕（格子裡有可當宿主的動作）停 0.15 秒，旁邊出現「+」格（淡入 0.1 秒），
   貼在 flyout 會開出去那側；蓋住另一顆看得到的按鈕就換到對側。放上去：沒有 flyout＝新建〔原動作, 新的〕；有＝加在最後。
   放在按鈕本身仍是遊戲原生的替換。自動彈出列的宿主巨集不出「+」（多半是要放到列上）。
-- **有選單開著**：游標在選單上＝讓位預覽（空位停 0.08 秒才移、正中停 0.15 秒＝取代）；離開選單（含寬限）就照常給別顆按鈕出「+」
-  （開著的那一顆除外：要加進去用尾端「+」）。尾端「+」＝加在最後；自動彈出列的宿主巨集放進來紅字拒收。
+- **有選單開著**：游標在選單上＝讓位預覽。**畫面上亮的是什麼，放開就是什麼**（決策 I-3）：
+  - 移到某顆的正中（中間 80%）＝立刻亮起取代；尾端「+」立刻亮；第一次進選單的落點也立刻生效。
+  - 空位移動（兩顆之間：縫＋兩端各 10%）停 0.08 秒才移，掃過時不沿路抖；停留期間畫面維持舊狀態，放開也照舊狀態。
+  - 空位開著時移到某顆正中：空位留著（空的、不畫預覽圖）、那顆亮起取代——不收空位，圖示就不會移位、亮的永遠是游標底下那顆。
+  - 放開時照畫面顯示的狀態做（`Drop.CommitMenu` 讀預覽的 where／i），沒有預覽才用片段算的落點。
+  離開選單（含寬限）就照常給別顆按鈕出「+」（開著的那一顆除外：要加進去用尾端「+」）。尾端「+」＝加在最後；自動彈出列的宿主巨集放進來紅字拒收。
 - **戰鬥中、選單關著**：不能新建。grip 箭頭換成「+」、外圈亮；放上去＝加在最後。
 - 「+」的樣子跟目前外觀同一套框；滑入時換成游標那顆的圖；`full`／`dupe`／`auto`／`same` 變紅。
 
 ### 6.4 選單內拖曳（Move）／改方向（Turn）
-- 脫戰拖圖示：浮起跟著游標，其餘讓位；放開滑 0.12 秒到落點才寫存檔。拖出選單＝當下拿到游標上、從選單拿掉；只剩一顆就解散（進最近移除）。
+- 脫戰拖圖示：浮起跟著游標，其餘讓位；放開滑 0.12 秒到落點才寫存檔。拖出選單＝當下拿到游標上、從選單拿掉；只剩一顆就解散（這個角色不再用、內容留著，§6.8）。
 - 鎖定快捷列時要按住「拿起動作」修飾鍵；沒按時紅字說一次（同一次開著只說一次）。
 - 改方向的小把手：脫戰、選單開著、滑鼠在附近（離開多留 0.4 秒）時出現在選單遠端外面（淡入 0.1 秒）；拖曳取最近且不出界的形狀
   （距離平方 < 目前 × 0.6、停 0.08 秒才換），放開才寫存檔；切外觀時跟著重塗；進戰同步還原。
 
 ### 6.5 提示（Tooltip）
 - 圖示：原生提示＋灰字提示行（`db.hints`）。倒數第二顆另寫「拿掉這一顆，這個彈出列就會解散」；自動的只寫「內容會自動填入」。
+  法術提示跟目前的覆蓋、帶副標；套裝用編號叫（存的是名稱，先換）、查不到寫「找不到這個裝備設定」；暴雪存取器沒資料或出錯時退到名稱（決策 H-1、H-6）。
 - 宿主：照 `tipMode` 改寫；疊著上次用的＝那一顆的提示；底部灰字（右鍵說明脫戰才寫）。改寫出錯照一般錯誤回報。
 
 ### 6.6 跟著技能走（Follow）
 - 主快捷列的 flyout（`slot`）：那格還是 main → 目前頁就掛，別頁睡著；換了東西＝被搬走，照一般規則找。
 - 一般：目前的宿主看得到而且還放著 main → 留著；否則照 `Follow.Pick` 挑（同技能兩顆只掛一顆）。
-- 宿主格子變了、游標上正是 main → 拿在手上；離開游標 0.2 秒後判定放到哪，都沒有＝丟棄（進最近移除）。都找不到＝失聯（之後出現就掛回）。
-- `moved`（才改共用存檔的 `slot`）：真的換了一顆（照記憶找到同一顆不算），或還沒有格號而找到的是主快捷列。
+- 宿主格子變了、游標上正是 main → 拿在手上；離開游標 0.2 秒後判定放到哪，都沒有＝丟棄（這個角色不再用、記進最近拿掉的）。都找不到＝失聯（之後出現就掛回）。
+- 只看這個角色在用的（`use`）：別的角色的彈出列不會因為這個角色的列上有同樣的技能就長出來（決策 J-1）。這個角色在用、但還沒有掛的那顆記憶的
+  （剛放回、失聯）照 `Follow.Pick` 找第一顆看得到的——那是這個角色自己的彈出列。
+- `moved`（才改這個角色的 `use.slot`）：真的換了一顆（照記憶找到同一顆不算），或還沒有格號而找到的是主快捷列。
+- 從頁面拿起來的（`Follow.Place`，carry 帶 `place`）：放到一顆**新的**按鈕＝接上（`landed`，佈置完廣播 `Placed`）；沒放成＝這次才開始用的當作沒發生
+  （`unplaced`：不再用，為這次複製的那份一起刪），本來就在用的照舊失聯。
 - 戰鬥中由片段做（`settle`、`page`）；戰鬥中宿主格的 `ACTIONBAR_SLOT_CHANGED` 只記格號，脫戰比便宜的身分（巨集看名稱）真的換了才整套結算。
 
 ### 6.7 外觀（Skin）
@@ -478,15 +530,20 @@ lead 規則（片段 `ident` 與插件側 `Layout.LeadOf` **同一套**，測試
 - 宿主疊圖的滑過／按下薄膜跟疊圖同一個圓角遮罩。
 - grip 一半伸出宿主外；那一邊緊貼別顆看得到的按鈕（間距小於伸出去的長度）時，grip 變窄、整條縮進宿主裡（`gt-<名>`），不吃隔壁按鈕的點擊。
 - 1px 邊一律照 `.claude/notes/wow-1px-border-rules.md`；切外觀不需要重載、不需要脫戰。
+- 鍵位字與數量字：快捷列同一組字型物件（`NumberFontNormalSmallGray`／`NumberFontNormal`）抄成自己的兩個字型物件、字級 × 30／45
+  （`Display.TEXT_SCALE`）——選單整個被 `SetScale`，100%（縮放 1.5）時實際像素＝快捷列，調大調小時跟圖示等比縮放；離角落的位移也乘同一個比例。
+  快捷列字型物件被別的插件換掉：打開選單、佈置完、設定頁示意時比對來源，有變才重抄（決策 I-5）。冷卻倒數數字是 Cooldown 內建的，沒動。
 - 選單大小：存檔值是相對遊戲內建彈出列的倍率（1＝內建大小、1.5＝跟快捷列按鈕一樣大，預設 1.5）；設定頁顯示成相對快捷列按鈕的百分比（100%＝存檔 1.5），範圍 50%–150%。按鈕在「跟快捷列一樣大」與「跟遊戲內建彈出列一樣大」之間切換。
 
-### 6.8 最近移除（Trash）
-- 會讓彈出列消失的兩條路改成先進每設定檔的清單（最多 5 筆，新的在前）：`discard`（按鈕上的技能被丟掉）、`dissolved`
-  （拖到只剩一顆：脫戰 Move、戰鬥中解散後脫戰讀回、存檔讀回壞到不能用）。存的是解散前的樣子。聊天印一行含怎麼還原。
-- 不進的：重置設定檔、刪自訂組合（都有確認框）；自動彈出列（它的巨集放回列上會被 `Auto.Adopt` 認回來）。
-- 還原：`/mfly undo`（最新一筆）、設定「一般」頁的清單（還原鈕）；技能不在任何列上時拿到游標上。
-- 自動接回：只限 `discard`、10 分鐘內、技能又出現在**看得到的**按鈕上、設定檔裡沒有同身分的彈出列、`autoBack` 開著——接回一次並聊天說明；
-  接回後又被丟掉的那筆記成 `again`，不再自動接回（「接回過」與「同身分」都比 `Follow.KeyOf(main)`，不比含主列格號的 FlyKey）。
+### 6.8 從列上拿掉、放回列上（Trash）
+- 會讓這個角色不再用的兩條路：`discard`（按鈕上的技能被丟掉）、`dissolved`（拖到只剩一顆：脫戰 Move、戰鬥中解散後脫戰讀回）。
+  **彈出列留在清單裡**，內容維持拿掉前的樣子（解散的也是；別的角色跟它同步的照樣在用，決策 J-8）；這個角色的 `recent` 記一筆（最多 10 筆，新的在前）。聊天印一行含怎麼放回去。
+- 不記的：自動彈出列（它的巨集一放回列上，`Auto.Adopt` 就接回這個角色原本那一份）；從頁面拿起來沒放成的。
+- 放回（`Trash.Place`）：`/mfly undo`（最新一筆）、「你的彈出列」頁的「放到快捷列」或把那一列拖到快捷列。游標上已經有東西＝先拒絕、什麼都不動。
+  開始用（使用記錄帶 `pend`，最近拿掉的那筆先留著）→ 整套佈置；技能已經在看得到的按鈕上就直接接上，否則把 main 拿到游標上、交給 Follow 當成拿在手上判定。
+  放成才 `Settle`（清 pend 與那筆 recent）；沒放成、拿不起來＝`Unplace`（recent 原樣，決策 K-1）。拿掉時在主列、那一格現在還是它：沿用格號（F3-5）。
+- 自動接回：只限 `discard`、10 分鐘內、技能又出現在**看得到的**按鈕上、這個角色沒有同身分的彈出列在用、`autoBack` 開著（設定檔；開關在「你的彈出列」頁）——
+  接回一次並聊天說明；接回後又被丟掉的那筆記成 `again`，不再自動接回（「接回過」與「同身分」都比 `Follow.KeyOf(main)`）。
 - `Trash.ReturnKeys()` 有快取（最早一筆過時限才重算），Follow 判斷「這格值不值得整理」時用。
 
 ### 6.9 成功回饋（Feedback）
@@ -505,19 +562,25 @@ lead 規則（片段 `ident` 與插件側 `Layout.LeadOf` **同一套**，測試
 - 整套佈置（Settle）四段：讀回 → 發佈（全域、按鈕、各 flyout）→ 掛卸 → 收尾（換頁、綁定、角色記錄、`Laid`）。發佈與掛卸逐筆 xpcall：
   一筆出錯只讓那一個掛不上（`why = "error"`、記診斷），最後的綁定一定跑。`Root.Guard` 脫戰也 xpcall。
 - 改存檔一律經 `Layout.Edit`：脫戰檢查、照數量決定 One 或 All、記新建的宿主框名、成功回饋。
-- 列上有 `#mfly:代號` 巨集、目前設定檔沒有這筆記錄（切設定檔、換角色、重置）：`Auto.Adopt` 補記錄，不留按了沒反應的按鈕。
-- 切設定檔：Layout 的 `ProfileChanged` 先叫 `Auto.OnProfile()` 算內容、再整套重排一次（不靠訂閱順序）。
+- 看得到的按鈕上有 `#mfly:代號` 巨集、這個角色卻沒在用這一種（別的角色建的帳號巨集被拖上列、巨集清單晚到）：`Auto.Adopt` 接回這個角色自己的那一份
+  （沒有就建一份），不留按了沒反應的按鈕。只在藏起來的列上不算（F3-7a／Z2 解掉，決策 J-5）。
+- 切設定檔：只換設定，彈出列不變；Layout 的 `ProfileChanged` 整套重排一次（大小、挑選鍵、隱藏用完的、外觀都可能變；輸入沒變的那幾個不重掛，決策 J-9）。
 - 戰鬥中 /reload：整個啟動序延到脫戰，那場戰鬥中 flyout 不存在（按鈕是原本的技能）。
 
 ### 6.12 設定視窗
-- 共用層 `W.CreateOptionsWindow`；分頁：說明（第一次）／一般／按鍵／自動／設定檔／關於；之後停在上次看的那頁。框第一次開才建。
+- 共用層 `W.CreateOptionsWindow`；分頁：說明（第一次）／一般／你的彈出列／按鍵／自動／設定檔／關於；之後停在上次看的那頁。框第一次開才建。
 - 戰鬥中：視窗照開；標題列右側紅字條（放不下時換成兩行）；會動 secure 狀態的控件反灰。
 - 說明：四步（拖到「+」→ 點一下打開 → 按 1、2、3 → 拖曳整理），示意走實際的繪製函式；補充：按鈕上要先有東西、之後點按鈕是開選單、
-  小把手改方向、丟掉按鈕上的技能＝移除但能還原；下面「戰鬥中可以／只能在非戰鬥中」對照。
-- 一般：大小（只重排位置）＋在「跟快捷列一樣大」與「跟遊戲內建彈出列一樣大」之間切換的按鈕、外觀與預覽、背景與透明度、連按兩次（確認框）、顯示上次用的、隱藏用完的、等級排序（只永恆版）、
-  自動收起（滑桿 0–10 秒，0＝關）、點外面關閉、射程染色、提示行；最下面「最近移除」清單與「技能放回快捷列時自動恢復」。
-- 按鍵：12 個挑選鍵；每個彈出列各顆專屬的鍵。自動頁、設定檔頁、關於頁（聲明、指令、可複製的診斷＋追蹤）。
-- 圖示視窗：宿主右鍵開；確定才寫回；開著期間重排過照 flyout 表找回編號，真的不在了紅字說明。
+  小把手改方向、丟掉按鈕上的技能＝從列上拿掉但能放回；下面「戰鬥中可以／只能在非戰鬥中」對照；再一段「你的彈出列」頁的流程（拉別的角色的、獨立／同步、之後在哪切換）。
+- 一般（三節）：
+  - 大小與外觀：大小（只重排位置）＋在「跟快捷列一樣大」與「跟遊戲內建彈出列一樣大」之間切換的按鈕、外觀與預覽、背景與透明度。
+  - 行為：連按兩次（確認框）、顯示上次用的、隱藏用完的、等級排序（只永恆版，照 key 插在「隱藏用完的」說明之後）、射程染色、提示行。
+  - 關閉選單（決策 I-1）：自動收起（勾選框＋秒數滑桿 1–10；勾選框顯示實際有沒有效，滑桿在關掉或戰鬥中反灰；決策 I-2）、點外面關閉。
+- 你的彈出列（§6.15）：左欄角色、右欄那個角色的彈出列；底下「技能放回快捷列時自動恢復」（`autoBack`）。
+- 按鍵：12 個挑選鍵；每個彈出列各顆專屬的鍵。自動頁、設定檔頁（只裝設定：複製、從別的複製、清空、刪除都不動彈出列）、關於頁（聲明、指令、可複製的診斷＋追蹤）。
+- 圖示視窗：宿主右鍵開；確定才寫回；開著期間重排過照 flyout 表找回編號，真的不在了紅字說明。底部一列是同步狀態與切換（`SyncBox`，跟頁面同一套；
+  切換當下生效，切完照新的那一份重開視窗）。
+  圖示表與名稱索引留到過期（法術書、巨集、設定檔變了；名稱索引另看背包），下次開窗才重建；第一次分幀建（決策 H-5）。
 
 ### 6.13 自動 flyout
 - 種類：食物、飲料、藥水、藥劑、精煉藥劑、卷軸、繃帶；法師傳送門／傳送；自訂組合最多 7 個。
@@ -528,31 +591,59 @@ lead 規則（片段 `ident` 與插件側 `Layout.LeadOf` **同一套**，測試
   或連分類都問不到 → 欠帳、請伺服器送、不進快取；「喝水」法術資料沒到時分出的食物／飲料不進快取。
 - 法師兩組：候選編號（傳送 1／8、傳送門 11／12，wago.tools 查證）執行期用 `GetFlyoutInfo` 驗（有格子才算），一個都不過記診斷。
 - 認領（G-1）：別的角色建的 `#mfly` 巨集（帳號共用）放上列——登入時已經在列上、巨集清單晚到（`UPDATE_MACROS`）、或之後才從巨集視窗拖上去
-  （動作格事件；一個彈出列都沒有時 Follow 也為「有待認領的」而看）——都經 `Auto.Adopt` 補記錄。
+  （動作格事件；一個彈出列都沒有時 Follow 也為「有待認領的」而看）——都經 `Auto.Adopt` 接上這個角色自己的一份。
+- 巨集同步只動這個角色自己的那幾份，而且目前指著的那支巨集還在就不換：一般巨集滿了改用角色專用巨集的角色，不會因為別的角色後來建了帳號巨集而被改指過去（決策 J-5）。
   內容變了只重排變了的那幾個；數量變了才整套。戰鬥中內容變了＝脫戰重算。
 - 指令 `/mfly food|drink|potions|elixirs|flasks|scrolls|bandages|portals|teleports`，也收單數、各語系種類名、自訂組合名稱。
 
 ### 6.14 診斷與指令
-- `/mfly`（設定）、`/mfly help`、`/mfly debug`（摘要＋全文，同一份在關於頁）、`/mfly profile [名稱]`、`/mfly undo`、`/mfly trace [on|off|show]`、`/mfly <種類>`。
-- 診斷全文：版本、遊戲版本與語系、解析度與縮放、設定檔種類、跟預設不同的設定、每個 flyout 一行、包裝成敗、待辦、拿在手上的、
+- `/mfly`（設定）、`/mfly help`、`/mfly debug`（摘要＋全文，同一份在關於頁）、`/mfly profile [名稱]`、`/mfly undo`（把最近拿掉的放回列上）、`/mfly trace [on|off|show]`、`/mfly <種類>`。
+- 診斷全文：版本、遊戲版本與語系、解析度與縮放、設定檔種類、跟預設不同的設定、清單總數／同步中幾個／這個角色沒在用幾個／最近拿掉幾個、
+  每個 flyout 一行（`id=`、同步人數 `sync=`、這個角色的 `slot=`）、包裝成敗、待辦、拿在手上的、
   挑選鍵計畫、被擋的動作、錯誤、記錄（`db.diag` 60 行：被擋動作、結算的待辦、巨集建不出來、移除、佈置出錯、提示／拿起失敗）。不含角色名與伺服器。
+
+### 6.15 你的彈出列、同步與獨立（決策 J-10～J-15）
+- **頁面**（`Options/Tab_Flyouts.lua`，資料與操作在 `Modules/Library.lua`）：左欄第一列固定「這個角色」，其下是存檔裡有彈出列的其他角色（用的或建立的；名字帶職業色、附數量）。
+  右欄＝選中角色的彈出列：圖示、名稱（沒取名用主技能名）、顆數、狀態（「獨立」或鏈結記號＋「與 X、Y 同步」，人多截斷、完整名單在提示）。
+  「這個角色」另外標「在快捷列上／不在快捷列上（在用但失聯）／沒在用」：在用的照使用順序在前，沒在用的在後、最近拿掉的排在那群最上面、其餘照編號新的在前。
+  別的角色的：那個角色在用的＋它建立而它沒在用的。
+- 每列：拖曳或「放到快捷列」（同一條 `Library.Place`）、同步切換、複製一份、刪除。用不了主動作（別的職業的技能、沒有的巨集／坐騎／寵物／裝備設定、
+  只限法師的自動種類、被刪的自訂組合）整列反灰、提示說原因；戰鬥中所有操作反灰（打開不報錯）。資料變動（`LibraryChanged`、`OptionsLaid`）時開著就重畫。
+  列池第一次建頁時預建 24 列；戰鬥中不多建（超過的脫戰重畫補上）。
+- **拉出來**：「我的」（在用但失聯、我建立的、在我的最近拿掉的）＝`Trash.Place` 接回同一個 id、不問（K-8）。自動彈出列＝`Auto.Pickup`（在用的 → 自己的 → 才建，K-3）。
+  這個角色已經有同一種在用（同 main、或同一個自動代號）的不給放（K-3、K-7）；正在游標上的那一份，同步／改成獨立／複製／刪除都不給（K-2）。
+  別的角色的＝先照「獨立」複製一份接上（`place.temp`、`place.ask＝來源 id`），
+  放成了在那顆按鈕旁邊（上、下、右、左找不蓋到別顆按鈕的一側，`Library.PromptSpot`）出現小框（`Options/SyncPrompt.lua`）「獨立」（預設、primary）「同步」：不選 8 秒收掉＝獨立、進戰鬥立刻收掉＝獨立、
+  按「同步」＝改成引用來源那一份、剛複製的那份沒人用就刪掉。不選、進戰鬥、重載都不會留下半套狀態。自動彈出列一律獨立、不問。
+  小框是普通框（不 secure、不用 StaticPopup、不搶鍵盤），照按鈕在 UIParent 的座標放（不錨在暴雪按鈕上）、strata HIGH；HUD 皮。
+- **事後切換**（頁面每列、右鍵視窗底部同一套）：同步中＝「改成獨立」（自己得一份複本、`src` 記原本那份，其他人不受影響）；
+  獨立而且有來源（來源還在、不是自動的）＝「同步」（狀態寫「獨立（複製自 X）」，X＝正在用來源的角色，沒人用時是來源的擁有者）；獨立沒有來源＝只顯示獨立
+  （別的角色要同步它，是從他們那邊拉出來時選）。
+- **改成同步以對方為準**：內容一樣直接改；不一樣先 `ns.Confirm` 確認（這個角色改用對方的內容、原本那份留在清單裡）。使用記錄的 host／slot 留著，
+  `last` 在新內容裡沒有就清掉；原本那份留在清單（沒人用）。
+- **刪除**：只在頁面、確認框；有別的角色在用時列出名單、說明他們那邊也會消失。所有角色的使用記錄當下就清（別的角色登入時清洗也會清懸空的）；
+  從它複製來的那幾份不再有來源。**複製一份**＝清單裡多一份獨立的（`src` 記來源），不放到列上。
 
 ## 7. 效能預算
 
 | 狀態 | 允許的成本 |
 |---|---|
 | 閒置 | **零 OnUpdate、零 ticker、零單位監看登記**。事件：`ACTIONBAR_SLOT_CHANGED`（有 flyout 或有可自動接回的才處理；宿主格比便宜的身分）、`UPDATE_BINDINGS`（零 flyout 或戰鬥中不看）、`CURSOR_CHANGED`、`PLAYER_REGEN_*`、`UPDATE_MACROS`、背包類（只在有自動 flyout 或「隱藏用完的」而且有物品時）、`CVAR_UPDATE`（只認兩個）、格線（0.2 秒重算層級一次）、UI 縮放 |
-| 選單開著 | 冷卻類事件（下一幀合併畫一次）；射程 0.2 秒一次；自動收起的心跳（受限片段，0.2 秒一拍：讀 ≤8 個屬性＋4 次矩形檢查；功能設 0 時不登記） |
+| 選單開著 | 冷卻類事件與換圖事件（`SPELL_UPDATE_ICON`、修飾鍵、形態；下一幀合併畫一次）；有物品資料還沒到時多聽兩個到貨事件（到齊就取消）；射程 0.2 秒一次；自動收起的心跳（受限片段，0.2 秒一拍：讀 ≤8 個屬性＋4 次矩形檢查；功能關掉時不登記） |
 | 游標上有東西 | 「+」格偵測 0.05 秒 Metro＋`GetMouseFoci` 查表；選單預覽時每幀（Gap） |
 | 拖曳／改方向中 | 每幀（OnUpdate 只在這段期間掛上） |
 | 選單開著（脫戰） | 小把手的附近偵測 0.1 秒 |
 | 快速鍵位綁定模式 | 「滑過宿主就開」0.1 秒；`GLOBAL_MOUSE_DOWN` |
-| 有宿主在疊圖 | 四個冷卻／背包事件；`GLOBAL_MOUSE_DOWN/UP` |
+| 有宿主在疊圖 | 四個冷卻／背包事件＋`SPELL_UPDATE_ICON`；`GLOBAL_MOUSE_DOWN/UP` |
+| 彈出列裡有套裝 | `EQUIPMENT_SETS_CHANGED` |
+| 圖示視窗建過之後 | 過期偵測：`SPELLS_CHANGED`／`UPDATE_MACROS`／`BAG_UPDATE_DELAYED`，收到一次就取消；圖示表常駐約 0.5 MB |
 | 登入 | 就緒重試最多 3 秒（只發佈按鈕幾何，有變才整套重排）；自動彈出列進入世界時多算一次 |
 | 脫戰 | 戰鬥中真的有事（內容變了、拿起放下、宿主格身分真的換了、待辦）才整套結算 |
 | 追蹤模式 | 關著：片段每個殼多讀一個屬性；開著：每次點擊／按鍵記幾行字串 |
 | 成功回饋 | AnimationGroup 播完就停，不掛 OnUpdate |
 
+- 彈出列清單：執行期只用 `Store.Active()`（快取的陣列，改動時就地重建）與 `st.uses[fly]`（施放時記「上次用的」查這張表，不掃陣列）；
+  帳號層清單與別的角色的記錄只在頁面、診斷、巨集同步時走訪。「你的彈出列」頁只在開著時重畫；放下後的小框沒在問時零成本（一個 8 秒的一次性計時）。
 - 零 flyout：動作按鈕不包、換頁驅動器不掛；建過又全部刪掉的，到下次重載前仍包著（殼只讀屬性就交還）。
 - 每次佈置的固定成本：每顆按鈕兩個綁定指令各查一次（原始值同時給 `KeysChanged` 比）；列方向只量到第一顆看得到的鄰居；
   緊貼的邊只在按鈕位置／大小／顯示變了時重算（O(n²)）；輸入沒變不重掛；外觀只在切設定檔時整套重塗；
@@ -564,13 +655,18 @@ lead 規則（片段 `ident` 與插件側 `Layout.LeadOf` **同一套**，測試
 
 - `env.lua`：最小 WoW stub。`restricted.lua`：受限環境 harness（白名單環境、假 frame handle、WrapScript 前置→原 handler→後置、5.1 語法掃描、
   `SetAttribute` 拒收 table／function、戰鬥旗標、CallMethod 接收者同步 Execute＝錯誤）。`game.lua`：整合底座，照 TOC 載入真的模組跑在 harness 上
-  （計時器照延遲、背包與玩具、游標、`g.fired`、寵物對戰、`time()` 跟著 `g.now`）。
-- 純邏輯：`Model_test`、`Keys_test`、`Shape_test`、`Profiles_test`、`Auto_test`（前半）、`Edit_test`、`Actions_test`。
+  （計時器照延遲、背包與玩具、游標、`g.fired`、寵物對戰、`time()` 跟著 `g.now`；覆蓋法術 `g.override`、套裝 `g.sets`、坐騎日誌 `g.mounts`、
+  物品資料晚到 `g.uncached`、背包載入 `g.bagSlots`、照暴雪回傳值的提示框存取器）。
+- 純邏輯：`Model_test`、`Keys_test`、`Shape_test`、`Profiles_test`、`Store_test`（兩個角色綁同一份存檔：各自一份、同步、改成獨立、改回同步、刪除、清洗）、
+  `Auto_test`（前半）、`Edit_test`、`Actions_test`。
+- 跨角色整合：`Library_test`（同一份存檔兩個角色輪流登入：只出現在放過的角色、拉出來＋小框的逾時／同步／進戰鬥、一邊改另一邊看、確認框兩個分支、
+  刪除、主列格號、切設定檔、舊存檔、自動彈出列的角色專用巨集、頁面的列資料與反灰）。底座：`g.F`（目前角色在用的陣列視圖）、`g.Use(fly)`、`g.Recent()`、`g.SetChar`。
 - 片段：`Snippets_test`（每支編得過＋情境）、`Restricted_test`（harness 本身）。
 - 整合：`Layout_test`、`Follow_test`、`EditFlow_test`、`Auto_test`（後半）、`Init_test`。
 - 設定介面：`Options_test`、`OptionsSmoke_test`；語系：`Locale_test`（九語載入、格式符、原始碼用到的 key、官方用語抽查）。
-- 回歸：`Review1_test`、`Review2_test`、`Review3_test`、`Review4_test`（每段對應一筆，修之前紅；含引擎假設不成立時的退路、最近移除、成功回饋、追蹤模式；
-  Review4＝1.3.0 對照的三個問題與法師編號）。
+- 回歸：`Review7_test`（彈出列搬出設定檔的審查，DECISIONS K 節）、`Review1_test`、`Review2_test`、`Review3_test`、`Review4_test`（每段對應一筆，修之前紅；含引擎假設不成立時的退路、拿掉與放回、成功回饋、追蹤模式；
+  Review4＝1.3.0 對照的三個問題與法師編號；Review5＝1.4／1.5 對照的 bug 批，DECISIONS H 節；Review6＝1.4／1.5 對照的行為批，
+  DECISIONS I 節——設定頁的分節與自動收起的勾選框在 `OptionsSmoke_test`）。
 - 自動收起：`AutoClose_test`（harness 的單位監看：`W:UnitWatchTick()` 推進一拍、`W.watch`／`W.watchRegs` 看登記、`W.mouse[框]` 放滑鼠）。
 
 ```lua
@@ -598,7 +694,9 @@ W:SetState(pager, "page", 3); W:SetCombat(true)
 | 專屬的鍵 | 某一顆自己設的挑選鍵 | 自己的鍵 |
 | 技能 | 玩家看得到的 spell | 法術（只在程式與註解講 spell ID 時用） |
 | 改展開方向／小把手 | 選單往哪邊開、尾端那個 ≡ | 轉向、握把 |
-| 最近移除／還原 | §6.8 | 回收區、垃圾桶 |
+| 從列上拿掉／放回 | §6.8（舊稱「最近移除／還原」） | 回收區、垃圾桶、刪除（刪除只指頁面上真的刪） |
+| 你的彈出列 | 帳號裡所有彈出列的那一頁（§6.15） | 彈出列庫 |
+| 同步／獨立 | 好幾個角色用同一份／各自一份 | 共用、連結 |
 | 追蹤 | §6.10 | |
 | 自動彈出列 | 內容由插件填的彈出列 | |
 
@@ -614,11 +712,11 @@ zhTW 用暴雪官方詞彙（快捷列、巨集、坐騎、裝備設定、造型
 
 | 範圍 | 項目 | 狀態 | 說明 |
 |---|---|---|---|
-| 資料 | main、entries、slot、形狀、name、icon、tipMode／tip、first、showLast、auto | ✅ | §4 |
-| 資料 | 宿主框名 | ✅ | 存每角色 `chars.hosts`；宿主仍以 main（＋slot）為準 |
+| 資料 | main、entries、形狀、name、icon、tipMode／tip、first、showLast、auto | ✅ | §4，跟著彈出列（帳號層清單） |
+| 資料 | 宿主框名、主列格號、上次用的 | ✅ | 每角色 `chars.use`；宿主仍以 main（＋這個角色的 slot）為準 |
+| 資料 | 彈出列與設定檔分開、跨角色獨立／同步 | ✅ | §4、§6.15 |
 | 資料 | 隱藏前的完整清單另存 | ➖ | entries 永遠完整，可見子集執行期算 |
-| 資料 | 上次用的 | ✅ | 存每角色 `chars.last` |
-| 資料 | 舊欄位遷移 | ➖ | 新插件沒有舊資料 |
+| 資料 | 舊欄位遷移 | ➖ | 彈出列搬出設定檔時不轉換，使用者重新擺（決策 J-7） |
 | 動作 | 七種圖示、玩具執行期判斷、拒收說明（含寵物技能、自動宿主巨集） | ✅ | |
 | 設定檔 | 三個固定＋自訂、32 字、改名轉址、刪除退回、戰鬥中拒絕 | ✅ | |
 | 建立 | 游標上有東西時出現「+」 | ✅ | 跟按鈕一樣大、停留、避開鄰居；有選單開著時別顆照樣出 |
@@ -629,8 +727,9 @@ zhTW 用暴雪官方詞彙（快捷列、巨集、坐騎、裝備設定、造型
 | 編輯 | 脫戰重排、互換、拖出移除、落位動畫、只剩一顆解散 | ✅ | |
 | 編輯 | 戰鬥中拖出／放回／互換 | ✅ | 鍵跟著圖示走 |
 | 編輯 | 右鍵點圖示＝施法 | ✅ | |
-| 刪除 | 丟掉宿主、拖到剩一顆 | ✅ | 進「最近移除」，可還原／自動接回（§6.8） |
-| 刪除 | 重置設定檔、刪自訂組合 | ✅ | 有確認框，不進最近移除 |
+| 刪除 | 丟掉宿主、拖到剩一顆 | ✅ | 從列上拿掉、清單裡還在，可放回／自動接回（§6.8） |
+| 刪除 | 頁面上刪除、刪自訂組合 | ✅ | 有確認框；重置設定檔不動彈出列 |
+| 清單 | 「你的彈出列」頁、拖到列上、放下時問獨立／同步、事後切換、複製 | ✅ | §6.15 |
 | 跟隨 | 搬家、丟棄判定、同技能兩顆、藏起來、失聯、換頁睡著、戰鬥中即時 | ✅ | 藏起來等下一個事件（§7） |
 | 編輯 | 鎖定快捷列要按修飾鍵拖、提示行跟著寫 | ✅ | 沒按時紅字說一次 |
 | 開合 | 點宿主放開切換、grip 按下切換、按鍵開、按住連挑、ESC、同時只開一個 | ✅ | |
@@ -660,7 +759,7 @@ zhTW 用暴雪官方詞彙（快捷列、巨集、坐騎、裝備設定、造型
 | 診斷 | 開 issue 網址、What's New、歡迎視窗、版本更新提示 | ➖ | 套組走網站與公告；新手引導是聊天一行＋說明頁 |
 | 時機 | 事件、計時器、登入時序 | ✅ | 沒有常駐 ticker |
 | 範圍 | 第三方動作條 | ➖ | 只支援暴雪八條列 |
-| 開合 | 逾時自動收起 | ✅ | 預設 5 秒、戰鬥中也有效（§5.6） |
+| 開合 | 逾時自動收起 | ✅ | 預設開、5 秒，勾選框＋秒數、戰鬥中也有效（§5.6） |
 | 對外 | KeyTarget、Watch、收納區、具名框架 | ✅ | `MiliUIFlyoutsAPI` |
 | 對外 | 修飾鍵層的提供者介面、Layers | 🔜 | 留了 `KeyTarget` |
 | 手把 | 手把功能整份 | 🔜 | 擴充點見 §10 |

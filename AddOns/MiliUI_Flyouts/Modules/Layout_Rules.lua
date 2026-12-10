@@ -5,6 +5,7 @@
 --   Layout.SAFE_ACTION_TYPES                     受限環境的 GetActionInfo 只對這幾種給編號
 --   Layout.LeadOf(kind, id, sub) → string        動作格身分（跟片段 ident 同一套規則：受限環境只給種類的、一鍵輔助、巨集）
 --   Layout.LeadFromEntry(e) → string|nil         main 不在列上時預期的動作格身分
+--   Layout.SpellLeads(base, cur) → ";spell:A;spell:B;"   會變身的法術：片段 match 另外認的身分（決策 H-2）
 --   Layout.MenuLevel(levels) → number            同 strata 所有快捷鍵（含文字層 500）之上 +20
 --   Layout.Merge(full, vis, newVis) → list       「隱藏沒有的」藏著的那幾顆放回原位
 --   Layout.KeyList(keys) → ";A;B;"|nil
@@ -48,6 +49,13 @@ function Layout.LeadFromEntry(e)
     local k = LEAD_KIND[e.kind]
     if k then return k end
     return e.kind .. ":" .. tostring(e.id)
+end
+
+function Layout.SpellLeads(base, cur)
+    if not base then return nil end
+    local s = ";spell:" .. tostring(base) .. ";"
+    if cur and cur ~= base then s = s .. "spell:" .. tostring(cur) .. ";" end
+    return s
 end
 
 -- 快捷鍵文字層（TextOverlayContainer）寫死 level 500，選單要蓋過相鄰按鈕的鍵位文字（地雷 38）

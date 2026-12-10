@@ -344,6 +344,7 @@ local UpdateLayout
 local AddColorKeyButton
 local AddRGBButton
 local UpdateFontSize
+local SizeLabelIcon   -- 定義在按鈕建立那段；UpdateFontSize 在它前面就要用
 local UpdateButtonSize
 local UpdateButtonVisibility
 local UpdateBackground
@@ -384,6 +385,7 @@ UpdateFontSize = function()
             btn.fs:SetFont(STANDARD_TEXT_FONT, size, "OUTLINE")
             RenderLink(btn)   -- 標籤高度變了，點擊矩形跟著撐
         end
+        SizeLabelIcon(btn)
     end
 end
 
@@ -432,6 +434,38 @@ end
 -- 不需要 secure 模板，也不能要 —— secure 按鈕的 OnClick 會先接走點擊，超連結輪不到。
 local FUNCTION_BUTTONS = { ROLL = true, DBM = true, RESET = true }
 
+-- 功能按鈕的標籤不是字，是兩層疊起來的卡通圖示：
+--   -tint 染色層（主體，乘上按鈕色，跟色條同色、跟著玩家的自訂色走）
+--   -ink  固定層（墨色外框與點數／錶面／指針，不染）
+-- 圖是腳本畫的（.claude/skills/miliui-chatbar-icons），大小跟著「字體大小」設定。
+local FUNCTION_ICONS = { ROLL = "fn-roll", DBM = "fn-pull", RESET = "fn-reset" }
+local ICON_PATH  = "Interface\\AddOns\\MiliUI_ChatBar\\Media\\"
+local ICON_SCALE = 1.4   -- 圖示邊長 ÷ 字級。畫布四周有留白，1.4 時主體只比同字級的字高一點：
+                         -- 實心的圖比筆畫的字重，量起來一樣高看起來就一樣大（1.7 使用者嫌大）
+
+local function LabelFontSize()
+    return (MiliUI_ChatBar_DB and MiliUI_ChatBar_DB.Chatbar and MiliUI_ChatBar_DB.Chatbar.FontSize) or 9
+end
+
+SizeLabelIcon = function(bu)
+    if not bu.iconTint then return end
+    local size = math.floor(LabelFontSize() * ICON_SCALE + 0.5)
+    bu.iconTint:SetSize(size, size)
+    -- 圖示在按鈕矩形外（條的上方），點擊矩形往上撐到蓋住它，滑過有提示、點下去有作用。
+    -- 功能按鈕是 secure 鈕，SetHitRectInsets 戰鬥中被擋 ⇒ 值有變、且不在戰鬥中才寫；
+    -- 戰鬥中改字級的留給脫戰那次 UpdateLayout 補。
+    local _, _, top = bu:GetHitRectInsets()
+    if top ~= -size and not InCombatLockdown() then
+        bu:SetHitRectInsets(0, 0, -size, 0)
+    end
+end
+
+-- 標籤（字或圖示的染色層）的顏色。色條的顏色各呼叫點自己設，這裡只管條上面那個。
+local function SetLabelColor(bu, r, g, b)
+    if bu.fs then bu.fs:SetTextColor(r, g, b) end
+    if bu.iconTint then bu.iconTint:SetVertexColor(r, g, b) end
+end
+
 -- Find-or-create a button by configKey. Pooled: existing buttons are reused.
 local function CreateOrRecycleButton(configKey)
     for _, btn in ipairs(buttonList) do
@@ -460,6 +494,18 @@ local function CreateOrRecycleButton(configKey)
     fs:SetPoint("BOTTOM", bu, "TOP", 0, 1)
     bu.fs = fs
 
+    local iconName = FUNCTION_ICONS[configKey]
+    if iconName then
+        local tint = bu:CreateTexture(nil, "OVERLAY", nil, 1)
+        tint:SetTexture(ICON_PATH .. iconName .. "-tint.png")
+        tint:SetPoint("BOTTOM", bu, "TOP", 0, 0)
+        local ink = bu:CreateTexture(nil, "OVERLAY", nil, 2)
+        ink:SetTexture(ICON_PATH .. iconName .. "-ink.png")
+        ink:SetAllPoints(tint)
+        bu.iconTint, bu.iconInk = tint, ink
+        SizeLabelIcon(bu)
+    end
+
     table.insert(buttonList, bu)
     return bu
 end
@@ -476,13 +522,13 @@ local function ConfigureButton(bu, configKey, colorKey, r, g, b, text, labelText
     -- 標籤原文另存一份：有連結的按鈕會把它包成 |H…|h 再畫（RenderLink），
     -- 設定頁列名字也讀這個，不讀 GetText（那會拿到帶連結碼的字串）。
     bu.labelText = labelText
-    if labelText then
+    if labelText and not bu.iconTint then
         bu.fs:SetText(labelText)
-        bu.fs:SetTextColor(r, g, b)
         bu.fs:Show()
     else
-        bu.fs:Hide()
+        bu.fs:Hide()   -- 有圖示的功能按鈕不畫字
     end
+    SetLabelColor(bu, r, g, b)
     RenderLink(bu)
 
     if func then bu:SetScript("OnClick", func) end
@@ -617,7 +663,7 @@ local function UpdateChannelButtons()
 end
 
 -- ROLL
-local roll = AddRGBButton("ROLL", 0.8, 1, 0.6, ROLL, L["SHORT_ROLL"], nil, 50)
+local roll = AddRGBButton("ROLL", 1, 0.941, 0.804, ROLL, L["SHORT_ROLL"], nil, 50)
 roll:SetAttribute("type", "macro")
 roll:SetAttribute("macrotext", "/roll")
 roll:RegisterForClicks("AnyUp", "AnyDown")
@@ -637,7 +683,7 @@ end
 
 -- Pull button (Left: Ready Check, Right: Pull Ns, Middle: Pull 5s)
 -- Uses the native countdown above; configKey stays "DBM" for SavedVariables compat.
-local dbm = AddRGBButton("DBM", 0.8, 0.568, 0.937, L["TIP_DBM"], L["SHORT_DBM"], nil, 51)
+local dbm = AddRGBButton("DBM", 1, 0.784, 0.251, L["TIP_DBM"], L["SHORT_DBM"], nil, 51)
 dbm:SetAttribute("type", "macro")
 dbm:SetAttribute("macrotext", "/readycheck")
 dbm:SetAttribute("type2", "macro")
@@ -661,7 +707,7 @@ ns.UpdateDBMButton = UpdateDBMButton
 
 
 -- Reset Instance
-local reset = AddColorKeyButton("RESET", "PARTY", L["TIP_RESET"], L["SHORT_RESET"], function(_, btn)
+local reset = AddRGBButton("RESET", 0.627, 0.784, 0.902, L["TIP_RESET"], L["SHORT_RESET"], function(_, btn)
     if btn == "RightButton" then
         if SlashCmdList["COMBATLOG"] then
             SlashCmdList["COMBATLOG"]("")
@@ -830,6 +876,7 @@ UpdateLayout = function()
             -- 直向沒有自適應寬度，但橫向可能剛把寬度算成別的值，這裡要收回來
             bu:SetSize(bw, bh)
             RenderLink(bu)   -- 超連結的點擊區跟著按鈕大小走
+            SizeLabelIcon(bu)
             bu:ClearAllPoints()
             bu:SetPoint("TOP", Chatbar, "TOP", 0, -(vTopPadding + (i - 1) * (bh + spacing)))
         end
@@ -858,13 +905,23 @@ UpdateLayout = function()
         local n = #visibleButtons
         local chatWidth = cb.MatchChatWidth and ns.Anchor and ns.Anchor.ChatWidth() or nil
 
+        -- 平分寬度時左右留白跟上下一樣（sidePadding），而且平分不盡的那幾個單位不丟到
+        -- 兩端：前 extra 顆各多 1。以前是左右各 endPadding 再加上一半的餘數，顆數多的時候
+        -- 兩端的空白是上下的三倍（2026-12-11 使用者回報）。
+        local extra = 0
         if chatWidth and cb.AutoButtonWidth and n > 0 then
-            local avail = chatWidth - (endPadding * 2) - ((n - 1) * padding)
-            bw = math.max(MIN_AUTO_BUTTON_W, math.floor(avail / n))
+            local avail = chatWidth - (sidePadding * 2) - ((n - 1) * padding)
+            local base = math.floor(avail / n)
+            if base >= MIN_AUTO_BUTTON_W then
+                bw = base
+                extra = math.max(0, math.min(n - 1, math.floor(avail - base * n)))
+            else
+                bw = MIN_AUTO_BUTTON_W
+            end
         end
 
         -- Width calculation uses endPadding (Left/Right)
-        local totalButtonWidth = (n * bw) + ((n - 1) * padding)
+        local totalButtonWidth = (n * bw) + extra + ((n - 1) * padding)
         local fitWidth = totalButtonWidth + (endPadding * 2)
 
         local barWidth = chatWidth or fitWidth
@@ -878,11 +935,15 @@ UpdateLayout = function()
         -- —— 平分不盡的餘數（floor）也一起被吃掉，右邊不會單獨留一條縫。
         local startOffset = math.max(0, math.floor((barWidth - totalButtonWidth) / 2))
 
+        local x = startOffset
         for i, bu in ipairs(visibleButtons) do
-            bu:SetSize(bw, bh)
+            local w = bw + (i <= extra and 1 or 0)
+            bu:SetSize(w, bh)
             RenderLink(bu)   -- 超連結的點擊區跟著按鈕大小走
+            SizeLabelIcon(bu)
             bu:ClearAllPoints()
-            bu:SetPoint("LEFT", Chatbar, "LEFT", startOffset + (i - 1) * (bw + padding), 0)
+            bu:SetPoint("LEFT", Chatbar, "LEFT", x, 0)
+            x = x + w + padding
         end
         
         -- Adjust background for horizontal
@@ -1030,7 +1091,7 @@ loader:SetScript("OnEvent", function(self, event)
             local c = ChatTypeInfo[bu.colorKey]
             if c then
                 bu.Icon:SetVertexColor(c.r, c.g, c.b)
-                if bu.fs then bu.fs:SetTextColor(c.r, c.g, c.b) end
+                SetLabelColor(bu, c.r, c.g, c.b)
             end
         end
 
@@ -1038,7 +1099,7 @@ loader:SetScript("OnEvent", function(self, event)
         if MiliUI_ChatBar_DB.Chatbar.CustomColors[bu.configKey] then
             local cc = MiliUI_ChatBar_DB.Chatbar.CustomColors[bu.configKey]
             bu.Icon:SetVertexColor(cc.r, cc.g, cc.b)
-            if bu.fs then bu.fs:SetTextColor(cc.r, cc.g, cc.b) end
+            SetLabelColor(bu, cc.r, cc.g, cc.b)
         end
     end
 
@@ -1148,5 +1209,5 @@ function ns.SetButtonColor(bu, r, g, b)
     InitDB()
     MiliUI_ChatBar_DB.Chatbar.CustomColors[bu.configKey] = { r = r, g = g, b = b }
     bu.Icon:SetVertexColor(r, g, b)
-    if bu.fs then bu.fs:SetTextColor(r, g, b) end
+    SetLabelColor(bu, r, g, b)
 end

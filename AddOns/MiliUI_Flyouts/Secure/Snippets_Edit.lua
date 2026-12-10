@@ -29,14 +29,15 @@ local SUB = S.SUBS
 
 -- entry 上換內容時要整批搬／清的屬性（施放屬性＋我們自己的中繼資料）。
 -- 施放屬性要跟 Core/Actions.lua 的 A.ATTRS 一致（測試會比對）
-S.ENTRY_ATTRS = "type;spell;item;toy;macro;macrotext;equipmentset;action;outfit-index;typerelease;pressAndHoldAction"
+S.ENTRY_ATTRS = "type;spell;item;toy;macro;macrotext;equipmentset;action;outfit-index;mountid;typerelease;pressAndHoldAction"
     .. ";ident;alias;ekey;help;harm"
 
 ------------------------------------------------------------
--- setentry(f, i, kind, id, base)：戰鬥中新收的法術／物品／巨集寫進第 i 格
+-- setentry(f, i, kind, id, alt)：戰鬥中新收的法術／物品／巨集寫進第 i 格
+--   法術：id＝基礎法術（身分與施放都用它，覆蓋交給遊戲；決策 H-2），alt＝拖進來當下的覆蓋（只當去重的別名）
 ------------------------------------------------------------
 SUB.setentry = [[
-    local f, i, kind, id, base = ...
+    local f, i, kind, id, alt = ...
     local e = owner:GetFrameRef("e" .. f .. "_" .. i)
     if not e then return end
     for a in gmatch("]] .. S.ENTRY_ATTRS .. [[", "[^;]+") do e:SetAttribute(a, nil) end
@@ -44,7 +45,7 @@ SUB.setentry = [[
     if kind == "spell" then
         e:SetAttribute("type", "spell")
         e:SetAttribute("spell", id)
-        if base and base ~= id then e:SetAttribute("alias", "spell:" .. tostring(base)) end
+        if alt and alt ~= id then e:SetAttribute("alias", "spell:" .. tostring(alt)) end
         -- 白名單裡的函式在某些版本可能不存在（受限環境讀不存在的全域回 nil）：先問在不在
         e:SetAttribute("help", IsSpellHelpful and IsSpellHelpful(id) and true or nil)
         e:SetAttribute("harm", IsSpellHarmful and IsSpellHarmful(id) and true or nil)
@@ -72,7 +73,7 @@ SUB.copy = [[
     for a in gmatch("]] .. S.ENTRY_ATTRS .. [[", "[^;]+") do a2:SetAttribute(a, a1:GetAttribute(a)) end
 ]]
 
--- rehold(f)：重建「裡面有什麼」的字串集合（;spell:1;item:2;），去重判斷用；基礎法術也算一份
+-- rehold(f)：重建「裡面有什麼」的字串集合（;spell:1;item:2;），去重判斷用；目前的覆蓋（alias）也算一份
 SUB.rehold = [[
     local f = ...
     local n = owner:GetAttribute("count" .. f) or 0
@@ -98,16 +99,16 @@ SUB.changed = [[
     owner:CallMethod("OnChanged", f, why, i)
 ]]
 
--- insert(f, pos, kind, id, base) → true | "full"
+-- insert(f, pos, kind, id, alt) → true | "full"
 --   上限看 cap<f>：「隱藏沒有的物品」藏著的那幾顆也佔存檔的位子（脫戰會放回原位），看得到的只能到 12 減掉它們
 SUB.insert = [[
-    local f, pos, kind, id, base = ...
+    local f, pos, kind, id, alt = ...
     local n = owner:GetAttribute("count" .. f) or 0
     if n >= (owner:GetAttribute("cap" .. f) or 12) then return "full" end
     if pos < 1 then pos = 1 end
     if pos > n + 1 then pos = n + 1 end
     for k = n, pos, -1 do owner:RunAttribute("sub-copy", f, k, k + 1) end
-    owner:RunAttribute("sub-setentry", f, pos, kind, id, base)
+    owner:RunAttribute("sub-setentry", f, pos, kind, id, alt)
     owner:SetAttribute("count" .. f, n + 1)
     return true
 ]]
@@ -147,16 +148,18 @@ SUB.refuse = [[
 ------------------------------------------------------------
 -- drop(f, where, i, kind, value, x1, x2, x3) → 拖放前置的回傳值（PickupAny 的規則）
 --   where："before"／"after"（插在第 i 格前／後）| "center"（取代第 i 格，舊的回到游標）| "tail"（加在最後）
---   游標內容：法術 = "spell", 書內索引, 書種, spellID, 基礎 spellID；物品 = "item", itemID；巨集 = "macro", 編號
+--   游標內容：法術 = "spell", 書內索引, 書種, spellID（目前的覆蓋）, 基礎 spellID；物品 = "item", itemID；巨集 = "macro", 編號
+--   法術存基礎（身分 spell:<基礎>、施放基礎），覆蓋那個編號只當別名去重（決策 H-2）
 --   戰鬥中剛拖出去的那顆放回同一個選單的正中＝兩顆互換（對照表 §2.4）
 ------------------------------------------------------------
 SUB.drop = [[
     local f, where, i, kind, value, x1, x2, x3 = ...
     if owner:GetAttribute("auto" .. f) then return owner:RunAttribute("sub-refuse", f, "auto") end
-    local k2, id, base
+    local k2, id, alt
     if kind == "spell" then
         if x1 == "pet" then return owner:RunAttribute("sub-refuse", f, "pet") end
-        k2, id, base = "spell", x2, x3
+        k2, id, alt = "spell", x2, x2
+        if x3 then id = x3 end
     elseif kind == "item" then
         k2, id = "item", value
     elseif kind == "macro" then
@@ -175,7 +178,7 @@ SUB.drop = [[
     if not id then return owner:RunAttribute("sub-refuse", f, "secret") end
     local ident = k2 .. ":" .. tostring(id)
     local alias
-    if base and base ~= id then alias = "spell:" .. tostring(base) end
+    if alt and alt ~= id then alias = "spell:" .. tostring(alt) end
     local n = owner:GetAttribute("count" .. f) or 0
     local outf, outi, outid = owner:GetAttribute("st-outf"), owner:GetAttribute("st-outi"), owner:GetAttribute("st-outid")
     local outkey = owner:GetAttribute("st-outkey")
@@ -206,17 +209,17 @@ SUB.drop = [[
         end
         -- 鍵跟著圖示走（對照表 §2.4）：互換＝兩顆各帶自己的鍵；取代＝新的接手那一格的鍵（同脫戰的 Model.Replace）
         if back and outi then
-            local obase
-            if eal then obase = tonumber(strmatch(eal, ":(%d+)$")) end
-            owner:RunAttribute("sub-setentry", f, i, k2, id, base)
+            local oalt
+            if eal then oalt = tonumber(strmatch(eal, ":(%d+)$")) end
+            owner:RunAttribute("sub-setentry", f, i, k2, id, alt)
             e:SetAttribute("ekey", outkey)
-            owner:RunAttribute("sub-insert", f, outi, pk, tonumber(pid), obase)
+            owner:RunAttribute("sub-insert", f, outi, pk, tonumber(pid), oalt)
             local o = owner:GetFrameRef("e" .. f .. "_" .. outi)
             if o then o:SetAttribute("ekey", ek) end
             owner:RunAttribute("sub-changed", f, "swap", i)
             return "clear"
         end
-        owner:RunAttribute("sub-setentry", f, i, k2, id, base)
+        owner:RunAttribute("sub-setentry", f, i, k2, id, alt)
         e:SetAttribute("ekey", ek)
         owner:RunAttribute("sub-changed", f, "replace", i)
         return "clear", pk, tonumber(pid)
@@ -230,7 +233,7 @@ SUB.drop = [[
     if where == "before" then pos = i elseif where == "after" then pos = i + 1 end
     if pos < 1 then pos = 1 end
     if pos > n + 1 then pos = n + 1 end
-    owner:RunAttribute("sub-insert", f, pos, k2, id, base)
+    owner:RunAttribute("sub-insert", f, pos, k2, id, alt)
     -- 剛從這個選單拖出去的放回來：帶回它自己的鍵
     if back and outkey then
         local o = owner:GetFrameRef("e" .. f .. "_" .. pos)
@@ -348,10 +351,16 @@ S.HOST_CLICK_POST = [[
 
 -- OnDragStart：戰鬥中宿主被拖走 → 後置判斷格子變了沒（鎖定快捷列時拖不起來，格子沒變就什麼都不做）。
 -- 脫戰交給插件（Follow 聽動作格事件），兩邊不各做一次
+-- 拖走前先記下格子的身分（st-cid）：會變身的法術，拿走的可能是目前的覆蓋，放到別顆時動作格回報的就是它，
+-- 跟脫戰發佈的 lead 對不上也要認得（決策 H-2）
 S.HOST_DRAG_PRE = [[
     if owner:GetAttribute("trace") then owner:CallMethod("OnTrace", "hdrag", self:GetName(), button) end
     if not PlayerInCombat() then return end
-    if owner:GetAttribute("host-" .. self:GetName()) then return "message", "drag" end
+    local name = self:GetName()
+    if owner:GetAttribute("host-" .. name) then
+        owner:SetAttribute("st-cid", owner:RunAttribute("sub-ident", owner:GetAttribute("slot-" .. name)))
+        return "message", "drag"
+    end
 ]]
 S.HOST_DRAG_POST = [[
     owner:RunAttribute("sub-settle", self:GetName())
@@ -557,8 +566,11 @@ S.ENTRY_DRAG_PRE = [[
     return owner:RunAttribute("sub-dragout", self:GetAttribute("fly"), self:GetAttribute("idx"))
 ]]
 
--- OnReceiveDrag：放到某一格上。沿排列方向外側四分之一＝之間（插入），中間一半＝正中（取代）。
+-- OnReceiveDrag：放到某一格上。沿排列方向兩端各 Shape.EDGE（10%）＝之間（插入），中間＝正中（取代）。
+-- 比例跟插件側的 Shape.HitTest 是同一個常數：載入時組進字串（片段裡不能讀插件的表；決策 I-4）。
 -- 脫戰且 plugindrag：把算好的落點通知插件（Drop 有讓位預覽時以預覽為準）
+local EDGE = tostring(ns.Shape.EDGE)
+local EDGE_FAR = tostring(1 - ns.Shape.EDGE)
 S.ENTRY_DROP_PRE = [[
     local f, i = self:GetAttribute("fly"), self:GetAttribute("idx")
     if owner:GetAttribute("trace") then owner:CallMethod("OnTrace", "edrop", self:GetName(), kind, value) end
@@ -569,7 +581,7 @@ S.ENTRY_DROP_PRE = [[
         local run = owner:GetAttribute("run" .. f)
         local t = 1 - y
         if run == "RIGHT" then t = x elseif run == "LEFT" then t = 1 - x elseif run == "TOP" then t = y end
-        if t < 0.25 then where = "before" elseif t > 0.75 then where = "after" end
+        if t < ]] .. EDGE .. [[ then where = "before" elseif t > ]] .. EDGE_FAR .. [[ then where = "after" end
     end
     if not PlayerInCombat() and owner:GetAttribute("plugindrag") then
         owner:CallMethod("OnDropRequest", f, where, i)

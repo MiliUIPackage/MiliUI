@@ -141,14 +141,28 @@ check("ShouldSwitch 還沒有目前的", S.ShouldSwitch(nil, 5))
 near("Dist2", S.Dist2(0, 0, 3, 4), 25)
 
 ------------------------------------------------------------
--- 落點命中：外側四分之一＝之間、中間一半＝正中
+-- 落點命中：兩端各 Shape.EDGE（10%）＝之間、中間 80%＝正中（決策 I-4；以前是兩端各 25%）
 ------------------------------------------------------------
 local function hit(lay, hx, hy) local w, i = S.HitTest(lay, hx, hy); return tostring(w) .. ":" .. tostring(i) end
+eq("EDGE 是 10%", S.EDGE, 0.1)
 -- 第 1 格 y 從 27.5 到 57.5
-eq("第 1 格靠宿主那四分之一", hit(L1, 0, 30), "between:1")
+eq("第 1 格靠宿主那 10% 內", hit(L1, 0, 30), "between:1")
 eq("第 1 格正中", hit(L1, 0, 42.5), "center:1")
 eq("第 1 格中間一半的邊緣內", hit(L1, 0, 27.5 + 30 * 0.26), "center:1")
-eq("第 1 格遠端四分之一", hit(L1, 0, 55), "between:2")
+eq("I-4：以前算「之間」的 20% 處現在是正中", hit(L1, 0, 27.5 + 30 * 0.2), "center:1")
+eq("I-4：遠端 80% 處也是正中", hit(L1, 0, 27.5 + 30 * 0.8), "center:1")
+eq("I-4：剛過 10% 是正中", hit(L1, 0, 27.5 + 30 * 0.11), "center:1")
+eq("I-4：10% 以內是之間", hit(L1, 0, 27.5 + 30 * 0.09), "between:1")
+eq("I-4：遠端 10% 以內是之間（插在後面）", hit(L1, 0, 27.5 + 30 * 0.91), "between:2")
+eq("第 1 格遠端 10%", hit(L1, 0, 55), "between:2")
+do  -- 兩顆之間的「之間」區一共 10 單位寬：第 1 格最後 3＋縫 4＋第 2 格最前 3
+    local from, to
+    for y10 = 400, 800 do
+        local y = y10 / 10
+        if hit(L1, 0, y) == "between:2" then from = from or y; to = y end
+    end
+    near("I-4：兩顆之間的「之間」區寬 10 單位", to - from, 10, 0.25)   -- 取樣間隔 0.1，兩端各差一格
+end
 eq("兩格之間的空隙", hit(L1, 0, 59.5), "between:2")
 eq("宿主與第 1 格之間（重疊區）", hit(L1, 0, 24), "between:1")
 eq("第 3 格正中", hit(L1, 0, 110.5), "center:3")

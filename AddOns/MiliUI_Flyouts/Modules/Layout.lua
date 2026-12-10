@@ -15,8 +15,9 @@
 --   新建只會發生在脫戰（「+」格、自動 flyout、斜線指令都是脫戰），Settle 本身也只在脫戰跑（戰鬥中走 Root.Guard），
 --   所以「第一次需要」時一定來得及包。
 --
--- 宿主框名（決策 R1-1）：每角色記在 chars[…].hosts[FlyKey][第幾個同身分的 flyout] = 按鈕名（不進設定檔：
---   設定檔可能被列配置不同的角色共用）。挑宿主時當「目前的宿主」用，同一個技能放兩顆時才不會跳顆。
+-- 彈出列是哪幾個（決策 J-1）：Store.Active()＝目前角色在用的（帳號層清單裡、chars[…].use 指著的），順序就是編號 f。
+-- 宿主框名、主列格號、上次用的都在這個角色的使用記錄（use = { id, host, slot, last }，Layout.UseOf）：
+--   挑宿主時把 host 當「目前的宿主」用，同一個技能放兩顆時才不會跳顆（決策 R1-1，形狀被 J-2 取代）。
 --
 -- 公開函式
 --   Layout.All(reason) → bool          整套（戰鬥中記 pending 回 false）
@@ -26,12 +27,13 @@
 --                                      順手記帳（新建的宿主框名）與成功回饋（opts = { all, reason, host, feedback, at }）
 --   Layout.IndexOf(fly) → f|nil        這個 flyout 表現在是第幾個（刪除會讓編號位移，存著表的呼叫端用它找回來）
 --   Layout.Harvest(f, force) → "kept"|"changed"|"deleted"|nil   把框上的內容讀回存檔（脫戰；force＝登出時戰鬥中也讀）
---   Layout.FlyKey(fly) → string        Model.FlyKey 的快取版（main／slot 沒變就不重算，巨集內文雜湊很貴）
---   Layout.SaveChar(prune)             記下這個角色的宿主框名（chars[…].hosts）；prune＝順手清掉 last／laid 的孤兒
+--   Layout.UseOf(fly) → use|nil        這個角色對這個彈出列的使用記錄（host／slot／last）
+--   Layout.SlotOf(fly) → 格號|nil      這個角色把它放在主快捷列的絕對格號（use.slot）
+--   Layout.SaveChar(prune)             記下這個角色的宿主框名（use.host）；prune＝順手清掉 laid 的孤兒
 --   Layout.Shut()                      關掉開著的選單（脫戰）
 --   （A2 的脫戰最小拖放 DropFromCursor／TakeOut 在 A4 拿掉：Drop／Move 全權接手，決策 A4-8）
 --   Layout.EntryAt(f, i) → entry|nil   第 f 個 flyout 選單上第 i 格是什麼（給 Display；戰鬥中新收的現場組一個）
---   Layout.Delete(fly, why?, snap?)    從設定檔拿掉；why（"discard"|"dissolved"）＝進「最近移除」（snap＝要存的樣子，預設 fly 本身）
+--   Layout.Delete(fly, why?)           這個角色不再用它（清單裡還在）；why（"discard"|"dissolved"）＝記進最近拿掉的（Trash.Push）
 --   Layout.IdentOf(e) → string         片段用的身分（spell:1、item:2、macro:<編號>、mount:3…）
 --   Layout.rt                          執行期狀態（host、vis、byIdent、hostSlot、lostKeys、pageSlot…）
 --   ★純函式在 Modules/Layout_Rules.lua（LeadOf、LeadFromEntry、MenuLevel、Merge、KeyList、FromIdent、TightSides）
@@ -90,11 +92,13 @@ local function EntryAttrs(e)
     scratch.ident = Layout.IdentOf(e)
     scratch.ekey = e.key
     if e.kind == "spell" then
-        local base = A.BaseSpell(e.id)
-        if base and base ~= e.id then scratch.alias = "spell:" .. base end
-        scratch.help = Bool(C_Spell and C_Spell.IsSpellHelpful, e.id)
-        scratch.harm = Bool(C_Spell and C_Spell.IsSpellHarmful, e.id)
-        if Bool(C_Spell and C_Spell.IsPressHoldReleaseSpell, e.id) then
+        -- e.id 是基礎法術（身分與施放；決策 H-2）。別名＝目前的覆蓋：戰鬥中拖進來的是覆蓋那個編號時，片段照樣認得是同一顆。
+        -- 增益／傷害／蓄力照目前的覆蓋問（滑鼠指向施法施放的是它）
+        local cur = A.Current(e.id) or e.id
+        if cur ~= e.id then scratch.alias = "spell:" .. cur end
+        scratch.help = Bool(C_Spell and C_Spell.IsSpellHelpful, cur)
+        scratch.harm = Bool(C_Spell and C_Spell.IsSpellHarmful, cur)
+        if Bool(C_Spell and C_Spell.IsPressHoldReleaseSpell, cur) then
             scratch.typerelease = "spell"
             scratch.pressAndHoldAction = true
         end
@@ -130,23 +134,26 @@ local function CharRecord()
 end
 Layout.CharRecord = CharRecord
 
--- FlyKey 快取：巨集 main 的 FlyKey 要逐 byte 算內文雜湊，施放一次就要查一次（效能審查 L1）。
--- 用弱表掛在 flyout 表上（不寫進存檔的表），main 表、編號、內文、格號都沒變才用舊的
-local fkCache = setmetatable({}, { __mode = "k" })
-function Layout.FlyKey(fly)
-    local m = fly.main
-    local c = fkCache[fly]
-    if c and c.main == m and c.id == (m and m.id) and c.text == (m and m.text) and c.slot == fly.slot then return c.key end
-    local key = Model.FlyKey(fly)
-    fkCache[fly] = { main = m, id = m and m.id, text = m and m.text, slot = fly.slot, key = key }
-    return key
+local Active = ns.Store.Active
+
+-- 這個角色對這個彈出列的使用記錄（Store 有 fly → use 的快取，施放的熱路徑上也能叫）
+local function UseOf(fly)
+    local st = ns.store
+    return st and fly and st.uses[fly] or nil
 end
+Layout.UseOf = UseOf
+
+local function SlotOf(fly)
+    local u = UseOf(fly)
+    return u and u.slot or nil
+end
+Layout.SlotOf = SlotOf
 
 local function PublishGlobals(p)
     Root.Set("size", p.size)
     Root.Set("twice", p.twice or nil)
-    -- 自動收起：秒 → 心跳拍數（0＝關掉：不發佈，片段連登記都不做）
-    local ac = tonumber(p.autoClose) or 0
+    -- 自動收起：秒 → 心跳拍數（0＝關掉：不發佈，片段連登記都不做）。開關與秒數合起來算（決策 I-2）
+    local ac = ns.DB.AutoCloseSecs(p)
     Root.Set("acticks", ac > 0 and ac * Snippets.BEATS_PER_SEC or nil)
     local mc = C_CVar and C_CVar.GetCVarBool and Secret.SafeCall(C_CVar.GetCVarBool, "enableMouseoverCast")
     Root.Set("mousecast", mc == true or nil)
@@ -297,8 +304,8 @@ local publishedPages = {}
 -- 上次用的那顆（chars.last）在不在選單裡：在的話換算成片段的身分，「連按兩次」重載後照樣用得到、
 -- 編號被刪除位移後也不會指到別的 flyout 的那顆（審查 邏輯 低-3）
 local function LastIdent(fly, vis)
-    local char = CharRecord()
-    local last = char and type(char.last) == "table" and char.last[Layout.FlyKey(fly)]
+    local u = UseOf(fly)
+    local last = u and u.last
     if type(last) ~= "table" or not Model.Valid(last) then return nil end
     for i = 1, #vis do
         local e = fly.entries[vis[i]]
@@ -306,9 +313,18 @@ local function LastIdent(fly, vis)
     end
 end
 
+-- 法術的身分校正（決策 H-2）：舊存檔、或載入當下法術資料還沒到而沒換成的，在拿得到資料的這一次換回基礎法術。
+-- 冪等（已經是基礎的不動；拿不到資料時 BaseSpell 回原值＝不動）。上次用的、宿主框名記在使用記錄上（不以 main 為鍵），
+-- main 換了也不必搬
+local function Canon(fly)
+    if fly.auto then return end
+    Model.Canon(fly, A.BaseSpell)
+end
+
 local function PublishFly(f, fly, p)
     local set = Frames.Ensure(f)
     if not set then return end
+    Canon(fly)
     -- 同一法術的各等級維持等級順序（只在它們佔的格位之間調；對照表 §9.1、地雷 7）。
     -- 只有永恆版有多等級：正式服的子標題不是等級，排了反而會打亂玩家自己的順序（決策 A3-11）
     if p.keepRanks and ns.IS_FOREVER and not fly.auto then Model.SortRanks(fly, A.Rank) end
@@ -335,12 +351,16 @@ local function PublishFly(f, fly, p)
     Root.Set("lastid" .. f, LastIdent(fly, vis))
     Root.Set("shape" .. f, Shape.Valid(fly.shape) and Shape.Id(fly.shape) or nil)
     Root.Set("auto" .. f, fly.auto and true or nil)
-    Root.Set("slot" .. f, fly.slot)
+    local slot = SlotOf(fly)
+    Root.Set("slot" .. f, slot)
+    -- 主列的法術 main：那一格現在放的確實是它（基礎法術相同）才讓換頁時「兩邊都是法術就認」（決策 H-2）
+    local held = slot and fly.main.kind == "spell" and A.FromAction(slot)
+    Root.Set("anyspell" .. f, (held and held.kind == "spell" and A.Same(held, fly.main)) or nil)
     Root.Set("gone" .. f, nil)
-    if fly.slot then
-        Root.Set("page-" .. fly.slot, f)
-        publishedPages[fly.slot] = f
-        rt.pageSlot[fly.slot] = f
+    if slot then
+        Root.Set("page-" .. slot, f)
+        publishedPages[slot] = f
+        rt.pageSlot[slot] = f
     end
     Root.Sub("rehold", f)
 end
@@ -351,6 +371,8 @@ local function ClearFly(f)
     Root.Set("count" .. f, 0)
     Root.Set("cap" .. f, nil)
     Root.Set("lead" .. f, nil)
+    Root.Set("leads" .. f, nil)
+    Root.Set("anyspell" .. f, nil)
     Root.Set("slot" .. f, nil)
     Root.Set("shape" .. f, nil)
     Root.Set("auto" .. f, nil)
@@ -361,7 +383,8 @@ local function ClearFly(f)
     rt.fly[f], rt.vis[f], rt.why[f] = nil, nil, nil
 end
 
--- 宿主決定好之後：main 的動作格身分（片段比對用）
+-- 宿主決定好之後：main 的動作格身分（片段比對用）。
+-- main 是法術時另外發佈 leads<f>：基礎法術與目前的覆蓋（動作格回報的是哪一個要看當下有沒有變身；決策 H-2）
 local function PublishLead(f, fly, name)
     local lead
     local b = name and _G[name]
@@ -371,17 +394,19 @@ local function PublishLead(f, fly, name)
         lead = Layout.LeadOf(Secret.PlainText(kind), Secret.PlainNumber(id) or Secret.PlainText(id), Secret.PlainText(sub))
     end
     Root.Set("lead" .. f, lead or Layout.LeadFromEntry(fly.main))
+    local leads
+    if fly.main.kind == "spell" then
+        local base = A.BaseSpell(fly.main.id) or fly.main.id
+        leads = Layout.SpellLeads(base, A.Current(base))
+    end
+    Root.Set("leads" .. f, leads)
 end
 
--- why（"discard"＝按鈕上的技能被丟掉、"dissolved"＝剩一顆解散）：進「最近移除」（決策 R2-1）；snap＝要存的樣子
--- （脫戰拖到剩一顆時，存拿掉那一顆之前的）。沒給 why 的（自訂組合被刪了）不進
-local function Delete(fly, why, snap)
-    local list = ns.profile and ns.profile.flyouts
-    if not list then return end
-    for i = #list, 1, -1 do
-        if list[i] == fly then table.remove(list, i) end
-    end
-    if why and ns.Trash then ns.Trash.Push(snap or fly, why) end
+-- 這個角色不再用它（決策 J-2：清單裡還在，拿掉不等於刪除）。why（"discard"＝按鈕上的技能被丟掉、"dissolved"＝剩一顆解散）
+-- 記進最近拿掉的、聊天說明（Trash.Push）；沒給 why 的（放到列上沒放成）不記、不說
+local function Delete(fly, why)
+    if why and ns.Trash then ns.Trash.Push(fly, why) return end
+    if ns.store then ns.store:Drop(fly) end
 end
 Layout.Delete = Delete
 
@@ -431,10 +456,12 @@ function Layout.Harvest(f, force)
         end
     end
     if same then return "kept" end
-    local before = ns.Trash and ns.Trash.Copy(fly)
+    local before = fly.entries
     fly.entries = Layout.Merge(fly.entries, rt.vis[f], newVis)
     if not Model.Normalize(fly) then
-        Delete(fly, "dissolved", before)
+        -- 解散：彈出列的內容留在解散前的樣子（別的角色若跟它同步，照樣在用；決策 J-8），這個角色不再用它
+        fly.entries = before
+        Delete(fly, "dissolved")
         return "deleted"
     end
     return "changed"
@@ -443,51 +470,73 @@ end
 ------------------------------------------------------------
 -- 整套／單一
 ------------------------------------------------------------
--- 每個 flyout 的宿主。丟掉的（Follow 判定 discard）從存檔刪除；結果以 flyout 表為鍵，刪除造成的編號位移不影響
--- 「上次掛在哪顆」：這個角色記下的宿主框名（chars.hosts，同 FlyKey 的照出現順序）
-local function Remembered(p)
-    local char = CharRecord()
-    local mem = char and type(char.hosts) == "table" and char.hosts
-    local out, occ = {}, {}
-    for _, fly in ipairs(p.flyouts) do
-        local key = Layout.FlyKey(fly)
-        occ[key] = (occ[key] or 0) + 1
-        local list = mem and type(mem[key]) == "table" and mem[key]
-        local name = list and list[occ[key]]
+-- 每個 flyout 的宿主。丟掉的（Follow 判定 discard）這個角色不再用；結果以 flyout 表為鍵，編號位移不影響
+-- 「上次掛在哪顆」：這個角色的使用記錄（use.host）
+local function Remembered(list)
+    local out = {}
+    for _, fly in ipairs(list) do
+        local u = UseOf(fly)
+        local name = u and u.host
         if type(name) == "string" and Bars.Info(name) then out[fly] = name end
     end
     return out
 end
 
--- 掃一次列上有什麼：先讓「列上有、設定檔沒有」的接上（自動彈出列的巨集補記錄、剛丟掉又放回來的接回），再逐一挑宿主
-local function Resolve(p)
+-- 掃一次列上有什麼：先讓「列上有、這個角色沒在用」的接上（自動彈出列的巨集補記錄、剛丟掉又放回來的接回），再逐一挑宿主
+-- 拿在手上的記錄指著這個角色已經不用的彈出列（游標上拿著時被同步／刪除／改成獨立、被別處拿掉）：清掉，
+-- 不然 Follow 以為一直有東西拿在手上、每個動作格事件都整套重排；為那次放置複製、沒人用的那份順手刪（決策 K-2）
+local function DropStale()
+    local st, F = ns.store, ns.Follow
+    if not st then return end
+    for _, t in ipairs({ F.carry, F.dropped, F.landed }) do
+        for fly, rec in pairs(t) do
+            if not st.uses[fly] then
+                t[fly] = nil
+                local place = rec.place or rec
+                if place.temp and st:Get(fly.id) == fly and st:UserCount(fly) == 0 then st:Delete(fly.id) end
+            end
+        end
+    end
+end
+
+local function Resolve()
+    DropStale()
     local scan = ns.Follow.Scan()
-    if ns.Auto and ns.Auto.Adopt then ns.Auto.Adopt(p, scan) end
-    if ns.Trash then ns.Trash.AutoReturn(p, scan) end
+    if ns.Auto and ns.Auto.Adopt then ns.Auto.Adopt(scan) end
+    if ns.Trash then ns.Trash.AutoReturn(scan) end
     local taken, out = {}, {}
-    local keep = {}
-    local mem = Remembered(p)
-    for _, fly in ipairs(p.flyouts) do
+    local list = Active()
+    local snap = {}
+    for i, fly in ipairs(list) do snap[i] = fly end
+    local mem = Remembered(snap)
+    local gone = {}
+    for _, fly in ipairs(snap) do
         local name, why, cand, moved = ns.Follow.Resolve(fly, scan, taken, mem[fly])
-        if why == "discard" then
-            if ns.Trash then ns.Trash.Push(fly, "discard") end
+        if why == "discard" or why == "unplaced" then
+            gone[#gone + 1] = fly
+            gone[fly] = why
         else
-            keep[#keep + 1] = fly
             if name then
                 taken[name] = fly
-                -- 搬到主快捷列＝認那一頁的那一格；搬離＝不分頁（對照表 §2.5）。
-                -- 只在「真的搬了」（這個角色知道它原本在哪、或剛從手上放下）時改：設定檔可能被列配置不同的角色共用，
-                -- 被動找到別處不改共用存檔的格號（審查 邏輯 低-5）
-                if cand and moved then
-                    if cand.paged then fly.slot = cand.slot else fly.slot = nil end
+                -- 搬到主快捷列＝認那一頁的那一格；搬離＝不分頁（對照表 §2.5）。只在「真的搬了」（知道它原本在哪、
+                -- 或剛從手上放下）時改（審查 邏輯 低-5；格號現在是每角色的，決策 J-2）
+                local u = UseOf(fly)
+                if u and cand and moved then
+                    if cand.paged then u.slot = cand.slot else u.slot = nil end
                 end
             end
             out[fly] = { name = name, why = why }
         end
     end
-    if #keep ~= #p.flyouts then
-        wipe(p.flyouts)
-        for i, fly in ipairs(keep) do p.flyouts[i] = fly end
+    -- 不再用的放到最後才拿掉：Store 拿掉時會就地重建 Active() 那張表
+    for _, fly in ipairs(gone) do
+        if gone[fly] == "discard" then
+            Delete(fly, "discard")
+        else
+            -- 從頁面拿起來沒放成：這次才開始用的當作沒發生（最近拿掉的那筆原樣）；為這次複製的那份一起收掉（決策 J-10、K-1）
+            ns.Follow.dropped[fly] = nil
+            if ns.store then ns.store:Unplace(fly) end
+        end
     end
     return out
 end
@@ -523,7 +572,8 @@ local function Reap()
     for f in pairs(rt.dirty) do Layout.Harvest(f) end
     for f, fly in pairs(rt.fly) do
         local s = Root.Get("slot" .. f)
-        if s ~= fly.slot and Frames.Get(f) then fly.slot = s end
+        local u = UseOf(fly)
+        if u and s ~= u.slot and Frames.Get(f) then u.slot = s end
     end
 end
 
@@ -533,7 +583,7 @@ local function PublishAll(p)
     PublishGlobals(p)
     local real = PublishButtons()
     local globalDirty = Root.writes ~= w0
-    local res = Resolve(p)
+    local res = Resolve()
     wipe(rt.fly)
     wipe(rt.hostSlot)
     wipe(rt.pageSlot)
@@ -542,7 +592,7 @@ local function PublishAll(p)
     local old = publishedPages
     publishedPages = {}
     local flyDirty = {}
-    for f, fly in ipairs(p.flyouts) do
+    for f, fly in ipairs(Active()) do
         rt.fly[f] = fly
         rt.why[f] = nil
         local w1 = Root.writes
@@ -591,6 +641,15 @@ local function Finish(n, top, reason)
     Root.Sub("bind")
     Layout.SaveChar()
     ns.Fire("Laid", reason)
+    -- 從「你的彈出列」頁拿起來、這次放成的（Follow.landed）：給同步小框（Modules/SyncPrompt.lua）
+    local landed = ns.Follow.landed
+    if next(landed) then
+        ns.Follow.landed = {}
+        for fly, place in pairs(landed) do
+            if ns.store then ns.store:Settle(fly) end       -- 放成了：清 pend 與最近拿掉的那筆（決策 K-1）
+            ns.Fire("Placed", fly, place)
+        end
+    end
 end
 
 local function Settle(reason)
@@ -599,7 +658,8 @@ local function Settle(reason)
     rt.combatDirty = false
     Reap()
     local res, flyDirty, globalDirty, real = PublishAll(p)
-    local n = #p.flyouts
+    local list = Active()
+    local n = #list
     -- 第一次有 flyout 才包動作按鈕、掛換頁驅動器（決策 R1-3）：接回／補記錄可能在 Resolve 裡才多出第一個
     if n > 0 then
         WrapButtons()
@@ -609,7 +669,7 @@ local function Settle(reason)
     rt.nfly = n
     Root.Set("nfly", n)
     for f = 1, n do
-        local fly = p.flyouts[f]
+        local fly = list[f]
         if rt.why[f] ~= "error" then
             Guarded(f, "home", HomeOne, f, fly, res[fly], globalDirty or flyDirty[f])
         elseif Root.Get("host" .. f) then
@@ -633,8 +693,9 @@ function Layout.One(f)
     -- 單一 flyout 的內容或形狀變了：flyout 數量沒變時只重發佈它自己，其餘不動
     return Root.Guard("layout", function()
         local p = ns.profile
-        local fly = p and p.flyouts[f]
-        if not fly or rt.fly[f] ~= fly or #p.flyouts ~= rt.nfly or next(rt.dirty) then
+        local list = Active()
+        local fly = p and list[f]
+        if not fly or rt.fly[f] ~= fly or #list ~= rt.nfly or next(rt.dirty) then
             Settle("one")
             return
         end
@@ -662,54 +723,34 @@ function Layout.Edit(fly, fn, opts)
         ns.Warn(ns.L["Can't change settings during combat"])
         return false
     end
-    local before = #p.flyouts
+    local before = #Active()
     local r1, r2, r3 = fn(fly)
     if r1 == false then return r1, r2, r3 end
     if opts.host and fly then rt.hostOf[fly] = opts.host end
     local f = fly and Layout.IndexOf(fly)
-    if opts.all or not f or #p.flyouts ~= before then Layout.All(opts.reason or "edit") else Layout.One(f) end
+    if opts.all or not f or #Active() ~= before then Layout.All(opts.reason or "edit") else Layout.One(f) end
     if opts.feedback and ns.Feedback and fly then ns.Feedback.Done(fly, opts.feedback, opts.at) end
     return r1, r2, r3
 end
 
--- 這個角色的宿主框名（chars.hosts）：重建成「目前設定檔的 flyout」那一份（刪掉的、換了 main 的不留）；
--- 沒掛著的（睡著、失聯）保留舊記錄。prune（登入就緒、登出時各一次）：last／laid 只留還用得到的（效能審查 L7）——
--- last 看所有設定檔（切回別的設定檔時上次用的還在），laid 看這次記下的宿主
+-- 這個角色的宿主框名（use.host）：掛著的記下現在那顆；沒掛著的（睡著、失聯）保留舊記錄。
+-- prune（登入就緒、登出時各一次）：laid 只留還用得到的（效能審查 L7）
 function Layout.SaveChar(prune)
-    local p, char = ns.profile, CharRecord()
-    if not (p and char) then return end
-    local old = type(char.hosts) == "table" and char.hosts or {}
-    local hosts, occ = {}, {}
-    for _, fly in ipairs(p.flyouts) do
-        local key = Layout.FlyKey(fly)
-        occ[key] = (occ[key] or 0) + 1
-        local k = occ[key]
-        local name = rt.hostOf[fly] or (type(old[key]) == "table" and old[key][k]) or nil
-        if type(name) == "string" then
-            hosts[key] = hosts[key] or {}
-            hosts[key][k] = name
-        end
+    local char = CharRecord()
+    if not char then return end
+    local used = {}
+    for _, fly in ipairs(Active()) do
+        local u = UseOf(fly)
+        local name = rt.hostOf[fly]
+        if u and type(name) == "string" then u.host = name end
+        if u and u.host then used[u.host] = true end
     end
-    char.hosts = hosts
-    if not prune then return end
-    if type(char.last) == "table" then
-        local keep = {}
-        for _, prof in pairs(ns.db and ns.db.profiles or {}) do
-            for _, fly in ipairs(type(prof) == "table" and type(prof.flyouts) == "table" and prof.flyouts or {}) do
-                if type(fly) == "table" and fly.main then keep[Layout.FlyKey(fly)] = true end
-            end
-        end
-        for key in pairs(char.last) do if not keep[key] then char.last[key] = nil end end
+    if not prune or type(char.laid) ~= "table" then return end
+    for f = 1, rt.nfly do
+        local name = Root.Get("host" .. f)
+        if name then used[name] = true end
     end
-    if type(char.laid) == "table" then
-        local used = {}
-        for _, list in pairs(hosts) do for _, name in pairs(list) do used[name] = true end end
-        for f = 1, rt.nfly do
-            local name = Root.Get("host" .. f)
-            if name then used[name] = true end
-        end
-        for name in pairs(char.laid) do if not used[name] then char.laid[name] = nil end end
-    end
+    for name in pairs(char.laid) do if not used[name] then char.laid[name] = nil end end
 end
 
 -- 只有選單大小變了：發佈 size、重排掛著的（不必整套 Settle；大小滑桿每動一格都會走到，審查 2-2）
