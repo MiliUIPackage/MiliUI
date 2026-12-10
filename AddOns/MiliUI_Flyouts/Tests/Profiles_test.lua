@@ -7,7 +7,7 @@ local check, eq = T.check, T.eq
 
 local FILES = {
     "Libs/MiliUIWidgets/Secret.lua", "Libs/MiliUIDB.lua",
-    "Core/Model.lua", "Core/Keys.lua", "Core/Shape.lua", "Core/AutoRules.lua",
+    "Core/Model.lua", "Core/Keys.lua", "Core/Shape.lua", "Core/AutoRules.lua", "Core/Store.lua",
     "Core/DB.lua", "Core/Profiles.lua",
 }
 
@@ -215,11 +215,8 @@ eq("DisplayName 其他原樣", P.DisplayName("PvP"), "PvP")
 local DB = ns.DB
 local p = {
     size = 7, backAlpha = -1, skin = "neon", background = "yes",
-    flyouts = {
-        { main = { kind = "spell", id = 1 }, entries = { { kind = "spell", id = 1, key = "shift-q" }, { kind = "spell", id = 2, key = "SHIFT" } }, shape = { side = "TOP", run = "BOTTOM" } },
-        { main = { kind = "spell", id = 3 }, entries = { { kind = "spell", id = 3 } } },   -- 只剩一顆：丟
-        "junk",
-    },
+    flyouts = { { main = { kind = "spell", id = 1 }, entries = {} } },   -- 舊模型的欄位：丟掉（決策 J-7）
+    trash = { 1 },
     spotKeys = { "q", "SHIFT", nil, "e" },
 }
 DB.NormalizeProfile(p)
@@ -227,10 +224,22 @@ eq("size 夾到上限 2.25（設定頁的 150%）", p.size, 2.25)
 eq("backAlpha 夾到 0", p.backAlpha, 0)
 eq("skin 不認得退回預設", p.skin, "black")
 eq("布林型別不對退回預設", p.background, true)
-eq("壞掉的 flyout 丟掉", #p.flyouts, 1)
-eq("圖示的鍵正規化", p.flyouts[1].entries[1].key, "SHIFT-Q")
-eq("壞的鍵清掉", p.flyouts[1].entries[2].key, nil)
-eq("壞的形狀清掉", p.flyouts[1].shape, nil)
+eq("舊模型的 flyouts 丟掉（決策 J-7）", p.flyouts, nil)
+eq("舊模型的 trash 丟掉", p.trash, nil)
+-- 彈出列的清洗搬到帳號層清單（Store.Clean ＋ DB.CleanFly）：同樣的三種壞法
+local sv = { flyouts = {
+    [1] = { main = { kind = "spell", id = 1 }, entries = { { kind = "spell", id = 1, key = "shift-q" }, { kind = "spell", id = 2, key = "SHIFT" } }, shape = { side = "TOP", run = "BOTTOM" } },
+    [2] = { main = { kind = "spell", id = 3 }, entries = { { kind = "spell", id = 3 } } },   -- 只剩一顆：丟
+    [3] = "junk",
+}, chars = {} }
+ns.Store.Clean(sv, DB.CleanFly)
+local n = 0
+for _ in pairs(sv.flyouts) do n = n + 1 end
+eq("壞掉的 flyout 丟掉", n, 1)
+eq("圖示的鍵正規化", sv.flyouts[1].entries[1].key, "SHIFT-Q")
+eq("壞的鍵清掉", sv.flyouts[1].entries[2].key, nil)
+eq("壞的形狀清掉", sv.flyouts[1].shape, nil)
+eq("編號接著最大的往下", sv.nextFly, 2)
 eq("格位鍵正規化", p.spotKeys[1], "Q")
 eq("格位鍵壞的變 nil", p.spotKeys[2], nil)
 eq("格位鍵第 4 格", p.spotKeys[4], "E")
@@ -239,7 +248,7 @@ DB.NormalizeProfile(p2)
 eq("格位鍵全壞＝沒設", p2.spotKeys, nil)
 eq("size 吸附到格點（0.025 一格）", (function() local t = { size = 1.26 }; DB.NormalizeProfile(t); return math.floor(t.size * 100 + 0.5) end)(), 125)
 eq("size 非數字", (function() local t = { size = "big" }; DB.NormalizeProfile(t); return t.size end)(), 1.5)
-eq("flyouts 非表", (function() local t = { flyouts = 3 }; DB.NormalizeProfile(t); return #t.flyouts end)(), 0)
+eq("flyouts 非表也丟", (function() local t = { flyouts = 3 }; DB.NormalizeProfile(t); return t.flyouts end)(), nil)
 
 ------------------------------------------------------------
 -- 遊戲那一側：DB.Init → Profiles.Init（WoW stub）

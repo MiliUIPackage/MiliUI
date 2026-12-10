@@ -77,8 +77,10 @@ end
 local SHELL = {}
 SHELL.host = function(name, button, down, slot, sid)
     local f = Root.Get("host-" .. name)
-    return format("host %s %s %s slot=%s snippet=%s plugin=%s f=%s lead=%s | %s", S(name), S(button), down and "down" or "up",
-        S(slot), S(sid), PluginIdent(slot), S(f), S(f and Root.Get("lead" .. f)), State())
+    -- id＝帳號層清單的編號（決策 J-1；f 只是這個角色這次佈置的順序）
+    local fly = f and ns.Layout.rt.fly[f]
+    return format("host %s %s %s slot=%s snippet=%s plugin=%s f=%s id=%s lead=%s | %s", S(name), S(button), down and "down" or "up",
+        S(slot), S(sid), PluginIdent(slot), S(f), S(fly and fly.id), S(f and Root.Get("lead" .. f)), State())
 end
 SHELL.hostpost = function(name, message, down, moved, carry)
     return format("  host-post %s msg=%s %s moved=%s carry=%s", S(name), S(message), down and "down" or "up", S(moved), S(carry))

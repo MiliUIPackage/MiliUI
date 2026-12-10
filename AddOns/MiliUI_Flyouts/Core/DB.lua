@@ -5,11 +5,11 @@
 -- 片段裡的狀態）不進存檔，所以登出時不必「還原」任何東西。
 --
 -- 層次
---   帳號層  dbVersion, profiles, chars, moved, hints, mixes, seen, taught（第一次建立後教過下一步沒）, trace（追蹤模式）,
---           diag, optionsWindow, optionsTab（上次看的設定分頁）
---   chars[角色鍵]  profile, name, laid, last, hosts（每個 flyout 上次掛在哪顆，[FlyKey][第幾個同身分的] = 按鈕名）
---   設定檔  DB.ProfileDefaults() 的形狀（flyouts 與外觀／行為選項）＋ trash（最近移除，新的在前，最多 DB.TRASH_MAX 筆）
---   角色    chars[角色鍵]（Core/Profiles.lua 管）
+--   帳號層  dbVersion, flyouts（彈出列清單 [id] = fly）, nextFly, profiles, chars, moved, hints, mixes, seen,
+--           taught（第一次建立後教過下一步沒）, trace（追蹤模式）, diag, optionsWindow, optionsTab（上次看的設定分頁）
+--   chars[角色鍵]  profile, name, class, laid, use（在用哪幾個彈出列：{ id, host, slot, last }）, recent（最近拿掉的）
+--   設定檔  DB.ProfileDefaults() 的形狀：**只有設定**（外觀／行為／挑選鍵）。彈出列不在設定檔裡（決策 J-1）
+--   彈出列與使用記錄的清洗在 Core/Store.lua（Store.Clean）
 --
 -- ⚠ MergeDefaults 只補 nil：發佈後要改任何預設值，都得配一條遷移，而**寫遷移之前要先問使用者**
 --   （.claude/notes/feedback-ask-before-migration.md）。新插件沒有舊資料，現在不寫遷移表。
@@ -17,11 +17,10 @@
 -- 公開函式
 --   DB.Init() → db                  PLAYER_LOGIN 時叫一次；設好 ns.db
 --   DB.ProfileDefaults() → table    一份全新設定檔的內容（Profiles 建新檔、清空時用）
---   DB.NormalizeProfile(p) → p      值域夾制＋flyout 清洗（壞掉的 flyout 整筆丟掉）
+--   DB.NormalizeProfile(p) → p      值域夾制；舊模型的 flyouts／trash 欄位丟掉（決策 J-7）
 --   DB.LIMITS                       滑桿範圍：設定頁與正規化共用
 --   DB.SKINS                        { black = true, class = true, blizzard = true }
---   DB.TRASH_MAX                    「最近移除」每個設定檔留幾筆（決策 R2-1）
---   DB.CleanFly(fly) → fly|nil      一筆 flyout 的清洗（設定檔與最近移除共用）
+--   DB.CleanFly(fly) → fly|nil      一筆彈出列的清洗（Store.Clean 對清單裡每一筆叫）
 --   DB.AutoCloseSecs(p) → 秒        自動收起實際生效的秒數（0＝關）：開關 autoCloseOn 與秒數 autoClose 合起來算（決策 I-2）
 --   DB.AUTOCLOSE_DEFAULT            秒數的預設（玩家打開開關而秒數是舊存檔的 0 時，寫成這個）
 ------------------------------------------------------------
@@ -43,12 +42,12 @@ DB.LIMITS = {
 }
 
 DB.SKINS = { black = true, class = true, blizzard = true }
-DB.TRASH_MAX = 5
-local TRASH_WHY = { discard = true, dissolved = true }
 
 local function AccountDefaults()
     return {
         dbVersion = ns.DB_VERSION,
+        flyouts = {},                       -- 彈出列清單（帳號層，[id] = fly；決策 J-1）
+        nextFly = 1,                        -- 下一個彈出列的編號（單調遞增、不重用）
         profiles = {},
         chars = {},
         moved = {},
@@ -63,7 +62,6 @@ end
 
 function DB.ProfileDefaults()
     return {
-        flyouts = {},
         size = 1.5,   -- 預設跟快捷列按鈕一樣大（設定頁的 100%）
         background = true,
         backAlpha = 1,
@@ -139,6 +137,7 @@ function DB.CleanFly(fly)
     -- 法術身分校正（決策 H-2）：清洗時順手換回基礎法術；載入當下拿不到法術資料就不動，佈置時再校正一次
     if not ns.Model.Normalize(fly, ns.Actions and ns.Actions.BaseSpell) then return nil end
     DB.NormalizeLook(fly)
+    fly.slot = nil          -- 主列格號是每角色的（use.slot；決策 J-2），不在彈出列上
     for _, e in ipairs(fly.entries) do
         e.key = e.key and ns.Keys.Normalize(e.key) or nil
     end
@@ -156,29 +155,8 @@ function DB.NormalizeProfile(p)
         if type(p[key]) ~= "boolean" then p[key] = def[key] end
     end
 
-    if type(p.flyouts) ~= "table" then p.flyouts = {} end
-    local clean = {}
-    for _, fly in ipairs(p.flyouts) do
-        fly = DB.CleanFly(fly)
-        if fly then clean[#clean + 1] = fly end
-    end
-    p.flyouts = clean
-
-    -- 最近移除：每筆 { fly, t, why, again? }；壞掉的丟、超過上限的丟（新的在前）
-    if p.trash ~= nil then
-        local list = {}
-        if type(p.trash) == "table" then
-            for _, item in ipairs(p.trash) do
-                if type(item) == "table" and type(item.t) == "number" and TRASH_WHY[item.why] and #list < DB.TRASH_MAX then
-                    local fly = type(item.fly) == "table" and item.fly.auto == nil and DB.CleanFly(item.fly)
-                    if fly then
-                        list[#list + 1] = { fly = fly, t = item.t, why = item.why, again = item.again == true or nil }
-                    end
-                end
-            end
-        end
-        p.trash = #list > 0 and list or nil
-    end
+    -- 舊模型（彈出列跟設定檔）的兩個欄位：不轉換，直接丟（使用者會重新擺；決策 J-7）
+    p.flyouts, p.trash = nil, nil
 
     if p.spotKeys ~= nil then
         if type(p.spotKeys) ~= "table" then
@@ -205,8 +183,7 @@ function DB.Init()
     for _, key in ipairs({ "profiles", "chars", "moved" }) do
         if type(db[key]) ~= "table" then db[key] = {} end
     end
-    -- 每角色的執行期記錄（上次的方向與縮放、上次用的、宿主框名）：型別不對的丟掉，就緒前的佈置才不會
-    -- 讀到數字當表索引（審查 邏輯 低-6）
+    -- 每角色的執行期記錄（上次的方向與縮放）：型別不對的丟掉，就緒前的佈置才不會讀到數字當表索引（審查 邏輯 低-6）
     for key, rec in pairs(db.chars) do
         if type(rec) ~= "table" then
             db.chars[key] = nil
@@ -219,21 +196,12 @@ function DB.Init()
                     end
                 end
             end
-            if type(rec.last) ~= "table" then rec.last = nil else
-                for k, e in pairs(rec.last) do
-                    if type(k) ~= "string" or not ns.Model.Valid(e) then rec.last[k] = nil end
-                end
-            end
-            if type(rec.hosts) ~= "table" then rec.hosts = nil else
-                for k, list in pairs(rec.hosts) do
-                    if type(k) ~= "string" or type(list) ~= "table" then rec.hosts[k] = nil else
-                        for i, name in pairs(list) do
-                            if type(i) ~= "number" or type(name) ~= "string" then list[i] = nil end
-                        end
-                    end
-                end
-            end
+            if type(rec.class) ~= "string" then rec.class = nil end
         end
+    end
+    -- 舊模型的設定檔裡的彈出列與最近移除：每一份都丟（不只目前這份，決策 J-7）
+    for _, prof in pairs(db.profiles) do
+        if type(prof) == "table" then prof.flyouts, prof.trash = nil, nil end
     end
     if type(db.mixes) ~= "table" or type(db.mixes.list) ~= "table" then
         db.mixes = { list = {}, next = 1 }
@@ -257,6 +225,9 @@ function DB.Init()
     for _, key in ipairs({ "hints", "seen", "taught", "trace" }) do
         if type(db[key]) ~= "boolean" then db[key] = key == "hints" end
     end
+    -- 彈出列清單與每角色的使用記錄（壞的丟、懸空的清、編號修正；Store.Clean）。要在 mixes 清完之後：
+    -- 指著被刪的自訂組合的自動彈出列由 DB.ValidAuto 擋掉
+    ns.Store.Clean(db, DB.CleanFly)
     db.dbVersion = ns.DB_VERSION
     ns.db = db
     return db

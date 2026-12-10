@@ -473,6 +473,7 @@ function Repaint()
         for _, r in ipairs(win.keyRows) do r:Hide() end
     end
     win.restore:SetShown(not mix)
+    if ns.SyncBox then ns.SyncBox.Paint(win, not mix and fly or nil, draft) end
     win.ok:SetEnabled(not InCombatLockdown())
 end
 
@@ -704,6 +705,7 @@ local function Build()
     f.ok = W.CreateButton(f, L["Okay"], "primary", 110, 24)
     f.ok:SetPoint("RIGHT", f.cancel, "LEFT", -8, 0)
     f.ok:SetScript("OnClick", function() IconWindow.Accept() end)
+    if ns.SyncBox then ns.SyncBox.Build(f, f.restore) end      -- 同步／獨立那一列（Options/SyncBox.lua，決策 J-14）
 
     f:SetScript("OnHide", function()
         ns.Options.CancelCapture()

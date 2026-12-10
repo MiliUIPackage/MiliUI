@@ -15,7 +15,7 @@ local function World(setup)
     if setup then setup(g) end
     local ns = g.Boot()
     local p = ns.profile
-    p.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
     ns.Layout.All("t"); g.RunTimers()
     return g, ns, g.W, g.root, p
 end
@@ -230,7 +230,7 @@ end
 ------------------------------------------------------------
 do
     local g, ns, W, root, p = World(function(g) g.bar[62] = { "spell", 200 } end)
-    p.flyouts[2] = ns.Model.New({ kind = "spell", id = 200 }, { kind = "spell", id = 233 })
+    g.F[2] = ns.Model.New({ kind = "spell", id = 200 }, { kind = "spell", id = 233 })
     ns.Layout.All("t"); g.RunTimers()
     Open(g, W)
     Ticks(W, 20)

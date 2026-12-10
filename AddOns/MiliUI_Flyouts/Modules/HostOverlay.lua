@@ -37,7 +37,7 @@
 --   HostOverlay.PaintAll()
 --   HostOverlay.Pick(o) → kind    ★純函式；o = { empty, pending, showLast, mode, last, lastIn, icon }
 --   HostOverlay.Shown(f) → kind, entry|icon   目前這顆宿主顯示什麼（Tooltip 用）
---   HostOverlay.Want(fly, p?, char?) → kind, entry|icon   不靠框（拿在手上的期間也算得出來）
+--   HostOverlay.Want(fly, p?, use?) → kind, entry|icon（use＝這個角色的使用記錄，上次用的在 use.last）   不靠框（拿在手上的期間也算得出來）
 --   HostOverlay.DropHint(on)      戰鬥中游標上有東西：grip 畫成「+」（選單關著時的備用落點）
 --   HostOverlay.SetEmpty(f, icon|nil)   A4：自動 flyout 空了的灰圖示
 --   HostOverlay.UseEntry(f, i) → bool   把宿主換成選單裡第 i 顆（真的換格；戰鬥中先換圖、脫戰補做）
@@ -426,17 +426,15 @@ end
 ------------------------------------------------------------
 local pending = {}     -- [fly] = entry：戰鬥中選的「換成選單裡某一顆」
 local pickArgs = {}
-local function CharRecord() return ns.Layout.CharRecord() end
-
-local function LastOf(fly, char)
-    local last = char and type(char.last) == "table" and char.last[ns.Layout.FlyKey(fly)]
+local function LastOf(fly, use)
+    local last = use and use.last
     if type(last) ~= "table" or not Model.Valid(last) then return nil, false end
     return last, Model.Find(fly.entries, last, A.BaseSpell) ~= nil
 end
 
-function HostOverlay.Want(fly, p, char, empty)
+function HostOverlay.Want(fly, p, use, empty)
     p = p or ns.profile or {}
-    local last, lastIn = LastOf(fly, char or CharRecord())
+    local last, lastIn = LastOf(fly, use or ns.Layout.UseOf(fly))
     local showLast = fly.showLast
     if showLast == nil then showLast = p.showLast end
     local icon = fly.icon

@@ -11,11 +11,14 @@
 --   固定的三個不能改名；角色自己的不能刪（只能清空）；刪掉使用中的＝退回角色自己的。
 --   改名留一筆 moved[舊名] = 新名，別的角色登入時順著找（最多 10 跳）。
 --   所有操作戰鬥中一律拒絕（切設定檔要整套重新佈置，戰鬥中做不了）。
+--   設定檔**只裝設定**（大小、外觀、行為、挑選鍵…）：彈出列是帳號層的清單＋每角色的使用記錄（Core/Store.lua，決策 J-1），
+--   所以複製、從別的複製、清空、刪除都不會動到任何彈出列。
 --
 -- 為了離線測試，核心邏輯不直接碰 WoW API：
 --   Profiles.Bind(sv, env) → mgr
 --     sv   ＝ ns.db（帳號層那張表）
---     env  ＝ { charKey(), charName(), className(), inCombat(), newProfile(), onChange?(reason) }
+--     env  ＝ { charKey(), charName(), className(), classFile?(), inCombat(), newProfile(), onChange?(reason) }
+--          classFile() 回職業代號（"MAGE"），記進 chars[…].class：「你的彈出列」頁的角色名上職業色
 --          newProfile() 回一份全新設定檔（預設是 ns.DB.ProfileDefaults）
 --   Profiles.Init() 用遊戲 API 組 env 再 Bind，結果放 ns.Profiles.mgr，並設好 ns.profile
 --
@@ -101,6 +104,7 @@ function Mgr:Char()
         self.sv.chars[key] = c
     end
     c.name = self.env.charName()
+    if self.env.classFile then c.class = self.env.classFile() or c.class end
     return c
 end
 
@@ -377,10 +381,14 @@ function Profiles.Init()
         charKey = CharKey,
         charName = CharName,
         className = ClassName,
+        classFile = function() return ns.playerClass end,
         inCombat = function() return InCombatLockdown() and true or false end,
         newProfile = ns.DB.ProfileDefaults,
         onChange = Refresh,
     })
+    -- 彈出列清單綁目前角色（Store.Active() 從這裡拿；決策 J-1）
+    ns.store = ns.Store.Bind(ns.db, CharKey())
+    Profiles.mgr:Char()
     Refresh(nil)
 end
 

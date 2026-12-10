@@ -483,8 +483,7 @@ setEv:SetScript("OnEvent", function()
 end)
 
 local function HasSets()
-    local p = ns.profile
-    for _, fly in ipairs(p and p.flyouts or {}) do
+    for _, fly in ipairs(ns.Store.Active()) do
         for _, e in ipairs(fly.entries) do
             if e.kind == "equipmentset" then return true end
         end
@@ -496,7 +495,7 @@ end
 local function NeedsBag()
     local p = ns.profile
     if not (p and p.hideLacking) then return false end
-    for _, fly in ipairs(p.flyouts) do
+    for _, fly in ipairs(ns.Store.Active()) do
         if not fly.auto then
             for _, e in ipairs(fly.entries) do
                 if e.kind == "item" then return true end

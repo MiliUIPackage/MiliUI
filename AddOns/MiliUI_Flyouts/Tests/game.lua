@@ -31,6 +31,13 @@
 --   * 背包載入：g.bagSlots（預設 16；0＝還沒載入）給 C_Container.GetContainerNumSlots
 --   * 提示框照暴雪 TooltipDataHandler 的回傳：有資料 true；SetEquipmentSet 收到不是數字＝錯誤交給錯誤處理器
 --     （記到 g.tipErrors）、回 nil；g.tipNoData[方法名] = true＝回 false 並把提示框藏起來（擁有者清掉）
+--
+-- 彈出列搬出設定檔（決策 J-1）之後補的：
+--   * g.F：目前角色「在用的彈出列」的陣列視圖（讀＝Store.Active()；寫 g.F[i] = fly＝把 fly 登記進帳號清單（還沒有 id 的
+--     編一個）並讓這個角色照這個順序用它們；g.F[i] = nil／table.remove(g.F, i)＝不再用。寫進去的 fly 帶著舊欄位 slot
+--     的話搬到使用記錄）。給測試擺場景用，執行期程式不走這條。
+--   * g.Use(fly) → 這個角色對它的使用記錄（host／slot／last）；g.Recent() → 最近拿掉的（每筆帶 fly）
+--   * g.SetChar(guid, name, class)：Boot 之前換角色（同一份存檔的兩個角色，J 節的測試用）
 ------------------------------------------------------------
 local here = (arg and arg[0] or ""):match("^(.*)[/\\][^/\\]*$") or "."
 local Env = dofile(here .. "/env.lua")
@@ -407,6 +414,48 @@ function G.New(opts)
         return f
     end
 
+    -- 角色（UnitGUID／UnitName／UnitClass）：g.SetChar 在 Boot 之前改
+    g.char = { guid = "Player-1-0000AAAA", name = "Mili", class = "MAGE" }
+    function g.SetChar(guid, name, class) g.char = { guid = guid, name = name, class = class or "MAGE" } end
+
+    local function Store() return g.ns.store end
+    g.F = setmetatable({}, {
+        __index = function(_, i) return g.ns.Store.Active()[i] end,
+        __len = function() return #g.ns.Store.Active() end,
+        __newindex = function(_, i, v)
+            local st = Store()
+            local cur, n = {}, #st.list
+            for k, f in ipairs(st.list) do cur[k] = f end
+            cur[i] = v
+            local c = st:Char()
+            local old = {}
+            for _, u in ipairs(c.use) do old[u.id] = u end
+            local use, seen = {}, {}
+            for k = 1, math.max(n, i) do
+                local f = cur[k]
+                if f then
+                    if not f.id or st.sv.flyouts[f.id] ~= f then st:New(f) end
+                    if not seen[f.id] then
+                        seen[f.id] = true
+                        local u = old[f.id] or { id = f.id }
+                        if f.slot then u.slot = f.slot; f.slot = nil end
+                        use[#use + 1] = u
+                    end
+                end
+            end
+            c.use = use
+            st:Rebuild()
+        end,
+    })
+    function g.Use(fly) return Store():UseOf(fly) end
+    function g.Recent()
+        local out = {}
+        for _, r in ipairs(Store():Recent()) do
+            out[#out + 1] = { id = r.id, t = r.t, why = r.why, again = r.again, slot = r.slot, fly = Store():Get(r.id) }
+        end
+        return out
+    end
+
     function g.Boot()
         local UI_ONLY = {
             ["Libs\\MiliUIWidgets\\Env.lua"] = true, ["Libs\\MiliUIWidgets\\Widgets.lua"] = true,
@@ -421,6 +470,9 @@ function G.New(opts)
         end
         env.SlashCmdList = {}
         env.GetBuildInfo = function() return "12.1.7", "70000", "Dec 1 2026", 120107 end
+        env.UnitGUID = function() return g.char.guid end
+        env.UnitName = function() return g.char.name end
+        env.UnitClass = function() return "Mage", g.char.class, 8 end
         g.ns = Env.Load(env, files)
         g.Fire("PLAYER_LOGIN")
         g.root = W.frames.MiliUIFlyoutsRoot

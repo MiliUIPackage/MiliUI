@@ -15,7 +15,7 @@ g.bar[61] = { "spell", 100 }
 g.bar[62] = { "spell", 200 }
 local env = g.env
 local ns = g.Boot()
-ns.profile.flyouts[1] = { main = { kind = "spell", id = 100 },
+g.F[1] = { main = { kind = "spell", id = 100 },
     entries = { { kind = "spell", id = 100 }, { kind = "spell", id = 300, key = "Q" }, { kind = "spell", id = 400 } } }
 ns.Layout.All("smoke")
 g.RunTimers()
@@ -126,7 +126,7 @@ do
 end
 
 Try("開設定視窗（說明頁）", ns.OpenOptions)
-for _, id in ipairs({ "general", "keys", "auto", "profiles", "about", "guide" }) do
+for _, id in ipairs({ "general", "flyouts", "keys", "auto", "profiles", "about", "guide" }) do
     Try("切到分頁 " .. id, ns.Options.Open, id)
 end
 Try("設定檔切換後重畫", function() ns.Profiles.Do("Use", "Default"); ns.Options.RefreshEverything() end)
@@ -168,7 +168,8 @@ Try("自訂組合的圖示視窗", function()
     ns.IconWindow.Close()
 end)
 ------------------------------------------------------------
--- I-1：「關閉選單」一節（自動收起、點外面關閉）在「行為」之後、「最近移除」之前；連按兩次留在行為
+-- I-1：「關閉選單」一節（自動收起、點外面關閉）在「行為」之後；連按兩次留在行為
+--      （「最近移除」那一節搬到「你的彈出列」頁，決策 J-13：一般頁不再有它）
 -- I-2：自動收起＝勾選框（顯示實際有沒有效）＋秒數滑桿（1–10、開關關著反灰）
 ------------------------------------------------------------
 do
@@ -182,11 +183,14 @@ do
     local function Header(label) return At(function(sp) return sp.type == "header" and sp.label == L[label] end) end
     local function Key(k) return At(function(sp) return sp.key == k end) end
     local hb, hc, hr = Header("Behavior"), Header("Closing the menu"), Header("Recently removed")
-    check("I-1：三節都在", hb and hc and hr, tostring(hb) .. "," .. tostring(hc) .. "," .. tostring(hr))
-    check("I-1：關閉選單在行為之後、最近移除之前", hb and hc and hr and hb < hc and hc < hr)
+    check("I-1：兩節都在", hb and hc, tostring(hb) .. "," .. tostring(hc))
+    eq("J-13：一般頁沒有最近移除那一節", hr, nil)
+    eq("J-13：自動接回的開關搬走了", Key("autoBack"), nil)
+    local lastHeader
+    for i, sp in ipairs(C) do if sp.type == "header" then lastHeader = i end end
+    check("I-1：關閉選單在行為之後、而且是最後一節", hb and hc and hb < hc and lastHeader == hc)
     local on, secs, outside, twice = Key("autoCloseOn"), Key("autoClose"), Key("closeOutside"), Key("twice")
-    check("I-1：自動收起與點外面關閉在關閉選單這一節", on and secs and outside and on > hc and secs > hc and outside > hc
-        and on < hr and secs < hr and outside < hr)
+    check("I-1：自動收起與點外面關閉在關閉選單這一節", on and secs and outside and on > hc and secs > hc and outside > hc)
     check("I-1：連按兩次留在行為", twice and twice > hb and twice < hc)
     eq("I-2：開關底下一列是說明灰字", C[on + 1] and C[on + 1].type, "text")
     local sl = C[secs]
@@ -243,6 +247,42 @@ do
         eq("I-1：等級排序在行為這一節", CF[kr - 1] and CF[kr - 1].type, "text")
     end
 end
+
+------------------------------------------------------------
+-- J-13／J-12／J-14：你的彈出列頁、放下後的小框、右鍵視窗的同步那一列（只驗建得出來、重畫不報錯）
+------------------------------------------------------------
+Try("你的彈出列：自己的＋別的角色的、戰鬥中重畫", function()
+    local st = ns.store
+    local other = st:New(ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 777 }))
+    other.owner = "Player-9-OTHER"
+    ns.db.chars["Player-9-OTHER"] = { name = "Alt - X", class = "WARRIOR", use = { { id = other.id } } }
+    ns.Options.Open("flyouts")
+    ns.Fire("LibraryChanged")
+    g.SetCombat(true); ns.Options.RefreshEverything()
+    g.SetCombat(false); ns.Options.RefreshEverything()
+end)
+Try("放下後的小框", function()
+    ns.Library.prompt = { fly = g.F[1], src = g.F[1].id, host = "MultiBarBottomLeftButton1", token = 99 }
+    ns.Fire("PromptChanged", "show")
+    check("小框建出來", ns.SyncPrompt.Frame() ~= nil)
+    ns.Library.ClosePrompt("test")
+    eq("收掉", ns.Library.prompt, nil)
+end)
+Try("右鍵視窗的同步那一列", function()
+    ns.IconWindow.Open(1)
+    check("同步列建在右鍵視窗上", ns.IconWindow.Frame().syncBox ~= nil)
+    ns.IconWindow.Close()
+end)
+
+Try("K-9：右鍵視窗的草稿改過才問", function()
+    local fly = g.F[1]
+    local d = ns.IconWindow.Draft(fly, ns.Layout.rt.vis[1])
+    check("K-9：沒改過：不問", not ns.SyncBox.Dirty(fly, d))
+    d.shapeWarn = true
+    check("K-9：只有紅字提示不算改過", not ns.SyncBox.Dirty(fly, d))
+    d.name = "改了"
+    check("K-9：改了名稱：要問", ns.SyncBox.Dirty(fly, d))
+end)
 
 Try("關掉設定視窗", function() ns.Options.panel:Hide() end)
 check("假框有建（確實跑過建框流程）", made > 100, made)

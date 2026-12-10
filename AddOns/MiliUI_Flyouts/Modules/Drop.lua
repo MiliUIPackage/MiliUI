@@ -462,13 +462,13 @@ function Drop.CommitPlate()
     if v == "new" then
         local new = Model.New(main, e, A.BaseSpell)
         if not new then return end
-        if Bars.IsPaged(name) then new.slot = Bars.Slot(b) end
+        local slot = Bars.IsPaged(name) and Bars.Slot(b) or nil
         ClearCursor()
         HidePlate()
+        -- 進帳號層清單、這個角色開始用（決策 J-1）；主列格號與宿主框名記在使用記錄。
         -- 掛在玩家放的那一顆（opts.host）：同一個技能放在兩顆按鈕時，不能讓 Follow 挑列順序第一顆（審查 邏輯 高-2）
         Layout.Edit(new, function()
-            local list = ns.profile.flyouts
-            list[#list + 1] = new
+            ns.store:Create(new, { host = name, slot = slot })
         end, { all = true, reason = "new", host = name, feedback = "new" })
     elseif v == "add" then
         -- 加到關著的選單：回饋閃宿主（Feedback 看選單沒開就閃宿主）

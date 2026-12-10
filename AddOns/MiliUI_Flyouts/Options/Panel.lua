@@ -1,7 +1,7 @@
 ------------------------------------------------------------
 -- 設定視窗：骨架在共用層（W.CreateOptionsWindow），這裡只寫差異。第一次開才建（DESIGN §6.5、§7）
 --
--- 分頁：說明（第一頁）／一般／按鍵／自動／設定檔／關於；各分頁檔自己訂 ShowOptionsTab、懶初始化。
+-- 分頁：說明（第一頁）／一般／你的彈出列／按鍵／自動／設定檔／關於；各分頁檔自己訂 ShowOptionsTab、懶初始化。
 --
 -- 戰鬥中（決策 A4-3）：共用骨架的戰鬥遮罩會蓋住整面；這支插件「戰鬥中能做什麼」本來就是設定頁要講的事，
 -- 所以視窗照樣能開能看，只有會動 secure 狀態的控件反灰（表單 spec 的 requires = Options.PEACE），
@@ -88,7 +88,7 @@ local function SyncCombat()
     if Options.panel and Options.panel:IsShown() then RefreshEverything() end
 end
 
-local TAB_IDS = { guide = true, general = true, keys = true, auto = true, profiles = true, about = true }
+local TAB_IDS = { guide = true, general = true, flyouts = true, keys = true, auto = true, profiles = true, about = true }
 
 local win = W.CreateOptionsWindow({
     name     = "MiliUIFlyouts_Options",
@@ -99,6 +99,7 @@ local win = W.CreateOptionsWindow({
     tabs = {
         { id = "guide",    label = L["How to use"] },
         { id = "general",  label = L["General"] },
+        { id = "flyouts",  label = L["Your flyouts"] },
         { id = "keys",     label = L["Keys"] },
         { id = "auto",     label = L["Automatic"] },
         { id = "profiles", label = L["Profiles"] },

@@ -121,13 +121,14 @@ local function DragOut(m)
     if not orig then return end
     local p = ns.profile
     local hide = (p and p.hideLacking) or fly.auto ~= nil
-    -- 拖到只剩一顆就解散：進「最近移除」的是拿掉這一顆之前的樣子（還原時兩顆都在，決策 R2-1）
-    local before = ns.Trash and ns.Trash.Copy(fly)
+    -- 拖到只剩一顆就解散：彈出列的內容留在拿掉這一顆之前的樣子、這個角色不再用它（放回時兩顆都在；
+    -- 別的角色跟它同步的照樣在用，決策 J-8）
     Layout.Edit(fly, function()
-        local removed, dissolve = Model.Remove(fly, orig, A.Have, hide)
+        local wouldGo = Model.WouldDissolve(fly, orig, A.Have, hide)
+        local removed = wouldGo and Model.Copy(fly.entries[orig]) or Model.Remove(fly, orig, A.Have, hide)
         if not removed then return false end
         A.Pickup(removed)
-        if dissolve then Layout.Delete(fly, "dissolved", before) end
+        if wouldGo then Layout.Delete(fly, "dissolved") end
     end, { reason = "dissolved" })
 end
 
