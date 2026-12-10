@@ -29,8 +29,11 @@ def shift(m, dx, dy):
     return ImageChops.offset(m, dx, dy)
 
 
-def build(body, detail_alpha=None, detail_rgb=None, angle=0):
-    """body：主體遮罩。detail_*：固定層上、主體範圍內的細節。回傳 (tint, ink)。"""
+def build(body, detail_alpha=None, detail_rgb=None, angle=0, scale=1.0, dy=0):
+    """body：主體遮罩。detail_*：固定層上、主體範圍內的細節。回傳 (tint, ink)。
+
+    scale／dy：轉完之後整顆縮放、上下挪（作畫座標）。三顆的主體底緣要落在差不多的高度
+    （畫布的 88～91%），遊戲裡才會一起貼著色條、不會有哪一顆壓到條上。"""
     outline = dilate(body, OUTLINE)
     # 暗面：主體減掉往左上挪一點的自己，剩右下一道月牙
     lit = ImageChops.multiply(body, shift(body, -22, -30))
@@ -43,13 +46,18 @@ def build(body, detail_alpha=None, detail_rgb=None, angle=0):
         if detail_rgb is not None:
             ink_rgb = detail_rgb
 
-    def fin(im):
+    def fin(im, bg=0):
         if angle:
             im = im.rotate(angle, resample=Image.BICUBIC)
+        if scale != 1.0 or dy:
+            n = round(S * scale)
+            canvas = Image.new(im.mode, (S, S), bg)
+            canvas.paste(im.resize((n, n), Image.LANCZOS), ((S - n) // 2, (S - n) // 2 + dy))
+            im = canvas
         return im.resize((OUT, OUT), Image.LANCZOS)
 
     tint = Image.merge("RGBA", [fin(tint_l)] * 3 + [fin(outline)])
-    r, g, b = fin(ink_rgb).split()
+    r, g, b = fin(ink_rgb, INK).split()
     ink = Image.merge("RGBA", [r, g, b, fin(ink_a)])
     return tint, ink
 
@@ -78,7 +86,8 @@ def pull():
     d.line((256, 296, 256, 226), fill=INK, width=30)         # 分針
     d.line((256, 296, 312, 328), fill=INK, width=30)         # 時針
     d.ellipse((238, 278, 274, 314), fill=INK)
-    return build(body, det, rgb, angle=-10)
+    # 錶殼加頂鈕比另外兩顆高，原尺寸底緣會到畫布的 96%，在遊戲裡壓到色條上 ⇒ 縮一點、往上提
+    return build(body, det, rgb, angle=-10, scale=0.93, dy=-9)
 
 
 def reset():
@@ -87,7 +96,8 @@ def reset():
     d.arc((104, 112, 408, 416), -50, 205, fill=255, width=84)
     # 箭頭：接在弧的起點（右上），順時針方向往回指
     d.polygon([(250, 40), (250, 250), (118, 150)], fill=255)
-    return build(body)
+    # 原尺寸箭頭的外框頂到畫布上緣被切掉一點 ⇒ 縮一點、往下放
+    return build(body, scale=0.94, dy=6)
 
 
 if __name__ == "__main__":
