@@ -587,6 +587,59 @@ function F.Copy(t)
     return newTbl
 end
 
+-------------------------------------------------
+-- fix from MiliUI: remaining-time colour bands as LISTS (buff rect / buff block)
+--
+-- A colours table used to hold exactly one "remaining < N%" band and one "remaining < N sec"
+-- band, at two fixed slots ({enabled, threshold, colour} each; rect 2/3, block 3/4). Now
+-- there can be several of each:
+--     colors.timeBands = { pct = { {en, fraction, col}, ... }, sec = { {en, seconds, col}, ... } }
+-- The list is the source of truth once it exists. The two old slots stay, pointing at the
+-- first row of each list (or a disabled placeholder), for every reader that only knows the
+-- old shape -- and a colours table WITHOUT the list (an old export, a debuff indicator, a
+-- bar) reads as "one band per slot", so nothing has to be converted before it can be shown.
+-- No order between rows: within a type the smaller threshold is the more urgent one, and
+-- between types it is always seconds > Pandemic > percent.
+-------------------------------------------------
+F.TIME_BAND_MAX = 4 -- rows per type
+
+function F.EnsureTimeBands(colors, pctIdx, secIdx)
+    if type(colors) ~= "table" then return nil end
+    local tb = colors.timeBands
+    if type(tb) ~= "table" then
+        tb = { pct = {}, sec = {} }
+        if type(colors[pctIdx]) == "table" then tb.pct[1] = colors[pctIdx] end
+        if type(colors[secIdx]) == "table" then tb.sec[1] = colors[secIdx] end
+        colors.timeBands = tb
+    end
+    if type(tb.pct) ~= "table" then tb.pct = {} end
+    if type(tb.sec) ~= "table" then tb.sec = {} end
+    -- the old slots follow the first row (same table: a saved copy is re-linked here)
+    colors[pctIdx] = tb.pct[1] or { false, 0.5, { 1, 1, 0, 1 } }
+    colors[secIdx] = tb.sec[1] or { false, 3, { 1, 0, 0, 1 } }
+    return tb
+end
+
+local function ActiveBands(rows, slot, default)
+    local out = {}
+    if type(rows) ~= "table" then rows = { slot } end
+    for _, b in ipairs(rows) do
+        if type(b) == "table" and b[1] and type(b[3]) == "table" then
+            local thr = tonumber(b[2]) or default
+            if thr > 0 then out[#out + 1] = { thr = thr, color = b[3] } end
+        end
+    end
+    table.sort(out, function(a, b) return a.thr < b.thr end)
+    return out
+end
+
+-- the ENABLED bands of each type as { thr =, color = }, smallest threshold (= most urgent) first
+function F.GetTimeBands(colors, pctIdx, secIdx)
+    if type(colors) ~= "table" then return {}, {} end
+    local tb = type(colors.timeBands) == "table" and colors.timeBands or nil
+    return ActiveBands(tb and tb.pct, colors[pctIdx], 0.5), ActiveBands(tb and tb.sec, colors[secIdx], 3)
+end
+
 function F.TContains(t, v)
     for _, value in pairs(t) do
         if value == v then return true end

@@ -523,18 +523,11 @@ local function AttachBuffContainer(parent, indicator, getSpellIDs, defaultNum, u
                 -- into a formatter that is frozen once bound, so any change needs fresh
                 -- buttons -- the table's signature changing is exactly the rebuild wanted.
                 -- Both off = false, never nil (SetOptions only walks the keys it is given).
-                local c = t["colors"]
-                local bands = {}
-                if type(c) == "table" then
-                    local p, s = c[2], c[3]
-                    if type(p) == "table" and p[1] and type(p[3]) == "table" then
-                        bands.pct = { frac = tonumber(p[2]) or 0.5, color = p[3] }
-                    end
-                    if type(s) == "table" and s[1] and type(s[3]) == "table" then
-                        bands.sec = { secs = tonumber(s[2]) or 3, color = s[3] }
-                    end
-                end
-                opts.effectBands = (bands.pct or bands.sec) and bands or false
+                -- fix from MiliUI (2026-12-11): each type is a LIST now (F.GetTimeBands; a bar or an
+                -- old table still reads as one band per slot), and all bands of one type
+                -- share ONE companion slot -- one colour curve with a step per threshold.
+                local pct, sec = F.GetTimeBands(t["colors"], 2, 3)
+                opts.effectBands = (#pct > 0 or #sec > 0) and { pct = pct, sec = sec } or false
             elseif customStyle ~= "bars" then
                 -- a fill or a ring has nowhere to put a number. bars keeps its number and
                 -- stack at the fonts' own anchors, like bar -- no bands and no Pandemic fill
@@ -606,17 +599,11 @@ local function AttachBuffContainer(parent, indicator, getSpellIDs, defaultNum, u
             -- (Colour-by-stack cannot exist here at all: the stack count is secret and
             -- SetApplicationCount takes no formatter -- see BindDurStack. The settings page
             -- normalises a buff block saved in stack mode back to duration.)
-            local bands = {}
+            opts.effectBands = false
             if c[1] == "duration" then
-                local p, sb = c[3], c[4]
-                if type(p) == "table" and p[1] and type(p[3]) == "table" then
-                    bands.pct = { frac = tonumber(p[2]) or 0.5, color = p[3] }
-                end
-                if type(sb) == "table" and sb[1] and type(sb[3]) == "table" then
-                    bands.sec = { secs = tonumber(sb[2]) or 3, color = sb[3] }
-                end
+                local pct, sec = F.GetTimeBands(c, 3, 4)
+                opts.effectBands = (#pct > 0 or #sec > 0) and { pct = pct, sec = sec } or false
             end
-            opts.effectBands = (bands.pct or bands.sec) and bands or false
         end
         -- unified durationColor { en, base, {en,sec,col}, {en,sec,col} }: takes precedence and is
         -- the countdown-colour source for icon / defensive types (no per-type colours table).
