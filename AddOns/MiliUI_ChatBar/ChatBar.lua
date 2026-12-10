@@ -444,6 +444,8 @@ local ICON_PATH  = "Interface\\AddOns\\MiliUI_ChatBar\\Media\\"
 local ICON_SCALE = 1.4   -- 圖示邊長 ÷ 字級。畫布四周有留白，1.4 時主體只比同字級的字高一點：
                          -- 實心的圖比筆畫的字重，量起來一樣高看起來就一樣大（1.7 使用者嫌大）
 
+local ICON_DROP  = 0.08  -- 圖示往下沉的量 ÷ 圖示邊長
+
 local function LabelFontSize()
     return (MiliUI_ChatBar_DB and MiliUI_ChatBar_DB.Chatbar and MiliUI_ChatBar_DB.Chatbar.FontSize) or 9
 end
@@ -452,6 +454,12 @@ SizeLabelIcon = function(bu)
     if not bu.iconTint then return end
     local size = math.floor(LabelFontSize() * ICON_SCALE + 0.5)
     bu.iconTint:SetSize(size, size)
+    -- 往下沉一點：畫布底部有一圈留白，圖示又比字高，貼著條放的話頂端會比旁邊的字高出一截。
+    -- 沉掉留白那一段，頂端就跟字的頂端接近，底部剛好碰到色條。
+    local drop = math.floor(size * ICON_DROP + 0.5)
+    bu.iconTint:ClearAllPoints()
+    bu.iconTint:SetPoint("BOTTOM", bu, "TOP", 0, -drop)
+    size = size - drop   -- 以下是點擊矩形要往上撐的高度
     -- 圖示在按鈕矩形外（條的上方），點擊矩形往上撐到蓋住它，滑過有提示、點下去有作用。
     -- 功能按鈕是 secure 鈕，SetHitRectInsets 戰鬥中被擋 ⇒ 值有變、且不在戰鬥中才寫；
     -- 戰鬥中改字級的留給脫戰那次 UpdateLayout 補。
