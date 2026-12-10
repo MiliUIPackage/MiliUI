@@ -272,7 +272,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-tinyinspect-secret-guid.md](project-tinyinspect-secret-guid.md) | TinyInspect 秘密 GUID —— 讀不到就退回比對 unit token |
 
 <!-- notes-index:start -->
-## 全部筆記（自動產生，共 200 篇）
+## 全部筆記（自動產生，共 201 篇）
 
 由 `python3 .claude/scripts/notes-index.py` 從各篇 frontmatter 的 `description` 產生；`sync-notes.sh` 匯出後會自動重寫。上面的分組索引是人手整理的，這裡保證不漏篇。
 
@@ -325,6 +325,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [wow-cooldownviewer-target-aura-locks-icon.md](wow-cooldownviewer-target-aura-locks-icon.md) | 冷卻管理器的冷卻格在目標身上有對應減益時，GetSpellID／GetSpellTexture 都回減益的（圖示鎖成減益圖、不吃覆蓋法術、觸發發光事件被丟掉晚 3～5 秒）；暴雪內建行為。MCDM：關掉增益時間的格自己貼法術圖、自己聽 OVERLAY_GLOW 事件；增益的名字／圖示要照暴雪面板用 overrideTooltipSpellID |
 | [wow-countdown-fontstring-alpha-overwritten.md](wow-countdown-fontstring-alpha-overwritten.md) | 用 SetAlpha(0) 藏 Cooldown 的倒數字會被同一顆 FontString 之後的 SetTextColor／SetCountdownFormatter 蓋回 1；戰鬥中 GetAlpha 又讀回秘密值，不能「寫過就不寫」 |
 | [wow-createanimation-texturecoord-type-name.md](wow-createanimation-texturecoord-type-name.md) | 貼圖座標捲動動畫在 Lua 的 CreateAnimation 型別名是 \"TextureCoord\"，不是 XML 標籤／widget 名的 \"TextureCoordTranslation\"；給錯名字不報錯、回一般 Animation、SetOffset 是 nil |
+| [wow-custom-font-text-invisible-cold-login.md](wow-custom-font-text-invisible-cold-login.md) | 玩家回報「登入後文字不見、重載才出現」而 debug 顯示文字 shown／有字型／有內容／層級都正常時，先看 font 路徑是不是玩家自己掛的字型（改過的 LibSharedMedia、Fonts\ 下的非官方檔），不要先猜 3D 模型蓋住 |
 | [wow-damagemeter-c-api-design.md](wow-damagemeter-c-api-design.md) | 走 C_DamageMeter 的「輕量傷害統計」設計哲學——不解析戰鬥記錄、成本只跟可見列數走；API 面（source 有什麼、沒什麼）、事件名、分段判定、秘密值紀律；從 EUIStandaloneDamageMeters 拆解而來 |
 | [wow-delve-detection.md](wow-delve-detection.md) | 探究（Delve）的三種偵測——在不在裡面、探究等級、詞綴（豐碩／宿敵） |
 | [wow-editmode-blizzard-grid.md](wow-editmode-blizzard-grid.md) | 暴雪的編輯模式本來就有格線與吸附；插件不要自己畫，讀它的設定就好；判斷暴雪格線「看得到」要問 Grid:IsVisible() 不是 IsShown()（旗標在編輯模式外也是 true） |
