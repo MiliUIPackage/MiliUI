@@ -905,13 +905,23 @@ UpdateLayout = function()
         local n = #visibleButtons
         local chatWidth = cb.MatchChatWidth and ns.Anchor and ns.Anchor.ChatWidth() or nil
 
+        -- 平分寬度時左右留白跟上下一樣（sidePadding），而且平分不盡的那幾個單位不丟到
+        -- 兩端：前 extra 顆各多 1。以前是左右各 endPadding 再加上一半的餘數，顆數多的時候
+        -- 兩端的空白是上下的三倍（2026-12-11 使用者回報）。
+        local extra = 0
         if chatWidth and cb.AutoButtonWidth and n > 0 then
-            local avail = chatWidth - (endPadding * 2) - ((n - 1) * padding)
-            bw = math.max(MIN_AUTO_BUTTON_W, math.floor(avail / n))
+            local avail = chatWidth - (sidePadding * 2) - ((n - 1) * padding)
+            local base = math.floor(avail / n)
+            if base >= MIN_AUTO_BUTTON_W then
+                bw = base
+                extra = math.max(0, math.min(n - 1, math.floor(avail - base * n)))
+            else
+                bw = MIN_AUTO_BUTTON_W
+            end
         end
 
         -- Width calculation uses endPadding (Left/Right)
-        local totalButtonWidth = (n * bw) + ((n - 1) * padding)
+        local totalButtonWidth = (n * bw) + extra + ((n - 1) * padding)
         local fitWidth = totalButtonWidth + (endPadding * 2)
 
         local barWidth = chatWidth or fitWidth
@@ -925,12 +935,15 @@ UpdateLayout = function()
         -- —— 平分不盡的餘數（floor）也一起被吃掉，右邊不會單獨留一條縫。
         local startOffset = math.max(0, math.floor((barWidth - totalButtonWidth) / 2))
 
+        local x = startOffset
         for i, bu in ipairs(visibleButtons) do
-            bu:SetSize(bw, bh)
+            local w = bw + (i <= extra and 1 or 0)
+            bu:SetSize(w, bh)
             RenderLink(bu)   -- 超連結的點擊區跟著按鈕大小走
             SizeLabelIcon(bu)
             bu:ClearAllPoints()
-            bu:SetPoint("LEFT", Chatbar, "LEFT", startOffset + (i - 1) * (bw + padding), 0)
+            bu:SetPoint("LEFT", Chatbar, "LEFT", x, 0)
+            x = x + w + padding
         end
         
         -- Adjust background for horizontal
