@@ -458,6 +458,9 @@ buff 矩形走效果槽後，「剩 N%／N 秒換色」一度被拿掉，現在�
 - 設定頁 `rectColors` widget（五列＋灰字說明）只給 buff 矩形；debuff 矩形仍用共用 `colors` widget。**兩條帶勾選也要 fire**（容器要加減槽）。
 - **順手修**：`ConfigureContainer` 的 `durationColors` 關掉時送 `false`（原本不送，舊曲線留到 /reload；icon 類同病）。
 
+**⚠ 2026-12-11：`|T` 色帶在 12.1.7 整組失靈**（使用者實機：無損刷新照亮，秒數帶與百分比帶都不亮；`/cell aura inspect` 上伴隨槽有宣告、零錯誤——綁定被接受但什麼都不畫）。改成**顏色曲線模式**（預設）：伴隨槽照舊，FontString 的文字固定是自製字型 `Media/Fonts/band.ttf` 的實心方塊（0–9 都是比字框大一圈的實心矩形，`.claude/scripts/cell-band-font.py` 產生），`SetDurationText` 的 `textColor={curve, property}` 讓引擎挑色：門檻以下＝帶色、以上＝同色 alpha 0（秒數用 RemainingDuration、百分比用 RemainingPercent，**刻度先當 0–1，未驗證**）。`/cell aura band curve|curve100|tex` 切換（存 `CellDB.auraBandMode`，要 /reload）：curve100＝百分比當 0–100、tex＝舊的 `|T` 路。**全部未實機**；要看的是：曲線的 alpha 0 有沒有真的藏住（沒有就是常亮）、百分比刻度、多行方塊有沒有縫。新字型檔要重開遊戲。都不行就照使用者說的把色帶選項拔掉（存檔值留著、不寫遷移）。
+- **`/cell aura …` 的輸出 2026-12-11 起只進除錯主控台視窗**（`F.LogCommand`：不受每秒上限、自動開視窗、把被取消勾選的分類勾回來；`AD.Say` 是光環這邊的出口），不再印聊天框；視窗右上有關閉／清除／全選。
+
 **已實機驗證（2026-09-29）**：`|T` 比例不是 0.75（量到約 0.5），改成 `BAND_OVERSCAN=3` ＋ holder `SetClipsChildren` 裁切（e8939e4e6）；無損刷新貼圖實機有亮；秒數帶實機有亮。**待實機驗證**：`RemainingPercent` 是 0–100；三個槽按鈕同層（否則帶子蓋到倒數）；沒有持續時間的光環秒數帶不誤亮；`AddPandemicRegion` 實機接受貼圖；`rectBands` 換門檻立刻 rebuild。
 
 ## 色塊（block）也有同一套三層（2026-09-29，未實機驗證）

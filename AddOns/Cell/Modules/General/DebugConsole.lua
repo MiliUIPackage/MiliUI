@@ -109,6 +109,17 @@ local function Stamp(cat, msg)
     return date("%H:%M:%S") .. " " .. combat .. "[" .. (CATEGORY_LABELS[cat] or cat) .. "] " .. msg
 end
 
+local function Write(category, ...)
+    if type(category) ~= "string" or not CATEGORY_LABELS[category] then category = "misc" end
+
+    local ok, line = pcall(Format, ...)
+    if not ok or type(line) ~= "string" then line = "<log format failed>" end
+    local ok2, stamped = pcall(Stamp, category, line)
+    if not ok2 then stamped = "<log format failed>" end
+    Push(category, stamped)
+    return category
+end
+
 function F.Log(category, ...)
     -- 速率上限：先於格式化判斷，被擋掉的一行不花任何格式化成本
     local now = GetTime()
@@ -126,13 +137,21 @@ function F.Log(category, ...)
         return
     end
 
-    if type(category) ~= "string" or not CATEGORY_LABELS[category] then category = "misc" end
+    Write(category, ...)
+end
 
-    local ok, line = pcall(Format, ...)
-    if not ok or type(line) ~= "string" then line = "<log format failed>" end
-    local ok2, stamped = pcall(Stamp, category, line)
-    if not ok2 then stamped = "<log format failed>" end
-    Push(category, stamped)
+-- 玩家自己下的除錯指令（/cell aura …）的輸出：不印聊天框，只進這個視窗，並把視窗打開。
+-- 不受每秒上限管（一次 inspect 就是兩三百行，而且是玩家要的），也不會被分類勾選藏起來
+-- ——輸出落在沒勾的分類時把那個分類勾回來。
+local catChecks = {}
+function F.LogCommand(category, ...)
+    category = Write(category, ...)
+    local show = type(CellDebugLog) == "table" and CellDebugLog["show"]
+    if type(show) == "table" and show[category] == false then
+        show[category] = true
+        if catChecks[category] then catChecks[category]:SetChecked(true) end
+    end
+    if not (consoleFrame and consoleFrame:IsShown()) then F.ShowDebugConsole() end
 end
 
 -------------------------------------------------
@@ -310,13 +329,17 @@ RequestRefresh = function()
 end
 
 local function CreateDebugConsole()
-    consoleFrame = Cell.CreateMovableFrame(L["Debug Console"], "CellDebugConsoleFrame", 520, 420, "DIALOG")
+    consoleFrame = Cell.CreateMovableFrame(L["Debug Console"], "CellDebugConsoleFrame", 620, 460, "DIALOG")
     Cell.frames.debugConsoleFrame = consoleFrame
     consoleFrame:SetToplevel(true)
 
-    -- 右上：清除、全選
+    -- 右上：關閉、清除、全選
+    local closeBtn = Cell.CreateButton(consoleFrame, L["Close"], "accent-hover", {60, 20})
+    closeBtn:SetPoint("TOPRIGHT", -8, -8)
+    closeBtn:SetScript("OnClick", function() consoleFrame:Hide() end)
+
     local clearBtn = Cell.CreateButton(consoleFrame, L["Clear"], "red-hover", {60, 20})
-    clearBtn:SetPoint("TOPRIGHT", -8, -8)
+    clearBtn:SetPoint("TOPRIGHT", closeBtn, "TOPLEFT", P.Scale(1), 0)
     clearBtn:SetScript("OnClick", function()
         textArea.eb:ClearFocus()
         wipe(ringText)
@@ -349,6 +372,7 @@ local function CreateDebugConsole()
             cb:SetPoint("TOPLEFT", 8, -11)
         end
         cb:SetChecked(IsShownCategory(cat))
+        catChecks[cat] = cb
         prev = cb
     end
 
