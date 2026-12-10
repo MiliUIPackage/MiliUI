@@ -1190,6 +1190,17 @@ do  -- local-budget block: the band helpers are only reachable through BuildBand
             else
                 Err(handle, "band " .. tostring(band.kind) .. ": bar not built before its band")
             end
+        elseif handle._mainSlotButton then
+            -- rect / block: the box the band covers is the MAIN slot's, so anchor to that
+            -- button, not to this companion's. The three slot buttons are placed (and pixel
+            -- snapped) one by one; in game (2026-12-11) the percent band left a hairline of
+            -- the fill showing along one edge and the seconds band along the opposite one.
+            local holder, main = button.dfBandHolder, handle._mainSlotButton
+            pcall(function()
+                holder:ClearAllPoints()
+                holder:SetPoint("TOPLEFT", main, "TOPLEFT", CELL_BORDER_SIZE, -CELL_BORDER_SIZE)
+                holder:SetPoint("BOTTOMRIGHT", main, "BOTTOMRIGHT", -CELL_BORDER_SIZE, CELL_BORDER_SIZE)
+            end)
         end
 
         -- the |T is asked for at inner box x overscan and clipped by the holder; sizes come
@@ -1706,6 +1717,7 @@ local function StyleButton(handle, button)
     if cfg.effectBands then
         local okL, lvl = pcall(button.GetFrameLevel, button)
         if okL and type(lvl) == "number" then handle._mainSlotLevel = lvl end
+        handle._mainSlotButton = button
     end
     local effBuild = cfg.customStyle and EFFECT_BUILDERS[cfg.customStyle]
     if effBuild then
