@@ -2100,6 +2100,16 @@ function W.CreateConfirmPopup(parent, width, text, onAccept)
     local yes = W.CreateButton(popup, L["Okay"], "green", 80, 22)
     yes:SetPoint("BOTTOMLEFT", 26, 12)
     yes:SetScript("OnClick", function()
+        -- popup.acceptFirst：先跑 onAccept 再收彈窗，給「按下去就 ReloadUI」的確認用。
+        -- 同一次點擊裡先把游標底下的框收掉再重載，C_UI.Reload() 會被擋（聊天訊息
+        -- 「介面功能因插件而失效」、介面不重載；2026-12-11 快捷聊天列「重置所有設定」）。
+        -- 暴雪自己的 StaticPopup 也是先 OnAccept 才收。預設順序不動：有些 onAccept
+        -- 會再開別的彈窗，仰賴這一個已經收掉。
+        if popup.acceptFirst then
+            if onAccept then onAccept() end
+            popup:Hide()
+            return
+        end
         popup:Hide()
         if onAccept then onAccept() end
     end)
