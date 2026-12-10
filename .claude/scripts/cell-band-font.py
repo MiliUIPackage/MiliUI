@@ -3,13 +3,13 @@
 
 色帶是一個 FontString，文字固定、顏色交給引擎的顏色曲線（SetDurationText 的 textColor）
 照秘密的剩餘時間挑。要它看起來是一塊填色，字就得是實心方塊——所以這個字型裡 0-9 每個字
-都是一塊遠大於字框的實心矩形（左右各多 0.5 em、上下各到 ±2 em）。
+都是剛好填滿「字寬 × 行高」、四邊各多出一點點的實心矩形。
 
-⚠ 為什麼要大這麼多（2026-12-11 實機量出來的）：FontString 錨 CENTER 時，這個字型的基線
-並不在「框中心往下 0.3 em」，而是在框中心「往上」約 0.4 em——整塊字比預期高了大半個字。
-第一版（上下各溢出 0.3 em）下緣因此露出底色；第二版把字形縮回字框內，結果整塊跑到框外、
-完全看不到。所以不要去算位置：字形上下各蓋 2 em，位置差一個字高也照樣蓋滿，多的由
-holder 裁掉。字級在 Lua 那邊取框高的 0.6 倍（BlockText）。
+色帶不是靠「一個大字蓋住整格」，而是靠「很多小字鋪滿一片」（Lua 那邊的 BlockText：
+列數、欄數都照框的三倍開，由 holder 裁掉多的）。原因是實機（2026-12-11）量不準單一字形
+落在哪、畫多大——遊戲裡這批按鈕上的字比要求的字級小（跟舊的內嵌貼圖只有 0.5 倍是同一件事），
+字形溢出字框的部分畫不畫也不一定。鋪成一片之後，只要「相鄰的字互相接得上」就會滿：
+前進寬度比字形窄（940 對 1000）、字形上下各比行高多 60，接縫一律重疊。
 
 用法：python3 .claude/scripts/cell-band-font.py      （需要 fontTools）
 改了字型要重開遊戲（/reload 不會重載字型檔）。
@@ -20,8 +20,8 @@ from fontTools.pens.ttGlyphPen import TTGlyphPen
 
 UPM = 1000
 ASC, DESC = 800, -200          # 行高剛好 1 em
-OVER_X = 500                   # 左右各溢出的量
-Y_MIN, Y_MAX = -2000, 2000     # 上下蓋到哪（相對基線）
+ADVANCE = 940                  # 比字形窄，相鄰的字重疊
+OVER_Y = 60                    # 上下各比行高多一點，相鄰的行重疊
 
 OUT = os.path.join(os.path.dirname(__file__), "..", "..", "AddOns", "Cell", "Media", "Fonts", "band.ttf")
 
@@ -37,7 +37,7 @@ def main():
     cmap = {0x20: "space"}
     cmap.update({0x30 + i: "d%d" % i for i in range(10)})
 
-    solid = lambda: box(-OVER_X, Y_MIN, UPM + OVER_X, Y_MAX)
+    solid = lambda: box(0, DESC - OVER_Y, UPM, ASC + OVER_Y)
     empty = TTGlyphPen(None).glyph()
     glyphs = {".notdef": empty, "space": TTGlyphPen(None).glyph()}
     glyphs.update({"d%d" % i: solid() for i in range(10)})
@@ -46,7 +46,7 @@ def main():
     fb.setupGlyphOrder(names)
     fb.setupCharacterMap(cmap)
     fb.setupGlyf(glyphs)
-    fb.setupHorizontalMetrics({n: (UPM, 0 if n in (".notdef", "space") else -OVER_X) for n in names})
+    fb.setupHorizontalMetrics({n: (ADVANCE, 0) for n in names})
     fb.setupHorizontalHeader(ascent=ASC, descent=DESC, lineGap=0)
     fb.setupNameTable({"familyName": "Cell Band", "styleName": "Regular"})
     fb.setupOS2(sTypoAscender=ASC, sTypoDescender=DESC, sTypoLineGap=0, usWinAscent=ASC, usWinDescent=-DESC)

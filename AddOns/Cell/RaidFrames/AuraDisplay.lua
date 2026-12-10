@@ -1081,8 +1081,7 @@ do  -- local-budget block: the band helpers are only reachable through BuildBand
     AD.LoadBandFonts = LoadBandFonts
     LoadBandFonts()
     if C_Timer and C_Timer.After then
-        C_Timer.After(0, LoadBandFonts)
-        C_Timer.After(5, LoadBandFonts)
+        for _, t in ipairs({ 0, 1, 2, 5, 10, 30 }) do C_Timer.After(t, LoadBandFonts) end
     end
 
     local function BandMode()
@@ -1092,11 +1091,15 @@ do  -- local-budget block: the band helpers are only reachable through BuildBand
     AD.BandMode = BandMode
 
     -- one line of squares per row; the holder clips the overhang
+    -- A SHEET of small squares, three times the box each way, centred on it and clipped by
+    -- the holder -- not one big glyph. Where a single glyph lands and how big it is drawn
+    -- could not be pinned down in game (text on these buttons renders smaller than asked,
+    -- the same factor the |T fill had; three builds guessed and missed). A sheet does not
+    -- care: whatever the factor and the offset, the box sits inside it.
     local function BlockText(innerW, innerH)
-        local size = max(BAND_FONT_MIN, min(BAND_FONT_MAX, ceil(innerH * 0.6)))
-        -- one row covers baseline +-2 em; taller boxes (a vertical bar) stack rows
-        local rows = innerH <= size * 2.5 and 1 or (ceil(innerH / size) + 1)
-        local cols = ceil(innerW / size) + 2
+        local size = max(BAND_FONT_MIN, min(BAND_FONT_MAX, ceil(innerH * 0.5)))
+        local rows = min(40, ceil(innerH * BAND_OVERSCAN / size) + 1)
+        local cols = min(120, ceil(innerW * BAND_OVERSCAN / (size * 0.94)) + 1) -- 0.94 = the font's advance
         local line = string.rep("0", cols)
         local t = {}
         for i = 1, rows do t[i] = line end
@@ -1173,7 +1176,10 @@ do  -- local-budget block: the band helpers are only reachable through BuildBand
             fs:SetShadowOffset(0, 0) -- CELL_FONT_STATUS carries a 1,-1 text shadow
             button.dfBand = fs
         end
-        button.dfBandHolder:SetFrameLevel(button:GetFrameLevel() + (EFFECT_LAYER[band.kind] or 2))
+        -- Levelled from the MAIN slot's button, not from this one: every band is its own
+        -- slot button and nothing says the three share a level. In game (2026-12-11) the
+        -- percent band covered the seconds band -- the more urgent one must be on top.
+        button.dfBandHolder:SetFrameLevel((handle._mainSlotLevel or button:GetFrameLevel()) + (EFFECT_LAYER[band.kind] or 2))
         -- bar: the band covers the REMAINING span of the main slot's bar, not the box. The
         -- main slot is the first record, so its bar is already built when this companion
         -- is styled (AddAuraSlot creates its frame synchronously; Restyle walks the buttons
@@ -1697,6 +1703,11 @@ local function StyleButton(handle, button)
     if button._adBand then
         BuildBandSlot(handle, button, cfg, button._adBand)
         return
+    end
+    -- the main slot's level, for its band companions (styled after it, see BuildBandSlot)
+    if cfg.effectBands then
+        local okL, lvl = pcall(button.GetFrameLevel, button)
+        if okL and type(lvl) == "number" then handle._mainSlotLevel = lvl end
     end
     local effBuild = cfg.customStyle and EFFECT_BUILDERS[cfg.customStyle]
     if effBuild then
