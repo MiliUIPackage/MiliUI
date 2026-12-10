@@ -43,6 +43,14 @@ Cell 因此有第三個旗標 `_gateCFDependent`（`RecordUsesCandidateFilters`�
 判斷「哪一列出問題」的現場依據：**紅圈＝HARMFUL、綠圈＝HELPFUL**，配 `/cab inspect <unit>`
 的身分閘行（有印 `cf依賴=` 與 `connected=`）。
 
+**第四條：看不見的隊友連 filter 字串的 token 都判不了**（2026-12-10，MiliUI_UnitFrames 玩家實機回報、修完後同一位玩家確認好了）。
+副本外隊友走遠到客戶端沒載入（`UnitIsVisible` false），`HELPFUL|RAID_IN_COMBAT|PLAYER`、`HELPFUL|BIG_DEFENSIVE`、
+`HELPFUL|EXTERNAL_DEFENSIVE|!BIG_DEFENSIVE` 三條全部退成「全部增益」——不只 candidateFilters、不只來源相關的 token。
+指紋：同一批增益同時畫在增益列與減傷列、顆數超過上限、圖示沒有提示、進副本就正常（副本裡隊友都載入）。
+同一種單位 `IsSpellInRange` 回 nil、`UnitInRange` 沒檢查 ⇒ 距離探針答不出來，「判不出來＝不淡出」會讓最遠的人反而不變暗。
+MUF 的修法：增益列、減傷列也掛身分閘（送裸 `HELPFUL`／`HARMFUL` 的不藏，`gateNeeded`）；走遠／走回來沒有事件，
+借距離輪詢重判（`ns.AuraGateRefresh`，只有開著超出距離淡出的框才有）；`Range.Probe` 對明文不可見直接回超出。
+
 ## ⚠ 2026-09-05 原始碼核對與這篇的機制有出入
 
 [[wow-121-aura-containers]] 09-05 節第 4 點：正式服 `CanApplyIdentityCandidateFilters` 是 `isHelpful and UnitIsPlayerControlledOrGroupMember(unit)`，**不看 `UnitCanAssist`**。這篇的實測（離線／不可見時整包 cf 不套用）跟它不互斥，但「assist 閘」是不是主機制還沒接起來；Cell `AuraDisplay.lua` 仍拿 `UnitCanAssist` 當訊號。改閘之前先把兩邊對清楚。
