@@ -848,10 +848,10 @@ UpdateLayout = function()
     local orientation = cb.Orientation or "HORIZONTAL"
     local bw = GetButtonWidth()
     local bh = GetButtonHeight()
-    -- 邊緣留白（設定頁可調，預設 5）：按鈕到條邊的距離。上下一律用它；左右在平分寬度時
-    -- 也用它，手動寬度時是它的兩倍（預設 10，跟加這個設定之前一樣）。
+    -- 邊緣留白（設定頁可調，預設 5）：按鈕到條邊的距離，上下左右同一個值。
+    -- （手動寬度時左右原本是 10；2026-12-11 使用者決定不要兩倍。）
     local sidePadding = tonumber(cb.Padding) or 5
-    local endPadding = sidePadding * 2
+    local endPadding = sidePadding
 
     -- Sort buttonList first
     table.sort(buttonList, function(a, b)
