@@ -1052,6 +1052,23 @@ do  -- local-budget block: the band helpers are only reachable through BuildBand
         return blockCache[text]
     end
 
+    -- a DurationTextBinding whose expired text is the squares (see EXPIRED TEXT in
+    -- BuildBandSlot); only ever used as a template, the button copies it
+    local bindingCache = {}
+    local function BandBinding(text)
+        local cached = bindingCache[text]
+        if cached ~= nil then return cached end
+        bindingCache[text] = false
+        if not (C_DurationUtil and C_DurationUtil.CreateDurationTextBinding) then return false end
+        local ok, b = pcall(function()
+            local binding = C_DurationUtil.CreateDurationTextBinding()
+            binding:SetExpiredText(text)
+            return binding
+        end)
+        if ok and b then bindingCache[text] = b end
+        return bindingCache[text]
+    end
+
     -- list = { {thr =, color =}, ... } smallest threshold first. The curve is
     --   [0, t1] = c1   (t1, t2] = c2   ...   (tN, inf) = alpha 0
     -- with close-point pairs so it switches instead of fading (same recipe as
@@ -1160,7 +1177,10 @@ do  -- local-budget block: the band helpers are only reachable through BuildBand
             -- With the main slot's border copy on top (BandEdgeOverlay) the band covers the
             -- whole box and its rim is hidden; without one it stays inside the border.
             local holder, main = button.dfBandHolder, handle._mainSlotButton
-            local inset = main._bandEdgeOn and 0 or CELL_BORDER_SIZE
+            -- Half the border, not 0: in game the clip edge strayed OUTSIDE the box as well
+            -- (a rim of the band past the frame line), so it is aimed at the middle of the
+            -- border, with half a border of slack either way under the copy.
+            local inset = main._bandEdgeOn and (CELL_BORDER_SIZE / 2) or CELL_BORDER_SIZE
             pcall(function()
                 holder:ClearAllPoints()
                 holder:SetPoint("TOPLEFT", main, "TOPLEFT", inset, -inset)
@@ -1209,8 +1229,27 @@ do  -- local-budget block: the band helpers are only reachable through BuildBand
         local curve = BandCurve(list, band.kind == "pct")
         if not fmt then Err(handle, "band " .. tostring(band.kind) .. ": formatter refused"); return end
         if not curve then Err(handle, "band " .. tostring(band.kind) .. ": colour curve refused"); return end
-        local ok, err = pcall(button.SetDurationText, button, fs,
-            { textFormatter = fmt, textColor = { curve = curve, property = prop } })
+        -- EXPIRED TEXT: when the aura runs out, the binding swaps its text for the "expired"
+        -- one -- empty by default -- a moment before the button itself goes, and in game
+        -- the box flashed back to its normal colour right at the end. A binding of our own
+        -- with the squares as its expired text is handed in (options.binding: the button
+        -- copies it, then applies the formatter and the curve on top), so the most urgent
+        -- colour stays until the button is hidden. Zero-duration text is left alone: a
+        -- permanent aura must not light a band.
+        local opts = { textFormatter = fmt, textColor = { curve = curve, property = prop } }
+        local seed = BandBinding(text)
+        local ok, err
+        if seed then
+            opts.binding = seed
+            ok, err = pcall(button.SetDurationText, button, fs, opts)
+            if not ok then
+                Err(handle, "band " .. tostring(band.kind) .. " binding refused: " .. tostring(err))
+                opts.binding = nil
+            end
+        end
+        if not ok then
+            ok, err = pcall(button.SetDurationText, button, fs, opts)
+        end
         if ok then
             button._boundBand = true
         else
