@@ -450,6 +450,13 @@ SizeLabelIcon = function(bu)
     if not bu.iconTint then return end
     local size = math.floor(LabelFontSize() * ICON_SCALE + 0.5)
     bu.iconTint:SetSize(size, size)
+    -- 圖示在按鈕矩形外（條的上方），點擊矩形往上撐到蓋住它，滑過有提示、點下去有作用。
+    -- 功能按鈕是 secure 鈕，SetHitRectInsets 戰鬥中被擋 ⇒ 值有變、且不在戰鬥中才寫；
+    -- 戰鬥中改字級的留給脫戰那次 UpdateLayout 補。
+    local _, _, top = bu:GetHitRectInsets()
+    if top ~= -size and not InCombatLockdown() then
+        bu:SetHitRectInsets(0, 0, -size, 0)
+    end
 end
 
 -- 標籤（字或圖示的染色層）的顏色。色條的顏色各呼叫點自己設，這裡只管條上面那個。
@@ -868,6 +875,7 @@ UpdateLayout = function()
             -- 直向沒有自適應寬度，但橫向可能剛把寬度算成別的值，這裡要收回來
             bu:SetSize(bw, bh)
             RenderLink(bu)   -- 超連結的點擊區跟著按鈕大小走
+            SizeLabelIcon(bu)
             bu:ClearAllPoints()
             bu:SetPoint("TOP", Chatbar, "TOP", 0, -(vTopPadding + (i - 1) * (bh + spacing)))
         end
@@ -919,6 +927,7 @@ UpdateLayout = function()
         for i, bu in ipairs(visibleButtons) do
             bu:SetSize(bw, bh)
             RenderLink(bu)   -- 超連結的點擊區跟著按鈕大小走
+            SizeLabelIcon(bu)
             bu:ClearAllPoints()
             bu:SetPoint("LEFT", Chatbar, "LEFT", startOffset + (i - 1) * (bw + padding), 0)
         end
