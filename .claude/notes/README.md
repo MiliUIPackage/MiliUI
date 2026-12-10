@@ -271,7 +271,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-tinyinspect-secret-guid.md](project-tinyinspect-secret-guid.md) | TinyInspect 秘密 GUID —— 讀不到就退回比對 unit token |
 
 <!-- notes-index:start -->
-## 全部筆記（自動產生，共 199 篇）
+## 全部筆記（自動產生，共 201 篇）
 
 由 `python3 .claude/scripts/notes-index.py` 從各篇 frontmatter 的 `description` 產生；`sync-notes.sh` 匯出後會自動重寫。上面的分組索引是人手整理的，這裡保證不漏篇。
 
@@ -324,6 +324,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [wow-cooldownviewer-target-aura-locks-icon.md](wow-cooldownviewer-target-aura-locks-icon.md) | 冷卻管理器的冷卻格在目標身上有對應減益時，GetSpellID／GetSpellTexture 都回減益的（圖示鎖成減益圖、不吃覆蓋法術、觸發發光事件被丟掉晚 3～5 秒）；暴雪內建行為。MCDM：關掉增益時間的格自己貼法術圖、自己聽 OVERLAY_GLOW 事件；增益的名字／圖示要照暴雪面板用 overrideTooltipSpellID |
 | [wow-countdown-fontstring-alpha-overwritten.md](wow-countdown-fontstring-alpha-overwritten.md) | 用 SetAlpha(0) 藏 Cooldown 的倒數字會被同一顆 FontString 之後的 SetTextColor／SetCountdownFormatter 蓋回 1；戰鬥中 GetAlpha 又讀回秘密值，不能「寫過就不寫」 |
 | [wow-createanimation-texturecoord-type-name.md](wow-createanimation-texturecoord-type-name.md) | 貼圖座標捲動動畫在 Lua 的 CreateAnimation 型別名是 \"TextureCoord\"，不是 XML 標籤／widget 名的 \"TextureCoordTranslation\"；給錯名字不報錯、回一般 Animation、SetOffset 是 nil |
+| [wow-custom-font-text-invisible-cold-login.md](wow-custom-font-text-invisible-cold-login.md) | 玩家回報「登入後文字不見、重載才出現」而 debug 顯示文字 shown／有字型／有內容／層級都正常時，先看 font 路徑是不是玩家自己掛的字型（改過的 LibSharedMedia、Fonts\ 下的非官方檔），不要先猜 3D 模型蓋住 |
 | [wow-damagemeter-c-api-design.md](wow-damagemeter-c-api-design.md) | 走 C_DamageMeter 的「輕量傷害統計」設計哲學——不解析戰鬥記錄、成本只跟可見列數走；API 面（source 有什麼、沒什麼）、事件名、分段判定、秘密值紀律；從 EUIStandaloneDamageMeters 拆解而來 |
 | [wow-delve-detection.md](wow-delve-detection.md) | 探究（Delve）的三種偵測——在不在裡面、探究等級、詞綴（豐碩／宿敵） |
 | [wow-editmode-blizzard-grid.md](wow-editmode-blizzard-grid.md) | 暴雪的編輯模式本來就有格線與吸附；插件不要自己畫，讀它的設定就好；判斷暴雪格線「看得到」要問 Grid:IsVisible() 不是 IsShown()（旗標在編輯模式外也是 true） |
@@ -358,7 +359,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [wow-overlay-castbar-hosts.md](wow-overlay-castbar-hosts.md) | 暴雪的替身施法條 OverlayPlayerCastingBarFrame 有五個宿主——只有覆蓋快捷列是「代班玩家施法條」，專精／天賦／專業視窗裡的是視窗自己的進度條；藏暴雪施法條時只能在宿主是 OverrideActionBar 時解它 |
 | [wow-ping-unit-detection.md](wow-ping-unit-detection.md) | 插件要知道「哪個單位被 ping」的唯一可靠做法是鏡射暴雪精簡團隊框上的 pingIconFrame（hooksecurefunc ShowPing／ClearPing）；事件收不到、聊天文字沒意義 |
 | [wow-playermodel-race-sample-textures.md](wow-playermodel-race-sample-textures.md) | 要在 PlayerModel 秀「某種族某體型」的範例模型：ChrModel 的 displayID 是白色剪影、SetCustomRace 已經沒有了，改用同種族 NPC 的 displayID |
-| [wow-playermodel-setunit-restreams.md](wow-playermodel-setunit-restreams.md) | PlayerModel:SetUnit 對「已經載好的同一個單位」再呼叫一次也會重新串流、空一兩幀；UNIT_MODEL_CHANGED 不是可靠的「模型換了」訊號 |
+| [wow-playermodel-setunit-restreams.md](wow-playermodel-setunit-restreams.md) | PlayerModel:SetUnit 對「已經載好的同一個單位」再呼叫一次也會重新串流、空一兩幀；UNIT_MODEL_CHANGED 不是可靠的「模型換了」訊號；提示框重跑同一個單位也會踩到 |
 | [wow-repopme-release-suppressed.md](wow-repopme-release-suppressed.md) | RepopMe（釋放靈魂）在遭遇壓制釋放／禁止釋放光環／墜落中是空操作，自動釋放要照暴雪 DEATH 彈窗的三個條件重試，不能固定延遲單發；自我復活選項要看 canUse |
 | [wow-secret-key-table-lookup.md](wow-secret-key-table-lookup.md) | How to fix \"attempted to index a table that cannot be indexed with secret keys\" in WoW addons |
 | [wow-secure-flyout-pattern.md](wow-secure-flyout-pattern.md) | 戰鬥中可開合、可施法、可改內容的自訂 flyout（快捷列彈出選單）怎麼做——SecureHandler 總管＋WrapScript 包暴雪動作按鈕＋片段內 SetBindingClick；讀 FallensFlyouts 1.2.1 原始碼整理的架構、片段寫法、限制與資源成本，給自製時當藍圖 |
@@ -449,6 +450,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-miliui-tooltip.md](project-miliui-tooltip.md) | MiliUI_Tooltip — 取代 TinyTooltip 的自製滑鼠提示重寫版（物品／法術／單位走重繪面板）：taint 接觸面清單、架構決策、接管名單（含 FriendsTooltip 與 MiliUITip_API.Adopt）、v1 刻意捨棄的功能、戰鬥中秘密值與 Leatrix 殘留兩次破案的規則 |
 | [project-miliui-uf-comment-attribution.md](project-miliui-uf-comment-attribution.md) | 自製插件的註解與 .claude/notes 都不點名第三方插件；只有「實際複製過來的檔案」與致謝區塊要留出處；判準是 repo 裡有沒有那個東西 |
 | [project-miliui-uf-ink-styles.md](project-miliui-uf-ink-styles.md) | MUF 水墨四款樣式（潑墨 splash／水墨 wash／朱墨 zhu／一筆 stroke，2026-12-01）——框後面墊 Gemini 墨跡、圓形 2D 頭像＋圓相；墨跡幾何、光暈範圍、錨定推開、未實機的地方 |
+| [project-miliui-uf-party-free-layout.md](project-miliui-uf-party-free-layout.md) | MiliUI_UnitFrames 隊伍框「自由排列」（每格各自擺）與「依職責排列」（坦／補／輸出固定格）的架構要點與未實機項目（2026-12-09） |
 | [project-miliui-uf-party-styles.md](project-miliui-uf-party-styles.md) | MiliUI_UnitFrames 隊伍框架（party1-4，預設關）與樣式快速選擇（經典頭像／精簡條／頭像卡）的架構要點與待驗證 |
 | [project-miliui-uf-raid-style.md](project-miliui-uf-raid-style.md) | MiliUI_UnitFrames 隊伍框「團隊風格」樣式、重要減益／減傷兩個多組光環元件、隊伍框包含自己（2026-12-06）的架構要點與未實機項目 |
 | [project-miliui-uf-refresh-journal.md](project-miliui-uf-refresh-journal.md) | MiliUI_UnitFrames「換目標後名字停在上一個單位」的診斷設計（/muf debug 的重畫時間線、看門狗只記不修）與另一支頭像引擎的對照；根因至今未在實機抓到 |

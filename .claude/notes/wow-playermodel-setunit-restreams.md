@@ -1,6 +1,6 @@
 ---
 name: wow-playermodel-setunit-restreams
-description: PlayerModel:SetUnit 對「已經載好的同一個單位」再呼叫一次也會重新串流、空一兩幀；UNIT_MODEL_CHANGED 不是可靠的「模型換了」訊號
+description: PlayerModel:SetUnit 對「已經載好的同一個單位」再呼叫一次也會重新串流、空一兩幀；UNIT_MODEL_CHANGED 不是可靠的「模型換了」訊號；提示框重跑同一個單位也會踩到
 metadata: 
   node_type: memory
   type: reference
@@ -54,4 +54,10 @@ MiliUI_UnitFrames `Elements/Portrait.lua` 的作法：
 
 `/muf debug` 現在印 `重載=／載不到=／上次載不到原因（桶）`。**查閃爍只看差值**。
 
-相關：[[project-miliui-unit-frame]]
+### 5. 提示框的 3D 模型也踩到（2026-12-08）
+
+同一個單位的提示會一直重跑（`TOOLTIP_DATA_UPDATE`、暴雪頭像框每 0.2 秒 `UnitFrame_UpdateTooltip`、插件自己的 `tip:Show()`），
+每次都是 OnTooltipCleared → post-call 同一個呼叫堆疊。OnTooltipCleared 當場清模型、post-call 再 SetUnit ＝ 規律閃。
+⇒ 清除延一幀、同一幀被同一個來源（GUID＋自己的變身型態）認領就整段跳過。做法見 [[project-miliui-tooltip]]。
+
+相關：[[project-miliui-unit-frame]]、[[project-miliui-tooltip]]
