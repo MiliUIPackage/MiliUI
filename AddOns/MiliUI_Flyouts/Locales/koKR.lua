@@ -42,6 +42,7 @@ L["That isn't a valid profile name."] = "올바른 프로필 이름이 아닙니
 -- 動作種類（拒收的原因）
 L["Flyouts take spells, items, toys, mounts, pets, equipment sets, outfits and macros."] = "펼침 목록에는 주문, 아이템, 장난감, 탈것, 애완동물, 장비 구성, 형상 세트, 매크로를 넣을 수 있습니다."
 L["Mounts, pets, equipment sets and outfits can only be added out of combat."] = "탈것, 애완동물, 장비 구성, 형상 세트는 전투 중이 아닐 때만 넣을 수 있습니다."
+L["Can't find this equipment set. It may have been renamed or deleted."] = "이 장비 구성을 찾을 수 없습니다. 이름이 바뀌었거나 삭제되었을 수 있습니다."
 L["This flyout is full."] = "이 펼침 목록은 가득 찼습니다."
 L["That's already in this flyout."] = "이미 이 펼침 목록에 있습니다."
 L["This flyout fills itself."] = "이 펼침 목록은 자동으로 채워집니다."

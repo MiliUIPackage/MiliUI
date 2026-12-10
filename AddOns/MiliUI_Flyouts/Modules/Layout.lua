@@ -90,11 +90,13 @@ local function EntryAttrs(e)
     scratch.ident = Layout.IdentOf(e)
     scratch.ekey = e.key
     if e.kind == "spell" then
-        local base = A.BaseSpell(e.id)
-        if base and base ~= e.id then scratch.alias = "spell:" .. base end
-        scratch.help = Bool(C_Spell and C_Spell.IsSpellHelpful, e.id)
-        scratch.harm = Bool(C_Spell and C_Spell.IsSpellHarmful, e.id)
-        if Bool(C_Spell and C_Spell.IsPressHoldReleaseSpell, e.id) then
+        -- e.id 是基礎法術（身分與施放；決策 H-2）。別名＝目前的覆蓋：戰鬥中拖進來的是覆蓋那個編號時，片段照樣認得是同一顆。
+        -- 增益／傷害／蓄力照目前的覆蓋問（滑鼠指向施法施放的是它）
+        local cur = A.Current(e.id) or e.id
+        if cur ~= e.id then scratch.alias = "spell:" .. cur end
+        scratch.help = Bool(C_Spell and C_Spell.IsSpellHelpful, cur)
+        scratch.harm = Bool(C_Spell and C_Spell.IsSpellHarmful, cur)
+        if Bool(C_Spell and C_Spell.IsPressHoldReleaseSpell, cur) then
             scratch.typerelease = "spell"
             scratch.pressAndHoldAction = true
         end
@@ -306,9 +308,26 @@ local function LastIdent(fly, vis)
     end
 end
 
+-- 法術的身分校正（決策 H-2）：舊存檔、或載入當下法術資料還沒到而沒換成的，在拿得到資料的這一次換回基礎法術。
+-- 冪等（已經是基礎的不動；拿不到資料時 BaseSpell 回原值＝不動）。main 換了 FlyKey 就換了：這個角色的「上次用的」
+-- 與宿主框名跟著搬過去（別的角色的舊鍵登入就緒時被當孤兒清掉，損失只是一次「上次用的」）
+local function Canon(fly)
+    if fly.auto then return end
+    local oldKey = Layout.FlyKey(fly)
+    if not Model.Canon(fly, A.BaseSpell) then return end
+    local newKey = Layout.FlyKey(fly)
+    local char = CharRecord()
+    if not char or newKey == oldKey then return end
+    for _, field in ipairs({ "last", "hosts" }) do
+        local t = type(char[field]) == "table" and char[field]
+        if t and t[oldKey] ~= nil and t[newKey] == nil then t[newKey], t[oldKey] = t[oldKey], nil end
+    end
+end
+
 local function PublishFly(f, fly, p)
     local set = Frames.Ensure(f)
     if not set then return end
+    Canon(fly)
     -- 同一法術的各等級維持等級順序（只在它們佔的格位之間調；對照表 §9.1、地雷 7）。
     -- 只有永恆版有多等級：正式服的子標題不是等級，排了反而會打亂玩家自己的順序（決策 A3-11）
     if p.keepRanks and ns.IS_FOREVER and not fly.auto then Model.SortRanks(fly, A.Rank) end
@@ -336,6 +355,9 @@ local function PublishFly(f, fly, p)
     Root.Set("shape" .. f, Shape.Valid(fly.shape) and Shape.Id(fly.shape) or nil)
     Root.Set("auto" .. f, fly.auto and true or nil)
     Root.Set("slot" .. f, fly.slot)
+    -- 主列的法術 main：那一格現在放的確實是它（基礎法術相同）才讓換頁時「兩邊都是法術就認」（決策 H-2）
+    local held = fly.slot and fly.main.kind == "spell" and A.FromAction(fly.slot)
+    Root.Set("anyspell" .. f, (held and held.kind == "spell" and A.Same(held, fly.main)) or nil)
     Root.Set("gone" .. f, nil)
     if fly.slot then
         Root.Set("page-" .. fly.slot, f)
@@ -351,6 +373,8 @@ local function ClearFly(f)
     Root.Set("count" .. f, 0)
     Root.Set("cap" .. f, nil)
     Root.Set("lead" .. f, nil)
+    Root.Set("leads" .. f, nil)
+    Root.Set("anyspell" .. f, nil)
     Root.Set("slot" .. f, nil)
     Root.Set("shape" .. f, nil)
     Root.Set("auto" .. f, nil)
@@ -361,7 +385,8 @@ local function ClearFly(f)
     rt.fly[f], rt.vis[f], rt.why[f] = nil, nil, nil
 end
 
--- 宿主決定好之後：main 的動作格身分（片段比對用）
+-- 宿主決定好之後：main 的動作格身分（片段比對用）。
+-- main 是法術時另外發佈 leads<f>：基礎法術與目前的覆蓋（動作格回報的是哪一個要看當下有沒有變身；決策 H-2）
 local function PublishLead(f, fly, name)
     local lead
     local b = name and _G[name]
@@ -371,6 +396,12 @@ local function PublishLead(f, fly, name)
         lead = Layout.LeadOf(Secret.PlainText(kind), Secret.PlainNumber(id) or Secret.PlainText(id), Secret.PlainText(sub))
     end
     Root.Set("lead" .. f, lead or Layout.LeadFromEntry(fly.main))
+    local leads
+    if fly.main.kind == "spell" then
+        local base = A.BaseSpell(fly.main.id) or fly.main.id
+        leads = Layout.SpellLeads(base, A.Current(base))
+    end
+    Root.Set("leads" .. f, leads)
 end
 
 -- why（"discard"＝按鈕上的技能被丟掉、"dissolved"＝剩一顆解散）：進「最近移除」（決策 R2-1）；snap＝要存的樣子

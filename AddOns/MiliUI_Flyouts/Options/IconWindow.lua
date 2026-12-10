@@ -6,7 +6,12 @@
 -- ⚠ 圖示清單也不借暴雪的 IconDataProviderMixin（決策 R1-4）：它的 Init／Release 會改暴雪檔案層的區域變數
 --   （引用計數與共用圖示表），從插件呼叫＝那兩個變數之後是我們寫的值，巨集視窗開圖示選擇器時讀到它們（審查 secure H3）。
 --   改成直接叫底下那四支 C API 填自己的表（GetLooseMacroIcons／GetLooseMacroItemIcons／GetMacroIcons／GetMacroItemIcons），
---   法術書的圖照暴雪那支 mixin 的覆寫自己掃；關窗就丟。
+--   法術書的圖照暴雪那支 mixin 的覆寫自己掃。
+-- 圖示表與名稱索引留到失效為止（決策 H-5；原本關窗就丟，每次開窗都重掃上萬筆）：法術書變動、巨集變動、切設定檔
+--   （名稱索引另外看背包變動）時記「過期」，下一次開窗才重建——開著的期間不換表。第一次建分幀做：法術書當場、
+--   四支 C API 一幀一支，格子邊建邊補。
+--   記憶體：圖示表是上萬個數字的陣列（約 0.5 MB），建的時候去重用的雜湊表（約 1 MB）建完就丟；名稱索引幾百筆。
+--   不用弱引用：GC 隨時可能收掉，等於又回到每次重建；也不只留索引：格子要的就是那張陣列本身。
 -- 搜尋：數字＝法術／物品編號；文字＝這個 flyout 各顆、法術書、背包裡的名稱，再加圖示檔名（檔名只有舊式的字串圖示有，
 --   近幾版多半是 fileID，所以名稱才是主要的找法）。找不到時格子中間寫「找不到符合的圖示」。
 --   圖片格是捲動重用的固定一組按鈕（幾千張圖只建一屏的按鈕）。
@@ -26,7 +31,7 @@
 --   IconWindow.Open(f) / IconWindow.OpenMix(code) / IconWindow.Close()
 --   ★IconWindow.Draft(fly, vis?) → d；★IconWindow.Commit(fly, d) → ops = { useEntry = i?, layout = bool, restore = bool }
 --   ★IconWindow.Match(icon, query) → bool（圖示檔名比對）
---   IconWindow.LoadIcons() → 張數（測試用；開窗時自己叫）
+--   IconWindow.LoadIcons() → 張數（測試用：當場建完；開窗時是分幀建）
 ------------------------------------------------------------
 local _, ns = ...
 
@@ -111,9 +116,8 @@ end
 local W, P
 local win, draft, target
 local COLS, ROWS, CELL, GAP = 9, 6, 34, 4
-local loaded = false
 local all, shown = {}, {}
-local names                 -- 名稱搜尋的索引 { { 小寫名稱, 圖示 }… }：第一次打字才建，關窗丟
+local names                 -- 名稱搜尋的索引 { { 小寫名稱, 圖示 }… }：第一次打字才建，留到過期
 local cells = {}
 local LAST_ICON = "Interface\\Icons\\INV_Misc_PocketWatch_01"
 local QUESTION = "Interface\\Icons\\INV_Misc_QuestionMark"
@@ -126,7 +130,7 @@ local function Tex(icon)
 end
 
 ------------------------------------------------------------
--- 圖示表：第一次開窗才建，關窗丟（自己的表，不碰暴雪的共用圖示表）
+-- 圖示表：第一次開窗才建，留到過期（自己的表，不碰暴雪的共用圖示表）
 ------------------------------------------------------------
 local Safe, PlainText, IsSecret = ns.Secret.SafeCall, ns.Secret.PlainText, ns.Secret.IsSecret
 
@@ -176,38 +180,82 @@ local function BaseTexture(v)
     if type(v) == "string" and v ~= "" then return "INTERFACE\\ICONS\\" .. v end
 end
 
+-- 建表的進度：step 0＝沒建；1＝問號＋法術書建好；2..5＝四支 C API 各一步；done＝建完。gen 換了＝過期重來
+local build = { step = 0, done = false, gen = 0, seen = nil }
+local stale = { icons = false, names = false }
+
+local function Add(icon)
+    local seen = build.seen
+    if icon ~= nil and not seen[icon] then seen[icon] = true; all[#all + 1] = icon end
+end
+
+-- 一步：回傳建完沒
+local function Step()
+    if build.done then return true end
+    if build.step == 0 then
+        all = {}
+        build.seen = {}
+        Add(QUESTION)
+        EachBookSpell(function(tex) Add(tex) end)
+        build.step = 1
+        return false
+    end
+    local fn = ({ GetLooseMacroIcons, GetLooseMacroItemIcons, GetMacroIcons, GetMacroItemIcons })[build.step]
+    if type(fn) == "function" then
+        local t = {}
+        pcall(fn, t)
+        for _, v in ipairs(t) do Add(BaseTexture(v)) end
+    end
+    build.step = build.step + 1
+    if build.step > 4 then
+        build.done, build.seen = true, nil
+        IconWindow.WatchStale(true)
+    end
+    return build.done
+end
+
 function IconWindow.LoadIcons()
-    if loaded then return #all end
-    loaded = true
-    wipe(all)
-    local seen = {}
-    local function add(icon)
-        if icon ~= nil and not seen[icon] then seen[icon] = true; all[#all + 1] = icon end
-    end
-    add(QUESTION)
-    EachBookSpell(function(tex) add(tex) end)
-    local t = {}
-    for _, fn in ipairs({ GetLooseMacroIcons, GetLooseMacroItemIcons, GetMacroIcons, GetMacroItemIcons }) do
-        if type(fn) == "function" then
-            wipe(t)
-            pcall(fn, t)
-            for _, v in ipairs(t) do add(BaseTexture(v)) end
-        end
-    end
+    while not Step() do end
     return #all
 end
 
-local function ReleaseIcons()
-    loaded = false
-    wipe(all)
-    wipe(shown)
-    names = nil
+-- 過期：只記旗標（開著的期間不換表），下一次開窗才重建
+local function ApplyStale()
+    if stale.icons then
+        stale.icons = false
+        build.gen = build.gen + 1
+        build.step, build.done, build.seen = 0, false, nil
+        all = {}
+        names = nil
+    end
+    if stale.names then stale.names = false; names = nil end
+end
+
+local staleEv
+function IconWindow.WatchStale(on)
+    if not staleEv then
+        staleEv = CreateFrame("Frame")
+        staleEv:SetScript("OnEvent", function(self, event)
+            if event == "BAG_UPDATE_DELAYED" then stale.names = true else stale.icons = true end
+            -- 記一次就夠：過期之後到重建前不必再聽
+            if stale.icons then self:UnregisterAllEvents() else self:UnregisterEvent("BAG_UPDATE_DELAYED") end
+        end)
+    end
+    for _, e in ipairs({ "SPELLS_CHANGED", "UPDATE_MACROS", "BAG_UPDATE_DELAYED" }) do
+        if on then pcall(staleEv.RegisterEvent, staleEv, e) else pcall(staleEv.UnregisterEvent, staleEv, e) end
+    end
+end
+
+-- （純函式的離線測試只載入這支、沒有廣播系統：有才掛）
+if ns.RegisterCallback then
+    ns.RegisterCallback("ProfileChanged", "IconWindow", function() stale.icons = true end)
 end
 
 -- 名稱索引：法術書＋背包（第一次用名稱搜尋時才建，同一次開窗重用）
 local function NameIndex()
     if names then return names end
     names = {}
+    if staleEv and build.done then pcall(staleEv.RegisterEvent, staleEv, "BAG_UPDATE_DELAYED") end
     local seen = {}
     local function add(name, icon)
         if type(name) == "string" and name ~= "" and icon ~= nil and not seen[name] then
@@ -659,7 +707,8 @@ local function Build()
 
     f:SetScript("OnHide", function()
         ns.Options.CancelCapture()
-        ReleaseIcons()
+        -- 圖示表留著（決策 H-5）；只放掉這次的搜尋結果
+        shown = all
         draft, target = nil, nil
         if ns.Layout.SyncHold then ns.Layout.SyncHold() end   -- 自動收起：圖示視窗開著時暫停（決策 G-6）
     end)
@@ -681,7 +730,23 @@ local function Show(t)
     else
         draft = IconWindow.Draft(t.fly, ns.Layout.rt.vis[t.f])
     end
-    IconWindow.LoadIcons()
+    -- 圖示表：過期就重來；還沒建完的第一步當場做（法術書，幾十張），其餘一幀一支 C API，格子邊建邊補（決策 H-5）
+    ApplyStale()
+    if not build.done then
+        if build.step == 0 then Step() end
+        local gen = build.gen
+        local function More()
+            if build.gen ~= gen or build.done then return end
+            Step()
+            if win:IsShown() then
+                local q = win.search:GetText() or ""
+                if q ~= "" then Filter(q) else shown = all end
+                UpdateGrid()
+            end
+            if not build.done then C_Timer.After(0, More) end
+        end
+        C_Timer.After(0, More)
+    end
     win.search:SetText("")
     Filter("")
     win:Show()

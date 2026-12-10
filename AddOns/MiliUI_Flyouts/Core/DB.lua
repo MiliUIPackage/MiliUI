@@ -122,7 +122,8 @@ end
 function DB.CleanFly(fly)
     if type(fly) ~= "table" then return nil end
     if fly.auto ~= nil and not DB.ValidAuto(fly.auto) then return nil end
-    if not ns.Model.Normalize(fly) then return nil end
+    -- 法術身分校正（決策 H-2）：清洗時順手換回基礎法術；載入當下拿不到法術資料就不動，佈置時再校正一次
+    if not ns.Model.Normalize(fly, ns.Actions and ns.Actions.BaseSpell) then return nil end
     DB.NormalizeLook(fly)
     for _, e in ipairs(fly.entries) do
         e.key = e.key and ns.Keys.Normalize(e.key) or nil

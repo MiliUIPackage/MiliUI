@@ -38,7 +38,8 @@
 --   Model.SortRanks(fly, rankOf) → changed      同一法術的各等級只在它們佔的格位之間依等級排
 --        rankOf(e) → group, rank（group nil＝不參與；rank nil 退回 id 排）
 --   Model.Dedupe(fly, base?) → removed          去掉後出現的重複（存檔壞掉時用）
---   Model.Normalize(fly) → bool                 存檔來的資料清洗；false＝這筆壞到不能用
+--   Model.Canon(fly, base) → changed            法術換回基礎法術（base(id) 給了不同的正數才換；冪等；換完去重）
+--   Model.Normalize(fly, base?) → bool          存檔來的資料清洗；false＝這筆壞到不能用（給了 base 就順手 Canon）
 --   Model.Hash(s) → string                      8 位十六進位（巨集內文用）
 ------------------------------------------------------------
 local _, ns = ...
@@ -279,9 +280,29 @@ function Model.Dedupe(fly, base)
     return removed
 end
 
+-- 法術身分校正（決策 H-2）：存檔與施放一律用基礎法術。舊存檔裡可能是變身後的編號（覆蓋狀態中拖進來的）——
+-- 那不是版本遷移，是資料清洗：已經是基礎的不動，base 拿不到資料（回 nil 或原值）也不動，所以重跑幾次都一樣。
+-- 換完可能跟清單裡原本的基礎那顆重複（玩家把 A 和變身後的 B 都放進來過）：照 Dedupe 留前面那顆
+local function CanonOne(e, base)
+    if type(e) ~= "table" or e.kind ~= "spell" or type(e.id) ~= "number" then return false end
+    local b = base(e.id)
+    if type(b) == "number" and b > 0 and b == b and b ~= e.id then e.id = b; return true end
+    return false
+end
+
+function Model.Canon(fly, base)
+    if type(base) ~= "function" or type(fly) ~= "table" then return false end
+    local changed = CanonOne(fly.main, base)
+    for _, e in ipairs(type(fly.entries) == "table" and fly.entries or {}) do
+        if CanonOne(e, base) then changed = true end
+    end
+    if changed and type(fly.entries) == "table" then Model.Dedupe(fly) end
+    return changed
+end
+
 -- 存檔來的資料：欄位型別不對就丟、超過上限就截。
 -- 只剩一顆的 flyout 沒有意義（等於普通按鈕），回 false 讓呼叫端刪掉整筆
-function Model.Normalize(fly)
+function Model.Normalize(fly, base)
     if type(fly) ~= "table" then return false end
     if type(fly.entries) ~= "table" then return false end
     if not Model.Valid(fly.main) then return false end
@@ -307,6 +328,7 @@ function Model.Normalize(fly)
     fly.entries = clean
     if fly.main.kind == "macro" and type(fly.main.text) ~= "string" then fly.main.text = "" end
     if type(fly.slot) ~= "number" then fly.slot = nil end
+    if base then Model.Canon(fly, base) end
     Model.Dedupe(fly)
     -- 同一個鍵只屬於一顆：後面的讓出
     local seen = {}

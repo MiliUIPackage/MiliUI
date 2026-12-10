@@ -837,3 +837,91 @@
   `Auto_test` 的行囊改成固定 20 格（0 格現在代表「還沒載入」）。
 - 法師 flyout 編號（A4 沒把握的那項）：wago.tools `SpellFlyout`／`SpellFlyoutItem` 查證 1／8 是傳送（部落／聯盟）、11／12 是傳送門（部落／聯盟），原本寫的對；
   改成「候選清單＋`GetFlyoutInfo` 驗（有格子才算）」，一個都不過記診斷 `no mage flyout id validated`。永恆版仍要實機看。
+
+## 1.4／1.5 對照：bug 批（2026-12-10）
+
+範圍只有 bug（使用者核准）：同類插件 1.4.0／1.5.0 更新說明裡的甲類，加上分析時另外發現的我們自己的問題。乙類（行為改動）與丙類（新功能）一律沒動。
+依據：暴雪原始碼 12.1.7 live（`SecureTemplates.lua`、`SecureHandlers.lua`、`SpellFlyout.lua`、`TooltipDataHandler.lua`、`*Documentation.lua`、
+`Blizzard_Collections/Mainline/Blizzard_MountCollection.lua`）。回歸測試 `Tests/Review5_test.lua`（每段修之前都紅過）。
+
+### H-1 滑過套裝報錯：`SetEquipmentSet` 收編號
+- **查證**：`GameTooltip:SetEquipmentSet` → `C_TooltipInfo.GetEquipmentSet(setID: number)`；暴雪 `PaperDollFrame` 也傳 `self.setID`。
+  存取器走 `TooltipDataHandlerMixin:ProcessInfo` → `securecallfunction`：出錯交給錯誤處理器、呼叫端拿到 nil，`pcall` 攔不到。
+- **修**：名稱先 `C_EquipmentSet.GetEquipmentSetID(name)`（正式服與永恆版都有，`A.Gone` 對沒有這支 API 的版本當「不知道」）換成編號再叫；
+  換不到＝被刪或改名：名稱＋灰字「找不到這個裝備設定，可能已經改名或刪除。」，不叫存取器、不報錯。
+- 各種類對 `TooltipInfoDocumentation` 核對：物品 `SetItemByID(itemID)`、玩具 `SetToyByItemID(itemID)`、坐騎 `SetMountBySpellID(spellID, checkIndoors?)`、
+  戰寵 `SetCompanionPet(petGUID)` 都對；法術的參數位置錯（H-6）；造型設定只寫名稱（有 `SetOutfit(outfitID)` 可用，但那是加功能，沒動）。
+
+### H-2 會變成另一個法術的技能：存基礎、施放基礎、顯示目前的覆蓋
+- **查證**：`SECURE_ACTIONS.spell` 只是 `CastSpellByID(數字)`／`CastSpellByName`，沒有覆蓋換算。暴雪自己的彈出列（`SpellFlyout.lua`）
+  `GetFlyoutSlotInfo` 給 `spellID` 與 `overrideSpellID`：按鈕**存基礎的 spellID 拿去 `CastSpellByID`**，覆蓋只拿來畫圖示——「施放基礎、覆蓋交給遊戲」是官方寫法。
+  法術書項目 `GetSpellBookItemType` 的 `actionID` 是基礎、`spellID` 是覆蓋；`SPELL_UPDATE_ICON` 的 payload 是基礎；`C_Spell.GetOverrideSpell` 沒覆蓋回原值；
+  `C_SpellBook.FindBaseSpellByID` 拿不到回 nil。`GetCursorInfo` 對法術是 `"spell", 索引, 書種, spellID（目前的）, baseSpellID`（我們原本就這樣讀，
+  第五個值以前只拿來去重）。`GetActionInfo` 對被覆蓋的格子回哪個原始碼沒寫，但動作列的施法動畫拿它跟 `UnitCastingInfo` 的施法編號比，推定是**目前的覆蓋**。
+- **修**：
+  - 收進來一律存基礎：游標取第五個值（沒有就 `BaseSpell`）、動作格 `BaseSpell`；戰鬥中片段 `drop` 有第五個值就用它當身分（`spell:<基礎>`）並施放它，
+    覆蓋那個編號當別名（`alias`，去重用）。`setentry`／`insert` 第五個參數改成「別名」。
+  - 顯示跟目前的覆蓋：`A.SpellOf` 對法術回 `A.Current`（冷卻、充能、數量、可用性、射程都經它），圖示與名稱、提示（`SetSpellByID` 不擋覆蓋）也是。
+  - 選單開著時圖示每次 Paint 都重設（以前只在 Refresh），多聽 `SPELL_UPDATE_ICON`（巨集的圖：`MODIFIER_STATE_CHANGED`、`UPDATE_SHAPESHIFT_FORM`、
+    原本就有的換目標）；只在選單開著時註冊。宿主疊「上次用的」時疊圖的事件組也多 `SPELL_UPDATE_ICON`。
+  - 主列的身分比對（「另外發現」第 4 項）：插件側 `Follow.KeyOf` 本來就比基礎。片段側沒有換回基礎的 API（白名單只有 `FindSpellBookSlotBySpellID`，
+    它的全域在 12.x 相容層拔掉後多半是 nil，不靠它），所以三層：(1) `leads<f>`＝「基礎＋發佈當下的覆蓋」，`match` 兩個都認；
+    (2) `anyspell<f>`：插件脫戰確認過主列那一格放的就是 main 時，`page` 換頁比對「兩邊都是法術就認」——變身可能戰鬥中才第一次發生；
+    別頁的格子戰鬥中只會被變身改掉（看得到那頁時改它會先經 `settle`，對不上就清掉 `page-<格號>`）；
+    (3) `st-cid`：戰鬥中拖走有彈出列的宿主前記下那一格的身分，放到別顆時 `settle` 也認它。脫戰時動作格事件照舊觸發整套佈置，`lead`／`leads` 重新發佈。
+- **既有存檔（不遷移）**：**判斷是資料清洗、不是版本遷移**——不寫 `PROFILE_MIGRATIONS`、不 bump `DB_VERSION`。`Model.Canon`（`DB.CleanFly` 載入時、
+  `PublishFly` 每次佈置時）把法術換成 `BaseSpell` 給的基礎：已經是基礎的不動、拿不到法術資料（`FindBaseSpellByID` 給 nil）不動，重跑幾次結果相同；
+  換完跟清單裡原本的基礎重複就去重（留前面那顆）。main 換了 FlyKey 跟著換：這個角色的 `chars.last`／`chars.hosts` 搬到新鍵，
+  別的角色的舊鍵登入就緒時被當孤兒清掉（損失一次「上次用的」）。**使用者可以否決**：要改成正式遷移或乾脆不校正，拿掉 `DB.CleanFly` 的 base 參數與
+  `Layout.lua` 的 `Canon` 即可。
+- **沒選**：存覆蓋、施放時換算——片段沒有換算 API；施放屬性寫名稱——`CastSpellByName` 遇到同名（天賦替換的技能常同名）行為原始碼看不到。
+
+### H-3 坐騎：日誌的 `SummonByID`，隨機最愛不經 `/run`
+- **查證**：`SECURE_ACTIONS` 沒有坐騎型別（全表：menu、togglemenu、actionbar、action、actionrelease、pet、flyout、multispell、spell、toy、item、
+  equipmentset、macro、cancelaura、leavevehicle、destroytotem、stop、target、focus、assist、maintank、mainassist、click、attribute、raidtarget、
+  worldmarker、teleporthome、returnhome、visithouse、outfit）。`PerformAction` 對不認得的型別依序找 `"_<型別>"` 屬性、再 `rawget(按鈕, 型別)` 的函式，
+  `forceinsecure()` 後呼叫（外層包裝是 `securecall`，taint 不外漏）。坐騎日誌自己的「召喚」與「隨機最愛」按鈕叫 `C_MountJournal.SummonByID(mountID)`／
+  `SummonByID(0)`（`Blizzard_MountCollection.lua`），文件沒標 `HasRestrictions`。`/run` 要「允許自訂腳本」、沒允許只跳確認框直接 return；
+  `/cast` 走 `C_Spell.DoesSpellExist(名稱)` → `CastSpellByName`。`CastSpellByID(召喚法術)` 成不成是 C 端，原始碼沒有答案。
+- **選**：entry 的 `type = "mfmount"`、`mountid = 坐騎編號`（數字：片段搬格子照樣搬得動；函式屬性受限環境讀不到），entry 上掛欄位
+  `mfmount = A.SummonMount`（自己的框）→ `SummonByID(編號)`，隨機最愛（268435455）→ `SummonByID(0)`。跟日誌按鈕同一支 API，不經法術書、不經名稱、不經 `/run`。
+- **退路**：沒有 `SummonByID` 的版本：一般坐騎 `type="spell"`＋召喚法術的**名稱**（同玩家寫 `/cast 坐騎名`；名稱拿不到才用編號）；隨機最愛在收進來時拒收
+  （`unsupported`），不留一顆按了跳確認框的圖示。
+- 戰寵 `/summonpet <GUID>`、套裝 `equipmentset=<名稱>`（`SECURE_ACTIONS.equipmentset` 收名稱換編號）、造型設定 `type=outfit`＋`outfit-index` 重核對過，對。
+
+### H-4 登入後馬上打開：物品灰色沒數量
+- **修**：`A.Have` 在行囊回 0 格（背包還沒載入）時回 nil＝不知道——「隱藏用完的物品」不藏、選單不灰（同 G-2 的判斷，一個入口同時保護手動彈出列的
+  `PublishFly`／`CheckLacking` 與畫法）；背包載入後的 `BAG_UPDATE_DELAYED` 照舊重算。開著的選單裡有 `IsItemDataCachedByID == false` 的物品：
+  `RequestLoadItemDataByID` 一次（同編號只請一次）、這段期間才聽 `GET_ITEM_INFO_RECEIVED`／`ITEM_DATA_LOAD_RESULT`，到了重畫、到齊或關掉就取消。
+
+### H-5 圖示視窗每次開都重掃
+- **修**：圖示表與名稱索引留到過期為止。過期來源：`SPELLS_CHANGED`、`UPDATE_MACROS`、切設定檔（圖示表）；`BAG_UPDATE_DELAYED`（名稱索引）。
+  事件只記旗標、記一次就取消註冊（建好之後閒置最多收一次事件），開著的期間不換表，下一次開窗才重建。第一次建分幀：法術書當場、四支 C API 一幀一支，
+  格子邊建邊補。搜尋原本就有 0.25 秒節流，沒動。
+- **記憶體取捨**：圖示表是上萬個數字的陣列（約 0.5 MB 常駐）；去重的雜湊表（約 1 MB）建完就丟。不用弱引用（GC 收掉就回到每次重建）、不只留索引（格子要的就是陣列）。
+
+### H-6 提示函式的參數與退路（「另外發現」1、2）
+- `SetSpellByID(spellID, isPet, showSubtext, dontOverride)`：原本傳 `(id, false, false, true)`＝不顯示副標、擋覆蓋；改成 `(id, false, true)`。
+- 暴雪存取器有資料回 true、沒資料回 false **而且把提示框藏起來**、出錯回 nil。改成只認 `true`；其餘記診斷（`tooltip: 方法: no data|錯誤`）、
+  被藏掉的提示框接回原本的擁有者（`GetOwner`／`GetAnchorType`），再退到下一種畫法（最後是名稱）。
+
+### H-7 套裝改名或刪除後那一顆
+- **修**：`A.Gone(e)`（套裝查不到編號）：選單裡跟用完的物品一樣灰掉（去色＋暗）、不可用、提示寫明（H-1），**不自動刪玩家的資料**；
+  「隱藏用完的物品」不藏它（那是背包物品的選項，藏了玩家看不到它壞掉）。彈出列裡有套裝時才聽 `EQUIPMENT_SETS_CHANGED`（佈置後判斷），收到就重畫。
+  同名重建的套裝自動恢復（我們存名稱）。
+
+### H-8 「另外發現」其餘各項的處置
+- 第 3 項（隨機最愛用 `/run`）：H-3 修掉。
+- 第 4 項（鍵位與數量字在預設大小下是快捷列的 1.5 倍）：**沒動**——字級跟選單縮放怎麼對齊是外觀取捨（分析報告乙類 P3），不是這批的範圍。
+- 第 9 項：見 H-9（修了）。
+- 第 10 項（「點外面關閉」的測試沒直接涵蓋小把手那條）：測試缺口不是 bug，**沒動**（兩條路是重複保險，沿父框找的那條有測）。
+
+### H-9 正中放開＝取代（決策 A3-5）
+- **bug**：`Drop.CommitMenu` 用的是停留遲滯後的落點；從邊緣滑進來（先被認成「之間」）不到 0.15 秒就在正中放開＝插入，跟 A3-5 寫的
+  「正中放開一律＝取代，亮起只是提示」不一致。
+- **修**：讓位預覽每幀另記「沒經過停留的落點」，放開時那個是正中就照取代；預覽的停留時間（亮起 0.15 秒、空位 0.08 秒）**沒動**（那是乙類 C3 的範圍）。
+- 使用者若覺得「預覽是插入、放開卻是取代」更怪，可以否決：拿掉 `Drop.CommitMenu` 那一行，並改寫 A3-5。
+
+### H-10 檔案
+- 沒有新增 `.lua` 進 TOC。新增 `Tests/Review5_test.lua`（不進 TOC）；`Tests/game.lua` 補覆蓋法術、套裝、坐騎日誌、物品資料晚到、背包載入、
+  照暴雪回傳值的提示框存取器；`Actions_test` 的坐騎兩條改成退路的期望值。新字串一條（九語）。

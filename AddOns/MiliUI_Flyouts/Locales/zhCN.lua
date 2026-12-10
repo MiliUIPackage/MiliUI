@@ -41,6 +41,7 @@ L["That isn't a valid profile name."] = "这不是有效的配置文件名称。
 -- 動作種類（拒收的原因）
 L["Flyouts take spells, items, toys, mounts, pets, equipment sets, outfits and macros."] = "弹出条可以放技能、物品、玩具、坐骑、宠物、装备配置方案、外观方案和宏。"
 L["Mounts, pets, equipment sets and outfits can only be added out of combat."] = "坐骑、宠物、装备配置方案和外观方案只能在非战斗中加入。"
+L["Can't find this equipment set. It may have been renamed or deleted."] = "找不到这个装备配置方案，可能已被改名或删除。"
 L["This flyout is full."] = "这个弹出条已满。"
 L["That's already in this flyout."] = "这个已经在弹出条里了。"
 L["This flyout fills itself."] = "这个弹出条的内容会自动填入。"

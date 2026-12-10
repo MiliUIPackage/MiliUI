@@ -18,10 +18,14 @@
 --   A.FromCursor() → entry|nil, reason   reason: "empty"|"unsupported"|"secret"
 --   A.CursorKind() → 原始種類字串|nil     游標上有沒有東西（給「+」格判斷，不建 entry）
 --   A.FromAction(slot) → entry|nil, reason
---   A.BaseSpell(spellID) → baseID|nil
+--   A.BaseSpell(spellID) → baseID|nil       存檔與施放用的身分（暴雪自己的彈出列也是存基礎、施放基礎，覆蓋交給遊戲）
+--   A.Current(spellID) → spellID|nil        目前覆蓋成哪一個（顯示：圖示、名稱、冷卻、提示都跟它）
+--   A.Gone(e) → bool                        套裝被刪或改名了（灰掉、提示說明；不自動刪玩家的資料）
+--   A.BagsReady() → bool                    背包載入了沒（行囊 0 格＝還沒，登入早期；A.Have 這時回 nil＝不知道）
+--   A.SummonMount(btn)                      坐騎按鈕的點擊處理（entry 的 rawget 欄位；見 A.MOUNT_TYPE）
 --   A.Same(a, b) → bool                  Model.Same＋基礎法術
 --   A.IsToy(e) → bool
---   A.SpellOf(e) → spellID|nil           這顆代表的法術（巨集＝它目前施放的、坐騎＝召喚法術）
+--   A.SpellOf(e) → spellID|nil           這顆代表的法術（法術＝目前的覆蓋、巨集＝它目前施放的、坐騎＝召喚法術）
 --   A.ItemOf(e) → itemID|nil
 --   A.Icon(e) → 圖示（永遠有值，拿不到給問號）
 --   A.Name(e) → 名稱|nil                 可能是秘密字串：只交給 SetText，不比較
@@ -59,6 +63,11 @@ local QUESTION = ns.Media.QUESTION
 
 -- 「隨機最愛坐騎」那個動作：游標與動作格回報的是這個固定的 mountActionID（wiki 記載，未實機）
 A.RANDOM_MOUNT = 268435455
+-- 坐騎按鈕的自訂動作型別（決策 H-3）：SECURE_ACTIONS 沒有坐騎，暴雪 SecureTemplates 的 PerformAction 對不認得的
+-- 型別依序找 "_<型別>" 屬性、再 rawget(按鈕, 型別) 的函式，forceinsecure 之後呼叫。我們在自己的 entry 上放這個欄位，
+-- 裡面叫坐騎日誌自己那支 C_MountJournal.SummonByID（日誌的「召喚」與「隨機最愛」按鈕就是叫它；不是保護函式）。
+-- 坐騎編號放在 mountid 屬性（數字：片段搬格子時照樣搬得動；函式屬性片段讀不到）
+A.MOUNT_TYPE = "mfmount"
 
 A.KINDS_IN_COMBAT = { spell = true, item = true, macro = true }
 
@@ -95,6 +104,29 @@ function A.Same(a, b)
     return ns.Model.Same(a, b, A.BaseSpell)
 end
 
+-- 目前的覆蓋（天賦、觸發、形態把 A 換成 B）。存的是基礎 A：圖示、冷卻、可用性、射程、提示要問 B
+function A.Current(spellID)
+    spellID = PlainNum(spellID)
+    if not spellID then return end
+    local cur
+    if has(C_Spell, "GetOverrideSpell") then
+        cur = SafeCall(C_Spell.GetOverrideSpell, spellID)
+    elseif has(C_SpellBook, "FindSpellOverrideByID") then
+        cur = SafeCall(C_SpellBook.FindSpellOverrideByID, spellID)
+    elseif FindSpellOverrideByID then
+        cur = SafeCall(FindSpellOverrideByID, spellID)
+    end
+    cur = PlainNum(cur)
+    if cur and cur > 0 then return cur end
+    return spellID
+end
+
+-- 背包載入了沒：行囊（0 號）回 0 格＝還沒（登入早期；同自動彈出列的 G-2 判斷）。沒有這支 API 的版本當成載入了
+function A.BagsReady()
+    if not has(C_Container, "GetContainerNumSlots") then return true end
+    return (PlainNum((SafeCall(C_Container.GetContainerNumSlots, 0))) or 0) > 0
+end
+
 
 ------------------------------------------------------------
 -- 讀身分：游標、動作格
@@ -116,15 +148,17 @@ end
 
 function A.FromCursor()
     if not GetCursorInfo then return nil, "empty" end
-    local kind, a, b, c = GetCursorInfo()
+    local kind, a, b, c, d = GetCursorInfo()
     kind = Plain(kind)
     if not kind then return nil, "empty" end
     if kind == "spell" then
-        -- "spell", 法術書索引, 書種, spellID, baseSpellID
+        -- "spell", 法術書索引, 書種, spellID（目前的覆蓋）, baseSpellID：存基礎（決策 H-2）——
+        -- 覆蓋狀態中拖進來存到 B 的話，覆蓋結束後 B 不是學會的法術，那顆就施放不出來
         local id = PlainNum(c)
         if b == "pet" then return nil, "pet" end
         if not id then return nil, "secret" end
-        return { kind = "spell", id = id }
+        local base = PlainNum(d)
+        return { kind = "spell", id = (base and base > 0) and base or A.BaseSpell(id) or id }
     elseif kind == "item" then
         local id = PlainNum(a)
         if not id then return nil, "secret" end
@@ -136,6 +170,9 @@ function A.FromCursor()
     elseif kind == "mount" then
         local id = PlainNum(a)
         if not id then return nil, "secret" end
+        -- 「隨機最愛」只有日誌那支 API 叫得出來；沒有它的版本收進來只會是一顆按了沒反應的圖示（不走 /run：
+        -- 沒允許自訂腳本的玩家只會跳確認框）
+        if id == A.RANDOM_MOUNT and not has(C_MountJournal, "SummonByID") then return nil, "unsupported" end
         return { kind = "mount", id = id }
     elseif kind == "battlepet" then
         local guid = Plain(a)
@@ -166,7 +203,8 @@ function A.FromAction(slot)
         if sub == "assistedcombat" then return nil, "unsupported" end
         id = PlainNum(id)
         if not id then return nil, "secret" end
-        return { kind = "spell", id = id }
+        -- 動作格回報的可能是目前的覆蓋：一律換回基礎再存（決策 H-2）
+        return { kind = "spell", id = A.BaseSpell(id) or id }
     elseif kind == "item" then
         id = PlainNum(id)
         if not id then return nil, "secret" end
@@ -179,6 +217,7 @@ function A.FromAction(slot)
     elseif kind == "summonmount" then
         id = PlainNum(id)
         if not id then return nil, "secret" end
+        if id == A.RANDOM_MOUNT and not has(C_MountJournal, "SummonByID") then return nil, "unsupported" end
         return { kind = "mount", id = id }
     elseif kind == "summonpet" then
         id = Plain(id)
@@ -319,8 +358,15 @@ local function EquipSetID(name)
     return PlainNum((SafeCall(C_EquipmentSet.GetEquipmentSetID, name)))
 end
 
+-- 套裝存的是名稱（施放屬性 equipmentset 也是收名稱）：改名或刪掉之後查不到編號＝這一顆按了沒反應。
+-- 沒有套裝 API 的版本不算（不知道）
+function A.Gone(e)
+    if e.kind ~= "equipmentset" or not has(C_EquipmentSet, "GetEquipmentSetID") then return false end
+    return EquipSetID(e.id) == nil
+end
+
 function A.SpellOf(e)
-    if e.kind == "spell" then return e.id end
+    if e.kind == "spell" then return A.Current(e.id) end
     if e.kind == "macro" then return MacroSpell(e) end
     if e.kind == "mount" then
         local _, spellID = MountInfo(e.id)
@@ -333,11 +379,12 @@ function A.ItemOf(e)
     if e.kind == "macro" then return MacroItem(e) end
 end
 
-function A.Icon(e)
+-- sp：呼叫端算好的 A.SpellOf（法術＝目前的覆蓋）；nil 就自己算
+function A.Icon(e, sp)
     local icon
     local k = e.kind
     if k == "spell" then
-        icon = has(C_Spell, "GetSpellTexture") and SafeCall(C_Spell.GetSpellTexture, e.id)
+        icon = has(C_Spell, "GetSpellTexture") and SafeCall(C_Spell.GetSpellTexture, sp or A.Current(e.id) or e.id)
     elseif k == "item" then
         icon = has(C_Item, "GetItemIconByID") and SafeCall(C_Item.GetItemIconByID, e.id)
     elseif k == "macro" then
@@ -377,7 +424,7 @@ end
 function A.Name(e)
     local k = e.kind
     if k == "spell" then
-        return has(C_Spell, "GetSpellName") and SafeCall(C_Spell.GetSpellName, e.id) or nil
+        return has(C_Spell, "GetSpellName") and SafeCall(C_Spell.GetSpellName, A.Current(e.id) or e.id) or nil
     elseif k == "item" then
         return has(C_Item, "GetItemNameByID") and SafeCall(C_Item.GetItemNameByID, e.id) or nil
     elseif k == "macro" then
@@ -492,7 +539,7 @@ function A.Usable(e, sp, it)
     elseif k == "battlepet" then
         if has(C_PetJournal, "PetIsSummonable") then usable = SafeCall(C_PetJournal.PetIsSummonable, e.id) end
     elseif k == "equipmentset" then
-        usable = EquipSetID(e.id) ~= nil
+        usable = not A.Gone(e)
     elseif k == "outfit" then
         if e.id == 0 then usable = true else
             local info = OutfitInfo(e.id)
@@ -519,6 +566,9 @@ function A.Have(e)
     if e.kind ~= "item" then return true end
     if A.IsToy(e) then return true end   -- 玩具不在背包裡（地雷 5）
     if not has(C_Item, "GetItemCount") then return nil end
+    -- 背包還沒載入（登入早期，數量都是 0）：不知道，不是「沒有」——「隱藏用完的物品」不能把東西藏掉、
+    -- 也不畫成灰的（同自動彈出列的 G-2；決策 H-4）
+    if not A.BagsReady() then return nil end
     local n = PlainNum((SafeCall(C_Item.GetItemCount, e.id, false, true)))
     if n == nil then return nil end
     return n > 0
@@ -537,33 +587,58 @@ end
 ------------------------------------------------------------
 -- 提示
 ------------------------------------------------------------
+-- 暴雪的 SetX 存取器（TooltipDataHandler）：有資料畫好回 true；拿不到資料回 false（而且**把提示框藏起來**、
+-- 擁有者跟著清掉）；資料處理出錯時錯誤在 securecallfunction 裡交給錯誤處理器、這裡拿到 nil——pcall 攔不到。
+-- 所以只有回傳 true 才算成功；其餘退到下一種畫法、記診斷，並把被藏掉的提示框接回原本的擁有者（決策 H-6）
+local function TipCall(tip, owner, anchor, method, ...)
+    if type(tip[method]) ~= "function" then return false end
+    local ok, shown = pcall(tip[method], tip, ...)
+    if ok and shown == true then return true end
+    if ns.Diag then ns.Diag.Note("tooltip", method .. ": " .. (ok and "no data" or tostring(shown))) end
+    if owner and type(tip.IsOwned) == "function" and not tip:IsOwned(owner) and type(tip.SetOwner) == "function" then
+        pcall(tip.SetOwner, tip, owner, anchor or "ANCHOR_RIGHT")
+    end
+    return false
+end
+
+-- 各種類對暴雪 TooltipInfoDocumentation 的簽章（12.1.7 核對過，決策 H-1）：
+--   SetSpellByID(spellID, isPet, showSubtext, dontOverride)   存基礎、不擋覆蓋＝顯示目前變成的那一個；副標（等級）要開
+--   SetItemByID(itemID)／SetToyByItemID(itemID)／SetMountBySpellID(spellID)／SetCompanionPet(petGUID)
+--   SetEquipmentSet(setID)：**收編號**（我們存名稱，先換成編號；換不到＝套裝被刪或改名）
 function A.Tooltip(tip, e)
     local k = e.kind
-    -- 失敗（資料還沒到、版本差異）就退到下一種畫法；錯誤記進診斷，不印（審查 2-7）
-    local function call(method, ...)
-        if type(tip[method]) ~= "function" then return false end
-        local ok, err = pcall(tip[method], tip, ...)
-        if not ok and ns.Diag then ns.Diag.Note("tooltip", method .. ": " .. tostring(err)) end
-        return ok
-    end
-    if k == "spell" then return call("SetSpellByID", e.id, false, false, true) end   -- 第四個參數：顯示等級副標
-    if k == "item" then
+    local owner = type(tip.GetOwner) == "function" and tip:GetOwner() or nil
+    local anchor = type(tip.GetAnchorType) == "function" and tip:GetAnchorType() or nil
+    local function call(method, ...) return TipCall(tip, owner, anchor, method, ...) end
+    if k == "spell" then
+        if call("SetSpellByID", e.id, false, true) then return true end
+    elseif k == "item" then
         if A.IsToy(e) and call("SetToyByItemID", e.id) then return true end
-        return call("SetItemByID", e.id)
-    end
-    if k == "mount" then
+        if call("SetItemByID", e.id) then return true end
+    elseif k == "mount" then
         local sp = A.SpellOf(e)
         if sp and call("SetMountBySpellID", sp) then return true end
-        if sp then return call("SetSpellByID", sp) end
+        if sp and call("SetSpellByID", sp, false, true) then return true end
     elseif k == "battlepet" then
         if call("SetCompanionPet", e.id) then return true end
     elseif k == "equipmentset" then
-        if call("SetEquipmentSet", e.id) then return true end
+        local id = EquipSetID(e.id)
+        if id then
+            if call("SetEquipmentSet", id) then return true end
+        elseif has(C_EquipmentSet, "GetEquipmentSetID") then
+            -- 查不到：名稱＋灰字說明（不報錯、不自動刪）
+            ns.TipText(tip, e.id, 1, 1, 1)
+            pcall(tip.AddLine, tip, ns.L["Can't find this equipment set. It may have been renamed or deleted."], 0.6, 0.6, 0.6, true)
+            return true
+        end
     elseif k == "macro" then
         local sp = MacroSpell(e)
-        if sp then return call("SetSpellByID", sp) end
-        local it = MacroItem(e)
-        if it then return call("SetItemByID", it) end
+        if sp then
+            if call("SetSpellByID", sp, false, true) then return true end
+        else
+            local it = MacroItem(e)
+            if it and call("SetItemByID", it) then return true end
+        end
     end
     -- 其餘（外觀、拿不到資料的）：只寫名稱（ClearLines＋AddLine，戰鬥中也會走到這裡，ns.TipText）
     local name = A.Name(e)
@@ -628,11 +703,21 @@ end
 -- 寫之前要先把 A.ATTRS 全部清成 nil，不然換種類時舊屬性還在（例：上一顆是 item，
 -- 這顆是 spell，殘留的 item 屬性不會被用到，但 /mfly debug 會看得很困惑）。
 ------------------------------------------------------------
-A.ATTRS = { "type", "spell", "item", "toy", "macro", "macrotext", "equipmentset", "action", "outfit-index" }
+A.ATTRS = { "type", "spell", "item", "toy", "macro", "macrotext", "equipmentset", "action", "outfit-index", "mountid" }
+
+-- entry 的 rawget(按鈕, A.MOUNT_TYPE)：暴雪的 PerformAction 在 forceinsecure 之後叫它（見檔頭 A.MOUNT_TYPE）。
+-- 戰鬥中照樣會叫到（遊戲本來就不讓戰鬥中上坐騎，叫了只是沒反應，跟動作列一樣）
+function A.SummonMount(btn)
+    local id = btn and btn.GetAttribute and tonumber(btn:GetAttribute("mountid"))
+    if not id or not has(C_MountJournal, "SummonByID") then return end
+    if id == A.RANDOM_MOUNT then id = 0 end     -- 日誌的「隨機最愛」按鈕：SummonByID(0)
+    C_MountJournal.SummonByID(id)
+end
 
 function A.Attributes(e)
     local k = e.kind
     if k == "spell" then
+        -- 施放基礎法術：CastSpellByID 會施放目前的覆蓋（暴雪 SpellFlyout 的按鈕也是存基礎、施放基礎）
         return { type = "spell", spell = e.id }
     elseif k == "item" then
         if A.IsToy(e) then return { type = "toy", toy = e.id } end
@@ -643,13 +728,14 @@ function A.Attributes(e)
         if not idx then return nil end
         return { type = "macro", macro = unique and e.id or idx }
     elseif k == "mount" then
-        if e.id == A.RANDOM_MOUNT then
-            return { type = "macro", macrotext = "/run C_MountJournal.SummonByID(0)" }
-        end
-        -- 坐騎的召喚法術直接施放就是叫坐騎，不必經過名稱
+        -- 主要：日誌那支 SummonByID（坐騎編號；隨機最愛＝0），不經法術書、不經 /run（決策 H-3）
+        if has(C_MountJournal, "SummonByID") then return { type = A.MOUNT_TYPE, mountid = e.id } end
+        -- 退路（沒有日誌 API 的版本）：用召喚法術的**名稱**施放（同玩家自己寫 /cast 坐騎名），名稱拿不到才用編號
+        if e.id == A.RANDOM_MOUNT then return nil end
         local sp = A.SpellOf(e)
         if not sp then return nil end
-        return { type = "spell", spell = sp }
+        local name = has(C_Spell, "GetSpellName") and Plain((SafeCall(C_Spell.GetSpellName, sp))) or nil
+        return { type = "spell", spell = name or sp }
     elseif k == "battlepet" then
         return { type = "macro", macrotext = "/summonpet " .. e.id }
     elseif k == "equipmentset" then
