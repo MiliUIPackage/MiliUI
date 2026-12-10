@@ -440,7 +440,8 @@ local FUNCTION_BUTTONS = { ROLL = true, DBM = true, RESET = true }
 -- 圖是腳本畫的（.claude/skills/miliui-chatbar-icons），大小跟著「字體大小」設定。
 local FUNCTION_ICONS = { ROLL = "fn-roll", DBM = "fn-pull", RESET = "fn-reset" }
 local ICON_PATH  = "Interface\\AddOns\\MiliUI_ChatBar\\Media\\"
-local ICON_SCALE = 1.7   -- 圖示邊長 ÷ 字級。畫布四周有留白，1.7 時主體約比同字級的字大三成
+local ICON_SCALE = 1.4   -- 圖示邊長 ÷ 字級。畫布四周有留白，1.4 時主體只比同字級的字高一點：
+                         -- 實心的圖比筆畫的字重，量起來一樣高看起來就一樣大（1.7 使用者嫌大）
 
 local function LabelFontSize()
     return (MiliUI_ChatBar_DB and MiliUI_ChatBar_DB.Chatbar and MiliUI_ChatBar_DB.Chatbar.FontSize) or 9
