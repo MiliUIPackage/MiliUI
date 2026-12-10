@@ -344,6 +344,7 @@ local UpdateLayout
 local AddColorKeyButton
 local AddRGBButton
 local UpdateFontSize
+local SizeLabelIcon   -- 定義在按鈕建立那段；UpdateFontSize 在它前面就要用
 local UpdateButtonSize
 local UpdateButtonVisibility
 local UpdateBackground
@@ -445,7 +446,7 @@ local function LabelFontSize()
     return (MiliUI_ChatBar_DB and MiliUI_ChatBar_DB.Chatbar and MiliUI_ChatBar_DB.Chatbar.FontSize) or 9
 end
 
-local function SizeLabelIcon(bu)
+SizeLabelIcon = function(bu)
     if not bu.iconTint then return end
     local size = math.floor(LabelFontSize() * ICON_SCALE + 0.5)
     bu.iconTint:SetSize(size, size)
