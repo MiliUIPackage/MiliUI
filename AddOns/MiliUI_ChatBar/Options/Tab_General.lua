@@ -163,6 +163,7 @@ local CONTROLS = {
           if not resetAllPopup then
               resetAllPopup = W.CreateConfirmPopup(ns.Options.panel, 340,
                   L["CONFIRM_RESET_ALL"], function() ns.ResetAll() end)
+              resetAllPopup.acceptFirst = true   -- 結局是 ReloadUI：彈窗不能先收（見共用層的註解）
           end
           resetAllPopup:Show()
       end },
