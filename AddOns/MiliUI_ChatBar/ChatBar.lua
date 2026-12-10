@@ -66,6 +66,7 @@ local function InitDB()
     if cb.ButtonWidth       == nil then cb.ButtonWidth       = width        end
     if cb.ButtonHeight      == nil then cb.ButtonHeight      = height       end
     if cb.FontSize          == nil then cb.FontSize          = 9            end
+    if cb.Padding           == nil then cb.Padding           = 5            end
     -- 跟聊天視窗綁在一起：預設開。位置本身存在 cb.Position，由 Anchor.lua 管
     -- （舊玩家的 SetUserPlaced 位置在 Anchor.Init 抄過來，所以這裡不給預設值）
     if cb.GroupWithChat     == nil then cb.GroupWithChat     = true         end
@@ -847,8 +848,10 @@ UpdateLayout = function()
     local orientation = cb.Orientation or "HORIZONTAL"
     local bw = GetButtonWidth()
     local bh = GetButtonHeight()
-    local endPadding = 10 -- Main axis padding
-    local sidePadding = 5 -- Cross axis padding
+    -- 邊緣留白（設定頁可調，預設 5）：按鈕到條邊的距離。上下一律用它；左右在平分寬度時
+    -- 也用它，手動寬度時是它的兩倍（預設 10，跟加這個設定之前一樣）。
+    local sidePadding = tonumber(cb.Padding) or 5
+    local endPadding = sidePadding * 2
 
     -- Sort buttonList first
     table.sort(buttonList, function(a, b)

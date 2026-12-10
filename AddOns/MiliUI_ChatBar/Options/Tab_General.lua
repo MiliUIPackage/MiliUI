@@ -132,6 +132,8 @@ local CONTROLS = {
     { type = "slider", key = "FontSize",     label = L["FONT_SIZE"],     min = 6,  max = 24, step = 1 },
     ButtonWidthRow,
     { type = "slider", key = "ButtonHeight", label = L["BUTTON_HEIGHT"], min = 4,  max = 30, step = 1 },
+    { type = "slider", key = "Padding",      label = L["PADDING"],       min = 0,  max = 20, step = 1 },
+    { type = "text",   label = L["PADDING_DESC"] },
     { type = "toggle", key = "MatchChatWidth", label = L["MATCH_CHAT_WIDTH"] },
     { type = "text",   label = L["MATCH_CHAT_WIDTH_DESC"] },
     AutoButtonWidthRow,
