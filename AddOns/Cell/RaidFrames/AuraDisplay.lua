@@ -1157,11 +1157,14 @@ do  -- local-budget block: the band helpers are only reachable through BuildBand
             -- button, not to this companion's. The slot buttons are placed (and pixel
             -- snapped) one by one; in game the percent band left a hairline of the fill
             -- showing along one edge and the seconds band along the opposite one.
+            -- With the main slot's border copy on top (BandEdgeOverlay) the band covers the
+            -- whole box and its rim is hidden; without one it stays inside the border.
             local holder, main = button.dfBandHolder, handle._mainSlotButton
+            local inset = main._bandEdgeOn and 0 or CELL_BORDER_SIZE
             pcall(function()
                 holder:ClearAllPoints()
-                holder:SetPoint("TOPLEFT", main, "TOPLEFT", CELL_BORDER_SIZE, -CELL_BORDER_SIZE)
-                holder:SetPoint("BOTTOMRIGHT", main, "BOTTOMRIGHT", -CELL_BORDER_SIZE, CELL_BORDER_SIZE)
+                holder:SetPoint("TOPLEFT", main, "TOPLEFT", inset, -inset)
+                holder:SetPoint("BOTTOMRIGHT", main, "BOTTOMRIGHT", -inset, inset)
             end)
         end
 
@@ -1255,6 +1258,33 @@ local function BuildPandemicFill(handle, button, cfg, parentFrame)
     end
 end
 
+-- A second copy of the box's border, drawn ABOVE the colour bands (rect / block with bands).
+-- The bands are other slot buttons' frames clipped to the box, and no anchoring made their
+-- edge land exactly on the border's inner edge -- in game (2026-12-11) a hairline of the fill
+-- kept showing along one side, whatever they were anchored to. So the bands now cover the
+-- WHOLE box and this copy -- same frame, same backdrop, same colour as the real border, so
+-- it rasterises identically -- hides their rim.
+-- Opaque borders only: over a translucent one the band would show through the copy, so
+-- there the bands stay inset (button.dfBandEdge is what BuildBandSlot checks).
+local function BandEdgeOverlay(button, cfg, base, r, g, b, a)
+    if not cfg.effectBands or (a or 1) < 1 then
+        if button.dfBandEdge then button.dfBandEdge:Hide() end
+        button._bandEdgeOn = nil
+        return
+    end
+    local o = button.dfBandEdge
+    if not o then
+        o = CreateFrame("Frame", nil, button, "BackdropTemplate")
+        o:SetAllPoints(button)
+        o:SetBackdrop({ edgeFile = Cell.vars.whiteTexture, edgeSize = CELL_BORDER_SIZE })
+        button.dfBandEdge = o
+    end
+    o:SetFrameLevel(base + EFFECT_LAYER.swipe)
+    o:SetBackdropBorderColor(r, g, b, a)
+    o:Show()
+    button._bandEdgeOn = true
+end
+
 local function BuildEffectRect(handle, button, cfg)
     local holder = button.dfEffHolder
     if not holder then
@@ -1270,6 +1300,7 @@ local function BuildEffectRect(handle, button, cfg)
     button.dfEffTex:SetColorTexture(fr, fg, fb, fa)
     local br, bg, bb, ba = ColorOr(colors and colors[4], 0, 0, 0, 1)
     holder:SetBackdropBorderColor(br, bg, bb, ba)
+    BandEdgeOverlay(button, cfg, button:GetFrameLevel(), br, bg, bb, ba)
 
     -- Pandemic fill (12.1.5): a second fill over the normal one that the ENGINE shows while
     -- the aura is in its Pandemic window. See the EFFECT SLOTS note for the rules.
@@ -1693,6 +1724,7 @@ local function StyleButton(handle, button)
             button.dfBlockBorder:SetFrameLevel(base + EFFECT_LAYER.border)
             local br, bg, bb, ba = ColorOr(cfg.blockBorderColor, 0, 0, 0, 1)
             button.dfBlockBorder:SetBackdropBorderColor(br, bg, bb, ba)
+            BandEdgeOverlay(button, cfg, base, br, bg, bb, ba)
 
             -- Pandemic fill: the engine shows it while the aura is in its Pandemic window
             if cfg.pandemicOn and button.AddPandemicRegion then BuildPandemicFill(handle, button, cfg, button) end
