@@ -1036,12 +1036,15 @@ do  -- local-budget block: the band helpers are only reachable through BuildBand
     -- /cell aura band tex|curve switches (saved; needs /reload, bands bind once); tex = the
     -- old |T path, kept for comparison.
     -- Verified in game 2026-12-11: the seconds band lights and hides on the curve (so the
-    -- curve's alpha IS applied). Two things that first build got wrong, both fixed here:
-    --  * the squares did not cover the box -- the client clips a glyph to its own cell, so
-    --    the font's overshoot was never drawn. The glyph is now exactly advance x line
-    --    height, and the font is asked for at TWICE the box height (the holder clips).
+    -- curve's alpha IS applied). What the first two builds got wrong:
+    --  * WHERE the squares land. Anchored CENTER, this font's baseline sits ~0.4 em ABOVE
+    --    the box centre, not 0.3 em below it. Build 1 (glyph +-0.3 em past its cell) left
+    --    the bottom of the box uncovered; build 2 (glyph inside its cell, twice the size)
+    --    put the whole block outside the box. So nothing is computed any more: the glyph
+    --    spans +-2 em around the baseline and the font is asked for at 0.6x the box height
+    --    -- off by a whole glyph height and the box is still covered; the holder clips.
     --  * the percent band never lit with the threshold on a 0-1 scale. RemainingPercent's
-    --    scale is undocumented, so the curve now answers for BOTH (see BandCurve).
+    --    scale is undocumented, so the curve answers for BOTH (see BandCurve).
     local BAND_FONT = "Interface\\AddOns\\Cell\\Media\\Fonts\\band.ttf"
     local ceil = math.ceil
 
@@ -1053,9 +1056,10 @@ do  -- local-budget block: the band helpers are only reachable through BuildBand
 
     -- one line of squares per row; the holder clips the overhang
     local function BlockText(innerW, innerH)
-        local size = max(8, min(96, ceil(innerH * 2)))
-        local rows = size >= innerH * 1.5 and 1 or (ceil(innerH / size) + 1)
-        local cols = ceil(innerW / (size * 0.94)) + 2 -- 0.94 = the font's advance (cell-band-font.py)
+        local size = max(8, min(48, ceil(innerH * 0.6)))
+        -- one row covers baseline +-2 em; taller boxes (a vertical bar) stack rows
+        local rows = innerH <= size * 2.5 and 1 or (ceil(innerH / size) + 1)
+        local cols = ceil(innerW / size) + 2
         local line = string.rep("0", cols)
         local t = {}
         for i = 1, rows do t[i] = line end
@@ -1161,15 +1165,24 @@ do  -- local-budget block: the band helpers are only reachable through BuildBand
             -- CURVE MODE: constant squares, colour (and alpha) from the engine's curve. The
             -- FontString's alpha is the engine's from the moment it is bound -- never set here.
             local text, fontSize = BlockText(max(1, innerW), max(1, innerH))
+            -- a restyle pass on an already-bound button: the subtree is forbidden by now, so
+            -- the font call may simply be refused -- that is not an error, the band is bound
+            if button._boundBand then
+                pcall(fs.SetFont, fs, BAND_FONT, fontSize, "")
+                return
+            end
             local okF, loaded = pcall(fs.SetFont, fs, BAND_FONT, fontSize, "")
-            if not (okF and loaded) then
+            if not okF then
+                Err(handle, "band " .. tostring(band.kind) .. " SetFont: " .. tostring(loaded))
+                return
+            elseif not loaded then
                 -- the font file is new: a client that has not been restarted since the
                 -- update cannot load it yet
                 Err(handle, "band " .. tostring(band.kind) .. ": band.ttf not loaded (restart the game)")
                 return
             end
-            fs:SetSpacing(0)
-            if button._boundBand or not button.SetDurationText then return end
+            pcall(fs.SetSpacing, fs, 0)
+            if not button.SetDurationText then return end
             local caps = ACC.GetCaps()
             if not (caps and caps.numericFormatter and P) then return end
             local thr = tonumber(band.threshold) or 0
