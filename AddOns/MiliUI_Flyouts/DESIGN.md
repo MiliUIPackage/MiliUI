@@ -125,7 +125,8 @@ Model.Swap(fly, i, j) / Move(fly, from, to)                         （測試用
 Model.Remove(fly, i, have?, hide?) → removed, dissolve               dissolve 看「可見」清單
 Model.WouldDissolve / Visible(fly, have?, hide?) → { 原始索引 }
 Model.SetKey(fly, i, key) → 被搶走鍵的舊主人
-Model.SortRanks(fly, rankOf) → changed；Model.Dedupe；Model.Normalize(fly) → 能不能用
+Model.SortRanks(fly, rankOf) → changed；Model.Dedupe；Model.Normalize(fly, base?) → 能不能用
+Model.Canon(fly, base) → changed      法術換回基礎法術（冪等；拿不到資料不動；換完去重，決策 H-2）
 ```
 `Key`：`"kind:id"`，巨集再接 `"#"..Hash(內文)`；`FlyKey`：main 的 Key，主列再接 `"@"..slot`。
 
@@ -155,10 +156,11 @@ A.FromAction(slot) → entry | nil, reason
 A.Accepts(kind, inCombat)（戰鬥中只收 spell／item／macro）；A.RejectText(reason)
    reason：combat full dupe auto secret pet autohost unsupported
 A.BaseSpell / Same / IsToy / SpellOf / ItemOf；A.MacroIndex(e) → index, unique；A.MacroIndexOfAction(slot, id, sub)
+A.Current(spellID)（目前的覆蓋）；A.Gone(e)（套裝被刪或改名）；A.BagsReady()（行囊 0 格＝背包還沒載入）
 A.EachMacro(fn(i, name, icon, body))；A.MacroSlots() → 一般幾支, 角色幾支, 一般上限, 角色上限；A.InvalidateMacros()
-A.Icon / Name / Count；A.Cooldown(e, sp?, it?)；A.Charges；A.Usable；A.InRange；A.Have；A.Rank
-A.Tooltip(tip, e)（失敗退下一種畫法，錯誤記診斷）；A.Pickup(e) → bool（失敗記診斷）
-A.Attributes(e) → 施放屬性表；A.ATTRS；A.RANDOM_MOUNT
+A.Icon(e, sp?) / Name / Count；A.Cooldown(e, sp?, it?)；A.Charges；A.Usable；A.InRange；A.Have（背包沒載入回 nil）；A.Rank
+A.Tooltip(tip, e)（存取器只認回傳 true；false／nil 退下一種畫法、記診斷、提示框接回擁有者）；A.Pickup(e) → bool（失敗記診斷）
+A.Attributes(e) → 施放屬性表；A.ATTRS；A.RANDOM_MOUNT；A.MOUNT_TYPE（"mfmount"）；A.SummonMount(btn)（entry 的 rawget 欄位）
 ```
 
 ### 3.5 Bars
@@ -202,7 +204,7 @@ Snippets.BEAT（心跳框名）；Snippets.BEATS_PER_SEC = 5（單位監看管�
 ### 3.8 Modules
 ```
 Layout（★純函式在 Layout_Rules.lua）
-  ★LeadOf(kind, id, sub)；LeadFromEntry(e)；MenuLevel(levels)；Merge(full, vis, newVis)；KeyList(keys)；FromIdent(ident, macroInfo)
+  ★LeadOf(kind, id, sub)；LeadFromEntry(e)；SpellLeads(base, cur)；MenuLevel(levels)；Merge(full, vis, newVis)；KeyList(keys)；FromIdent(ident, macroInfo)
   ★TightSides(rects) → { [名] = ";TOP;LEFT;"|nil }；SAFE_ACTION_TYPES
   All(reason) → ok, real；One(f)（戰鬥中＝排整套）；Resize()（只發佈大小、重排掛著的）；Shut()
   Edit(fly, fn, opts) → fn 的回傳：改存檔的單一入口（opts = { all, reason, host, feedback, at }）
@@ -286,6 +288,8 @@ MiliUI_Flyouts_DB = {
   疊圖優先序（HostOverlay.Pick）：空了的灰圖 → 戰鬥中選的那顆 → 上次用的（還在選單裡才算）→ 自訂圖 → 原本的。
 - 角色鍵：GUID；拿不到或是秘密值時用「名字-伺服器」。`/mfly debug` 與追蹤記錄都不印角色名與伺服器。
 - 種類：`spell`／`item`（玩具執行期判斷）／`macro`（名稱＋內文）／`mount`／`battlepet`／`equipmentset`／`outfit`。
+- 法術存**基礎法術**（會變成另一個法術的技能：存變身前的那個；施放它＝遊戲施放目前的覆蓋，同暴雪自己的彈出列）。舊存檔裡變身後的編號在清洗與佈置時
+  冪等校正（不是版本遷移，決策 H-2）。套裝存名稱（施放屬性也收名稱），改名或刪除後那一顆灰掉、提示說明，不自動刪。
 - 自動 flyout 的記錄：`{ auto = 代號, main = { kind = "macro", id = 巨集名, text = "#mfly:代號" }, entries = 執行期填 }`。
 - 清洗（`DB.CleanFly`，設定檔與最近移除共用）：代號不合法、Normalize 失敗的整筆丟；名稱與提示去掉 `|` 與引號；
   形狀、鍵正規化；`hostIcon` 缺對應資料就清。最近移除：型別不對、原因不合法的丟、超過 `DB.TRASH_MAX` 截掉。
@@ -313,12 +317,12 @@ MiliUI_Flyouts_DB = {
 | 範圍 | 屬性 |
 |---|---|
 | 全域 | `acticks`（自動收起：幾拍沒人碰就關；nil＝功能關）`acpause`（插件脫戰設的「先別關」）`open` `size` `twice` `mousecast` `mousemod` `barslocked` `carrying`（脫戰游標有東西）`binding`（快速鍵位綁定模式）`plugindrag`（脫戰拖放交給插件）`trace`（追蹤模式）`nfly` `defkeys` `ckeys` `spot<i>` `mlevel` `page` `petbattle` `nobars` `rs-call` `rs-a1..4` |
-| flyout f | `host<f>` `count<f>` `cap<f>`（戰鬥中最多看得到幾顆）`shape<f>` `lead<f>`（main 的動作格身分）`auto<f>` `slot<f>` `gone<f>` `holds<f>` `lastid<f>` `side<f>` `run<f>` `ek<f>_<i>` `pk<f>_<j>`／`pe<f>_<j>`／`pkn<f>`／`pkb<f>`（挑選鍵計畫） |
+| flyout f | `host<f>` `count<f>` `cap<f>`（戰鬥中最多看得到幾顆）`shape<f>` `lead<f>`（main 的動作格身分）`leads<f>`（法術 main：`";spell:<基礎>;spell:<目前的覆蓋>;"`）`anyspell<f>`（主列那一格脫戰確認過是 main）`auto<f>` `slot<f>` `gone<f>` `holds<f>` `lastid<f>` `side<f>` `run<f>` `ek<f>_<i>` `pk<f>_<j>`／`pe<f>_<j>`／`pkn<f>`／`pkb<f>`（挑選鍵計畫） |
 | 按鈕名 | `host-<名>` `slot-<名>` `paged-<名>` `bkeys-<名>` `bw-`／`bh-<名>`（UIParent 單位）`way-<名>` `gw-`／`gh-<名>`（宿主自己單位）`bs-`／`bl-<名>`（strata／level）`gt-<名>`（緊貼別顆按鈕的邊：`";TOP;LEFT;"`）；frameref `b-<名>` |
 | 格號 | `page-<絕對格號>`（→ f） |
-| 跨呼叫狀態 | `st-held` `st-hkey` `st-picked` `st-armed` `st-carry` `st-setdown` `st-outf` `st-outi` `st-outid` `st-outkey` `st-ate` `st-sus` `st-acn`（自動收起連續幾拍沒人碰）（`reset` 清掉） |
+| 跨呼叫狀態 | `st-held` `st-hkey` `st-picked` `st-armed` `st-carry` `st-setdown` `st-outf` `st-outi` `st-outid` `st-outkey` `st-ate` `st-sus` `st-acn`（自動收起連續幾拍沒人碰）`st-cid`（戰鬥中拖走宿主當下那一格的身分）（`reset` 清掉） |
 | 框參照 | `menu<f>` `grip<f>` `tail<f>` `e<f>_<i>` `b-<名>` `beat`（心跳框） |
-| entry 自己 | `fly` `idx` `ident` `alias` `ekey` `help` `harm` ＋施放屬性 |
+| entry 自己 | `fly` `idx` `ident` `alias`（法術：目前的覆蓋，去重用）`ekey` `help` `harm` ＋施放屬性（坐騎：`type=mfmount`＋`mountid`） |
 
 片段**不讀宿主 handle 的任何讀取方法**（12.2 的存取限制會把碰過的框設成 forbidden）：寬高、strata、level 由插件脫戰發佈成屬性，
 宿主 handle 只當 `SetPoint`／`SetParent` 的相對框。
@@ -326,7 +330,9 @@ MiliUI_Flyouts_DB = {
 身分有兩種：**ident**（選單內容；巨集是 `macro:<巨集編號>`）與 **lead**（動作格；受限版 `GetActionInfo` 的 `kind:id`）。
 lead 規則（片段 `ident` 與插件側 `Layout.LeadOf` **同一套**，測試逐種比對）：受限環境只對 spell／companion／item／macro／flyout／outfit
 給編號，其他只認種類；一鍵輔助只認 `assistedcombat`；巨集沒有子類型時是 `macro:<編號>`、帶子類型只認 `macro`。
-`match`：兩邊都是巨集就當同一支（§5.5 假設 2）。
+`match`：兩邊都是巨集就當同一支（§5.5 假設 2）；也認 `leads<f>`；換頁（`page`）時 `anyspell<f>` 有值就「兩邊都是法術就認」——
+會變成另一個法術的技能，動作格回報目前的覆蓋，受限環境沒有換回基礎的 API，變身又可能戰鬥中才第一次發生（決策 H-2）。
+戰鬥中拖走有彈出列的宿主時記 `st-cid`（那一格當下的身分），放到別顆 `settle` 也認它。
 
 ### 5.3 片段
 
@@ -374,7 +380,8 @@ lead 規則（片段 `ident` 與插件側 `Layout.LeadOf` **同一套**，測試
   `SetDrawBling`（疊圖期間關、拿掉照脫戰記下的原值還原；讀不到明文時照暴雪模板值：冷卻／失控 false、充能 true）（脫戰記下、可還原；失敗記診斷）、
   `PlaceAction`（宿主換成選單裡某一顆，脫戰）、`MacroFrame:IsShown`（只讀，開著時不動巨集）。
 - 我們自己的 secure 框上掛的：entry／tail／grip 的 `OnEnter`／`OnLeave`（HookScript）、menu 的 `OnReceiveDrag`（SetScript）、
-  快速鍵位綁定模式期間 entry 的 `OnMouseWheel`。
+  快速鍵位綁定模式期間 entry 的 `OnMouseWheel`；entry 的欄位 `mfmount`（坐騎的自訂動作型別：暴雪 `PerformAction` 用 `rawget` 找到後
+  `forceinsecure` 呼叫，裡面只叫不受保護的 `C_MountJournal.SummonByID`；決策 H-3）。
 
 ### 5.5 引擎假設與退路
 
@@ -459,6 +466,7 @@ lead 規則（片段 `ident` 與插件側 `Layout.LeadOf` **同一套**，測試
 
 ### 6.5 提示（Tooltip）
 - 圖示：原生提示＋灰字提示行（`db.hints`）。倒數第二顆另寫「拿掉這一顆，這個彈出列就會解散」；自動的只寫「內容會自動填入」。
+  法術提示跟目前的覆蓋、帶副標；套裝用編號叫（存的是名稱，先換）、查不到寫「找不到這個裝備設定」；暴雪存取器沒資料或出錯時退到名稱（決策 H-1、H-6）。
 - 宿主：照 `tipMode` 改寫；疊著上次用的＝那一顆的提示；底部灰字（右鍵說明脫戰才寫）。改寫出錯照一般錯誤回報。
 
 ### 6.6 跟著技能走（Follow）
@@ -518,6 +526,7 @@ lead 規則（片段 `ident` 與插件側 `Layout.LeadOf` **同一套**，測試
   自動收起（滑桿 0–10 秒，0＝關）、點外面關閉、射程染色、提示行；最下面「最近移除」清單與「技能放回快捷列時自動恢復」。
 - 按鍵：12 個挑選鍵；每個彈出列各顆專屬的鍵。自動頁、設定檔頁、關於頁（聲明、指令、可複製的診斷＋追蹤）。
 - 圖示視窗：宿主右鍵開；確定才寫回；開著期間重排過照 flyout 表找回編號，真的不在了紅字說明。
+  圖示表與名稱索引留到過期（法術書、巨集、設定檔變了；名稱索引另看背包），下次開窗才重建；第一次分幀建（決策 H-5）。
 
 ### 6.13 自動 flyout
 - 種類：食物、飲料、藥水、藥劑、精煉藥劑、卷軸、繃帶；法師傳送門／傳送；自訂組合最多 7 個。
@@ -542,12 +551,14 @@ lead 規則（片段 `ident` 與插件側 `Layout.LeadOf` **同一套**，測試
 | 狀態 | 允許的成本 |
 |---|---|
 | 閒置 | **零 OnUpdate、零 ticker、零單位監看登記**。事件：`ACTIONBAR_SLOT_CHANGED`（有 flyout 或有可自動接回的才處理；宿主格比便宜的身分）、`UPDATE_BINDINGS`（零 flyout 或戰鬥中不看）、`CURSOR_CHANGED`、`PLAYER_REGEN_*`、`UPDATE_MACROS`、背包類（只在有自動 flyout 或「隱藏用完的」而且有物品時）、`CVAR_UPDATE`（只認兩個）、格線（0.2 秒重算層級一次）、UI 縮放 |
-| 選單開著 | 冷卻類事件（下一幀合併畫一次）；射程 0.2 秒一次；自動收起的心跳（受限片段，0.2 秒一拍：讀 ≤8 個屬性＋4 次矩形檢查；功能設 0 時不登記） |
+| 選單開著 | 冷卻類事件與換圖事件（`SPELL_UPDATE_ICON`、修飾鍵、形態；下一幀合併畫一次）；有物品資料還沒到時多聽兩個到貨事件（到齊就取消）；射程 0.2 秒一次；自動收起的心跳（受限片段，0.2 秒一拍：讀 ≤8 個屬性＋4 次矩形檢查；功能設 0 時不登記） |
 | 游標上有東西 | 「+」格偵測 0.05 秒 Metro＋`GetMouseFoci` 查表；選單預覽時每幀（Gap） |
 | 拖曳／改方向中 | 每幀（OnUpdate 只在這段期間掛上） |
 | 選單開著（脫戰） | 小把手的附近偵測 0.1 秒 |
 | 快速鍵位綁定模式 | 「滑過宿主就開」0.1 秒；`GLOBAL_MOUSE_DOWN` |
-| 有宿主在疊圖 | 四個冷卻／背包事件；`GLOBAL_MOUSE_DOWN/UP` |
+| 有宿主在疊圖 | 四個冷卻／背包事件＋`SPELL_UPDATE_ICON`；`GLOBAL_MOUSE_DOWN/UP` |
+| 彈出列裡有套裝 | `EQUIPMENT_SETS_CHANGED` |
+| 圖示視窗建過之後 | 過期偵測：`SPELLS_CHANGED`／`UPDATE_MACROS`／`BAG_UPDATE_DELAYED`，收到一次就取消；圖示表常駐約 0.5 MB |
 | 登入 | 就緒重試最多 3 秒（只發佈按鈕幾何，有變才整套重排）；自動彈出列進入世界時多算一次 |
 | 脫戰 | 戰鬥中真的有事（內容變了、拿起放下、宿主格身分真的換了、待辦）才整套結算 |
 | 追蹤模式 | 關著：片段每個殼多讀一個屬性；開著：每次點擊／按鍵記幾行字串 |
@@ -564,13 +575,14 @@ lead 規則（片段 `ident` 與插件側 `Layout.LeadOf` **同一套**，測試
 
 - `env.lua`：最小 WoW stub。`restricted.lua`：受限環境 harness（白名單環境、假 frame handle、WrapScript 前置→原 handler→後置、5.1 語法掃描、
   `SetAttribute` 拒收 table／function、戰鬥旗標、CallMethod 接收者同步 Execute＝錯誤）。`game.lua`：整合底座，照 TOC 載入真的模組跑在 harness 上
-  （計時器照延遲、背包與玩具、游標、`g.fired`、寵物對戰、`time()` 跟著 `g.now`）。
+  （計時器照延遲、背包與玩具、游標、`g.fired`、寵物對戰、`time()` 跟著 `g.now`；覆蓋法術 `g.override`、套裝 `g.sets`、坐騎日誌 `g.mounts`、
+  物品資料晚到 `g.uncached`、背包載入 `g.bagSlots`、照暴雪回傳值的提示框存取器）。
 - 純邏輯：`Model_test`、`Keys_test`、`Shape_test`、`Profiles_test`、`Auto_test`（前半）、`Edit_test`、`Actions_test`。
 - 片段：`Snippets_test`（每支編得過＋情境）、`Restricted_test`（harness 本身）。
 - 整合：`Layout_test`、`Follow_test`、`EditFlow_test`、`Auto_test`（後半）、`Init_test`。
 - 設定介面：`Options_test`、`OptionsSmoke_test`；語系：`Locale_test`（九語載入、格式符、原始碼用到的 key、官方用語抽查）。
 - 回歸：`Review1_test`、`Review2_test`、`Review3_test`、`Review4_test`（每段對應一筆，修之前紅；含引擎假設不成立時的退路、最近移除、成功回饋、追蹤模式；
-  Review4＝1.3.0 對照的三個問題與法師編號）。
+  Review4＝1.3.0 對照的三個問題與法師編號；Review5＝1.4／1.5 對照的 bug 批，DECISIONS H 節）。
 - 自動收起：`AutoClose_test`（harness 的單位監看：`W:UnitWatchTick()` 推進一拍、`W.watch`／`W.watchRegs` 看登記、`W.mouse[框]` 放滑鼠）。
 
 ```lua

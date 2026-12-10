@@ -330,6 +330,8 @@ local function MenuUpdate(s, now)
             hi = wi
         end
         st.where, st.i, st.gap, st.hi = w, wi, gap, hi
+        -- 放開當下的落點（沒經過停留）：正中放開一律＝取代，亮起只是提示（決策 A3-5；H-9）
+        st.rw, st.ri = where, i
         Gap.Target(s, gap, hi, gap and Drop.cur and A.Icon(Drop.cur), 0.6)
         local tail = "plus"
         if st.auto or (st.full and w ~= "center") then tail = "bad" elseif w == "tail" then tail = "hot" end
@@ -486,6 +488,8 @@ function Drop.CommitMenu(f, where, i)
     local w, wi
     if ms and ms.f == f and ms.sess and Gap.sess == ms.sess and ms.where then
         w, wi = ms.where, ms.i
+        -- 停留還沒亮起「取代」就放開在正中：照決策 A3-5 仍是取代（戰鬥中片段沒有停留，兩邊一致；H-9）
+        if ms.rw == "center" and not ms.auto then w, wi = "center", ms.ri end
         if w == "between" and not ms.gap then w = "tail" end
     else
         w, wi = Drop.FromSnippet(where, i)

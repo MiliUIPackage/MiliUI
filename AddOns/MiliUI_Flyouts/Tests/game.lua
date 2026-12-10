@@ -21,6 +21,16 @@
 --   * 暴雪按鈕的點擊：g.casts＝交還給暴雪按鈕的點擊次數（按下放開都算）；g.fired＝真的會施放的那一下
 --     （ActionButtonUseKeyDown 開：按下；關：放開，照 W.keyDownCVar）。
 --   * 寵物對戰：g.petbattle = true 時受限環境的 SecureCmdOptionParse("[petbattle] …") 成立。
+--
+-- 1.4／1.5 對照的 bug 批（Review5_test）補的：
+--   * 覆蓋法術：g.override[基礎] = 目前的覆蓋（C_Spell.GetOverrideSpell／C_SpellBook.FindBaseSpellByID 照它算；沒寫＝沒有覆蓋）
+--   * 套裝：g.sets[名稱] = 編號（GetEquipmentSetID／GetEquipmentSetInfo；不在表裡＝被刪或改名）
+--   * 坐騎日誌：g.mounts[坐騎編號] = { 名稱, 召喚法術, 圖示 }；SummonByID 記到 g.summoned
+--   * 物品資料晚到：g.uncached[物品] = true 時 IsItemDataCachedByID 回 false、問不到是不是消耗品；
+--     RequestLoadItemDataByID 記到 g.requested
+--   * 背包載入：g.bagSlots（預設 16；0＝還沒載入）給 C_Container.GetContainerNumSlots
+--   * 提示框照暴雪 TooltipDataHandler 的回傳：有資料 true；SetEquipmentSet 收到不是數字＝錯誤交給錯誤處理器
+--     （記到 g.tipErrors）、回 nil；g.tipNoData[方法名] = true＝回 false 並把提示框藏起來（擁有者清掉）
 ------------------------------------------------------------
 local here = (arg and arg[0] or ""):match("^(.*)[/\\][^/\\]*$") or "."
 local Env = dofile(here .. "/env.lua")
@@ -87,7 +97,8 @@ function G.New(opts)
     local W = R.New({ state = {} })
     PatchFrame(W)
     local g = { W = W, bar = {}, page = 1, keys = {}, timers = {}, tickers = {}, macros = {}, bag = {}, toys = {},
-        now = 0, seq = 0 }
+        now = 0, seq = 0, override = {}, sets = {}, mounts = {}, summoned = {}, uncached = {}, requested = {}, bagSlots = 16,
+        tipErrors = 0, tipNoData = {}, tipCalls = {} }
     -- g.cursor ＝ W.cursor（同一個游標）
     setmetatable(g, {
         __index = function(_, k) if k == "cursor" then return W.cursor end end,
@@ -148,13 +159,36 @@ function G.New(opts)
         HasTempShapeshiftActionBar = function() return false end,
         HasBonusActionBar = function() return false end,
     }
+    local function BaseOf(id)
+        for b, o in pairs(g.override) do if o == id then return b end end
+        return id
+    end
     env.C_Spell = {
         GetSpellTexture = function(id) return 1000 + id end,
-        PickupSpell = function(id) g.cursor = { "spell", 1, "spell", id, id } end,
+        -- 游標：第四個值是目前的覆蓋、第五個是基礎（暴雪 GetCursorInfo 的 spell 形狀）
+        PickupSpell = function(id) local b = BaseOf(id); g.cursor = { "spell", 1, "spell", g.override[b] or b, b } end,
+        GetOverrideSpell = function(id) return g.override[id] or id end,
+        GetSpellName = function(id) return "spell" .. id end,
     }
+    env.C_SpellBook = { FindBaseSpellByID = function(id) return BaseOf(id) end }
     env.C_Item = {
         PickupItem = function(id) g.cursor = { "item", id } end,
         GetItemCount = function(id) return g.bag[id] end,
+        IsItemDataCachedByID = function(id) return not g.uncached[id] end,
+        RequestLoadItemDataByID = function(id) g.requested[id] = (g.requested[id] or 0) + 1 end,
+        IsConsumableItem = function(id) if g.uncached[id] then return nil end return true end,
+    }
+    env.C_Container = {
+        GetContainerNumSlots = function(bag) if bag == 0 then return g.bagSlots end return 0 end,
+        GetContainerItemID = function() return nil end,
+    }
+    env.C_EquipmentSet = {
+        GetEquipmentSetID = function(name) return g.sets[name] end,
+        GetEquipmentSetInfo = function(id) for n, i in pairs(g.sets) do if i == id then return n, 5000 + id end end end,
+    }
+    env.C_MountJournal = {
+        GetMountInfoByID = function(id) local m = g.mounts[id]; if m then return m[1], m[2], m[3] end end,
+        SummonByID = function(id) g.summoned[#g.summoned + 1] = id end,
     }
     env.PlayerHasToy = function(id) return g.toys[id] == true end
     env.C_ToyBox = {
@@ -198,8 +232,22 @@ function G.New(opts)
     function tip:Show() self.shown = true end
     function tip:Hide() self.shown = false; self.owner = nil end
     function tip:IsShown() return self.shown end
-    function tip:SetSpellByID(id) self.lines = { "spell:" .. id }; return true end
-    function tip:SetItemByID(id) self.lines = { "item:" .. id }; return true end
+    -- 照暴雪 TooltipDataHandler：有資料 true；沒資料 false 而且藏起來（擁有者清掉）；處理出錯交給錯誤處理器、回 nil
+    local function Access(self, method, ok, line)
+        g.tipCalls[#g.tipCalls + 1] = method
+        if not ok then g.tipErrors = g.tipErrors + 1; return nil end
+        if g.tipNoData[method] then self:Hide(); return false end
+        self.lines = { line }
+        return true
+    end
+    function tip:SetSpellByID(id, isPet, showSubtext, dontOverride)
+        self.spellArgs = { id, isPet, showSubtext, dontOverride }
+        return Access(self, "SetSpellByID", type(id) == "number", "spell:" .. tostring(id))
+    end
+    function tip:SetItemByID(id) return Access(self, "SetItemByID", type(id) == "number", "item:" .. tostring(id)) end
+    function tip:SetEquipmentSet(id) return Access(self, "SetEquipmentSet", type(id) == "number", "set:" .. tostring(id)) end
+    function tip:SetMountBySpellID(id) return Access(self, "SetMountBySpellID", type(id) == "number", "mount:" .. tostring(id)) end
+    function tip:GetAnchorType() return "ANCHOR_RIGHT" end
     function tip:SetAction(slot) local a = g.bar[slot]; self.lines = { a and (a[1] .. ":" .. tostring(a[2])) or "" }; return a ~= nil end
     env.GameTooltip = tip
     g.tip = tip

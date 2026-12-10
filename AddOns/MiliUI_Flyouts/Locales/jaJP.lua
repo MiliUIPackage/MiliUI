@@ -42,6 +42,7 @@ L["That isn't a valid profile name."] = "有効なプロファイル名ではあ
 -- 動作種類（拒收的原因）
 L["Flyouts take spells, items, toys, mounts, pets, equipment sets, outfits and macros."] = "フライアウトには呪文、アイテム、おもちゃ、マウント、ペット、装備セット、アウトフィット、マクロを入れられます。"
 L["Mounts, pets, equipment sets and outfits can only be added out of combat."] = "マウント、ペット、装備セット、アウトフィットは戦闘中以外でのみ追加できます。"
+L["Can't find this equipment set. It may have been renamed or deleted."] = "この装備セットが見つかりません。名前が変わったか、削除された可能性があります。"
 L["This flyout is full."] = "このフライアウトはいっぱいです。"
 L["That's already in this flyout."] = "すでにこのフライアウトに入っています。"
 L["This flyout fills itself."] = "このフライアウトは自動で中身が入ります。"

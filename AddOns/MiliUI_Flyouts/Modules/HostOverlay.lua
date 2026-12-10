@@ -593,7 +593,11 @@ end
 
 function HostOverlay.UpdateCooldowns()
     for _, part in pairs(Parts) do
-        if part.entry and part.host then PaintCooldown(part, part.entry) end
+        if part.entry and part.host then
+            -- 疊著「上次用的」：圖示也跟著目前的覆蓋（SPELL_UPDATE_ICON 也走這裡，決策 H-2）
+            if part.kind == "last" or part.kind == "entry" then part.icon:SetTexture(A.Icon(part.entry)) end
+            PaintCooldown(part, part.entry)
+        end
     end
 end
 

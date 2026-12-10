@@ -42,6 +42,7 @@ L["That isn't a valid profile name."] = "Недопустимое названи
 -- 動作種類（拒收的原因）
 L["Flyouts take spells, items, toys, mounts, pets, equipment sets, outfits and macros."] = "В выпадающую панель можно поместить заклинания, предметы, игрушки, транспорт, питомцев, комплекты экипировки, образы и макросы."
 L["Mounts, pets, equipment sets and outfits can only be added out of combat."] = "Транспорт, питомцев, комплекты экипировки и образы можно добавлять только вне боя."
+L["Can't find this equipment set. It may have been renamed or deleted."] = "Этот комплект экипировки не найден. Возможно, его переименовали или удалили."
 L["This flyout is full."] = "Эта выпадающая панель заполнена."
 L["That's already in this flyout."] = "Это уже есть в выпадающей панели."
 L["This flyout fills itself."] = "Эта выпадающая панель заполняется сама."

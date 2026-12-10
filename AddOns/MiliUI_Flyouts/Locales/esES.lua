@@ -42,6 +42,7 @@ L["That isn't a valid profile name."] = "Ese no es un nombre de perfil válido."
 -- 動作種類（拒收的原因）
 L["Flyouts take spells, items, toys, mounts, pets, equipment sets, outfits and macros."] = "Los menús desplegables aceptan hechizos, objetos, juguetes, monturas, mascotas, equipamientos, atuendos y macros."
 L["Mounts, pets, equipment sets and outfits can only be added out of combat."] = "Las monturas, mascotas, equipamientos y atuendos solo se pueden añadir fuera de combate."
+L["Can't find this equipment set. It may have been renamed or deleted."] = "No se encuentra este equipamiento. Puede que se haya renombrado o borrado."
 L["This flyout is full."] = "Este menú desplegable está lleno."
 L["That's already in this flyout."] = "Eso ya está en este menú desplegable."
 L["This flyout fills itself."] = "Este menú desplegable se llena solo."

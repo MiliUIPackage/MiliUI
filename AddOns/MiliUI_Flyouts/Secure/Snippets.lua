@@ -25,6 +25,8 @@
 --           acticks（自動收起：心跳幾拍沒人碰就關；nil＝關掉這個功能）acpause（插件脫戰設的「先別關」：拖曳、改方向、
 --           設定視窗／圖示視窗開著；進戰鬥當下清掉）
 --   flyout  host<f> count<f> cap<f>（戰鬥中最多能有幾顆看得到：12 減掉藏著的） shape<f> lead<f> auto<f>
+--           leads<f>（main 是法術時的另外幾個身分：";spell:<基礎>;spell:<目前的覆蓋>;"，match 也認）
+--           anyspell<f>（主列的法術 main：脫戰確認過那一格放的就是它；換頁時兩邊都是法術就認，見 match）
 --           slot<f> gone<f> holds<f> lastid<f> side<f> run<f> ek<f>_<i>（第 i 顆的鍵）
 --           pk<f>_<j>／pe<f>_<j>／pkn<f>（挑選鍵計畫）pkb<f>（計畫裡前幾條是本來的鍵，之後是補的修飾鍵版本）
 --   按鈕    host-<名> slot-<名> paged-<名> bkeys-<名> bw-<名> bh-<名> way-<名>
@@ -45,6 +47,7 @@
 --   st-ate    拿在手上的期間，這顆有 flyout 的宿主的「按下」被吃掉了（點一下放下可能因此沒放上去）
 --   st-sus    拿在手上的記號「可疑」：上一次沒變動的放開已經饒過一次，下一次沒變動的放開才清掉
 --   st-acn    自動收起：連續幾拍沒人碰了（有人碰、暫停就歸零）
+--   st-cid    戰鬥中拖走宿主當下那一格的身分（會變身的法術拿走的是覆蓋，放到別顆要認得它；決策 H-2）
 --   st-outf／st-outi／st-outid／st-outkey  戰鬥中剛拖出去的那顆與它自己的鍵（放回同一個選單：正中＝互換、
 --             之間＝放回；鍵跟著圖示走）
 ------------------------------------------------------------
@@ -58,7 +61,7 @@ S.STATE = {}
 
 -- 跨呼叫狀態屬性：reset 清掉的就是這張
 S.ST = { "st-held", "st-hkey", "st-picked", "st-armed", "st-carry", "st-setdown", "st-outf", "st-outi", "st-outid", "st-outkey",
-    "st-ate", "st-sus", "st-acn" }
+    "st-ate", "st-sus", "st-acn", "st-cid" }
 
 -- 框名（片段裡用字串常數拼，插件 Lua 也從這裡拿，兩邊不會對不上）
 S.MENU, S.GRIP, S.TAIL, S.ENTRY, S.ROOT, S.PAGER =
@@ -111,16 +114,23 @@ SUB.ident = [[
     return k .. ":" .. tostring(id)
 ]]
 
--- match(f, id) → 這個身分是不是 f 的 main
+-- match(f, id, loose) → 這個身分是不是 f 的 main
 --   巨集：兩邊都是巨集就當成同一支，不比編號。受限版對沒有子類型的巨集給的「編號」是不是巨集編號，
 --   原始碼看不出來（未實機）；萬一不是，比編號會把巨集／自動彈出列當成被換掉、一掛上就卸下。
 --   分不出來時寧可不卸：代價只是戰鬥中兩支巨集 flyout 互換位置會認錯，脫戰由插件側照實際格子校正
+--   會變身的法術（決策 H-2）：動作格回報的是目前的覆蓋，受限環境沒有換回基礎的 API ⇒ 插件脫戰把「基礎＋當下的覆蓋」
+--   發佈成 leads<f>（";spell:A;spell:B;"），兩個都認。loose（只有 page 用）：插件脫戰確認過主列那一格放的就是 main
+--   （anyspell<f>）時，兩邊都是法術就認——變身可能在戰鬥中才第一次發生（發佈時還不知道會變成哪個），而別頁的格子
+--   戰鬥中只可能被變身改掉（玩家看得到那一頁時改它會先經過 settle，對不上就已經把 page-<格號> 清掉）
 SUB.match = [[
-    local f, id = ...
+    local f, id, loose = ...
     local lead = owner:GetAttribute("lead" .. f)
     if not lead or not id then return false end
     if lead == id then return true end
     if strmatch(lead, "^macro") and strmatch(id, "^macro") then return true end
+    local alt = owner:GetAttribute("leads" .. f)
+    if alt and strfind(alt, ";" .. id .. ";", 1, true) then return true end
+    if loose and owner:GetAttribute("anyspell" .. f) and strmatch(lead, "^spell:") and strmatch(id, "^spell:") then return true end
     return false
 ]]
 
@@ -609,7 +619,7 @@ SUB.page = [[
             owner:SetAttribute("slot-" .. name, slot)
             local want = owner:GetAttribute("page-" .. slot)
             if want and (owner:GetAttribute("gone" .. want) or owner:GetAttribute("slot" .. want) ~= slot) then want = nil end
-            if want and not owner:RunAttribute("sub-match", want, owner:RunAttribute("sub-ident", slot)) then want = nil end
+            if want and not owner:RunAttribute("sub-match", want, owner:RunAttribute("sub-ident", slot), true) then want = nil end
             local cur = owner:GetAttribute("host-" .. name)
             if cur ~= want then
                 if cur then owner:RunAttribute("sub-unhome", cur, "asleep"); changed = true end
@@ -648,13 +658,15 @@ SUB.settle = [[
         carry = g
         moved = true
     end
-    if c and not owner:GetAttribute("host-" .. name) and owner:RunAttribute("sub-match", c, id) then
+    local cid = owner:GetAttribute("st-cid")
+    if c and not owner:GetAttribute("host-" .. name) and (owner:RunAttribute("sub-match", c, id) or (id and id == cid)) then
         if owner:GetAttribute("paged-" .. name) then
             owner:SetAttribute("slot" .. c, slot)
             owner:SetAttribute("page-" .. slot, c)
         end
         owner:RunAttribute("sub-home", c, name)
         owner:SetAttribute("st-setdown", name)
+        owner:SetAttribute("st-cid", nil)
         if carry == c then carry = nil end
         moved = true
     end
