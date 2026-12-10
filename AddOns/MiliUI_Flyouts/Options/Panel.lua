@@ -16,6 +16,8 @@
 --   Options.Open(tabId)；Options.panel；Options.FORM_W
 --   Options.MakeCtx(apply) → ctx      讀寫目前設定檔；虛擬鍵 "__peace"（脫戰）、"__back"（背景開著而且脫戰…見下）
 --   Options.PEACE / Options.BACK      requires 用的 spec
+--   Options.AUTOCLOSE                 requires 用的 spec：脫戰而且自動收起開著（秒數滑桿；決策 I-2）
+--   spec.get(p) / spec.set(p, v)      控件自己的讀寫（有給就優先；p＝目前設定檔）：存的值跟畫面上的不是一對一時用
 --   Options.Refreshers(list)          登記一組 refresher：設定檔切換、進出戰鬥時重跑
 ------------------------------------------------------------
 local _, ns = ...
@@ -33,11 +35,14 @@ Options.FORM_W = FORM_W
 Options.PANEL_W = PANEL_W
 Options.PEACE = { key = "__peace" }
 Options.BACK = { key = "__back" }
+Options.AUTOCLOSE = { key = "__autoclose" }
 
 -- 虛擬鍵：不在設定檔裡，給表單引擎的 requires 閘用
 local PSEUDO = {
     __peace = function() return not InCombatLockdown() end,
     __back = function(p) return p.background ~= false end,
+    -- 共用層的 requires 只收一條：「要脫戰」與「開關開著」合成一個
+    __autoclose = function(p) return not InCombatLockdown() and ns.DB.AutoCloseSecs(p) > 0 end,
 }
 
 function Options.MakeCtx(apply)
@@ -45,11 +50,16 @@ function Options.MakeCtx(apply)
         get = function(spec)
             local v = PSEUDO[spec.key]
             if v then return v(ns.profile or {}) end
+            if spec.get then return spec.get(ns.profile or {}) end
             if spec.account then return ns.db[spec.key] end
             return ns.profile and ns.profile[spec.key]
         end,
         set = function(spec, value)
             if PSEUDO[spec.key] then return end
+            if spec.set then
+                if ns.profile then spec.set(ns.profile, value) end
+                return
+            end
             if spec.account then ns.db[spec.key] = value; return end
             if ns.profile then ns.profile[spec.key] = value end
         end,

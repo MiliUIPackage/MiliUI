@@ -101,7 +101,7 @@ W:Click(B1, "LeftButton", false)
 eq("選單開著", root.attrs.open, 1)
 local set = ns.Frames.Get(1)
 Cursor(4000)
-W.mouse[set.entries[2]] = { 0.5, 0.1 }          -- 往上開的直排：靠宿主那側＝插在前面
+W.mouse[set.entries[2]] = { 0.5, 0.05 }         -- 往上開的直排：靠宿主那側的 10% 內＝插在前面（決策 I-4）
 W:Drag(set.entries[2], "OnReceiveDrag")
 g.RunTimers()
 eq("插在第 2 顆前面", ids(fly), "100,4000,133,2061")

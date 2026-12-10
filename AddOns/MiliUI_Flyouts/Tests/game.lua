@@ -138,6 +138,33 @@ function G.New(opts)
         NewTicker = function(_, fn) local t = { fn = fn }; t.Cancel = function() t.dead = true end; g.tickers[#g.tickers + 1] = t; return t end,
     }
     env.GetTime = function() return g.now or 0 end
+    -- 字型物件（決策 I-5）：記下 SetFont／CopyFontObject，GetFont 照記的回。快捷列那兩個照暴雪 FontStyles 的值；
+    -- g.fonts[名字] 是 CreateFont 建的（插件自己的），g.SetFontObject 數 FontString 有沒有先拿到字型
+    g.fonts = {}
+    local function Font(name, path, size, flags)
+        local f = { name = name, path = path, size = size, flags = flags, sx = 1, sy = -1, copies = 0, sets = 0 }
+        function f:GetFont() return self.path, self.size, self.flags end
+        function f:SetFont(p2, s2, fl) self.path, self.size, self.flags = p2, s2, fl; self.sets = self.sets + 1 end
+        function f:GetShadowOffset() return self.sx, self.sy end
+        function f:GetShadowColor() return 0, 0, 0, 1 end
+        function f:GetTextColor() return 1, 1, 1, 1 end
+        function f:CopyFontObject(src)
+            self.path, self.size, self.flags = src:GetFont()
+            self.sx, self.sy = src:GetShadowOffset()
+            self.copies = self.copies + 1
+            self.from = src.name
+        end
+        return f
+    end
+    g.Font = Font
+    env.NumberFontNormal = Font("NumberFontNormal", "Fonts\\ARIALN.TTF", 14, "OUTLINE")
+    env.NumberFontNormalSmallGray = Font("NumberFontNormalSmallGray", "Fonts\\ARIALN.TTF", 12, "OUTLINE")
+    env.CreateFont = function(name)
+        local f = Font(name)
+        g.fonts[name] = f
+        if name then env[name] = f end
+        return f
+    end
     -- 牆上時間（「最近移除」的 10 分鐘時限跨重載要算得出來）：跟著 g.now 走
     env.time = function() return 1700000000 + math.floor(g.now or 0) end
     env.RegisterStateDriver = function(frame, state, cond) frame.driver = { state, cond } end

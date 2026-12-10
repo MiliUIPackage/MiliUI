@@ -44,7 +44,10 @@
 --   Shape.HitTest(lay, x, y) → where, index
 --        宿主座標。where = "between"（插在 index 之前；index 可以是 n+1＝最後）
 --                        | "center"（正中＝取代第 index 顆）| "tail"（尾端「+」格，index＝n+1）| nil（不在選單上）
---        規則：每顆圖示沿排列方向的外側各四分之一算「之間」，中間一半算「正中」；圖示間的空隙算「之間」
+--        規則：圖示間的空隙＋每顆圖示沿排列方向兩端各 Shape.EDGE（圖示的 10%）算「之間」，中間 80% 算「正中」
+--        （決策 I-4；原本是兩端各 25%）。頭尾照舊：第一顆之前、最後一顆之後也是「之間」
+--   Shape.EDGE = 0.1                 「之間」在圖示兩端各佔多少（圖示寬的比例）。戰鬥中的落點（Snippets_Edit 的 ENTRY_DROP_PRE）
+--                                     在載入時拿同一個數字組進片段字串，兩邊不會各算各的
 ------------------------------------------------------------
 local _, ns = ...
 
@@ -79,6 +82,10 @@ end
 
 -- 基準尺寸：宿主寬 BASE 時的數字。全部跟著 hostW / BASE × size 等比縮放
 Shape.M = { ICON = 30, GAP = 4, LEAD = 5, PAD = 3, OVERLAP = 2, BASE = 45 }
+
+-- 「之間」的容差：圖示寬的 10%（圖示 30 → 兩端各 3 單位，加上縫 4 單位＝兩顆之間一共 10 單位寬）。
+-- 只認縫的話 4 單位太難瞄（決策 I-4）；改這個數字＝滑鼠與戰鬥中的落點一起變
+Shape.EDGE = 0.1
 
 local function perpendicular(a, b)
     return (DIR[a].x == 0) ~= (DIR[b].x == 0)
@@ -247,7 +254,7 @@ function Shape.HitTest(lay, x, y)
     end
     if within > lay.icon then return "between", k + 1 end
     local f = within / lay.icon
-    if f < 0.25 then return "between", k end
-    if f > 0.75 then return "between", k + 1 end
+    if f < Shape.EDGE then return "between", k end
+    if f > 1 - Shape.EDGE then return "between", k + 1 end
     return "center", k
 end

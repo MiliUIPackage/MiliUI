@@ -294,6 +294,7 @@
 - **沒選**：自動挑不蓋到其他按鈕的那一側（列的排法太多，判斷成本與誤判都不划算；先看實機再說）。
 
 ### A3-5 選單預覽：在畫出來的樣子上判斷落點＋停留遲滯；正中放開一律＝取代
+（2026-12-10：停留與放開的規則改成 I-3「畫面上亮的是什麼，放開就是什麼」，四分之一改成 I-4 的 10%。下面保留原文。）
 - **選**：`Gap.Hit` 把空位當成畫面上的一格：游標在空位或貼著空位兩側＝留在原地；其餘照 `Shape.HitTest` 的四分之一規則。
   停留：空位移動 0.08 秒、正中亮起 0.15 秒（拖曳重排是 0.12／0.2 秒）。正中放開＝取代（舊的回游標），亮起只是提示。
 - **為什麼**：在原始版面上判斷的話，空位一打開圖示就移位，游標底下換了一顆，會在兩格之間來回跳。取代不看停留時間：戰鬥中片段沒有時間概念，
@@ -921,7 +922,101 @@
   「正中放開一律＝取代，亮起只是提示」不一致。
 - **修**：讓位預覽每幀另記「沒經過停留的落點」，放開時那個是正中就照取代；預覽的停留時間（亮起 0.15 秒、空位 0.08 秒）**沒動**（那是乙類 C3 的範圍）。
 - 使用者若覺得「預覽是插入、放開卻是取代」更怪，可以否決：拿掉 `Drop.CommitMenu` 那一行，並改寫 A3-5。
+- **2026-12-10 被 I-3 取代**：正中改成立刻亮、放開照畫面顯示的狀態，「預覽是插入、放開卻是取代」的落差沒有了；這一行特例拿掉。
 
 ### H-10 檔案
 - 沒有新增 `.lua` 進 TOC。新增 `Tests/Review5_test.lua`（不進 TOC）；`Tests/game.lua` 補覆蓋法術、套裝、坐騎日誌、物品資料晚到、背包載入、
   照暴雪回傳值的提示框存取器；`Actions_test` 的坐騎兩條改成退路的期望值。新字串一條（九語）。
+
+## 1.4／1.5 對照：行為批（2026-12-10）
+
+範圍：分析報告乙類的 C1～C4 與 P3（使用者核准、並給了 C4 的容差 10% 與 C2「不寫遷移」的口徑）。P1、P2、P4、P5 與丙類沒動。
+依據：暴雪原始碼 12.1.7 live（`Blizzard_ActionBar/Mainline/ActionButtonTemplate.xml`、`Shared/ActionButton.lua`、
+`Blizzard_FrameXMLUtil/Mainline/Cooldown.xml`、`Blizzard_Fonts_Shared/Shared/{FontStyles,GameFontStyles,GameFonts}.xml`、
+`FrameAPICooldownDocumentation.lua`）。測試 `Tests/Review6_test.lua`（I-2～I-5；I-3、I-4 的段落拿 HEAD 版的 `Drop.lua`／`Shape.lua`／`Snippets_Edit.lua`
+跑過確認是紅的）、`Tests/OptionsSmoke_test.lua` 末段（I-1、I-2 的設定頁）。
+
+### I-1 關閉相關的設定集中成「關閉選單」一節
+- **做**：`Options/Tab_General.lua` 的 `CONTROLS` 多一個 header「Closing the menu」，放在「行為」之後、「最近移除」之前；
+  自動收起（勾選框＋說明＋秒數滑桿）與「點外面關閉」（＋說明）搬進去。「再按一次用上次的」留在行為。行為裡的順序：連按兩次 → 顯示上次用的 →
+  隱藏用完的 →（永恆版：等級排序）→ 射程染色 → 提示行。
+- 永恆版那兩列原本用寫死的索引 16／17 插入：改成找 `key == "hideLacking"` 那一列，插在它＋說明之後（找不到就放最後，不會插錯節）。
+- 檔頭的戰鬥分類一起改：自動收起的開關是 PEACE、秒數滑桿是新的 `Options.AUTOCLOSE`（I-2）。
+- 測試：OptionsSmoke 攔下交給表單引擎的 `CONTROLS`，驗三個 header 的先後、兩個關閉設定在新節、連按兩次在行為；
+  另外把 `ns.IS_FOREVER` 打開重載 `Tab_General.lua`，驗等級排序在「隱藏用完的」＋說明之後。
+
+### I-2 自動收起＝勾選框＋秒數滑桿；不寫遷移
+- **存檔**：新布林 `autoCloseOn`（預設 true，`ProfileDefaults`；`NormalizeProfile` 的布林清單多它一個，型別壞掉補 true）。`autoClose` 照舊 0–10、
+  `LIMITS` 下限**維持 0**——1.4 以前用 0 表示「關」，夾成 1 會把關掉的人變成「開、1 秒」。沒有 `PROFILE_MIGRATIONS`、`DB_VERSION` 沒動。
+- **實際秒數只有一個入口**：`DB.AutoCloseSecs(p)`＝`autoCloseOn ~= false` 而且 `autoClose > 0` 才是 `autoClose`，否則 0。讀的地方：
+  `Layout.PublishGlobals`（發佈 `acticks`）、設定頁勾選框的顯示、滑桿的反灰閘。片段、心跳都沒動（它們只看 `acticks`）。
+- **舊存檔的 0**：照「關」解讀（勾選框沒勾）。玩家勾起來時 `autoClose` 是 0 ⇒ 寫成 `DB.AUTOCLOSE_DEFAULT`（5）；不是 0 就用原本的。
+  取消勾選只寫 `autoCloseOn = false`，秒數留著。
+- **設定頁**：勾選框 `requires = PEACE`；滑桿 1–10、`requires = Options.AUTOCLOSE`（虛擬鍵 `__autoclose`＝脫戰而且 `AutoCloseSecs > 0`）——
+  共用層的 `requires` 只收一條 spec，所以把兩個條件合成一個虛擬鍵，**沒改共用層**。滑桿在秒數是舊的 0 時顯示 5（勾起來會用的值）。
+  勾選框的「顯示實際有效」與「打開時補 5」需要控件自己的讀寫：`Options.MakeCtx` 多認 `spec.get(p)`／`spec.set(p, v)`（有給就優先；`Panel.lua` 是我們自己的檔）。
+  兩個控件改動都走 `key == "autoClose" or "autoCloseOn"` 的快路徑：只重發佈全域屬性，不整套佈置（測試數 `Layout.All` 的呼叫次數＝0）。
+- **字串**：新的 header、勾選框標籤、說明（拿掉「0 turns it off」）、滑桿標籤，八個語系檔都補；舊的滑桿標籤與舊說明兩條刪掉（程式沒有別處用）。
+- **複製／重置**：設定檔的複製是整份 deepcopy、重置是 `ProfileDefaults`，新欄位自動帶到；診斷的「跟預設不同的設定」也是照 `ProfileDefaults` 比，自動認得。
+
+### I-3 放到圖示上立刻取代；畫面上亮的是什麼，放開就是什麼
+- **做**（`Modules/Drop.lua` 的 `MenuUpdate`／`CommitMenu`）：
+  - 停留只用在「空位要移動」（`between`）：`GAP_DWELL` 0.08 秒照舊。取代（`center`）、尾端「+」**立刻**；第一次進選單（畫面上還沒有任何狀態）也立刻，
+    不會有「什麼都沒亮、放開卻插入」的空窗。`CENTER_DWELL` 拿掉。
+  - **空位開著時移到某顆正中：空位留著（空的、不畫預覽圖），那顆亮起取代**。這是我自己的判斷，理由：如果照以前把空位收掉，空位右邊的圖示會往回滑一格，
+    游標底下換成**另一顆**——立刻亮的話會「亮 A、下一幀變亮 B」，或者亮的那顆滑走、跟游標對不上，都違反「亮的＝放開的」或讓人瞄不準。
+    留著空位圖示就不動，亮的永遠是游標底下那顆。選單內拖曳重排（Move）本來就是「空位留著＋亮互換目標」的樣子，兩者一致。
+    空位只在游標回到縫／邊緣（移到別處）或離開選單時才變。
+  - 放開：**照畫面上顯示的狀態**（`ms.where`／`ms.i`／`ms.gap`）做，H-9 那一行「沒經過停留的落點是正中就取代」拿掉——停留只剩空位移動一種，
+    停留期間畫面還是舊狀態，放開也照舊狀態，所以不再需要另算。沒有預覽時（游標剛進來、輪詢還沒輪到）才用片段算的落點。
+- **取捨**：停留期間（≤0.08 秒）游標已經在縫上、畫面還亮著前一顆；這時放開＝取代那一顆。我判斷這比「畫面亮著卻插入」好懂（規則是「看畫面」）。
+  空位留著的代價：選單裡會有一格空的；但沒有預覽圖、亮的是取代目標，看得出來不是要插在那。
+- **測試**：Review6 I-3 四段情境（直接到正中一幀就亮；H-9 的路徑：空位開著時到右邊那顆正中＝亮它、空位留著、走十幀不換顆、放開取代它；
+  停留未滿放開＝畫面上亮的；停滿＝插入）＋60 條亂數路徑在亂數時間放開，結果跟放開前畫面（亮哪顆／空位有沒有預覽圖）一律一致。
+  HEAD 版的 `Drop.lua` 跑同一支：四段全紅、亂數 60 條有 4 條不一致。
+- `Edit_test`／`EditFlow_test` 的 Gap 期望值不受影響（`Gap.Hit`、`Gap.Dwell` 沒改，Move 共用的部分沒動）。
+
+### I-4 只有兩顆之間才讓位：縫＋兩端各 10%
+- **做**：`Core/Shape.lua` 新常數 `Shape.EDGE = 0.1`，`HitTest` 的 0.25／0.75 改成 `EDGE`／`1 - EDGE`：圖示中間 80% 是取代，兩顆之間的「之間」區＝
+  3＋縫 4＋3＝10 單位（照使用者的決定）。頭尾照舊（第一顆之前、最後一顆之後是之間；尾端「+」格不變）。
+- **戰鬥中片段同一個比例**：`Secure/Snippets_Edit.lua` 的 `ENTRY_DROP_PRE` 在載入時用 `tostring(ns.Shape.EDGE)` 組進字串（片段讀不到插件的表；
+  Shape 在 TOC 裡比 Snippets 早載入）。字串裡沒有 `function`／大括號，restricted harness 照樣編得過。Review6 驗片段字串裡就是 `EDGE` 的值、沒有舊的 0.25／0.75，
+  戰鬥中放在 20%／80% 處＝取代、5%／95%＝插入；再逐點比 0..100% 兩邊的判斷一致。
+- **空位的「留在原地」**：`Gap.Hit` 本來就是在「畫出來的樣子」上呼叫 `HitTest`（空位當成一格），所以比例改了它自動跟著：鄰居貼著空位的 10%、空位自己、
+  空位兩側的縫都算留在原地。Review6 驗游標停在前端 5%／後端 5%／縫裡各走 30 幀，空位一次都沒變（不會開了又關）。`Gap.lua` 不用改。
+- **期望值改了的既有測試**：`Snippets_test`、`EditFlow_test`、`Review1_test` 原本把滑鼠放在圖示的 10%／90%（當時在四分之一內＝插入）；
+  10% 剛好在新邊界上（`<` 不含等號）會變成取代，改成 5%／95%（意圖不變：插入）。`Shape_test`、`Edit_test` 的舊值（1/30、29/30 這類）在新規則下仍是之間，
+  只改了說明文字，另外補 20%／80%＝取代、10% 兩側、整段「之間」區寬 10 單位。
+
+### I-5 圖示上的字跟快捷列一致並隨大小縮放
+- **原因**（A2-3 的連帶）：選單座標裡圖示固定 30、整個選單 `SetScale`，100% 時縮放 1.5。字直接掛快捷列的字型物件（給 45 的按鈕的字級）⇒ 被放大 1.5 倍。
+- **做**（`Modules/Display.lua`）：自己建兩個字型物件（`CreateFont("MiliUIFlyouts_hotkeyFont")`／`"…_countFont"`），從 `NumberFontNormalSmallGray`／
+  `NumberFontNormal` `CopyFontObject`（陰影、顏色一起抄）再 `SetFont(同路徑, 字級 × 30／45, 同旗標)`。比例是固定的 `ICON/BASE`（`Display.TEXT_SCALE`），
+  不是目前的縮放：100% 時實際像素＝快捷列，大小滑桿照樣讓字跟圖示等比縮放。FontString 建好立刻 `SetFontObject`（先有字型才 SetText）。
+  選了「自己的字型物件」而不是逐個 `SetFont`：所有圖示（含設定頁示意）共用同一份，重抄一次全部跟著變。
+- **跟上全域換字型**：`Display.SyncFonts()` 比對來源的路徑／字級／旗標／陰影／顏色，有變才重抄。叫的時機：建框、每次 `Refresh`（打開選單）、每次佈置完（`Laid`）、
+  設定頁示意 `SampleEntry`。都是一次比對，熱路徑（`Update`／`Range`）不叫。來源字型物件不存在時退回套組字型＋暴雪的字級（12／14）＋描邊。
+- **位移**：鍵位字原本離右上角 (1, 2)、數量離右下角 (1, 2) 是選單座標，被放大成 1.5／3 像素。我把這兩組數字當成「100% 時的像素」，乘同一個 30／45，
+  100% 時離角落 1／2 像素，大小變了照比例。沒有改成暴雪的 (5, 5)：那是對著原生圖示框美術留的，我們的黑框外觀邊只有 1px，5 會讓字明顯縮進去。
+- **設定頁示意、宿主疊圖**：示意（`Skin.Sample`）的選單用同一套 `SetScale`（宿主寬 ÷ 45 × 大小）、圖示也是 `Display.BuildEntry` 建的，所以自動用新字。
+  **宿主疊圖沒改**：它掛在宿主按鈕上（不在縮放的選單裡），數量字是脫戰記下的宿主自己 `Count` 的字型（`HostOverlay` 的 `FontOf`），本來就跟快捷列一樣大。
+- **冷卻倒數數字：沒動，要實機確認**。查到的：`CooldownFrameTemplate`（`Cooldown.xml`）只設 swipe／edge／bling 三張貼圖，沒有指定倒數字型；
+  `ActionButtonTemplate` 的冷卻框也沒有；Lua 側全 ActionBar 沒有叫 `SetCountdownFont`。所以字型與字級是引擎決定的——引擎是固定字級（那就跟著選單縮放、
+  我們大 1.5 倍）還是依冷卻框大小自動調（那就跟快捷列差不多，我們的冷卻框是 45px、快捷列是 39px），原始碼看不到。修法候選有
+  `Cooldown:SetCountdownFont(字型物件名)`（文件標 `AllowedWhenUntainted`）或 `GetCountdownFontString()` 自己設字，但比例不確定時改了可能變成太小，所以不改，
+  TESTING P0-13 I-5 第 5 條請使用者截圖比對。
+- **測試**：Review6 I-5（比例×縮放＝1、兩個字型物件抄對來源、字級 12×2/3 與 14×2/3、旗標、來源沒變不重抄、全域換字型後佈置／打開時跟上、來源不見時有後備）。
+  底座 `game.lua` 補了字型物件（`CreateFont`、`CopyFontObject`、`GetFont`、`NumberFontNormal`／`NumberFontNormalSmallGray`）。
+
+### I-6 檔案
+- **沒有新增進 TOC 的檔案**（不用整個重開遊戲，`/reload` 即可）。新增 `Tests/Review6_test.lua`（不進 TOC）。
+- 改：`Core/DB.lua`、`Core/Shape.lua`、`Secure/Snippets_Edit.lua`、`Modules/Drop.lua`、`Modules/Display.lua`、`Modules/Layout.lua`、`Options/Panel.lua`、
+  `Options/Tab_General.lua`、八個語系檔；測試 `game.lua`、`OptionsSmoke_test`、`Shape_test`、`Edit_test`、`EditFlow_test`、`Snippets_test`、`Review1_test`。
+- 新字串 4 條、刪 2 條（八語）。`## Version`、`DB_VERSION`、共用層都沒動；`Options/IconWindow.lua` 沒碰。
+
+### I-7 要實機確認的
+1. I-3 的手感：空位開著時移到正中、空位留著變空的——看起來會不會怪；掃過整排時空位的 0.08 秒停留夠不夠穩。
+2. I-4 的 10%：貼著縫插入好不好瞄（太難就調 `Shape.EDGE`，一個數字、戰鬥中一起變）。
+3. I-5 鍵位字與數量字跟快捷列並排比大小、字型、描邊；冷卻倒數數字的大小（決定要不要處理）。
+4. I-2 舊存檔（以前拉到 0 的角色）勾選框顯示沒勾、勾起來是 5 秒。
+

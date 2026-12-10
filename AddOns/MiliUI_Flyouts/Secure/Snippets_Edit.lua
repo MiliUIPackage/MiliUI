@@ -566,8 +566,11 @@ S.ENTRY_DRAG_PRE = [[
     return owner:RunAttribute("sub-dragout", self:GetAttribute("fly"), self:GetAttribute("idx"))
 ]]
 
--- OnReceiveDrag：放到某一格上。沿排列方向外側四分之一＝之間（插入），中間一半＝正中（取代）。
+-- OnReceiveDrag：放到某一格上。沿排列方向兩端各 Shape.EDGE（10%）＝之間（插入），中間＝正中（取代）。
+-- 比例跟插件側的 Shape.HitTest 是同一個常數：載入時組進字串（片段裡不能讀插件的表；決策 I-4）。
 -- 脫戰且 plugindrag：把算好的落點通知插件（Drop 有讓位預覽時以預覽為準）
+local EDGE = tostring(ns.Shape.EDGE)
+local EDGE_FAR = tostring(1 - ns.Shape.EDGE)
 S.ENTRY_DROP_PRE = [[
     local f, i = self:GetAttribute("fly"), self:GetAttribute("idx")
     if owner:GetAttribute("trace") then owner:CallMethod("OnTrace", "edrop", self:GetName(), kind, value) end
@@ -578,7 +581,7 @@ S.ENTRY_DROP_PRE = [[
         local run = owner:GetAttribute("run" .. f)
         local t = 1 - y
         if run == "RIGHT" then t = x elseif run == "LEFT" then t = 1 - x elseif run == "TOP" then t = y end
-        if t < 0.25 then where = "before" elseif t > 0.75 then where = "after" end
+        if t < ]] .. EDGE .. [[ then where = "before" elseif t > ]] .. EDGE_FAR .. [[ then where = "after" end
     end
     if not PlayerInCombat() and owner:GetAttribute("plugindrag") then
         owner:CallMethod("OnDropRequest", f, where, i)
