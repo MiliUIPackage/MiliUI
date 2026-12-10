@@ -1048,6 +1048,43 @@ do  -- local-budget block: the band helpers are only reachable through BuildBand
     local BAND_FONT = "Interface\\AddOns\\Cell\\Media\\Fonts\\band.ttf"
     local ceil = math.ceil
 
+    -- ⚠ The font is NEVER loaded from inside initializeFrame. In game (2026-12-11) a
+    -- FontString:SetFont(band.ttf) made there at login returned false on every button,
+    -- while the same call on buttons built later in the session (an options rebuild)
+    -- worked -- and a band button cannot be fixed afterwards, its subtree is forbidden.
+    -- So the file is loaded here, at addon load, into one Font object per size, and a
+    -- band FontString only ever does SetFontObject. A size that failed is retried on the
+    -- next ask and by the timers below; a FontString follows its font object, so a late
+    -- load still reaches buttons that were bound while it was missing.
+    local bandFonts = {}
+    local BAND_FONT_MIN, BAND_FONT_MAX = 8, 48
+    local function BandFont(size)
+        local f = bandFonts[size]
+        if not f then
+            f = CreateFont("CellBandFont" .. size)
+            bandFonts[size] = f
+        end
+        if not f._cellLoaded then
+            local ok, loaded = pcall(f.SetFont, f, BAND_FONT, size, "")
+            f._cellLoaded = (ok and loaded) and true or false
+        end
+        return f, f._cellLoaded
+    end
+    local function LoadBandFonts()
+        local n = 0
+        for size = BAND_FONT_MIN, BAND_FONT_MAX do
+            local _, ok = BandFont(size)
+            if ok then n = n + 1 end
+        end
+        return n, BAND_FONT_MAX - BAND_FONT_MIN + 1
+    end
+    AD.LoadBandFonts = LoadBandFonts
+    LoadBandFonts()
+    if C_Timer and C_Timer.After then
+        C_Timer.After(0, LoadBandFonts)
+        C_Timer.After(5, LoadBandFonts)
+    end
+
     local function BandMode()
         local m = CellDB and CellDB["auraBandMode"]
         return m == "tex" and "tex" or "curve"
@@ -1056,7 +1093,7 @@ do  -- local-budget block: the band helpers are only reachable through BuildBand
 
     -- one line of squares per row; the holder clips the overhang
     local function BlockText(innerW, innerH)
-        local size = max(8, min(48, ceil(innerH * 0.6)))
+        local size = max(BAND_FONT_MIN, min(BAND_FONT_MAX, ceil(innerH * 0.6)))
         -- one row covers baseline +-2 em; taller boxes (a vertical bar) stack rows
         local rows = innerH <= size * 2.5 and 1 or (ceil(innerH / size) + 1)
         local cols = ceil(innerW / size) + 2
@@ -1165,21 +1202,19 @@ do  -- local-budget block: the band helpers are only reachable through BuildBand
             -- CURVE MODE: constant squares, colour (and alpha) from the engine's curve. The
             -- FontString's alpha is the engine's from the moment it is bound -- never set here.
             local text, fontSize = BlockText(max(1, innerW), max(1, innerH))
-            -- a restyle pass on an already-bound button: the subtree is forbidden by now, so
-            -- the font call may simply be refused -- that is not an error, the band is bound
-            if button._boundBand then
-                pcall(fs.SetFont, fs, BAND_FONT, fontSize, "")
+            -- font object, never a file load here (see BandFont). A restyle pass on an
+            -- already-bound button may be refused (forbidden subtree): not an error.
+            local fontObj, loaded = BandFont(fontSize)
+            local okF, errF = pcall(fs.SetFontObject, fs, fontObj)
+            if button._boundBand then return end
+            if not okF then
+                Err(handle, "band " .. tostring(band.kind) .. " SetFontObject: " .. tostring(errF))
                 return
             end
-            local okF, loaded = pcall(fs.SetFont, fs, BAND_FONT, fontSize, "")
-            if not okF then
-                Err(handle, "band " .. tostring(band.kind) .. " SetFont: " .. tostring(loaded))
-                return
-            elseif not loaded then
-                -- the font file is new: a client that has not been restarted since the
-                -- update cannot load it yet
-                Err(handle, "band " .. tostring(band.kind) .. ": band.ttf not loaded (restart the game)")
-                return
+            -- not loaded YET is not fatal: bind anyway, the FontString follows the font
+            -- object when a retry gets the file in
+            if not loaded then
+                Err(handle, "band " .. tostring(band.kind) .. ": band.ttf not loaded yet (size " .. tostring(fontSize) .. ")")
             end
             pcall(fs.SetSpacing, fs, 0)
             if not button.SetDurationText then return end
@@ -4885,6 +4920,9 @@ SlashCmdList["CELLAURACONTAINER"] = function(msg)
             if CellDB then CellDB["auraBandMode"] = (v == "tex") and v or nil end
             p(("剩餘時間色帶：%s（已存檔，/reload 後生效）"):format(v))
         else
+            local n, total = 0, 0
+            if AD.LoadBandFonts then n, total = AD.LoadBandFonts() end
+            p(("色帶字型 band.ttf：%d/%d 個字級已載入"):format(n, total))
             p(("剩餘時間色帶：%s。用法：/cab band curve|tex（curve＝顏色曲線，預設；tex＝12.1.7 之前的內嵌貼圖）"):format(AD.BandMode and AD.BandMode() or "?"))
         end
     elseif cmd == "bounce" then
