@@ -1057,7 +1057,7 @@ do  -- local-budget block: the band helpers are only reachable through BuildBand
     -- next ask and by the timers below; a FontString follows its font object, so a late
     -- load still reaches buttons that were bound while it was missing.
     local bandFonts = {}
-    local BAND_FONT_MIN, BAND_FONT_MAX = 8, 48
+    local BAND_FONT_MIN, BAND_FONT_MAX = 8, 96
     local function BandFont(size)
         local f = bandFonts[size]
         if not f then
@@ -1091,19 +1091,17 @@ do  -- local-budget block: the band helpers are only reachable through BuildBand
     AD.BandMode = BandMode
 
     -- one line of squares per row; the holder clips the overhang
-    -- A SHEET of small squares, three times the box each way, centred on it and clipped by
-    -- the holder -- not one big glyph. Where a single glyph lands and how big it is drawn
-    -- could not be pinned down in game (text on these buttons renders smaller than asked,
-    -- the same factor the |T fill had; three builds guessed and missed). A sheet does not
-    -- care: whatever the factor and the offset, the box sits inside it.
+    -- ONE ROW of squares, taller than the box and three times its width, centred on it and
+    -- clipped by the holder. Measured in game 2026-12-11 with a 0.5x-box-height font and a
+    -- multi-row text: the row is centred, drawn at the size asked, tiles seamlessly along
+    -- the line -- and there is only ever ONE row (the line break in the formatter's text
+    -- does nothing). So height comes from the font size alone: 1.6x the box, capped at
+    -- BAND_FONT_MAX (a box taller than that -- a long vertical bar -- is covered in its
+    -- middle only).
     local function BlockText(innerW, innerH)
-        local size = max(BAND_FONT_MIN, min(BAND_FONT_MAX, ceil(innerH * 0.5)))
-        local rows = min(40, ceil(innerH * BAND_OVERSCAN / size) + 1)
-        local cols = min(120, ceil(innerW * BAND_OVERSCAN / (size * 0.94)) + 1) -- 0.94 = the font's advance
-        local line = string.rep("0", cols)
-        local t = {}
-        for i = 1, rows do t[i] = line end
-        return table.concat(t, "\n"), size
+        local size = max(BAND_FONT_MIN, min(BAND_FONT_MAX, ceil(innerH * 1.6)))
+        local cols = min(120, ceil(innerW * BAND_OVERSCAN / (size * 0.94)) + 2) -- 0.94 = the font's advance
+        return string.rep("0", cols), size
     end
 
     local blockCache = {}
