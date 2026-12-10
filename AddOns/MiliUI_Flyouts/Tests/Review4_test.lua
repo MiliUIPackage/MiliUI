@@ -44,10 +44,10 @@ end
 -- a. 一個彈出列都沒有（不包按鈕、Follow 早退）：從巨集視窗拖到列上 → 要補記錄、掛上
 do
     local g, ns, W, root, p = World(function(g) g.macros[1] = { "食物", 1, "#mfly:food" } end)
-    eq("G-1a：登入時沒有任何彈出列", #p.flyouts, 0)
+    eq("G-1a：登入時沒有任何彈出列", #g.F, 0)
     Slot(g, 61, { "macro", 1 })
-    eq("G-1a：放上列就補記錄", #p.flyouts, 1)
-    eq("G-1a：補的是食物", p.flyouts[1] and p.flyouts[1].auto, "food")
+    eq("G-1a：放上列就補記錄", #g.F, 1)
+    eq("G-1a：補的是食物", g.F[1] and g.F[1].auto, "food")
     eq("G-1a：掛上那一顆", root.attrs.host1, "MultiBarBottomLeftButton1")
     eq("G-1a：沒有多建巨集", #g.macros, 1)
     eq("G-1a：沒有錯誤", #ns.errors, 0, ns.errors[1])
@@ -59,22 +59,22 @@ do
         g.macros[1] = { "食物", 1, "#mfly:food" }
         g.bar[62] = { "spell", 100 }
     end)
-    p.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
     ns.Layout.All("t"); g.RunTimers()
     Slot(g, 61, { "macro", 1 })
-    eq("G-1b：有別的彈出列時也補", #p.flyouts, 2)
+    eq("G-1b：有別的彈出列時也補", #g.F, 2)
     local auto
-    for f, fly in ipairs(p.flyouts) do if fly.auto == "food" then auto = f end end
+    for f, fly in ipairs(g.F) do if fly.auto == "food" then auto = f end end
     check("G-1b：食物那筆掛上", auto and root.attrs["host" .. auto] == "MultiBarBottomLeftButton1")
 end
 
 -- c. 巨集清單比登入佈置晚到（列上已經有那顆，但 PLAYER_LOGIN 時問不到內文）：UPDATE_MACROS 後補
 do
     local g, ns, W, root, p = World(function(g) g.bar[61] = { "macro", 1 } end)
-    eq("G-1c：登入時巨集還沒到：沒補", #p.flyouts, 0)
+    eq("G-1c：登入時巨集還沒到：沒補", #g.F, 0)
     g.macros[1] = { "食物", 1, "#mfly:food" }
     g.Fire("UPDATE_MACROS"); g.RunTimers()
-    eq("G-1c：巨集到了就補", #p.flyouts, 1)
+    eq("G-1c：巨集到了就補", #g.F, 1)
     eq("G-1c：掛上", root.attrs.host1, "MultiBarBottomLeftButton1")
 end
 
@@ -82,20 +82,20 @@ end
 do
     local g, ns, W, root, p = World(function(g) g.macros[1] = { "Mine", 1, "/cast X" } end)
     Slot(g, 61, { "macro", 121 })
-    eq("G-1d：找不到的巨集：不補", #p.flyouts, 0)
+    eq("G-1d：找不到的巨集：不補", #g.F, 0)
     eq("G-1d：沒有錯誤", #ns.errors, 0, ns.errors[1])
 end
 
--- e. 共用設定檔有記錄、但記錄指著另一個角色的角色專用巨集（這裡沒有）：/mfly food 建一支、記錄跟著換
+-- e. 這個角色的記錄指著一支已經不在的巨集（例：別的角色的角色專用巨集；決策 J-5 之後只剩手改存檔會這樣）（這裡沒有）：/mfly food 建一支、記錄跟著換
 do
     local g, ns, W, root, p = World()
-    p.flyouts[1] = { auto = "food", main = { kind = "macro", id = "別人的食物", text = "#mfly:food" }, entries = {} }
+    g.F[1] = { auto = "food", main = { kind = "macro", id = "別人的食物", text = "#mfly:food" }, entries = {} }
     ns.Layout.All("t"); g.RunTimers()
     check("G-1e：拿得起來", ns.Auto.Pickup("food"))
     g.RunTimers()
     eq("G-1e：建了一支", #g.macros, 1)
-    eq("G-1e：沒有重複記錄", #p.flyouts, 1)
-    eq("G-1e：記錄指向新的巨集", p.flyouts[1].main.id, g.macros[1][1])
+    eq("G-1e：沒有重複記錄", #g.F, 1)
+    eq("G-1e：記錄指向新的巨集", g.F[1].main.id, g.macros[1][1])
     eq("G-1e：巨集在游標上", g.cursor and g.cursor[1], "macro")
     Slot(g, 61, { "macro", 1 }); g.cursor = nil
     eq("G-1e：放上列就掛上", root.attrs.host1, "MultiBarBottomLeftButton1")
@@ -165,7 +165,7 @@ do
         g.bar[61] = { "macro", 1 }
         Bags(g, st)
     end)
-    local fly = p.flyouts[1]
+    local fly = g.F[1]
     check("G-2a：列上的食物巨集補了記錄", fly and fly.auto == "food")
     fly.entries = { { kind = "item", id = 1002 } }       -- 上次存的
     ns.Auto.Refresh("login"); g.RunTimers()
@@ -186,7 +186,7 @@ do
         g.bar[61] = { "macro", 1 }
         Bags(g, st)
     end)
-    local fly = p.flyouts[1]
+    local fly = g.F[1]
     ns.Auto.Refresh("login"); g.RunTimers()
     check("G-2b：請伺服器送資料", st.requested[1003] == true)
     local listening = false
@@ -208,7 +208,7 @@ do
         g.bar[61] = { "macro", 1 }
         Bags(g, st)
     end)
-    local fly = p.flyouts[1]
+    local fly = g.F[1]
     ns.Auto.Refresh("login"); g.RunTimers()
     eq("G-2c：分不出來時飲料還沒進來", Ids(fly.entries), "")
     st.spellData = true
@@ -224,7 +224,7 @@ do
         g.bar[61] = { "macro", 1 }
         Bags(g, st)
     end)
-    local fly = p.flyouts[1]
+    local fly = g.F[1]
     ns.Auto.Refresh("login"); g.RunTimers()
     eq("G-2d：問不到分類：先沒有", Ids(fly.entries), "")
     st.unknown[1002] = nil
@@ -271,12 +271,10 @@ do
         cd, charge, loc = Cd(false), Cd(true), Cd(false)
         b.cooldown, b.chargeCooldown, b.lossOfControlCooldown = cd, charge, loc
     end)
-    p.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
     ns.Layout.All("t"); g.RunTimers()
-    local fly = p.flyouts[1]
-    local char = ns.Layout.CharRecord()
-    char.last = char.last or {}
-    char.last[ns.Layout.FlyKey(fly)] = { kind = "spell", id = 133 }
+    local fly = g.F[1]
+    g.Use(fly).last = { kind = "spell", id = 133 }
     p.showLast = true
     ns.HostOverlay.Paint(1)
     eq("G-3：疊上上次用的", ns.HostOverlay.Shown(1), "last")

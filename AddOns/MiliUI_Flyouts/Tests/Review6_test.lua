@@ -10,14 +10,16 @@ local check, eq, near = T.check, T.eq, T.near
 local HOST = "MultiBarBottomLeftButton1"
 
 -- 一個彈出列：main 100、內容 100,200,300（選單裡畫 3 顆）
+local cur        -- 最近建的世界（Ids 讀它的彈出列）
 local function World(setup)
     local g = G.New()
+    cur = g
     g.bar[61] = { "spell", 100 }
     if setup then setup(g) end
     local ns = g.Boot()
     g.RunTimers()
     local p = ns.profile
-    p.flyouts[1] = { main = { kind = "spell", id = 100 },
+    g.F[1] = { main = { kind = "spell", id = 100 },
         entries = { { kind = "spell", id = 100 }, { kind = "spell", id = 200 }, { kind = "spell", id = 300 } } }
     ns.Layout.All("t"); g.RunTimers()
     return g, ns, g.W, g.root, p
@@ -25,7 +27,7 @@ end
 
 local function Ids(p)
     local out = {}
-    for _, e in ipairs(p.flyouts[1].entries) do out[#out + 1] = tostring(e.id) end
+    for _, e in ipairs(cur.F[1].entries) do out[#out + 1] = tostring(e.id) end
     return table.concat(out, ",")
 end
 

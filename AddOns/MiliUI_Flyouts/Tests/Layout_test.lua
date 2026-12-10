@@ -73,8 +73,8 @@ eq("沒有 flyout 時不建框", ns.Frames.count, 0)
 check("沒有 flyout：動作按鈕一顆都不包、不掛換頁驅動器（決策 R1-3）", ns.Root.wraps["ActionButton1:OnClick"] == nil and not ns.Layout.Wrapped() and ns.Pager.frame == nil)
 
 local p = ns.profile
-p.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
-ns.Model.Add(p.flyouts[1], { kind = "item", id = 5512 })
+g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
+ns.Model.Add(g.F[1], { kind = "item", id = 5512 })
 ns.Layout.All("test")
 check("第一個 flyout：宿主都包上了", ns.Root.wraps["ActionButton1:OnClick"] == true and ns.Root.wraps["MultiBarBottomLeftButton12:OnReceiveDrag"] == true)
 check("第一個 flyout：換頁驅動器掛上", ns.Pager.frame ~= nil and ns.Pager.frame.driver ~= nil)
@@ -100,7 +100,7 @@ check("點宿主開", W.frames.MiliUIFlyoutsMenu1.shown)
 check("Display 收到開啟（射程輪詢掛上）", #g.tickers > 0)
 W:Press("2", true); W:Press("2", false)
 check("按 2 施放並關閉", not W.frames.MiliUIFlyoutsMenu1.shown and W.actions[#W.actions].spell == 133)
-eq("上次用的記進角色資料", ns.Profiles.mgr:Char().last[ns.Model.FlyKey(p.flyouts[1])].id, 133)
+eq("上次用的記進這個角色的使用記錄", g.Use(g.F[1]).last.id, 133)
 
 ------------------------------------------------------------
 -- 戰鬥中加入 → 脫戰讀回存檔
@@ -110,7 +110,7 @@ g.Fire("PLAYER_REGEN_DISABLED")
 W.cursor = { "spell", 1, "spell", 2061, 2061 }
 W:Drag(W.frames.MiliUIFlyoutsGrip1, "OnReceiveDrag")
 eq("戰鬥中加入", root.attrs.count1, 4)
-eq("存檔還沒動（等脫戰）", #p.flyouts[1].entries, 3)
+eq("存檔還沒動（等脫戰）", #g.F[1].entries, 3)
 check("記成待讀回", ns.Layout.rt.dirty[1])
 local v0 = #W.violations
 W:Drag(W.frames.MiliUIFlyoutsEntry1_2, "OnDragStart")
@@ -120,14 +120,14 @@ g.SetCombat(false)
 g.Fire("PLAYER_REGEN_ENABLED")
 g.RunTimers()
 local ids = {}
-for _, e in ipairs(p.flyouts[1].entries) do ids[#ids + 1] = e.kind .. e.id end
+for _, e in ipairs(g.F[1].entries) do ids[#ids + 1] = e.kind .. e.id end
 eq("脫戰讀回存檔", table.concat(ids, ","), "spell100,item5512,spell2061")
 eq("沒有錯誤", #ns.errors, 0, ns.errors[1])
 
 ------------------------------------------------------------
 -- 戰鬥中拖到解散 → 脫戰從存檔刪掉
 ------------------------------------------------------------
-p.flyouts[2] = ns.Model.New({ kind = "spell", id = 200 }, { kind = "spell", id = 201 })
+g.F[2] = ns.Model.New({ kind = "spell", id = 200 }, { kind = "spell", id = 201 })
 ns.Layout.All("test")
 eq("第二個掛上", root.attrs.host2, "MultiBarBottomLeftButton2")
 g.SetCombat(true)
@@ -136,7 +136,7 @@ eq("解散", root.attrs.gone2, true)
 g.SetCombat(false)
 g.Fire("PLAYER_REGEN_ENABLED")
 g.RunTimers()
-eq("脫戰後存檔刪掉", #p.flyouts, 1)
+eq("脫戰後存檔刪掉", #g.F, 1)
 eq("第二組框清空", root.attrs.count2, 0)
 eq("第二組不掛", root.attrs.host2, nil)
 
@@ -167,7 +167,7 @@ g.Fire("ACTIONBAR_SLOT_CHANGED", 3)
 g.Fire("CURSOR_CHANGED")
 g.RunTimers()
 eq("放到主快捷列", root.attrs.host1, "ActionButton3")
-eq("記下格號", p.flyouts[1].slot, 3)
+eq("記下格號（這個角色的使用記錄）", g.Use(g.F[1]).slot, 3)
 eq("page 對照", root.attrs["page-3"], 1)
 -- 換頁：睡著（片段），脫戰佈置也維持睡著
 g.SetPage(2)
@@ -175,7 +175,7 @@ W:SetState(ns.Pager.frame, "page", "2")
 eq("換頁睡著", root.attrs.host1, nil)
 ns.Layout.All("test")
 eq("脫戰佈置：別頁的仍睡著", ns.Layout.rt.why[1], "asleep")
-eq("沒有被刪", #p.flyouts, 1)
+eq("沒有被刪", #g.F, 1)
 g.SetPage(1)
 W:SetState(ns.Pager.frame, "page", "1")
 eq("換回來掛上", root.attrs.host1, "ActionButton3")
@@ -187,7 +187,7 @@ g.RunTimers()
 g.cursor = nil
 g.Fire("CURSOR_CHANGED")
 g.RunTimers()
-eq("丟掉＝刪除（地雷 13）", #p.flyouts, 0)
+eq("丟掉＝刪除（地雷 13）", #g.F, 0)
 eq("框清空", root.attrs.count1, 0)
 eq("沒有錯誤", #ns.errors, 0, ns.errors[1])
 
@@ -195,7 +195,7 @@ eq("沒有錯誤", #ns.errors, 0, ns.errors[1])
 -- 失聯（換天賦，main 從列上消失、不是拿在手上）→ 資料留著；回來就掛回去
 ------------------------------------------------------------
 g.bar[65] = { "spell", 300 }
-p.flyouts[1] = ns.Model.New({ kind = "spell", id = 300 }, { kind = "spell", id = 301 })
+g.F[1] = ns.Model.New({ kind = "spell", id = 300 }, { kind = "spell", id = 301 })
 ns.Layout.All("test")
 eq("掛上", root.attrs.host1, "MultiBarBottomLeftButton5")
 g.bar[65] = nil
@@ -203,7 +203,7 @@ g.Fire("ACTIONBAR_SLOT_CHANGED", 65)
 g.RunTimers()
 eq("失聯：卸下", root.attrs.host1, nil)
 eq("失聯：原因", ns.Layout.rt.why[1], "lost")
-eq("失聯：資料留著", #p.flyouts, 1)
+eq("失聯：資料留著", #g.F, 1)
 g.bar[66] = { "spell", 300 }
 g.Fire("ACTIONBAR_SLOT_CHANGED", 66)
 g.RunTimers()

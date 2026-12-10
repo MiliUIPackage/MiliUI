@@ -5,21 +5,12 @@
 -- 自動 flyout 沒有天然的宿主技能。巨集內文只有一行識別註解（AutoRules.Body，例「#mfly:food」），
 -- 靠它認回巨集：玩家改了巨集名稱、在後面加了東西都認得（UPDATE_MACROS 時把 fly.main 對回去）。
 --
--- 重整（Auto.Refresh）
---   觸發：背包（BAG_UPDATE_DELAYED）、升級（PLAYER_LEVEL_UP 帶來的新等級先記著）、法術變動（只有存在法師種類時）、
---         物品資料到貨（只有欠帳時才註冊）、設定檔切換、脫戰結算。**沒有任何自動 flyout 時一個事件都不註冊。**
---   內容有變才 Layout.One；戰鬥中算得出新內容但不能改按鈕 → Root.Guard 記待辦，脫戰結算
---   （戰鬥中吃完最後一個，那格會灰著留到脫戰——Display 照「沒有」畫灰）。
---   一樣都沒有：宿主疊灰掉的種類圖示（HostOverlay.SetEmpty），提示寫「背包裡沒有」（Tooltip）。
---
--- 物品資料欠帳：GetItemInfo 第一次問常常是 nil（資料還沒從伺服器回來）。欠著的編號記下來、註冊
---   GET_ITEM_INFO_RECEIVED，0.3 秒內到的合併成一次重整；欠帳清空就取消註冊。
---
--- 巨集（全部只在脫戰；CreateMacro／EditMacro／DeleteMacro 戰鬥中會被擋）
---   * 只用 C API（CreateMacro／EditMacro／DeleteMacro／PickupMacro／GetMacroInfo），**巨集視窗的方法一個都不叫**
---     （.claude/notes/wow-macroframe-select-taint.md：插件叫 MacroFrame 的方法會讓快捷列上的巨集施法被擋）
---   * 先建通用巨集，滿了改建角色專用；兩邊都滿了就明講
---
+-- 重整（Auto.Refresh）：背包、升級、法術變動（只有法師種類時）、物品資料到貨（只有欠帳時才註冊）、脫戰結算；
+--   **沒有任何自動 flyout 時一個事件都不註冊**。內容有變才 Layout.One；戰鬥中算出新內容 → Root.Guard 記待辦脫戰結算。
+--   一樣都沒有：宿主疊灰掉的種類圖示（HostOverlay.SetEmpty），提示寫「背包裡沒有」。
+--   物品資料欠帳（GetItemInfo 第一次常是 nil）：記下編號、聽到貨事件，0.3 秒內到的合併成一次重整，清空就取消註冊。
+-- 巨集（只在脫戰）：只用 C API，**巨集視窗的方法一個都不叫**（.claude/notes/wow-macroframe-select-taint.md）；
+--   先建通用巨集，滿了改建角色專用；兩邊都滿了就明講
 -- 公開函式
 --   Auto.Available(code) → bool
 --   Auto.Name(code) → 顯示名；Auto.Icon(code) → 圖示（巨集用的圖示名，或 fileID）；Auto.Texture(code) → SetTexture 可用的
@@ -29,11 +20,13 @@
 --   Auto.Mixes() → db.mixes.list；Auto.CreateMix(parts) → code|nil, err("max"|"empty"|"exists")
 --   Auto.DeleteMix(code) → bool；Auto.SetLook(code, name, icon) → bool（改名換圖：巨集一起改）
 --   Auto.PartName(part) → 成分的顯示名；Auto.PARTS() → 自訂組合可勾的成分
---   Auto.Refresh(reason, noLayout)；Auto.Content(code) → { entry… }（目前會填進去的內容）
---   Auto.MacroOf(code) → index, name, icon, body
---   Auto.OnProfile()                 切設定檔（Layout 的 ProfileChanged 先叫這支、再整套重排：不靠訂閱順序，審查 1-4）
---   Auto.Adopt(p, scan) → bool       列上有 #mfly:代號 的巨集、設定檔卻沒有這筆記錄（切到別的設定檔、別的角色）：
---                                    補記錄（不建巨集、不動游標），免得那顆按了沒反應（審查 1-6）。Layout.Resolve 之前叫
+--   Auto.Refresh(reason, noLayout)；Auto.Content(code) → { entry… }；Auto.MacroOf(code) → index, name, icon, body
+--   Auto.Adopt(scan) → bool          列上（看得到的按鈕）有 #mfly:代號 的巨集、這個角色卻沒在用這一種（別的角色建的帳號巨集
+--                                    被拖上列、巨集清單晚到）：接上這個角色自己的那一份（沒有就建一份），不建巨集、不動游標
+--                                    （審查 1-6、G-1；決策 J-5）。Layout.Resolve 之前叫
+--
+-- 自動彈出列在清單裡（決策 J-5）：跟一般的一樣是帳號層清單的一筆，但**一律獨立、不能同步**——宿主巨集是每個角色自己的
+--   （一般巨集滿了會改建角色專用巨集），內容是這個角色背包算出來的。每個角色每一種最多用一份。
 ------------------------------------------------------------
 local _, ns = ...
 
@@ -316,7 +309,7 @@ end
 ------------------------------------------------------------
 -- 巨集的走訪與範圍跟 Actions 共用一份（一般巨集、再從 MAX_ACCOUNT_MACROS+1 起的角色巨集；審查 2-5）
 local EachMacro, MacroRange = A.EachMacro, A.MacroSlots
-local autoMacros            -- 列得到的 #mfly 巨集 { [代號] = { name, body } } | false（掃過、一支都沒有）| nil（要重掃）
+local autoMacros            -- 列得到的 #mfly 巨集 { [代號] = { { name, body }… } } | false（掃過、一支都沒有）| nil（要重掃）
 
 function Auto.MacroOf(code)
     local idx, nm, ic, bd
@@ -370,17 +363,45 @@ end
 ------------------------------------------------------------
 -- flyout 記錄
 ------------------------------------------------------------
-local function EachAutoFly(p, fn)
-    for f, fly in ipairs(p and p.flyouts or {}) do
+local Active = ns.Store.Active
+
+local function EachAutoFly(fn)
+    for f, fly in ipairs(Active()) do
         if fly.auto then fn(fly, f) end
     end
 end
 
+-- 這個角色在用的這一種
 local function RecordOf(code)
-    local p = ns.profile
     local found
-    EachAutoFly(p, function(fly) if fly.auto == code then found = found or fly end end)
+    EachAutoFly(function(fly) if fly.auto == code then found = found or fly end end)
     return found
+end
+
+-- 這個角色自己的這一種（沒在用的也算：從列上拿掉過、之後再放上去要接回原本那一份；決策 J-5）
+local function OwnRecord(code)
+    local st = ns.store
+    if not st then return nil end
+    local best
+    for _, fly in pairs(st.sv.flyouts) do
+        if fly.auto == code and fly.owner == st.me and (not best or fly.id < best.id) then best = fly end
+    end
+    return best
+end
+
+-- 開始用這一種：自己的那一份（沒有就建），main 指這支巨集
+local function UseRecord(code, main)
+    local st = ns.store
+    local fly = RecordOf(code)
+    if fly then fly.main = main; return fly end
+    fly = OwnRecord(code)
+    if fly then
+        fly.main = main
+        st:Add(fly.id)
+    else
+        fly = st:Create({ auto = code, main = main, entries = {} })
+    end
+    return fly
 end
 
 local function MainFor(code, name, body)
@@ -399,13 +420,7 @@ function Auto.Pickup(code)
         name, body = Secret.PlainText(n), Secret.PlainText(b)
         if not name then return false end
     end
-    local fly = RecordOf(code)
-    if not fly then
-        fly = { auto = code, main = MainFor(code, name, body), entries = {} }
-        ns.profile.flyouts[#ns.profile.flyouts + 1] = fly
-    else
-        fly.main = MainFor(code, name, body)
-    end
+    local fly = UseRecord(code, MainFor(code, name, body))
     fly.entries = Auto.Content(code)
     if ClearCursor then ClearCursor() end
     if PickupMacro then pcall(PickupMacro, idx) end
@@ -449,10 +464,9 @@ function Auto.CreateMix(parts)
     return code
 end
 
-local function ForEveryProfile(fn)
-    for _, prof in pairs(ns.db.profiles) do
-        if type(prof) == "table" and type(prof.flyouts) == "table" then fn(prof) end
-    end
+-- 清單裡的每一個彈出列（所有角色的）
+local function EachRecord(fn)
+    for _, fly in pairs(ns.db and type(ns.db.flyouts) == "table" and ns.db.flyouts or {}) do fn(fly) end
 end
 
 function Auto.DeleteMix(code)
@@ -464,11 +478,10 @@ function Auto.DeleteMix(code)
     end
     local idx = Auto.MacroOf(code)
     if idx and DeleteMacro then pcall(DeleteMacro, idx); A.InvalidateMacros(); autoMacros = nil end
-    ForEveryProfile(function(prof)
-        for i = #prof.flyouts, 1, -1 do
-            if prof.flyouts[i].auto == code then table.remove(prof.flyouts, i) end
-        end
-    end)
+    -- 指著它的自動彈出列（每個角色各一份）整筆從清單刪掉：組合不在了，那一份沒有內容可算
+    local gone = {}
+    EachRecord(function(fly) if fly.auto == code then gone[#gone + 1] = fly.id end end)
+    for _, id in ipairs(gone) do ns.store:Delete(id) end
     ns.Layout.All("automix")
     return true
 end
@@ -521,13 +534,11 @@ local function Rewrite(e, edits)
     return false
 end
 
--- 有沒有任何設定檔用到巨集（巨集 entry 或自動 flyout）：都沒有就不必拍快照、不必掃（效能審查 L9）
+-- 清單裡有沒有任何彈出列用到巨集（巨集 entry 或自動 flyout）：都沒有就不必拍快照、不必掃（效能審查 L9）
 local function AnyMacroUse()
-    for _, prof in pairs(ns.db and ns.db.profiles or {}) do
-        for _, fly in ipairs(type(prof) == "table" and type(prof.flyouts) == "table" and prof.flyouts or {}) do
-            if fly.auto or (fly.main and fly.main.kind == "macro") then return true end
-            for _, e in ipairs(fly.entries or {}) do if e.kind == "macro" then return true end end
-        end
+    for _, fly in pairs(ns.db and type(ns.db.flyouts) == "table" and ns.db.flyouts or {}) do
+        if fly.auto or (fly.main and fly.main.kind == "macro") then return true end
+        for _, e in ipairs(fly.entries or {}) do if e.kind == "macro" then return true end end
     end
     return false
 end
@@ -540,31 +551,33 @@ function Auto.SyncMacros()
     if snapshot then
         local edits = R.MacroEdits(snapshot, now)
         if #edits > 0 then
-            ForEveryProfile(function(prof)
-                for _, fly in ipairs(prof.flyouts) do
-                    if not fly.auto then
-                        if Rewrite(fly.main, edits) then changed = true end
-                        for _, e in ipairs(fly.entries) do if Rewrite(e, edits) then changed = true end end
-                        if fly.first and Rewrite(fly.first, edits) then changed = true end
-                    end
+            EachRecord(function(fly)
+                if not fly.auto then
+                    if Rewrite(fly.main, edits) then changed = true end
+                    for _, e in ipairs(fly.entries) do if Rewrite(e, edits) then changed = true end end
+                    if fly.first and Rewrite(fly.first, edits) then changed = true end
                 end
             end)
         end
     end
     snapshot = now
-    -- 自動 flyout：認識別行，名稱／內文跟著巨集走
-    local byCode = {}
+    -- 自動 flyout：認識別行，名稱／內文跟著巨集走。只動**這個角色自己的**那幾份（別的角色的角色專用巨集這裡看不到），
+    -- 而且目前指著的那支巨集還在（同代號有好幾支：帳號一支、角色專用一支）就不換——一般巨集滿了改用角色專用巨集的角色，
+    -- 不會因為別的角色後來建了帳號巨集就被改指過去、列上那顆變失聯（1.3.0 對照 G-1 留下的邊角；決策 J-5）
+    local byCode, have = {}, {}
     EachMacro(function(_, name, _, body)
         local code = R.Parse(body)
-        if code and not byCode[code] then byCode[code] = { name = name, body = body } end
+        if code and name then
+            if not byCode[code] then byCode[code] = { name = name, body = body } end
+            have[code .. "\0" .. name .. "\0" .. (body or "")] = true
+        end
     end)
-    ForEveryProfile(function(prof)
-        for _, fly in ipairs(prof.flyouts) do
-            local m = fly.auto and byCode[fly.auto]
-            if m and m.name and (fly.main.id ~= m.name or fly.main.text ~= m.body) then
-                fly.main = MainFor(fly.auto, m.name, m.body)
-                changed = true
-            end
+    local me = ns.store and ns.store.me
+    EachRecord(function(fly)
+        local m = fly.auto and fly.owner == me and byCode[fly.auto]
+        if m and m.name and not have[fly.auto .. "\0" .. tostring(fly.main.id) .. "\0" .. (fly.main.text or "")] then
+            fly.main = MainFor(fly.auto, m.name, m.body)
+            changed = true
         end
     end)
     return changed
@@ -598,23 +611,21 @@ end
 
 -- noLayout：呼叫端接著自己會整套重排（切設定檔：Layout 的 ProfileChanged 就排在後面），不重排第二次（效能審查 L4）
 function Auto.Refresh(reason, noLayout)
-    local p = ns.profile
-    if not p or ns.dormant then return end
+    if not ns.profile or ns.dormant then return end
     wipe(debt)
     local bag, ready = BagItems()
     local lv = PlayerLevel()
     local by
     local changed, removed = {}, false
-    -- 組合被刪掉了、還指著它的記錄：清掉（對照表 §6.4）
-    for i = #p.flyouts, 1, -1 do
-        local fly = p.flyouts[i]
-        if fly.auto and R.IsMix(fly.auto) and not MixOf(fly.auto) then
-            if InCombatLockdown() then break end
-            table.remove(p.flyouts, i)
-            removed = true
+    -- 組合被刪掉了、還指著它的記錄：從清單刪掉（對照表 §6.4）
+    if not InCombatLockdown() then
+        local gone = {}
+        for _, fly in ipairs(Active()) do
+            if fly.auto and R.IsMix(fly.auto) and not MixOf(fly.auto) then gone[#gone + 1] = fly.id end
         end
+        for _, id in ipairs(gone) do ns.store:Delete(id); removed = true end
     end
-    EachAutoFly(p, function(fly)
+    EachAutoFly(function(fly)
         -- 背包還沒載入：用到背包的不動（留著上次的內容，也不畫成「沒有」），等背包事件或進入世界再算
         if not ready and not R.IsMage(fly.auto) then return end
         if not by and not R.IsMage(fly.auto) then by = ByPart(bag, lv) end
@@ -651,7 +662,7 @@ end
 
 local function HasAuto(mageOnly)
     local any = false
-    EachAutoFly(ns.profile, function(fly)
+    EachAutoFly(function(fly)
         if not mageOnly then any = true
         elseif R.IsMage(fly.auto) then any = true
         elseif R.IsMix(fly.auto) then
@@ -713,11 +724,6 @@ ns.OnStart("ui", function()
     if HasAuto(false) then Auto.Refresh("login") end
 end)
 
--- 切設定檔：Layout 的 ProfileChanged 先叫這支（只算內容不重排）、再整套重排一次
-function Auto.OnProfile()
-    Listen()
-    Auto.Refresh("profile", true)
-end
 
 ------------------------------------------------------------
 -- 認回列上的自動彈出列巨集（審查 1-6）
@@ -728,14 +734,19 @@ local function AutoMacros()
         local t, any = {}, false
         EachMacro(function(_, name, _, body)
             local code = R.Parse(body)
-            if code and name and not t[code] then t[code] = { name = name, body = body }; any = true end
+            -- 同一個代號可能有好幾支（帳號一支、角色專用一支）：都記，Adopt 認列上放的那一支
+            if code and name then
+                t[code] = t[code] or {}
+                t[code][#t[code] + 1] = { name = name, body = body }
+                any = true
+            end
         end)
         autoMacros = any and t or false
     end
     return autoMacros
 end
 
--- 有沒有「認得、可用、這個設定檔卻還沒有記錄」的 #mfly 巨集（Follow 判斷動作格事件值不值得整理用；1.3.0 對照 G-1）。
+-- 有沒有「認得、可用、這個角色卻還沒在用」的 #mfly 巨集（Follow 判斷動作格事件值不值得整理用；1.3.0 對照 G-1）。
 -- AutoMacros 有快取（UPDATE_MACROS 才重掃），沒有任何 #mfly 巨集時一行就回
 function Auto.AnyClaimable()
     local list = AutoMacros()
@@ -753,16 +764,24 @@ function Auto.Claimable(e)
     return code ~= nil and Auto.Available(code) and not RecordOf(code)
 end
 
-function Auto.Adopt(p, scan)
+-- 只認看得到的按鈕（只在藏起來的列上不算：丟掉之後不會被認回、掛到看不到的那顆；F3-7a／Z2，決策 J-5）
+local function Shown(cands)
+    for _, c in ipairs(cands or {}) do if c.shown then return true end end
+end
+
+function Auto.Adopt(scan)
     local list = AutoMacros()
-    if not list then return false end
+    if not (list and ns.store) then return false end
     local added = false
-    for code, m in pairs(list) do
+    for code, macros in pairs(list) do
         if Auto.Available(code) and not RecordOf(code) then
-            local main = MainFor(code, m.name, m.body)
-            if scan[ns.Follow.KeyOf(main)] then
-                p.flyouts[#p.flyouts + 1] = { auto = code, main = main, entries = Auto.Content(code) }
-                added = true
+            for _, m in ipairs(macros) do
+                local main = MainFor(code, m.name, m.body)
+                if not RecordOf(code) and Shown(scan[ns.Follow.KeyOf(main)]) then
+                    local fly = UseRecord(code, main)
+                    fly.entries = Auto.Content(code)
+                    added = true
+                end
             end
         end
     end

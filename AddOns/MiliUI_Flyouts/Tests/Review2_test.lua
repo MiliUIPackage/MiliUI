@@ -45,25 +45,25 @@ local function Counter(ns, event)
 end
 
 ------------------------------------------------------------
--- N1：共用設定檔的另一個角色，第二次登入起不再清掉共用存檔的主列格號
+-- N1：被動在別處找到時不清掉主列格號（格號搬到每角色的使用記錄後仍成立；決策 J-2）
 ------------------------------------------------------------
 do
     local g, ns, W, root, p = World(function(g) g.bar[61] = { "spell", 100 } end)
     local fly = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 101 })
     fly.slot = 13                                 -- 角色 A 放在主列第 2 頁
-    p.flyouts[1] = fly
+    g.F[1] = fly
     ns.Layout.All("t"); g.RunTimers()
     eq("N1：B 第一次登入掛在自己的列上", root.attrs.host1, "MultiBarBottomLeftButton1")
-    eq("N1：第一次登入不改格號", fly.slot, 13)
+    eq("N1：第一次登入不改格號", g.Use(fly).slot, 13)
     for k in pairs(ns.Layout.rt.hostOf) do ns.Layout.rt.hostOf[k] = nil end   -- 重載：執行期記憶清掉、chars.hosts 留著
     ns.Layout.All("reload"); g.RunTimers()
     eq("N1：第二次登入照記憶找到同一顆", root.attrs.host1, "MultiBarBottomLeftButton1")
-    eq("N1：第二次登入也不改共用存檔的格號", fly.slot, 13)
+    eq("N1：第二次登入也不改格號", g.Use(fly).slot, 13)
     -- 真的搬了（記得的那顆不放著它了、另一顆有）才算搬
     g.bar[61] = nil; g.bar[63] = { "spell", 100 }
     ns.Layout.All("moved"); g.RunTimers()
     eq("N1：真的搬到別顆：跟過去", root.attrs.host1, "MultiBarBottomLeftButton3")
-    eq("N1：真的搬了才清格號", fly.slot, nil)
+    eq("N1：真的搬了才清格號", g.Use(fly).slot, nil)
 end
 
 ------------------------------------------------------------
@@ -71,8 +71,8 @@ end
 ------------------------------------------------------------
 do
     local g, ns, W, root, p = World(function(g) g.bar[61] = { "spell", 100 }; g.bar[62] = { "spell", 200 } end)
-    p.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 101 })
-    p.flyouts[2] = ns.Model.New({ kind = "spell", id = 200 }, { kind = "spell", id = 201 })
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 101 })
+    g.F[2] = ns.Model.New({ kind = "spell", id = 200 }, { kind = "spell", id = 201 })
     ns.Layout.All("t")
     g.SetCombat(true); g.Fire("PLAYER_REGEN_DISABLED")
     g.buttons.MultiBarBottomLeftButton1.OnDragStart = function() g.bar[61] = nil; W.cursor = { "spell", 1, "spell", 100, 100 } end
@@ -117,7 +117,7 @@ do
         g.macros[1] = { "Heal", 134400, "#showtooltip\n/cast [@mouseover] Flash Heal" }
         g.bar[61] = { "macro", 2061, "spell", text = "Heal" }
     end)
-    p.flyouts[1] = ns.Model.New({ kind = "macro", id = "Heal", text = g.macros[1][3] }, { kind = "spell", id = 133 })
+    g.F[1] = ns.Model.New({ kind = "macro", id = "Heal", text = g.macros[1][3] }, { kind = "spell", id = 133 })
     ns.Layout.All("t"); g.RunTimers()
     eq("N4：巨集宿主掛上", root.attrs.host1, "MultiBarBottomLeftButton1")
     local laid = Counter(ns, "Laid")
@@ -139,7 +139,7 @@ end
 ------------------------------------------------------------
 do
     local g, ns, W, root, p = World(function(g) g.bar[61] = { "spell", 100 } end)
-    p.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
     ns.Layout.All("t")
     W:Click(g.buttons.MultiBarBottomLeftButton1, "LeftButton", false)
     eq("N6：開著", root.attrs.open, 1)
@@ -162,7 +162,7 @@ do
         g.bar[61] = { "macro", 1 }
         g.keys["MULTIACTIONBAR1BUTTON1"] = { "F" }
     end)
-    p.flyouts[1] = { auto = "food", main = { kind = "macro", id = "食物", text = "#mfly:food" }, entries = {} }
+    g.F[1] = { auto = "food", main = { kind = "macro", id = "食物", text = "#mfly:food" }, entries = {} }
     ns.Layout.All("t"); g.RunTimers()
     eq("1-2：空的自動彈出列也掛著", root.attrs.host1, "MultiBarBottomLeftButton1")
     eq("1-2：一顆都沒有", root.attrs.count1, 0)
@@ -174,24 +174,24 @@ do
     eq("1-2：按住狀態沒殘留", root.attrs["st-held"], nil)
     check("1-2：拒收原因是 empty", W.calls[#W.calls].method == "OnRefused" or Calls(W, "OnRefused") > 0)
     -- 背包有了 → 照常開
-    p.flyouts[1].entries = { { kind = "item", id = 117 } }
+    g.F[1].entries = { { kind = "item", id = 117 } }
     ns.Layout.All("t")
     W:Click(g.buttons.MultiBarBottomLeftButton1, "LeftButton", false)
     eq("1-2：有東西就開", root.attrs.open, 1)
 end
 
 ------------------------------------------------------------
--- 1-4：自動彈出列不自己訂 ProfileChanged（不靠訂閱順序），切設定檔由 Layout 先叫 Auto 再整套重排
+-- 1-4：切設定檔只整套重排一次。彈出列不在設定檔裡（決策 J-1／J-9），自動彈出列的內容不必隨設定檔重算
 ------------------------------------------------------------
 do
     local g, ns = World()
     local order = {}
-    local oldRefresh, oldAll = ns.Auto.OnProfile, ns.Layout.All
-    ns.Auto.OnProfile = function() order[#order + 1] = "auto" end
+    local oldRefresh, oldAll = ns.Auto.Refresh, ns.Layout.All
+    ns.Auto.Refresh = function() order[#order + 1] = "auto" end
     ns.Layout.All = function(r) order[#order + 1] = "layout:" .. tostring(r); return true end
     ns.Fire("ProfileChanged", "use")
-    ns.Auto.OnProfile, ns.Layout.All = oldRefresh, oldAll
-    eq("1-4：先算自動內容、再整套重排（只排一次）", table.concat(order, ","), "auto,layout:profile")
+    ns.Auto.Refresh, ns.Layout.All = oldRefresh, oldAll
+    eq("1-4：只整套重排一次、不重算自動內容", table.concat(order, ","), "layout:profile")
 end
 
 ------------------------------------------------------------
@@ -202,8 +202,8 @@ do
         g.macros[1] = { "食物", 1, "#mfly:food" }
         g.bar[61] = { "macro", 1 }
     end)
-    eq("1-6：設定檔沒有記錄也補上了", #p.flyouts, 1)
-    eq("1-6：補的是食物", p.flyouts[1] and p.flyouts[1].auto, "food")
+    eq("1-6：這個角色沒在用也補上了", #g.F, 1)
+    eq("1-6：補的是食物", g.F[1] and g.F[1].auto, "food")
     eq("1-6：掛上那顆巨集", root.attrs.host1, "MultiBarBottomLeftButton1")
     eq("1-6：沒有多建巨集", #g.macros, 1)
 end
@@ -221,9 +221,9 @@ do
     check("1-7：上面那顆的下邊緊貼", (t.B or ""):find(";BOTTOM;", 1, true) ~= nil, t.B)
     eq("1-7：遠的那顆沒有緊貼", t.C, nil)
     -- 整合：主列（y=60）上面 50 有另一條列（y=110）→ ActionButton1 的上邊縮進
-    p.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
-    p.flyouts[1].slot = 1
-    p.flyouts[1].shape = { side = "TOP", run = "TOP", mid = false }
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
+    g.Use(g.F[1]).slot = 1
+    g.F[1].shape = { side = "TOP", run = "TOP", mid = false }
     ns.Layout.All("t")
     check("1-7：發佈了緊貼的邊", (root.attrs["gt-ActionButton1"] or ""):find(";TOP;", 1, true) ~= nil, root.attrs["gt-ActionButton1"])
     local grip = ns.Frames.Get(1).grip
@@ -255,7 +255,7 @@ end
 ------------------------------------------------------------
 do
     local g, ns, W, root, p = World(function(g) g.bar[61] = { "spell", 100 } end)
-    p.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
     ns.Layout.All("t")
     W:Click(g.buttons.MultiBarBottomLeftButton1, "LeftButton", false)
     ns.Root.Set("binding", true)
@@ -273,7 +273,7 @@ end
 ------------------------------------------------------------
 do
     local g, ns, W, root, p = World(function(g) g.bar[61] = { "spell", 100 } end)
-    p.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
     ns.Layout.All("t")
     g.SetCombat(true); g.Fire("PLAYER_REGEN_DISABLED")
     W:Click(g.buttons.MultiBarBottomLeftButton1, "LeftButton", false)
@@ -290,7 +290,7 @@ end
 ------------------------------------------------------------
 do
     local g, ns, W, root, p = World(function(g) g.bar[61] = { "spell", 100 }; g.bar[63] = { "spell", 300 } end)
-    p.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
     ns.Layout.All("t")
     W:Click(g.buttons.MultiBarBottomLeftButton1, "LeftButton", false)
     eq("1-18：A 開著", root.attrs.open, 1)
@@ -309,8 +309,8 @@ do
         g.bar[61] = { "spell", 100 }; g.bar[62] = { "spell", 200 }
         g.keys["MULTIACTIONBAR1BUTTON2"] = { "G" }
     end)
-    p.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "item", id = 666 })
-    p.flyouts[2] = ns.Model.New({ kind = "spell", id = 200 }, { kind = "spell", id = 201 })
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "item", id = 666 })
+    g.F[2] = ns.Model.New({ kind = "spell", id = 200 }, { kind = "spell", id = 201 })
     local orig = ns.Actions.Attributes
     ns.Actions.Attributes = function(e) if e.id == 666 then error("壞掉的一筆") end return orig(e) end
     local e0 = #ns.errors
@@ -365,39 +365,40 @@ do
     ns.Model.Add(fly, { kind = "spell", id = 134 })
     fly.entries[2].key = "Q"
     fly.name = "火"
-    p.flyouts[1] = fly
+    g.F[1] = fly
     ns.Layout.All("t"); g.RunTimers()
     -- 新手的動作：把別的技能放到宿主上（原生替換）、換下來的那個右鍵丟掉
     g.bar[61] = { "spell", 999 }; g.cursor = { "spell", 1, "spell", 100, 100 }
     g.Fire("ACTIONBAR_SLOT_CHANGED", 61); g.Fire("CURSOR_CHANGED"); g.RunTimers()
     g.cursor = nil; g.Fire("CURSOR_CHANGED"); g.RunTimers()
-    eq("R2-1：彈出列從設定檔拿掉", #p.flyouts, 0)
-    eq("R2-1：進了最近移除", #(p.trash or {}), 1)
+    eq("R2-1：這個角色不再用它", #g.F, 0)
+    check("R2-1：清單裡還在（決策 J-2）", ns.store:Get(fly.id) == fly)
+    eq("R2-1：進了最近移除", #g.Recent(), 1)
     check("R2-1：聊天說了怎麼還原", Printed(g, "/mfly undo"))
-    local saved = p.trash[1].fly
+    local saved = g.Recent()[1].fly
     check("R2-1：存的是完整的（名稱、三顆、自己的鍵）", saved.name == "火" and #saved.entries == 3 and saved.entries[2].key == "Q")
     -- 10 分鐘內放回列上：自動接回（一次）
     g.Advance(60)
     g.bar[63] = { "spell", 100 }
     g.Fire("ACTIONBAR_SLOT_CHANGED", 63); g.RunTimers()
-    eq("R2-1：放回列上就接回", #p.flyouts, 1)
+    eq("R2-1：放回列上就接回", #g.F, 1)
     eq("R2-1：接回後掛在放的那顆", root.attrs.host1, "MultiBarBottomLeftButton3")
-    eq("R2-1：最近移除清掉那筆", p.trash, nil)
+    eq("R2-1：最近拿掉的清掉那筆", #g.Recent(), 0)
     check("R2-1：接回時聊天說明怎麼真的拿掉", Printed(g, "再把它從快捷列拿掉一次"))
     -- 再丟一次：這筆不再自動接回（真的不要了，不陰魂不散）
     g.bar[63] = nil; g.cursor = { "spell", 1, "spell", 100, 100 }
     g.Fire("ACTIONBAR_SLOT_CHANGED", 63); g.Fire("CURSOR_CHANGED"); g.RunTimers()
     g.cursor = nil; g.Fire("CURSOR_CHANGED"); g.RunTimers()
-    eq("R2-1：第二次丟掉也進清單", #(p.trash or {}), 1)
-    check("R2-1：第二次記成 again", p.trash[1].again == true)
+    eq("R2-1：第二次丟掉也進清單", #g.Recent(), 1)
+    check("R2-1：第二次記成 again", g.Recent()[1].again == true)
     g.bar[64] = { "spell", 100 }
     g.Fire("ACTIONBAR_SLOT_CHANGED", 64); g.RunTimers()
-    eq("R2-1：第二次丟掉的不再自動接回", #p.flyouts, 0)
+    eq("R2-1：第二次丟掉的不再自動接回", #g.F, 0)
     -- /mfly undo：任何時候都能手動還原
     g.env.SlashCmdList.MILIUIFLYOUTS("undo"); g.RunTimers()
-    eq("R2-1：/mfly undo 還原", #p.flyouts, 1)
+    eq("R2-1：/mfly undo 還原", #g.F, 1)
     eq("R2-1：還原後掛在列上那顆", root.attrs.host1, "MultiBarBottomLeftButton4")
-    check("R2-1：還原的保留了自己的鍵", p.flyouts[1].entries[2].key == "Q")
+    check("R2-1：還原的保留了自己的鍵", g.F[1].entries[2].key == "Q")
     g.env.__printed = {}
     g.env.SlashCmdList.MILIUIFLYOUTS("undo")
     check("R2-1：沒東西可還原時說一聲", Printed(g, "沒有可以還原"))
@@ -406,20 +407,20 @@ end
 -- R2-1：自動接回有時限；技能不在列上時，還原把它放到游標上
 do
     local g, ns, W, root, p = World(function(g) g.bar[61] = { "spell", 100 } end)
-    p.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
     ns.Layout.All("t"); g.RunTimers()
     g.bar[61] = nil; g.cursor = { "spell", 1, "spell", 100, 100 }
     g.Fire("ACTIONBAR_SLOT_CHANGED", 61); g.Fire("CURSOR_CHANGED"); g.RunTimers()
     g.cursor = nil; g.Fire("CURSOR_CHANGED"); g.RunTimers()
-    eq("R2-1 時限：丟掉", #(p.trash or {}), 1)
+    eq("R2-1 時限：丟掉", #g.Recent(), 1)
     g.Advance(ns.Trash.WINDOW + 5)
     g.bar[62] = { "spell", 100 }
     g.Fire("ACTIONBAR_SLOT_CHANGED", 62); g.RunTimers()
-    eq("R2-1 時限：超過 10 分鐘不自動接回", #p.flyouts, 0)
+    eq("R2-1 時限：超過 10 分鐘不自動接回", #g.F, 0)
     g.bar[62] = nil
     ns.Layout.All("t")
     check("R2-1 還原：設定頁的還原鈕（Trash.Restore）", ns.Trash.Restore(1))
-    eq("R2-1 還原：回到設定檔", #p.flyouts, 1)
+    eq("R2-1 還原：這個角色又在用", #g.F, 1)
     eq("R2-1 還原：技能不在列上 ⇒ 拿到游標上", g.cursor and g.cursor[4], 100)
     -- 放上去就掛（失聯的規則）
     g.bar[66] = { "spell", 100 }; g.cursor = nil
@@ -430,28 +431,31 @@ end
 -- R2-1：戰鬥中拖到只剩一顆解散：脫戰讀回時進清單；存檔清洗收得下
 do
     local g, ns, W, root, p = World(function(g) g.bar[61] = { "spell", 100 } end)
-    p.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
     ns.Layout.All("t")
     g.SetCombat(true); g.Fire("PLAYER_REGEN_DISABLED")
     W:Click(g.buttons.MultiBarBottomLeftButton1, "LeftButton", false)
     W:Drag(W.frames.MiliUIFlyoutsEntry1_2, "OnDragStart")
     eq("R2-1 戰鬥：解散", root.attrs.gone1, true)
-    eq("R2-1 戰鬥：戰鬥中還沒進清單", p.trash, nil)
+    eq("R2-1 戰鬥：戰鬥中還沒進清單", #g.Recent(), 0)
     g.SetCombat(false); g.Fire("PLAYER_REGEN_ENABLED"); g.RunTimers()
-    eq("R2-1 戰鬥：脫戰讀回時進清單", #(p.trash or {}), 1)
-    eq("R2-1 戰鬥：存的是解散前的兩顆", #p.trash[1].fly.entries, 2)
-    eq("R2-1 戰鬥：原因", p.trash[1].why, "dissolved")
+    eq("R2-1 戰鬥：脫戰讀回時進清單", #g.Recent(), 1)
+    eq("R2-1 戰鬥：存的是解散前的兩顆", #g.Recent()[1].fly.entries, 2)
+    eq("R2-1 戰鬥：原因", g.Recent()[1].why, "dissolved")
     -- 解散的不自動接回（技能一直在列上），只能手動
-    eq("R2-1 戰鬥：解散的不自動接回", #p.flyouts, 0)
-    -- 清單上限與清洗
-    for i = 1, 8 do
-        p.trash[#p.trash + 1] = { fly = ns.Model.New({ kind = "spell", id = 500 + i }, { kind = "spell", id = 600 + i }), t = 1, why = "discard" }
+    eq("R2-1 戰鬥：解散的不自動接回", #g.F, 0)
+    -- 清單上限與清洗（最近拿掉的存在每角色；決策 J-2）
+    local st = ns.store
+    for i = 1, 12 do
+        local f2 = st:Create(ns.Model.New({ kind = "spell", id = 500 + i }, { kind = "spell", id = 600 + i }))
+        st:Drop(f2, "discard", 1)
     end
-    p.trash[#p.trash + 1] = { fly = { main = "壞的" }, t = 1, why = "discard" }
-    ns.DB.NormalizeProfile(p)
-    eq("R2-1 清洗：最多 TRASH_MAX 筆、壞的丟掉", #p.trash, ns.DB.TRASH_MAX)
+    eq("R2-1 清洗：最多 RECENT_MAX 筆", #g.Recent(), ns.Store.RECENT_MAX)
+    local rec = st:Char().recent
+    rec[#rec + 1] = { id = 99999, t = 1, why = "discard" }      -- 指著不存在的：載入時丟
+    rec[#rec + 1] = { id = rec[1].id, t = 1, why = "???" }       -- 原因不認得：丟
     local g2, ns2 = Reload(g, function(g2) g2.bar[61] = { "spell", 100 } end)
-    eq("R2-1 重載：清單撐過重載", #(ns2.profile.trash or {}), ns.DB.TRASH_MAX)
+    eq("R2-1 重載：清單撐過重載、壞的丟掉", #g2.Recent(), ns.Store.RECENT_MAX)
 end
 
 ------------------------------------------------------------
@@ -462,8 +466,8 @@ do
         g.macros[1] = { "M", 1, "/cast X" }
         g.bar[1] = { "macro", 1 }
     end)
-    p.flyouts[1] = ns.Model.New({ kind = "macro", id = "M", text = "/cast X" }, { kind = "spell", id = 133 })
-    p.flyouts[1].slot = 1
+    g.F[1] = ns.Model.New({ kind = "macro", id = "M", text = "/cast X" }, { kind = "spell", id = 133 })
+    g.Use(g.F[1]).slot = 1
     ns.Layout.All("t")
     eq("假設2：掛上", root.attrs.host1, "ActionButton1")
     -- 受限環境對巨集給的是別的數（例如它施放的法術編號）
@@ -492,7 +496,7 @@ do
         g.bar[61] = { "spell", 100 }
         g.keys["MULTIACTIONBAR1BUTTON1"] = { "F" }
     end)
-    p.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
     ns.Layout.All("t")
     W:Press("F", true)                      -- 按下：開＋按住；放開送丟了
     eq("假設1：開著、按住中", root.attrs.open .. ":" .. tostring(root.attrs["st-held"]), "1:1")
@@ -513,7 +517,7 @@ end
 ------------------------------------------------------------
 do
     local g, ns, W, root, p = World(function(g) g.bar[61] = { "spell", 100 } end)
-    p.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
     ns.Layout.All("t")
     g.cursor = { "spell", 1, "spell", 4, 4 }
     W:Drag(g.buttons.MultiBarBottomLeftButton1, "OnReceiveDrag")      -- 放下（記 st-setdown），之後沒有點擊
@@ -529,7 +533,7 @@ end
 ------------------------------------------------------------
 do
     local g, ns, W, root, p = World(function(g) g.bar[61] = { "spell", 100 } end)
-    p.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
     ns.Layout.All("t")
     W:Click(g.buttons.MultiBarBottomLeftButton1, "LeftButton", true)
     W:Click(g.buttons.MultiBarBottomLeftButton1, "LeftButton", false)
@@ -560,7 +564,7 @@ end
 ------------------------------------------------------------
 do
     local g, ns, W, root, p = World(function(g) g.bar[61] = { "spell", 100 } end)
-    p.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
     ns.Layout.All("t")
     local calls = 0
     local orig = g.env.GetBindingKey

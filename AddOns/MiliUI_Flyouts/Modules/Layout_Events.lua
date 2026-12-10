@@ -199,14 +199,12 @@ ns.OnStart("secure", function()
     Root.On("OnPicked", function(f, i)
         local fly = rt.fly[f]
         local e = Layout.EntryAt(f, i)
-        local char = Layout.CharRecord()
-        if not (fly and e and char) then return end
-        if type(char.last) ~= "table" then char.last = {} end
-        local key = Layout.FlyKey(fly)
-        local old = char.last[key]
+        local u = Layout.UseOf(fly)
+        if not (fly and e and u) then return end
+        local old = u.last
         -- 同一顆連續用：不換表（施放的熱路徑上不配置，效能審查 L1）
         if type(old) == "table" and Model.Valid(old) and Model.Same(old, e) then return end
-        char.last[key] = Model.Copy(e)
+        u.last = Model.Copy(e)
     end)
 end)
 
@@ -225,7 +223,7 @@ end
 Layout.Soon = Soon
 
 local function HasMacros()
-    for _, fly in ipairs(ns.profile and ns.profile.flyouts or {}) do
+    for _, fly in ipairs(ns.Store.Active()) do
         for _, e in ipairs(fly.entries) do
             if e.kind == "macro" then return true end
         end
@@ -308,10 +306,9 @@ ns.OnStart("layout", function()
     if EventRegistry and EventRegistry.RegisterCallback then
         EventRegistry:RegisterCallback("EditMode.Exit", function() Soon("editmode") end, Layout)
     end
-    -- 切設定檔：自動彈出列先算好新設定檔的內容、再整套重排一次。不靠兩個訂閱者的先後（ns.Fire 用 pairs，
-    -- 順序不保證；審查 1-4）——Auto 不自己訂 ProfileChanged，由這裡依序叫
+    -- 切設定檔：設定檔只裝設定（決策 J-1），彈出列不變；大小、挑選鍵、隱藏用完的、外觀都可能變，所以照舊整套重排一次
+    -- （輸入沒變的那幾個 Settle 自己會省掉重掛；決策 J-9）
     ns.RegisterCallback("ProfileChanged", "Layout", function()
-        if ns.Auto and ns.Auto.OnProfile then ns.Auto.OnProfile() end
         Layout.All("profile")
     end)
 end)

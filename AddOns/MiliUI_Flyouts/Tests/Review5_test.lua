@@ -108,26 +108,24 @@ end
 -- b. 既有存檔裡是覆蓋後的編號：佈置時冪等校正成基礎（不寫遷移表），這個角色的「上次用的」跟著搬
 do
     local g, ns, W, root, p = World(function(g) g.bar[61] = { "spell", 100 } end)
-    p.flyouts[1] = { main = { kind = "spell", id = 100 }, entries = { { kind = "spell", id = 100 }, { kind = "spell", id = OVER, key = "Q" } } }
+    g.F[1] = { main = { kind = "spell", id = 100 }, entries = { { kind = "spell", id = 100 }, { kind = "spell", id = OVER, key = "Q" } } }
     -- 法術資料還沒到（FindBaseSpellByID 給原值）：不動
     ns.Layout.All("t")
-    eq("H-2b：拿不到基礎法術時不改", p.flyouts[1].entries[2].id, OVER)
+    eq("H-2b：拿不到基礎法術時不改", g.F[1].entries[2].id, OVER)
     g.override[BASE] = OVER
     ns.Layout.All("t")
-    eq("H-2b：拿得到時換成基礎", p.flyouts[1].entries[2].id, BASE)
-    eq("H-2b：鍵留著", p.flyouts[1].entries[2].key, "Q")
+    eq("H-2b：拿得到時換成基礎", g.F[1].entries[2].id, BASE)
+    eq("H-2b：鍵留著", g.F[1].entries[2].key, "Q")
     ns.Layout.All("t")
-    eq("H-2b：再跑一次不變（冪等）", p.flyouts[1].entries[2].id, BASE)
+    eq("H-2b：再跑一次不變（冪等）", g.F[1].entries[2].id, BASE)
     eq("H-2b：選單那一格施放基礎", ns.Frames.Entry(1, 2).attrs.spell, BASE)
     eq("H-2b：別名＝目前的覆蓋（戰鬥中拖進覆蓋也認得是同一顆）", ns.Frames.Entry(1, 2).attrs.alias, "spell:" .. OVER)
-    -- main 本身是覆蓋：FlyKey 變了，這個角色的「上次用的」跟著搬
-    p.flyouts[2] = { main = { kind = "spell", id = OVER }, entries = { { kind = "spell", id = OVER }, { kind = "spell", id = 133 } } }
-    local char = ns.Layout.CharRecord()
-    char.last = char.last or {}
-    char.last["spell:" .. OVER] = { kind = "spell", id = 133 }
+    -- main 本身是覆蓋：換成基礎。「上次用的」記在這個角色的使用記錄上（不以 main 為鍵，決策 J-2），main 換了照樣在
+    g.F[2] = { main = { kind = "spell", id = OVER }, entries = { { kind = "spell", id = OVER }, { kind = "spell", id = 133 } } }
+    g.Use(g.F[2]).last = { kind = "spell", id = 133 }
     ns.Layout.All("t")
-    eq("H-2b：main 換成基礎", p.flyouts[2].main.id, BASE)
-    check("H-2b：上次用的跟著新的 FlyKey", char.last["spell:" .. BASE] ~= nil and char.last["spell:" .. OVER] == nil)
+    eq("H-2b：main 換成基礎", g.F[2].main.id, BASE)
+    eq("H-2b：上次用的還在", g.Use(g.F[2]).last and g.Use(g.F[2]).last.id, 133)
     -- 載入清洗（DB.CleanFly）也走同一套
     local fly = ns.DB.CleanFly({ main = { kind = "spell", id = 100 }, entries = { { kind = "spell", id = 100 }, { kind = "spell", id = OVER } } })
     eq("H-2b：清洗時換成基礎", fly and fly.entries[2].id, BASE)
@@ -140,7 +138,7 @@ end
 -- c. 戰鬥中由片段收進來：存基礎、施放基礎，脫戰讀回存檔的是基礎
 do
     local g, ns, W, root, p = World(function(g) g.bar[61] = { "spell", 100 } end)
-    p.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
     ns.Layout.All("t")
     g.override[BASE] = OVER
     g.SetCombat(true); g.Fire("PLAYER_REGEN_DISABLED")
@@ -156,15 +154,15 @@ do
     eq("H-2c：基礎那顆算重複", root.attrs.count1, 3)
     g.cursor = nil
     g.SetCombat(false); g.Fire("PLAYER_REGEN_ENABLED"); g.RunTimers()
-    eq("H-2c：脫戰讀回存的是基礎", p.flyouts[1].entries[3] and p.flyouts[1].entries[3].id, BASE)
+    eq("H-2c：脫戰讀回存的是基礎", g.F[1].entries[3] and g.F[1].entries[3].id, BASE)
     eq("H-2c：沒有錯誤", #ns.errors, 0, ns.errors[1])
 end
 
 -- d. 主快捷列的按鈕是會變身的法術：戰鬥中才第一次變身，換頁回來仍要掛得上（「另外發現」第 4 項）
 do
     local g, ns, W, root, p = World(function(g) g.bar[3] = { "spell", BASE } end)
-    p.flyouts[1] = ns.Model.New({ kind = "spell", id = BASE }, { kind = "spell", id = 133 })
-    p.flyouts[1].slot = 3
+    g.F[1] = ns.Model.New({ kind = "spell", id = BASE }, { kind = "spell", id = 133 })
+    g.Use(g.F[1]).slot = 3
     ns.Layout.All("t")
     eq("H-2d：掛在主列第 3 顆", root.attrs.host1, "ActionButton3")
     eq("H-2d：脫戰確認過那一格放的就是 main", root.attrs.anyspell1, true)
@@ -185,7 +183,7 @@ end
 -- e. 戰鬥中把變身中的按鈕拖到別顆：放下的格子回報覆蓋，要認得是它（片段 settle 的 st-cid）
 do
     local g, ns, W, root, p = World(function(g) g.bar[61] = { "spell", BASE } end)
-    p.flyouts[1] = ns.Model.New({ kind = "spell", id = BASE }, { kind = "spell", id = 133 })
+    g.F[1] = ns.Model.New({ kind = "spell", id = BASE }, { kind = "spell", id = 133 })
     ns.Layout.All("t")
     eq("H-2e：掛上", root.attrs.host1, "MultiBarBottomLeftButton1")
     g.SetCombat(true); g.Fire("PLAYER_REGEN_DISABLED")
@@ -205,7 +203,7 @@ end
 -- f. 選單開著時變身：聽 SPELL_UPDATE_ICON，當下重畫圖示；關了就不聽（「另外發現」第 3 項）
 do
     local g, ns, W, root, p = World(function(g) g.bar[61] = { "spell", 100 } end)
-    p.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = BASE })
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = BASE })
     ns.Layout.All("t")
     W:Click(g.buttons.MultiBarBottomLeftButton1, "LeftButton", false)
     eq("H-2f：開著", root.attrs.open, 1)
@@ -242,7 +240,7 @@ do
     g.cursor = { "mount", A.RANDOM_MOUNT }
     check("H-3：隨機最愛收得進來", A.FromCursor() ~= nil)
     g.cursor = nil
-    p.flyouts[1] = { main = { kind = "spell", id = 100 },
+    g.F[1] = { main = { kind = "spell", id = 100 },
         entries = { { kind = "spell", id = 100 }, { kind = "spell", id = 133 }, { kind = "mount", id = 50 }, { kind = "mount", id = A.RANDOM_MOUNT } } }
     ns.Layout.All("t")
     local e3, e4 = ns.Frames.Entry(1, 3), ns.Frames.Entry(1, 4)
@@ -274,7 +272,7 @@ do
         g.bag[1002] = 0
     end)
     p.hideLacking = true
-    p.flyouts[1] = { main = { kind = "spell", id = 100 },
+    g.F[1] = { main = { kind = "spell", id = 100 },
         entries = { { kind = "spell", id = 100 }, { kind = "item", id = 1001 }, { kind = "item", id = 1002 } } }
     ns.Layout.All("t")
     eq("H-4a：背包沒載入：一顆都不藏", root.attrs.count1, 3)
@@ -294,7 +292,7 @@ do
         g.bag[1003] = 5
         g.uncached[1003] = true
     end)
-    p.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "item", id = 1003 })
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "item", id = 1003 })
     ns.Layout.All("t")
     W:Click(g.buttons.MultiBarBottomLeftButton1, "LeftButton", false)
     local ev = DisplayEv(g)
@@ -319,12 +317,12 @@ end
 do
     local g, ns, W, root, p = World(function(g) g.bar[61] = { "spell", 100 }; g.sets.Tank = 7 end)
     local A = ns.Actions
-    p.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
     ns.Layout.All("t")
     local setEv
     for _, f in ipairs(g.anon) do if f.events and f.events.EQUIPMENT_SETS_CHANGED then setEv = f end end
     check("H-7：沒有套裝時不聽", setEv == nil)
-    p.flyouts[1].entries[3] = { kind = "equipmentset", id = "Tank" }
+    g.F[1].entries[3] = { kind = "equipmentset", id = "Tank" }
     ns.Layout.All("t")
     for _, f in ipairs(g.anon) do if f.events and f.events.EQUIPMENT_SETS_CHANGED then setEv = f end end
     check("H-7：有套裝才聽", setEv ~= nil)
@@ -337,7 +335,7 @@ do
     local e3 = ns.Frames.Entry(1, 3)
     g.Fire("EQUIPMENT_SETS_CHANGED"); g.RunTimers()
     eq("H-7：開著的選單裡灰掉", e3.mfHave, false)
-    eq("H-7：資料沒被刪", p.flyouts[1].entries[3].id, "Tank")
+    eq("H-7：資料沒被刪", g.F[1].entries[3].id, "Tank")
     g.sets.Tank = 8                                 -- 同名重建
     g.Fire("EQUIPMENT_SETS_CHANGED"); g.RunTimers()
     eq("H-7：回來了就恢復", e3.mfHave, true)
@@ -349,7 +347,7 @@ end
 ------------------------------------------------------------
 do
     local g, ns, W, root, p = World(function(g) g.bar[61] = { "spell", 100 } end)
-    p.flyouts[1] = { main = { kind = "spell", id = 100 },
+    g.F[1] = { main = { kind = "spell", id = 100 },
         entries = { { kind = "spell", id = 100 }, { kind = "spell", id = 200 }, { kind = "spell", id = 300 } } }
     ns.Layout.All("t")
     local Gap, Drop = ns.Gap, ns.Drop
@@ -376,7 +374,7 @@ do
     g.RunTimers()
     Gap.Mouse = origMouse
     local ids = {}
-    for _, e in ipairs(p.flyouts[1].entries) do ids[#ids + 1] = tostring(e.id) end
+    for _, e in ipairs(g.F[1].entries) do ids[#ids + 1] = tostring(e.id) end
     eq("H-9：正中放開＝取代第 3 顆（修之前：插在空位）", table.concat(ids, ","), "100,200,7000")
     check("H-9：被取代的回到游標", g.cursor and g.cursor[4] == 300)
     g.cursor = nil
@@ -391,7 +389,7 @@ do
     g.bar[61] = { "spell", 100 }
     local env = g.env
     local ns = g.Boot()
-    ns.profile.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
     ns.Layout.All("t")
     g.RunTimers()
     -- 設定介面要的萬用假框（同 OptionsSmoke_test 的做法，精簡版）

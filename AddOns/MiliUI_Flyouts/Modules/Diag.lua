@@ -89,6 +89,17 @@ local function Changed(p)
     return table.concat(out, " ")
 end
 
+-- 主列格號（這個角色的使用記錄）；同步的人數（不印角色名，§6.14）
+local function SlotText(fly)
+    local slot = ns.Layout.SlotOf(fly)
+    return slot and ("  slot=" .. slot) or ""
+end
+
+local function Users(fly)
+    local n = ns.store and #ns.store:Users(fly.id) or 0
+    return n > 1 and ("  sync=" .. n) or ""
+end
+
 local function FlyLine(f, fly)
     local Root, rt = ns.Root, ns.Layout.rt
     local kinds, own = {}, 0
@@ -100,10 +111,10 @@ local function FlyLine(f, fly)
     for k, n in pairs(kinds) do parts[#parts + 1] = k .. "×" .. n end
     table.sort(parts)
     local host = Root.Get("host" .. f)
-    return ("  %d. main=%s  [%s]  shown=%s/%d  host=%s  why=%s  shape=%s  ownKeys=%d%s%s%s"):format(
-        f, fly.main.kind, table.concat(parts, " "), tostring(Root.Get("count" .. f) or 0), #fly.entries,
+    return ("  %d. id=%s%s  main=%s  [%s]  shown=%s/%d  host=%s  why=%s  shape=%s  ownKeys=%d%s%s%s"):format(
+        f, tostring(fly.id), Users(fly), fly.main.kind, table.concat(parts, " "), tostring(Root.Get("count" .. f) or 0), #fly.entries,
         tostring(host or "-"), tostring(rt.why[f] or "-"), tostring(Root.Get("shape" .. f) or "auto"), own,
-        fly.auto and ("  auto=" .. fly.auto) or "", fly.slot and ("  slot=" .. fly.slot) or "",
+        fly.auto and ("  auto=" .. fly.auto) or "", SlotText(fly),
         Root.Get("open") == f and "  OPEN" or "")
 end
 
@@ -127,7 +138,7 @@ function Diag.Lines()
         local count = 0
         for _ in pairs(ns.db.profiles) do count = count + 1 end
         add(("profile=%s (%d total)  flyouts=%d  mixes=%d  hints=%s  barsLocked=%s"):format(ProfileKind(mgr), count,
-            #p.flyouts, #ns.db.mixes.list, tostring(ns.db.hints), tostring(ns.Bars.Locked())))
+            #ns.Store.Active(), #ns.db.mixes.list, tostring(ns.db.hints), tostring(ns.Bars.Locked())))
         add("changed: " .. (Changed(p) ~= "" and Changed(p) or "(defaults)"))
     end
     if not ns.Root or not ns.Root.frame then
@@ -137,7 +148,16 @@ function Diag.Lines()
     local Root = ns.Root
     add(("ready=%s  pools=%d  open=%s  pager=%s  binding=%s"):format(tostring(ns.ready), ns.Frames.count,
         tostring(Root.Get("open")), tostring(ns.Pager.driver), tostring(Root.Get("binding"))))
-    if p then for f, fly in ipairs(p.flyouts) do add(FlyLine(f, fly)) end end
+    if p then
+        local total, synced = 0, 0
+        for id in pairs(ns.db.flyouts or {}) do
+            total = total + 1
+            if ns.store and ns.store:Synced(id) then synced = synced + 1 end
+        end
+        add(("list: %d in account  %d synced  %d not used here  recent=%d"):format(total, synced,
+            total - #ns.Store.Active(), ns.Trash and #ns.Trash.List() or 0))
+        for f, fly in ipairs(ns.Store.Active()) do add(FlyLine(f, fly)) end
+    end
     local bad, total, failed = 0, 0, {}
     for key, ok in pairs(Root.wraps) do
         total = total + 1
@@ -175,7 +195,7 @@ end
 function Diag.Summary()
     local p = ns.profile
     local pend = ns.Root and ns.Root.frame and #ns.Root.Pending() or 0
-    return ("v%s  flyouts=%d  pending=%d  blocked=%d  errors=%d%s"):format(ns.VERSION, p and #p.flyouts or 0, pend,
+    return ("v%s  flyouts=%d  pending=%d  blocked=%d  errors=%d%s"):format(ns.VERSION, p and #ns.Store.Active() or 0, pend,
         #Diag.blocked, #ns.errors, ns.dormant and "  DORMANT" or "")
 end
 

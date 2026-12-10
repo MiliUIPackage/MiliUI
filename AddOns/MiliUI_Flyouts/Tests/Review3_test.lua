@@ -38,18 +38,18 @@ end
 ------------------------------------------------------------
 do
     local g, ns, W, root, p = World(function(g) g.bar[61] = { "spell", 100 } end)
-    p.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
     ns.Layout.All("t"); g.RunTimers()
     Discard(g, 61, 100)
-    eq("F3-1：丟掉", #(p.trash or {}), 1)
+    eq("F3-1：丟掉", #g.Recent(), 1)
     Put(g, 3, 100)                                   -- 放回主快捷列第 3 格
-    eq("F3-1：放回主列就接回", #p.flyouts, 1)
-    eq("F3-1：接回後記上主列格號", p.flyouts[1].slot, 3)
+    eq("F3-1：放回主列就接回", #g.F, 1)
+    eq("F3-1：接回後記上主列格號", g.Use(g.F[1]).slot, 3)
     Discard(g, 3, 100)
-    eq("F3-1：第二次丟掉進清單", #(p.trash or {}), 1)
-    check("F3-1：第二次記成 again（主列格號改了 FlyKey 也認得）", p.trash and p.trash[1].again == true)
+    eq("F3-1：第二次丟掉進清單", #g.Recent(), 1)
+    check("F3-1：第二次記成 again（主列格號改了 FlyKey 也認得）", g.Recent()[1] and g.Recent()[1].again == true)
     Put(g, 5, 100)
-    eq("F3-1：第二次丟掉的不再自動接回", #p.flyouts, 0)
+    eq("F3-1：第二次丟掉的不再自動接回", #g.F, 0)
 end
 
 ------------------------------------------------------------
@@ -71,7 +71,7 @@ do
         groups[#groups + 1] = { ag = ag, frame = frame }
         return ag
     end
-    p.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
     ns.Layout.All("t"); g.RunTimers()
     W:Click(g.buttons.MultiBarBottomLeftButton1, "LeftButton", false)
     ns.Feedback.Entry(1, 2)
@@ -102,9 +102,9 @@ do
     local g, ns, W, root, p = World(function(g)
         g.bar[61] = { "spell", 100 }; g.bar[62] = { "spell", 200 }; g.bar[63] = { "spell", 300 }
     end)
-    p.flyouts[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 101 })
-    p.flyouts[2] = ns.Model.New({ kind = "spell", id = 200 }, { kind = "spell", id = 201 })
-    p.flyouts[3] = ns.Model.New({ kind = "spell", id = 300 }, { kind = "spell", id = 301 })
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 101 })
+    g.F[2] = ns.Model.New({ kind = "spell", id = 200 }, { kind = "spell", id = 201 })
+    g.F[3] = ns.Model.New({ kind = "spell", id = 300 }, { kind = "spell", id = 301 })
     ns.Layout.All("t")
     g.SetCombat(true); g.Fire("PLAYER_REGEN_DISABLED")
     g.buttons.MultiBarBottomLeftButton1.OnDragStart = function() g.bar[61] = nil; W.cursor = { "spell", 1, "spell", 100, 100 } end
@@ -136,7 +136,7 @@ do
         g.env.UIErrorsFrame = { AddMessage = function(_, text) warned[#warned + 1] = text end }
     end)
     p.hideLacking = true
-    p.flyouts[1] = ns.Model.New({ kind = "item", id = 117 }, { kind = "item", id = 118 })
+    g.F[1] = ns.Model.New({ kind = "item", id = 117 }, { kind = "item", id = 118 })
     ns.Layout.All("t"); g.RunTimers()
     eq("F3-4：一顆都看不到", root.attrs.count1, 0)
     W:Click(g.buttons.MultiBarBottomLeftButton1, "LeftButton", true)
@@ -153,20 +153,21 @@ end
 do
     local g, ns, W, root, p = World(function(g) g.bar[13] = { "spell", 100 } end)
     local fly = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
-    fly.slot = 13
-    p.trash = { { fly = fly, t = g.env.time(), why = "dissolved" } }
+    -- 拿掉時的主列格號記在最近拿掉的那一筆（決策 J-2：use 拿掉了，格號跟著那筆走）
+    ns.store:New(fly)
+    ns.store:Char().recent = { { id = fly.id, t = g.env.time(), why = "dissolved", slot = 13 } }
     ns.Layout.All("t"); g.RunTimers()
     check("F3-5：還原", ns.Trash.Restore(1))
-    eq("F3-5：主列格號留著（那一格還是它）", p.flyouts[1] and p.flyouts[1].slot, 13)
+    eq("F3-5：主列格號留著（那一格還是它）", g.F[1] and g.Use(g.F[1]).slot, 13)
     eq("F3-5：在別頁＝睡著", ns.Layout.rt.why[1], "asleep")
     eq("F3-5：不拿到游標上", g.cursor, nil)
     -- 那一格已經不是它了：照舊清掉格號、照現在在哪認
     local fly2 = ns.Model.New({ kind = "spell", id = 200 }, { kind = "spell", id = 233 })
-    fly2.slot = 14
-    p.trash = { { fly = fly2, t = g.env.time(), why = "dissolved" } }
+    ns.store:New(fly2)
+    ns.store:Char().recent = { { id = fly2.id, t = g.env.time(), why = "dissolved", slot = 14 } }
     g.bar[63] = { "spell", 200 }
     check("F3-5：還原第二個", ns.Trash.Restore(1))
-    eq("F3-5：那一格不是它：格號清掉", p.flyouts[2] and p.flyouts[2].slot, nil)
+    eq("F3-5：那一格不是它：格號清掉", g.F[2] and g.Use(g.F[2]).slot, nil)
     eq("F3-5：掛在它現在的那顆", root.attrs.host2, "MultiBarBottomLeftButton3")
 end
 

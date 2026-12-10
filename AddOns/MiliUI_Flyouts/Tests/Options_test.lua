@@ -186,7 +186,7 @@ local g = G.New()
 g.bar[61] = { "spell", 100 }
 local gns = g.Boot()
 local p = gns.profile
-p.flyouts[1] = { main = { kind = "spell", id = 100 }, entries = { { kind = "spell", id = 100 }, { kind = "spell", id = 200, key = "Q" } } }
+g.F[1] = { main = { kind = "spell", id = 100 }, entries = { { kind = "spell", id = 100 }, { kind = "spell", id = 200, key = "Q" } } }
 gns.Layout.All("test")
 g.RunTimers()
 gns.Profiles.Do("Copy", "Mili - Shadowmoon custom")
@@ -195,7 +195,7 @@ check("全文有內容", #gns.Diag.Lines() > 5)
 check("不含伺服器", not text:find("Shadowmoon", 1, true))
 check("不含角色顯示名", not text:find("Mili - ", 1, true))
 check("設定檔只寫種類", text:find("profile=custom", 1, true) ~= nil)
-check("有每個 flyout 一行", text:find("1. main=spell", 1, true) ~= nil)
+check("有每個 flyout 一行", text:find("1. id=1  main=spell", 1, true) ~= nil)
 gns.Diag.Note("test", "one")
 gns.Diag.Note("test", "one")
 local notes = gns.db.diag
