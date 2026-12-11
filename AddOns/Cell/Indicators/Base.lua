@@ -1882,6 +1882,76 @@ local function Rect_OnUpdateColor(frame)
     end
 end
 
+local function Rect_OnUpdate(frame, elapsed)
+    frame._remain = frame._duration - (GetTime() - frame._start)
+    if frame._remain < 0 then frame._remain = 0 end
+
+    frame._elapsed = frame._elapsed + elapsed
+    if frame._elapsed >= 0.1 then
+        frame._elapsed = 0
+        -- update color
+        Rect_OnUpdateColor(frame)
+    end
+
+    if frame._remain > frame._threshold then
+        frame.duration:SetText("")
+        return
+    end
+
+    -- format
+    if frame._remain > 60 then
+        frame.duration:SetFormattedText("%dm", frame._remain / 60)
+    else
+        if Cell.vars.iconDurationRoundUp then
+            frame.duration:SetFormattedText("%d", ceil(frame._remain))
+        else
+            if Cell.vars.iconDurationDecimal and frame._remain < Cell.vars.iconDurationDecimal then
+                frame.duration:SetFormattedText("%.1f", frame._remain)
+            else
+                frame.duration:SetFormattedText("%d", frame._remain)
+            end
+        end
+    end
+end
+
+local function Rect_SetCooldown(frame, start, duration, debuffType, texture, count)
+    if duration == 0 then
+        Shared_SetGlowWindow(frame, false) -- no duration, no window
+        frame.tex:SetColorTexture(unpack(frame.colors[1]))
+        frame:SetScript("OnUpdate", nil)
+        frame.duration:Hide()
+        frame._start = nil
+        frame._duration = nil
+        frame._remain = nil
+        frame._elapsed = nil
+        frame._threshold = nil
+    else
+        if not frame.showDuration then
+            frame._threshold = -1
+            frame.duration:Hide()
+        else
+            if frame.showDuration == true then
+                frame._threshold = duration
+            elseif frame.showDuration >= 1 then
+                frame._threshold = frame.showDuration
+            else -- < 1
+                frame._threshold = frame.showDuration * duration
+            end
+            frame.duration:Show()
+        end
+
+        frame._start = start
+        frame._duration = duration
+        -- options preview: every 13s cycle re-decides the glow window from scratch
+        if frame._isPreview then frame._glowWindow = nil end
+        frame._elapsed = 0.1 -- update immediately
+        frame:SetScript("OnUpdate", Rect_OnUpdate)
+    end
+
+    frame.stack:SetText(_StackText(count))
+    frame:Show()
+end
+
 local function Rect_SetColors(frame, colors)
     frame.state = nil
     frame.colors = colors

@@ -25,6 +25,13 @@ check_lua.py 只掃自製插件；Cell 是帶本地修改的第三方插件，�
    任何 Cell 檔超過 UPVALUE_LIMIT 都失敗（2026-09-25 全部檔案都在上限內）；
    ≥ UPVALUE_WARN 警告，最緊的是設定面板那種「一個函式建一整頁控件」的寫法。
 
+4. 同前綴的 local 函式不見了。Cell 的 local 函式照 `Rect_SetFont`／`Bar_OnUpdate` 這種
+   「前綴_名字」命名；一支檔裡有 `local function Rect_*`，卻對 `_ENV` 讀了 `Rect_Xxx`，
+   幾乎一定是那支兄弟函式被刪掉或改名漏了呼叫點——編得過，執行到那行才
+   "attempt to call a nil value"。2026-12-11 抓到的實例：一次改 Rect_OnUpdateColor 的編輯
+   把底下的 Rect_OnUpdate／Rect_SetCooldown 整段吃掉，矩形指示器的 SetCooldown 變成
+   全域 nil，設定頁預覽一開就報錯。上游本來就這樣寫的例外列在 SIBLING_GLOBAL_OK。
+
 原理見 .claude/notes/project-cell-unitbutton-local-ceiling.md。
 """
 
@@ -44,6 +51,12 @@ MIN_HEADROOM_ANY = 10   # 其他檔低於這個失敗
 
 UPVALUE_LIMIT = 60
 UPVALUE_WARN = 55
+
+# 第 4 項的例外：(相對 Cell 的路徑, 名字)。只放「上游原本就這樣」的。
+SIBLING_GLOBAL_OK = {
+    # 上游從來沒定義過它，等於 SetScript("OnEvent", nil)；戰鬥圖示由 UnitButton 驅動、不註冊事件
+    ("Indicators/Built-in.lua", "CombatIcon_OnEvent"),
+}
 
 
 def lua_files():
@@ -126,6 +139,24 @@ def upvalue_counts(path):
     return hits
 
 
+LOCAL_FUNC_PREFIX_RE = re.compile(r"^\s*local\s+function\s+([A-Za-z][A-Za-z0-9]*)_\w+\s*\(", re.M)
+GLOBAL_READ_RE = re.compile(r'\[(\d+)\]\s+GETTABUP\b.*_ENV "(([A-Za-z][A-Za-z0-9]*)_\w+)"')
+
+
+def missing_siblings(path):
+    """[(行號, 名字)]：讀了全域 X_Y，而這支檔有 local function X_*。"""
+    with open(path, encoding="utf-8") as f:
+        prefixes = set(LOCAL_FUNC_PREFIX_RE.findall(f.read()))
+    if not prefixes:
+        return []
+    out = subprocess.run(["luac", "-l", "-p", path], capture_output=True, text=True).stdout
+    hits = set()
+    for m in GLOBAL_READ_RE.finditer(out):
+        if m.group(3) in prefixes:
+            hits.add((int(m.group(1)), m.group(2)))
+    return sorted(hits)
+
+
 def main():
     if subprocess.run(["luac", "-v"], capture_output=True).returncode != 0:
         print("找不到 luac —— 這台機器沒裝 Lua，跳過檢查")
@@ -137,6 +168,7 @@ def main():
     fail = False
     syntax, up_err, up_warn = [], [], []
     hr_err, hr_warn = [], []
+    siblings = []
     ub_headroom = None
     count = 0
     for path in lua_files():
@@ -148,6 +180,10 @@ def main():
             continue
         for line, n in upvalue_counts(path):
             (up_err if n > UPVALUE_LIMIT else up_warn).append((rel, line, n))
+        rel_posix = rel.replace(os.sep, "/")
+        for line, name in missing_siblings(path):
+            if (rel_posix, name) not in SIBLING_GLOBAL_OK:
+                siblings.append((rel, line, name))
 
         if path == UNITBUTTON:
             h = local_headroom(path)
@@ -203,6 +239,16 @@ def main():
             print(f"  Cell/{rel}:{line}  →  {n} 個")
     if not up_err and not up_warn:
         print(f"upvalue：全部 < {UPVALUE_WARN}（上限 {UPVALUE_LIMIT}，5.1 算法，不含 _ENV）")
+
+    if siblings:
+        fail = True
+        print(f"\n讀了全域、但同檔有同前綴 local 函式的名字 {len(siblings)}"
+              "（多半是那支函式被刪掉或改名，執行到就是 attempt to call a nil value）：")
+        for rel, line, name in siblings:
+            print(f"  Cell/{rel}:{line}  →  {name}")
+        print("上游本來就這樣寫的，加進本檔的 SIBLING_GLOBAL_OK。")
+    else:
+        print("同前綴 local 函式：沒有讀成全域的")
 
     return 1 if fail else 0
 
