@@ -15,7 +15,7 @@ MAINTANK／MAINASSIST 的團員，除了他自己那格，還多建 `raidNtarget
 UpdateAll。2026-12-11 首領戰記錄器（函式級、28～29 人）量到每幀 1.8～2.6 毫秒、佔戰鬥時間 5.6～9.3%（含 scriptProfile 的膨脹）。
 暴雪的開關是選項「顯示主坦克和主助攻」（CVar `raidOptionDisplayMainTankAndAssist`，經 `CompactRaidFrameManager_SetSetting("DisplayMainTankAndAssist")`）。
 
-**套組的做法（`Cell/HideBlizzard.lua`，2026-12-11，未實機）**：`F.HideBlizzardRaid` 藏容器時順手
+**套組的做法（`Cell/HideBlizzard.lua`，2026-12-11；同一晚克希斯實機驗過：`CompactUnitFrame_UpdateAll` 從 39,475 次／17.9 秒掉到 918 次／0.1 秒，沒有被擋的動作）**：`F.HideBlizzardRaid` 藏容器時順手
 `hooksecurefunc("CompactUnitFrame_SetUpdateAllOnUpdate", …)`，勾子裡只排程，下一幀把「parent 是那個容器」的框的 `onUpdateFrame` **Hide()**。
 - 藏起來的框不派 OnUpdate；Hide 是 widget 狀態，不寫暴雪框的欄位、不換 script（那兩樣會染髒，見 [[wow-121-addon-code-in-secure-stack]] 第 5 條）
 - 暴雪之後只會對那顆計時框 `SetScript`、不會 `Show` ⇒ 框被重用給別的單位時維持停用
