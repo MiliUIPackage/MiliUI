@@ -108,7 +108,7 @@ local castTotal            = 0       -- 秘密模式：總施法秒數
 local castChannel          = false
 local castNotInterruptible = false
 local colorAccum           = 0
-local shakeEnd             = 0       -- 分身震完的時間（動畫組的 OnFinished 不保證派，計時補收）
+local shakeEnd             = 0       -- 分身震完的時間（PlayShake 的計時器會收；這顆是每輪計時的補收）
 
 local currentInterrupt = {}          -- 玩家已學的斷法法術
 
@@ -679,7 +679,7 @@ local function CreateBarFrame()
     BuildParts(twin)
     barFrame.shake = MakeShake(barFrame)   -- 本尊自己的：每次都震的模式、施法中途變成可以斷時
     twin.shake = MakeShake(twin)
-    twin.shake:SetScript("OnFinished", function() EndShake() end)
+    twin.shake.onDone = function() EndShake() end
 
     -- 編輯模式選取框與拖曳（共用層）：範例條顯示中（編輯模式或設定視窗開著）、而且有在監控才亮
     mover = EM.Attach(barFrame, {
@@ -769,15 +769,16 @@ end
 --   GoShake(ni)    開唱畫完：分 alpha、分身顯示、開始震
 --   EndShake()     震完／收條／被打斷／下一次開唱：分身收掉、本尊 alpha 回 1。可以重複叫
 -- ⚠ 本尊餵過 SetAlphaFromBoolean 之後帶 alpha 面向，GetAlpha 會回秘密值：這個檔不讀條的 alpha（只寫）
--- ⚠ 動畫組在框被藏起來時會停、不保證派 OnFinished ⇒ 另外記到期時間（shakeEnd），每輪計時（WatchShake）補收
+-- ⚠ 震完由 PlayShake 的計時器收（group.onDone）；另外記到期時間（shakeEnd），每輪計時（WatchShake）補收——兩邊都叫 EndShake，重複叫沒事
 --
--- 動畫：每 0.05 秒跳一次、六段一組的位移反覆（Translation 只動畫面上的位置，不改錨點，播完自己歸位）。
--- 秒數可調：動畫組刪不掉也不能增減段數 ⇒ 一次建滿 SHAKE_MAX 秒的段數，PlayShake 照秒數把用到的段配上位移與 0.05 秒、
--- 用不到的設成 0 秒（新建的動畫本來就是 0 秒）
+-- 動畫：每 0.05 秒跳一次、六段一組的位移反覆（Translation 只動畫面上的位置，不改錨點，停了自己歸位）。
+-- 秒數可調：**六段循環播（SetLooping REPEAT）、到秒數由計時器喊停**。
+-- ⚠ 不要回頭做成「一次建滿 SHAKE_MAX 秒的六十段、照秒數配」（2026-12-11 以前是那樣）：冷卻管理器那條同一套寫法，
+--   首領戰記錄器量到六十段版 PlayShake 一次 17～22 毫秒；首領同一幀連發八次引導（伐許尼克）時八次合計一秒多、
+--   畫面整個凍住。「成本跟段數走」是推測，六段版實機還沒量。細節在 MiliUI_CooldownManager/Modules/FocusCastbar.lua。
 ----------------------------------------------------------------------
 local SHAKE_PATTERN = { { -2, 1 }, { 3, -2 }, { -2, 2 }, { 2, -2 }, { -2, 1 }, { 1, 0 } }
 local SHAKE_STEP, SHAKE_MIN, SHAKE_MAX, SHAKE_DEFAULT = 0.05, 0.1, 3, 2
-local SHAKE_SLOTS = math.floor(SHAKE_MAX / SHAKE_STEP + 0.5)
 CastBar.SHAKE_MIN, CastBar.SHAKE_MAX, CastBar.SHAKE_DEFAULT = SHAKE_MIN, SHAKE_MAX, SHAKE_DEFAULT
 
 local function ShakeMode()
@@ -794,42 +795,46 @@ end
 
 function MakeShake(frame)
     local group = frame:CreateAnimationGroup()
-    group.steps = {}
-    for i = 1, SHAKE_SLOTS do
+    group:SetLooping("REPEAT")
+    for i, p in ipairs(SHAKE_PATTERN) do
         local t = group:CreateAnimation("Translation")
         t:SetOrder(i)
-        group.steps[i] = t
+        t:SetOffset(p[1], p[2])
+        t:SetDuration(SHAKE_STEP)
     end
+    group.serial = 0
     return group
 end
 
--- 照設定的秒數配好每一段，從頭播。回傳這次的長度（秒）
+-- 停：這個檔裡停震動一律走這支（不直接 group:Stop()）——順手作廢還沒到的計時器、放開「這一幀播過了」的記號
+local function StopShake(group)
+    group:Stop()
+    group.serial = group.serial + 1
+    group.playedAt = nil
+end
+
+-- 從頭播，到設定的秒數自己停（停了叫 group.onDone，有的話）。回傳這次的長度（秒）。
+-- 同一幀對同一組再叫一次是空操作：已經在震了，Stop → Play 重來一輪畫面上沒有差別、只有成本
 local function PlayShake(group)
     local secs = ShakeTime()
-    group:Stop()
-    if group.secs ~= secs then
-        local n = math.floor(secs / SHAKE_STEP + 0.5)
-        if n < 1 then n = 1 elseif n > SHAKE_SLOTS then n = SHAKE_SLOTS end
-        for i, t in ipairs(group.steps) do
-            if i <= n then
-                local p = SHAKE_PATTERN[(i - 1) % #SHAKE_PATTERN + 1]
-                t:SetOffset(p[1], p[2])
-                t:SetDuration(SHAKE_STEP)
-            else
-                t:SetOffset(0, 0)
-                t:SetDuration(0)
-            end
-        end
-        group.secs = secs
-    end
+    local now = GetTime()
+    if group.playedAt == now then return secs end
+    StopShake(group)
+    group.playedAt = now
     group:Play()
+    local serial = group.serial
+    C_Timer.After(secs, function()
+        if group.serial ~= serial then return end       -- 這段時間裡停過或重播過：不是這一次的事了
+        StopShake(group)
+        if group.onDone then group.onDone() end
+    end)
     return secs
 end
 
 function EndShake()
     if not twinOn then return end
     twinOn = false
-    twin.shake:Stop()
+    StopShake(twin.shake)
     twin:Hide()
     StopGlowOn(twin)
     StopKickGlowOn(twin)
@@ -839,7 +844,7 @@ end
 local function ArmShake(ni)
     if not barFrame then return end
     EndShake()                                            -- 上一次的還沒震完就又開唱
-    barFrame.shake:Stop()
+    StopShake(barFrame.shake)
     if ShakeMode() ~= "kick" then return end              -- always 不用分身（GoShake 直接震本尊）
     if not issecret(ni) and ni then return end            -- 明文的不可中斷：不震
     twinOn = true
@@ -885,7 +890,7 @@ function HideBar()
     StopDisplayTicker()
     if barFrame then
         EndShake()
-        barFrame.shake:Stop()
+        StopShake(barFrame.shake)
         barFrame:SetScript("OnUpdate", nil)   -- 卸掉一般模式的每幀回呼
         if not isInEditMode then
             StopGlow()
@@ -904,7 +909,7 @@ local function ShowInterrupted(interrupterGUID)
     active = false                            -- 停止進度更新，但條保留顯示
     StopDisplayTicker()
     EndShake()                                -- 分身收掉（紅條只畫本尊）
-    barFrame.shake:Stop()
+    StopShake(barFrame.shake)
     barFrame:SetScript("OnUpdate", nil)
     StopGlow()                                -- 施法已經斷了，紅條不再標重要
     StopKickGlow()                            -- 也沒有東西可以斷了
@@ -998,7 +1003,7 @@ local function StartDisplay(castTbl, chanTbl, resumed)
     -- 從這裡到 GoShake：畫到本尊的東西都經 Each，分身跟著畫
     if resumed then
         EndShake()
-        barFrame.shake:Stop()
+        StopShake(barFrame.shake)
     else
         ArmShake(notInt)
     end
@@ -1121,7 +1126,7 @@ function UpdateEditModeState()
         active = false
         StopDisplayTicker()
         EndShake()
-        barFrame.shake:Stop()
+        StopShake(barFrame.shake)
         barFrame:SetScript("OnUpdate", nil)
         barFrame:EnableMouse(true)
         barIcon:SetTexture(132329)                 -- 範例圖示（隨便一個法術）
@@ -1271,28 +1276,19 @@ end
 ----------------------------------------------------------------------
 -- 施法事件 payload：(unit, castGUID, spellID[, interrupterGUID])；EMPOWER_STOP 多一個
 -- complete 參數，interrupterGUID 在第 5 位
-local ev = CreateFrame("Frame")
-ev:SetScript("OnEvent", function(self, event, unit, arg2, arg3, arg4, arg5)
-    if event == "SPELLS_CHANGED" or event == "PLAYER_ENTERING_WORLD"
-       or event == "UNIT_PET" then      -- 術士換惡魔＝換斷法，寵物 bank 的答案跟著變
-        RefreshInterruptSpells()
-        return
+--
+-- 同一幀收到的施法事件併成一批、下一幀一次處理（FlushCastEvents），**最後一則開唱之前的全部作廢**：
+-- 首領會在同一幀對同一個單位連發好幾組開始／結束（伐許尼克一招八組 CHANNEL_START／CHANNEL_STOP），逐則處理就是
+-- 整條重畫、重震八次，一幀凍住一秒多（2026-12-11 首領戰記錄器在冷卻管理器那條同一套寫法上抓到的）。
+-- 下一幀才畫，讀到的就是最後那次開唱的狀態，前面幾次沒有東西可以畫。音效不等：事件當下就響，同一幀只響一次。
+local START_EVENTS = {
+    UNIT_SPELLCAST_START = true, UNIT_SPELLCAST_CHANNEL_START = true, UNIT_SPELLCAST_EMPOWER_START = true,
+}
 
-    elseif event == "PLAYER_FOCUS_CHANGED" then
-        RefreshFromFocus()
-        return
-    end
-
-    -- 以下皆為 focus 單位施法事件
-    if unit ~= "focus" then return end
-
-    if event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_CHANNEL_START"
-       or event == "UNIT_SPELLCAST_EMPOWER_START" then
-        -- 只讀一次，音效與顯示共用，避免重複呼叫 UnitCastingInfo/UnitChannelInfo
-        local castTbl = { UnitCastingInfo("focus") }
-        local chanTbl = { UnitChannelInfo("focus") }
-        HandleSound(castTbl, chanTbl)           -- 音效（不受監控開關左右）
-        StartDisplay(castTbl, chanTbl)
+-- arg4／arg5 可能是秘密值（斷法者 GUID）：只轉交、只測 nil
+local function OnCastEvent(event, arg4, arg5)
+    if START_EVENTS[event] then
+        StartDisplay()                          -- 自己讀 UnitCastingInfo／UnitChannelInfo（處理當下的狀態）
 
     elseif event == "UNIT_SPELLCAST_DELAYED" or event == "UNIT_SPELLCAST_CHANNEL_UPDATE"
         or event == "UNIT_SPELLCAST_EMPOWER_UPDATE" then
@@ -1326,6 +1322,54 @@ ev:SetScript("OnEvent", function(self, event, unit, arg2, arg3, arg4, arg5)
 
     else  -- STOP / FAILED
         HideBar()
+    end
+end
+
+local castBatch, castBatchQueued = {}, false
+local lastSoundAt
+
+local function FlushCastEvents()
+    castBatchQueued = false
+    local list = castBatch
+    castBatch = {}
+    local first = 1
+    for i = #list, 1, -1 do
+        if START_EVENTS[list[i][1]] then first = i break end
+    end
+    for i = first, #list do
+        local e = list[i]
+        local ok, err = pcall(OnCastEvent, e[1], e[2], e[3])      -- 逐則隔離：一則拋錯不連坐
+        if not ok then geterrorhandler()(err) end
+    end
+end
+
+local ev = CreateFrame("Frame")
+ev:SetScript("OnEvent", function(self, event, unit, arg2, arg3, arg4, arg5)
+    if event == "SPELLS_CHANGED" or event == "PLAYER_ENTERING_WORLD"
+       or event == "UNIT_PET" then      -- 術士換惡魔＝換斷法，寵物 bank 的答案跟著變
+        RefreshInterruptSpells()
+        return
+
+    elseif event == "PLAYER_FOCUS_CHANGED" then
+        castBatch = {}                  -- 還沒處理的是上一個專注目標的事件：作廢
+        RefreshFromFocus()
+        return
+    end
+
+    -- 以下皆為 focus 單位施法事件
+    if unit ~= "focus" then return end
+
+    if START_EVENTS[event] then
+        local now = GetTime()
+        if lastSoundAt ~= now then
+            lastSoundAt = now
+            HandleSound()                       -- 音效（不受監控開關左右）；自己讀施法資訊
+        end
+    end
+    castBatch[#castBatch + 1] = { event, arg4, arg5 }
+    if not castBatchQueued then
+        castBatchQueued = true
+        C_Timer.After(0, FlushCastEvents)
     end
 end)
 
