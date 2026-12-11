@@ -1299,3 +1299,29 @@ end
 function Cell_OnAddonCompartmentClick()
     F.ShowOptionsFrame()
 end
+
+-------------------------------------------------
+-- fix from MiliUI: hand Cell's file-local functions to the boss-trace recorder
+-- (MiliUI/Options/BossTrace.lua, function-level mode; see AD._TraceProbe in AuraDisplay.lua).
+--
+-- Cell loads before MiliUI, so the probe does not exist yet while these files run -- hence
+-- PLAYER_LOGIN. Its own frame, not eventFrame:PLAYER_LOGIN: nothing here may be able to
+-- interrupt the login sequence. A no-op unless the recorder is on with function-level tracing.
+-------------------------------------------------
+do
+    local probeFrame = CreateFrame("Frame")
+    probeFrame:RegisterEvent("PLAYER_LOGIN")
+    probeFrame:SetScript("OnEvent", function(self)
+        self:UnregisterAllEvents()
+        self:SetScript("OnEvent", nil)
+        local probe = _G.MiliUITraceProbe
+        if type(probe) ~= "table" or type(probe.Wanted) ~= "function" then return end
+        local ok, wanted = pcall(probe.Wanted)
+        if not (ok and wanted) then return end
+        for _, m in ipairs({ Cell.AuraDisplay, Cell.bFuncs }) do
+            if type(m) == "table" and type(m._TraceProbe) == "function" then
+                pcall(m._TraceProbe, probe)
+            end
+        end
+    end)
+end

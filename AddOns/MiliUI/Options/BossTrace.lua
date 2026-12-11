@@ -23,8 +23,9 @@
 --     看不到的：檔案區域函式（local function）只會算在呼叫它的處理函式裡，
 --     C_Timer 的 callback 與 hooksecurefunc 的掛勾沒有進入點可查。
 --     補洞：插件把自己的私有命名空間交給 MiliUITraceProbe.AddRoot(名字, ns)，裡面的函式
---     就進名冊；掛勾的包裝函式逐顆交給 MiliUITraceProbe.AddFunc(fn, 標籤)。計時器的匿名
---     callback 仍然看不到，但它呼叫的模組函式看得到（耗時含子呼叫）。
+--     就進名冊；掛勾的包裝函式逐顆交給 MiliUITraceProbe.AddFunc(fn, 標籤)。
+--     計時器的 callback：錄的時候掛著 C_Timer.After／NewTimer／NewTicker 的後置勾，插件排進去的
+--     callback 逐顆登記，標籤是「timer@檔案:行號」（見「計時器回呼」那一節）。
 --
 -- 成本紀律：
 --   沒在錄的時候只聽 ENCOUNTER_START／END，零成本。
@@ -63,6 +64,11 @@ local HOT_PROMOTE_MS = 0.05
 local BUCKET_SEC     = 0.25
 local BUCKET_MIN_MS  = 0.2
 local FN_TOP         = 200
+local SLOW_EVENTS    = 60       -- 慢幀留幾種事件。原本 20：照次數排，被截掉的正好是只來一次、最能指認觸發點的那幾種
+local TIMER_PER_SITE = 8        -- 一場裡同一個呼叫點最多登記幾顆 callback（每次都新建的匿名函式會一直來）
+local TIMER_PER_RUN  = 2000     -- 一場最多登記幾顆
+local TIMER_PER_SEC  = 40       -- 每秒最多為「新面孔」取幾次呼叫點（debugstack 不是免費的；也免得一個熱點把額度吃光）
+local TICKER_MAX     = 600      -- NewTicker 的 callback 不分場次都收（數量少、會一直跑），總數上限
 
 local driver   = CreateFrame("Frame")   -- OnUpdate：只在錄的時候顯示
 local listener = CreateFrame("Frame")   -- RegisterAllEvents：只在錄的時候註冊
@@ -133,6 +139,8 @@ local deep = {
     cursor = 1, chunk = 250,
     runGen = 0, bucketAt = 0,
     built = false, off = false,
+    free = {},                          -- 放掉的名冊格（一次性的計時器 callback），之後的登記先用這些
+    oneShot = {},                       -- [i] = true：計時器登記進來、還沒被排第二次的 callback
 }
 
 local function DeepAvailable()
@@ -142,12 +150,19 @@ local function DeepAvailable()
 end
 
 local function AddFunc(fn, label)
-    if deep.idxOf[fn] or deep.n >= MAX_FUNCS then return end
-    local i = deep.n + 1
-    deep.n = i
+    if deep.idxOf[fn] then return end
+    local i = table.remove(deep.free)
+    if not i then
+        if deep.n >= MAX_FUNCS then return end
+        i = deep.n + 1
+        deep.n = i
+    end
     deep.fn[i] = fn
     deep.label[i] = label
     deep.idxOf[fn] = i
+    deep.gen[i] = nil                   -- 重用的格：這場第一次讀照樣只打底
+    deep.isHot[i] = nil
+    return i
 end
 
 local function FrameLabel(f)
@@ -266,6 +281,104 @@ end
 
 _G.MiliUITraceProbe = Probe
 
+------------------------------------------------------------
+-- 計時器回呼（函式級）
+--
+-- C_Timer 的 callback 是名冊最大的盲區：沒有框、不在任何表裡，而「延到下一幀再做」的重活正好都在裡面
+-- （2026-12-11：Cell 每場四五十幀 15～30 毫秒，同一格裡名冊看得到的 Cell 函式全在 3 毫秒以下）。
+-- 做法：對 C_Timer.After／NewTimer／NewTicker 掛後置勾（hooksecurefunc：不換函式、不包 callback、不碰參數以外的
+-- 東西），看到插件排進來的 callback 就登記進名冊，標籤「timer@檔案:行號」（排它的那一行）。
+--   * After／NewTimer 只在錄製中收，登記當下就打底（它還沒跑）⇒ 之後輪到讀的那次差值就是它跑的那一次。
+--     每次都新建的匿名函式會一直來：同一個呼叫點一場最多 TIMER_PER_SITE 顆（夠認出是哪一行、各花多久），
+--     收場時把只排過一次的放掉、名冊格回收（不然幾場就滿了）
+--   * 同一顆函式被排第二次＝有名字的函式：留在名冊，之後跟一般函式一樣（可以升熱、跨場保留）
+--   * NewTicker 的 callback 不分場次都收（數量少、之後每一幀都可能跑）、不放掉
+--   * 暴雪自己排的不收（Blizzard_ 開頭的檔），認過一次就記住、不再取呼叫點
+--   * 勾不到的：載入時就把 C_Timer.After 存成 local 的呼叫端；勾子裝上之前就建好的 ticker
+--     （Cell 比 MiliUI 早載入，它登入流程裡建的 ticker 看不到）
+--   * 勾子只在函式級生效時裝（登入時，或第一次函式級錄製開始時）；沒在錄的時候 After／NewTimer 是一次布林判斷
+------------------------------------------------------------
+local timerOn, timerHooked = false, false
+local timerSite, timerCount, timerSecTries, tickerCount = {}, 0, 0, 0
+local timerList = {}                                            -- 這場登記的名冊格
+local timerSkip = setmetatable({}, { __mode = "k" })            -- 認過是暴雪排的 callback
+
+-- 排這顆 callback 的那一行（跳過這個檔自己與 C 函式的那幾層）
+local function TimerSite()
+    local s = Plain(debugstack(2, 8, 0))
+    if not s then return nil end
+    for file, line in s:gmatch("[Aa]dd[Oo]ns[/\\](.-%.lua)%]?:(%d+)") do
+        if not file:find("BossTrace.lua", 1, true) then return file, line end
+    end
+end
+
+local function CaptureTimer(cb, recurring)
+    if type(cb) ~= "function" or timerSkip[cb] then return end
+    local i = deep.idxOf[cb]
+    if i then
+        deep.oneShot[i] = nil                                   -- 被排第二次：不是一次性的
+        return
+    end
+    if recurring then
+        if tickerCount >= TICKER_MAX then return end
+    elseif timerCount >= TIMER_PER_RUN then
+        return
+    end
+    if timerSecTries >= TIMER_PER_SEC then return end
+    timerSecTries = timerSecTries + 1
+    local file, line = TimerSite()
+    if not file then return end
+    if file:find("^Blizzard_") then timerSkip[cb] = true return end
+    local site = file .. ":" .. line
+    if recurring then
+        if AddFunc(cb, "ticker@" .. site) then tickerCount = tickerCount + 1 end
+        return
+    end
+    local n = timerSite[site] or 0
+    if n >= TIMER_PER_SITE then return end
+    i = AddFunc(cb, "timer@" .. site)
+    if not i then return end
+    timerSite[site] = n + 1
+    timerCount = timerCount + 1
+    timerList[#timerList + 1] = i
+    deep.oneShot[i] = true
+    -- 打底：它還沒跑（計數是逐顆還是逐函式原型都成立——讀到多少就從多少起算）
+    local ok, t, c = pcall(GetFunctionCPUUsage, cb, true)
+    deep.gen[i] = deep.runGen
+    deep.prevT[i], deep.prevC[i] = ok and Good(t) or 0, ok and Good(c) or 0
+    deep.tot[i], deep.totC[i] = 0, 0
+end
+
+local function InstallTimerHooks()
+    if timerHooked or type(C_Timer) ~= "table" or type(hooksecurefunc) ~= "function" then return end
+    timerHooked = true
+    local function Hook(recurring)
+        return function(_, cb)
+            if dead then return end
+            if not recurring and (not timerOn or deep.off) then return end
+            if not pcall(CaptureTimer, cb, recurring) then timerOn = false end
+        end
+    end
+    if type(C_Timer.After) == "function" then hooksecurefunc(C_Timer, "After", Hook(false)) end
+    if type(C_Timer.NewTimer) == "function" then hooksecurefunc(C_Timer, "NewTimer", Hook(false)) end
+    if type(C_Timer.NewTicker) == "function" then hooksecurefunc(C_Timer, "NewTicker", Hook(true)) end
+end
+
+-- 收場（DeepFinish 讀完之後）：只排過一次的放掉，名冊格留給之後的登記
+local function ReleaseTimers()
+    for k = 1, #timerList do
+        local i = timerList[k]
+        timerList[k] = nil
+        if deep.oneShot[i] then
+            deep.oneShot[i] = nil
+            local fn = deep.fn[i]
+            if fn then deep.idxOf[fn] = nil end
+            deep.fn[i] = false
+            deep.free[#deep.free + 1] = i
+        end
+    end
+end
+
 -- 框分批掃：每幀一百個，掃完一輪休息一分鐘再掃（之後才建的框要補進來）
 local buildCur, buildRest, buildFirst = nil, 0, true
 builder:SetScript("OnUpdate", function(_, elapsed)
@@ -319,7 +432,7 @@ local function ReadFunc(i)
         deep.bucket[i] = deep.bucket[i] + d
         deep.bucketC[i] = deep.bucketC[i] + dc
     end
-    if d >= HOT_PROMOTE_MS and not deep.isHot[i] and deep.nHot < MAX_HOT then
+    if d >= HOT_PROMOTE_MS and not deep.isHot[i] and not deep.oneShot[i] and deep.nHot < MAX_HOT then
         deep.nHot = deep.nHot + 1
         deep.hot[deep.nHot] = i
         deep.isHot[i] = true
@@ -468,6 +581,7 @@ local function FlushSecond(now)
         end
     end
     selfSum, selfN = 0, 0
+    timerSecTries = 0
 
     secIndex = i + 1
     secStart = secStart + 1
@@ -495,8 +609,8 @@ local function CaptureSlow(now, ms, overall, gcDelta)
         app = GetApplicationMetric and floor(Good(GetApplicationMetric(E.LastTime)) * 10 + 0.5) / 10 or nil,
         gc = gcDelta < -512 and floor(-gcDelta) or nil,     -- KB，掉超過半 MB 才記
         bill = concat(parts, ","),
-        ev = EventList(evCur, 20),
-        ev0 = EventList(evPrev, 20),
+        ev = EventList(evCur, SLOW_EVENTS),
+        ev0 = EventList(evPrev, SLOW_EVENTS),
     }
 end
 
@@ -651,6 +765,10 @@ function T.Start(info)
         deep.bucketAt = now
         wipe(deep.hot); wipe(deep.isHot); deep.nHot = 0
         wipe(deep.bucket); wipe(deep.bucketC); wipe(deep.bucketList)
+        InstallTimerHooks()
+        timerSite, timerCount, timerSecTries = {}, 0, 0
+        wipe(timerList)
+        timerOn = true
     end
 
     listener:RegisterAllEvents()
@@ -663,6 +781,7 @@ end
 
 function T.Stop(reason, success)
     if not run then return end
+    timerOn = false
     listener:UnregisterAllEvents()
     control:UnregisterEvent("LUA_WARNING")
     control:UnregisterEvent("ADDON_ACTION_BLOCKED")
@@ -699,7 +818,11 @@ function T.Stop(reason, success)
         end
         r.addon = stats
         r.addonKeys = "encAvgMs|sessionPeakMs|over1/5/10/50/100/500ms frames"
-        if r.deep then DeepFinish() end
+        if r.deep then
+            DeepFinish()
+            r.timerFns = timerCount > 0 and timerCount or nil      -- 這場登記了幾顆計時器 callback
+            ReleaseTimers()
+        end
         r._base = nil
     end)
     run = nil
@@ -743,6 +866,7 @@ control:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, a5)
             if r._base then r._base = nil; r.endReason = r.endReason or "interrupted" end
         end
         if db.on and DeepAvailable() then
+            InstallTimerHooks()         -- 之後建的 ticker 才收得到，所以登入就裝
             C_Timer.After(8, function() if not dead then builder:Show() end end)
         end
     end
