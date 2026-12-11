@@ -99,7 +99,21 @@ local function Arg(obj, method, i) return obj._set[method] and obj._set[method][
 local env = setmetatable({}, { __index = _G })
 env._G = env
 env.CreateFrame = function(kind) return Mock(kind) end
-env.GetTime = function() return 0 end
+local clock, timers = 0, {}
+env.GetTime = function() return clock end
+env.C_Timer = {
+    After = function(sec, fn) timers[#timers + 1] = { at = clock + sec, fn = fn } end,
+    NewTicker = function() return { Cancel = function() end } end,
+}
+-- 時間往前走 dt 秒，到期的計時器照順序跑
+local function Advance(dt)
+    clock = clock + dt
+    local due = {}
+    for i = #timers, 1, -1 do
+        if timers[i].at <= clock + 1e-9 then table.insert(due, 1, table.remove(timers, i)) end
+    end
+    for _, t in ipairs(due) do t.fn() end
+end
 env.UnitName = function() return "米利" end
 env.UnitClassBase = function() return "PALADIN" end
 env.C_Spell = { GetSpellTexture = function(id) return "kick-" .. tostring(id) end }
@@ -378,10 +392,17 @@ do
     h.shake._playing = false
     FC.ArmShakeOn(h, true); FC.GoShakeOn(h, true)
     check("震動 always：不可中斷 ⇒ 照樣震", h.shake._playing == true and h.twinOn == false)
-    h.shake._playing = false
+    -- 同一幀接著變成可以斷（開唱與 INTERRUPTIBLE 排在同一批）：已經在震，不重播
+    local plays, rawPlay = 0, h.shake.Play
+    h.shake.Play = function(self) plays = plays + 1; rawPlay(self) end
     FC.JoltOn(h)
-    eq("震動 always：中途變可斷 ⇒ 震本尊", h.shake._playing, true)
-    h.shake._playing = false
+    eq("震動 always：同一幀又叫一次 ⇒ 不重播", plays, 0)
+    Advance(0.5)
+    FC.JoltOn(h)
+    check("震動 always：中途變可斷 ⇒ 震本尊（從頭播）", plays == 1 and h.shake._playing == true)
+    h.shake.Play = rawPlay
+    Advance(2)
+    eq("震動 always：到秒數自己停", h.shake._playing, false)
 
     -- kick：可以斷（明文 false）⇒ 本尊 0、分身 1、分身在震
     focusCfg.shakeMode = "kick"
@@ -392,9 +413,12 @@ do
     eq("震動 kick：可以斷 ⇒ 分身不透明", Arg(g, "SetAlpha"), 1)
     check("震動 kick：可以斷 ⇒ 分身顯示、動畫在播、本尊自己不震", g._shown == true and g.shake._playing == true and h.shake._playing ~= true)
 
-    -- 震完（動畫組的 OnFinished）：分身收掉、本尊 alpha 回 1
-    g.shake._scripts.OnFinished()
+    -- 震完（PlayShake 的計時器到秒數）：分身收掉、本尊 alpha 回 1
+    Advance(1.9)
+    check("震動 kick：還沒到秒數 ⇒ 還在震", h.twinOn == true and g.shake._playing == true)
+    Advance(0.1)
     check("震動 kick：震完 ⇒ 分身藏起來、本尊 alpha 回 1", h.twinOn == false and g._shown == false and Arg(h, "SetAlpha") == 1)
+    eq("震動 kick：震完 ⇒ 動畫停了", g.shake._playing, false)
     local ok, err = pcall(FC.EndShakeOn, h)
     check("震動 kick：重複收不丟錯", ok, err)
 
@@ -412,35 +436,85 @@ do
     -- 施法中途變成可以斷：震本尊；分身還在震就不疊
     FC.JoltOn(h)
     eq("震動 kick：中途變可斷 ⇒ 震本尊", h.shake._playing, true)
-    h.shake._playing = false
     FC.ArmShakeOn(h, false); FC.GoShakeOn(h, false)
+    eq("震動 kick：下一次開唱 ⇒ 本尊的震動先停", h.shake._playing, false)
     FC.JoltOn(h)
     eq("震動 kick：分身還在震 ⇒ 本尊不疊", h.shake._playing, false)
+
+    -- 還沒震完就收掉、馬上又開唱：上一次的計時器到了不能把這一次收掉
+    Advance(1)
     FC.EndShakeOn(h)
+    FC.ArmShakeOn(h, false); FC.GoShakeOn(h, false)
+    Advance(1.5)                                   -- 上一次（已作廢）的計時器在這段時間到期
+    check("震動 kick：作廢的計時器不收新的一次", h.twinOn == true and g._shown == true and g.shake._playing == true)
+    Advance(0.5)
+    check("震動 kick：新的一次照自己的秒數收", h.twinOn == false and g._shown == false)
     focusCfg.shakeMode = nil
 
-    -- 秒數可調：一次建滿 2 秒的段數，照秒數配（用到的 0.05 秒、用不到的 0 秒）
-    local function Steps(group)
-        local n, total = 0, 0
-        for _, t in ipairs(group.steps) do
-            local d = Arg(t, "SetDuration") or 0
-            if d > 0 then n = n + 1 end
-            total = total + d
-        end
-        return n, total
-    end
+    -- 動畫組：六段循環（不是照秒數建滿——六十段播一次 20 毫秒、同一幀連播會凍住，見 MakeShake 上面的說明）；
+    -- 秒數由計時器管
     eq("震動秒數：沒設 ⇒ 2", FC.ShakeTime(), 2)
-    check("震動秒數：段數建滿 3 秒", #h.shake.steps == 60)
-    FC.PlayShake(h.shake)
-    local n, total = Steps(h.shake)
-    check("震動秒數：2 秒 ⇒ 40 段各 0.05", n == 40 and math.abs(total - 2) < 1e-9, n .. " " .. total)
+    do
+        local sx, sy, total = 0, 0, 0
+        for _, t in ipairs(h.shake.steps) do
+            sx, sy = sx + Arg(t, "SetOffset", 1), sy + Arg(t, "SetOffset", 2)
+            total = total + Arg(t, "SetDuration")
+        end
+        check("震動：六段各 0.05 秒、循環播", #h.shake.steps == 6 and math.abs(total - 0.3) < 1e-9
+            and Arg(h.shake, "SetLooping") == "REPEAT")
+        check("震動：位移加總歸零（循環接縫不跳）", sx == 0 and sy == 0, sx .. "," .. sy)
+    end
+    Advance(5)
+    eq("震動秒數：回設定的秒數（預設 2）", FC.PlayShake(h.shake), 2)
+    Advance(1.9); eq("震動秒數：2 秒還沒到 ⇒ 還在震", h.shake._playing, true)
+    Advance(0.1); eq("震動秒數：2 秒到 ⇒ 停", h.shake._playing, false)
     focusCfg.shakeTime = 1.5
     eq("震動秒數：回設定的秒數", FC.PlayShake(h.shake), 1.5)
-    n, total = Steps(h.shake)
-    check("震動秒數：1.5 秒 ⇒ 30 段", n == 30 and math.abs(total - 1.5) < 1e-9, n .. " " .. total)
+    Advance(1.5); eq("震動秒數：1.5 秒到 ⇒ 停", h.shake._playing, false)
     focusCfg.shakeTime = 9
     eq("震動秒數：夾在上限", FC.PlayShake(h.shake), 3)
+    Advance(2.9); eq("震動秒數：上限 3 秒還沒到 ⇒ 還在震", h.shake._playing, true)
+    -- 震到一半重播：從頭算秒數，前一次的計時器作廢
+    FC.PlayShake(h.shake)
+    Advance(0.1); eq("震動秒數：重播 ⇒ 前一次的計時器不收這一次", h.shake._playing, true)
+    Advance(2.9); eq("震動秒數：重播的那一次到秒數 ⇒ 停", h.shake._playing, false)
+    -- 手動停掉之後，計時器到了不做事（不叫 onDone）
+    local done = 0
+    h.shake.onDone = function() done = done + 1 end
+    FC.PlayShake(h.shake)
+    FC.StopShake(h.shake)
+    Advance(3)
+    eq("震動：手動停掉 ⇒ 計時器不叫 onDone", done, 0)
+    Advance(1)
+    FC.PlayShake(h.shake)
+    Advance(3)
+    eq("震動：自己震完 ⇒ 叫一次 onDone", done, 1)
+    h.shake.onDone = nil
     focusCfg.shakeTime = nil
+end
+
+------------------------------------------------------------
+-- 3b. 同一幀的施法事件併成一批：只從最後一則開唱處理起（FC.BatchStart）
+------------------------------------------------------------
+do
+    local function B(...)
+        local list = {}
+        for i, name in ipairs({ ... }) do list[i] = { "UNIT_SPELLCAST_" .. name, "focus" } end
+        return FC.BatchStart(list)
+    end
+    eq("併批：單一開唱", B("START"), 1)
+    eq("併批：沒有開唱 ⇒ 從頭（收條／打斷照常）", B("STOP"), 1)
+    eq("併批：沒有開唱、好幾則 ⇒ 從頭", B("DELAYED", "INTERRUPTED", "STOP"), 1)
+    eq("併批：開唱後面的收條留著", B("START", "STOP"), 1)
+    eq("併批：收條後又開唱 ⇒ 只認後面那次", B("STOP", "START"), 2)
+    -- 伐許尼克：一幀八組引導開始／結束（最後一組還沒結束）
+    eq("併批：八次引導連發 ⇒ 只處理最後一次開唱", B("CHANNEL_START", "CHANNEL_STOP", "CHANNEL_START", "CHANNEL_STOP",
+        "CHANNEL_START", "CHANNEL_STOP", "CHANNEL_START", "CHANNEL_STOP", "CHANNEL_START", "CHANNEL_STOP",
+        "CHANNEL_START", "CHANNEL_STOP", "CHANNEL_START", "CHANNEL_STOP", "CHANNEL_START"), 15)
+    eq("併批：八次引導連發、最後一組也結束了 ⇒ 最後一次開唱＋它的結束", B("CHANNEL_START", "CHANNEL_STOP",
+        "CHANNEL_START", "CHANNEL_STOP"), 3)
+    eq("併批：蓄力開唱也算", B("START", "INTERRUPTED", "EMPOWER_START", "EMPOWER_UPDATE"), 3)
+    eq("併批：空的 ⇒ 1（迴圈不跑）", FC.BatchStart({}), 1)
 end
 
 ------------------------------------------------------------
@@ -483,12 +557,14 @@ do
     focusCfg.shakeMode = "always"
     s.state = "immune"; s:Jolt()
     eq("樣本震動 always：不可中斷也震", s.shake._playing, true)
-    s.shake._playing = false
+    Advance(2)
+    eq("樣本震動：到秒數自己停", s.shake._playing, false)
     focusCfg.shakeMode = "kick"
     s:Jolt()
     check("樣本震動 kick：不可中斷不震", s.shake._playing ~= true)
     s.state = "ready"; s:Jolt()
     eq("樣本震動 kick：可以斷 ⇒ 震", s.shake._playing, true)
+    Advance(2)
     focusCfg.shakeMode = nil
 end
 

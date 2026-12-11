@@ -19,7 +19,7 @@
 --     職業交給 C_ClassColor.GetClassColor 再把分量餵 SetTextColor（名條插件在正式服就這樣畫，分量是秘密數字也收——
 --     跟上一行的「不收」是兩回事：那條說的是自己查表算 RGB；這條是 C 端回的色物件原封轉交）。
 --     UnitShouldDisplaySpellTargetName 的布林：明文 if、秘密餵 SetAlphaFromBoolean
---   * 事件處理器只轉手 ns.Defer
+--   * 事件處理器只轉手 ns.Defer（施法事件先併成一批：同一幀只認最後一次開唱，見「事件」那一節的 FlushCastEvents）
 --
 -- 動畫材質（Core/Media.lua 的 M.FX；2026-11-06 使用者要求這條也要有動畫）：效果層整套跟玩家施法條共用（Modules/CastbarCore.lua
 -- 的 Core.Fx／FxHost，宿主各一份）。圖自己的顏色＝「可斷法、我方斷法冷卻中」那一態（底色白）；斷法就緒與不可打斷時**動畫照播、
@@ -167,23 +167,31 @@ local function BuildParts(h)
     h.glowHosts = {}
 end
 
--- 震動的動畫組：每 0.05 秒跳一次、六段一組的位移反覆（Translation 只動畫面上的位置，不改錨點，播完自己歸位）。
+-- 震動的動畫組：每 0.05 秒跳一次、六段一組的位移反覆（Translation 只動畫面上的位置，不改錨點，停了自己歸位）。
 -- 比玩家施法條被打斷的那一下（Modules/Castbar.lua）大一點、沒有前面的停頓：這是要人注意，不是事後回饋。
--- 秒數可調（shakeTime，0.1～3 秒、預設 2）：動畫組刪不掉也不能增減段數 ⇒ 一次建滿 3 秒的段數，PlayShake 照秒數
--- 把用到的段配上位移與 0.05 秒、用不到的設成 0 秒（新建的動畫本來就是 0 秒）
+-- 秒數可調（shakeTime，0.1～3 秒、預設 2）：**六段循環播（SetLooping REPEAT）、到秒數由計時器喊停**。
+-- ⚠ 不要回頭做成「一次建滿 3 秒的六十段、照秒數配」（2026-11-07～12-11 是那樣）。首領戰記錄器的函式級資料（2026-12-11）：
+--   六十段版 PlayShake 一次 17～22 毫秒（每次專注目標開唱都頓一下，三場首領戰每一次都是）；同一幀 Stop → Play 連著來
+--   還會越播越貴——伐許尼克一幀連發八次引導，八次合計一秒多、畫面整個凍住（FlushDefer 1067 毫秒裡 PlayShake 佔 1025）。
+--   「成本跟段數走」是推測（量到的是 PlayShake 整支；玩家施法條五段的震動沒在慢幀裡出現過），六段版實機還沒量：
+--   要驗證就開函式級的 /miliui trace 看 MCDM.FocusCastbar.PlayShake 單次還剩多少。
+-- 六段位移加總歸零 ⇒ 循環接縫不跳；中途喊停最多跳回 3px。
 local SHAKE_PATTERN = { { -2, 1 }, { 3, -2 }, { -2, 2 }, { 2, -2 }, { -2, 1 }, { 1, 0 } }
 local SHAKE_STEP, SHAKE_MIN, SHAKE_MAX, SHAKE_DEFAULT = 0.05, 0.1, 3, 2
-local SHAKE_SLOTS = math.floor(SHAKE_MAX / SHAKE_STEP + 0.5)
 FC.SHAKE_MIN, FC.SHAKE_MAX, FC.SHAKE_DEFAULT = SHAKE_MIN, SHAKE_MAX, SHAKE_DEFAULT
 
 local function MakeShake(h)
     local group = h:CreateAnimationGroup()
+    group:SetLooping("REPEAT")
     group.steps = {}
-    for i = 1, SHAKE_SLOTS do
+    for i, p in ipairs(SHAKE_PATTERN) do
         local t = group:CreateAnimation("Translation")
         t:SetOrder(i)
+        t:SetOffset(p[1], p[2])
+        t:SetDuration(SHAKE_STEP)
         group.steps[i] = t
     end
+    group.serial = 0
     return group
 end
 
@@ -194,38 +202,41 @@ local function ShakeTime()
 end
 FC.ShakeTime = ShakeTime
 
--- 照設定的秒數配好每一段，從頭播。回傳這次的長度（秒）
+-- 停：這個檔裡停震動一律走這支（不直接 group:Stop()）——順手作廢還沒到的計時器、放開「這一幀播過了」的記號
+local function StopShake(group)
+    group:Stop()
+    group.serial = group.serial + 1
+    group.playedAt = nil
+end
+FC.StopShake = StopShake
+
+-- 從頭播，到設定的秒數自己停（停了叫 group.onDone，有的話）。回傳這次的長度（秒）。
+-- 同一幀對同一組再叫一次是空操作：已經在震了，Stop → Play 重來一輪畫面上沒有差別、只有成本（見上面的 ⚠）
 local function PlayShake(group)
     local secs = ShakeTime()
-    group:Stop()
-    if group.secs ~= secs then
-        local n = math.floor(secs / SHAKE_STEP + 0.5)
-        if n < 1 then n = 1 elseif n > SHAKE_SLOTS then n = SHAKE_SLOTS end
-        for i, t in ipairs(group.steps) do
-            if i <= n then
-                local p = SHAKE_PATTERN[(i - 1) % #SHAKE_PATTERN + 1]
-                t:SetOffset(p[1], p[2])
-                t:SetDuration(SHAKE_STEP)
-            else
-                t:SetOffset(0, 0)
-                t:SetDuration(0)
-            end
-        end
-        group.secs = secs
-    end
+    local now = GetTime()
+    if group.playedAt == now then return secs end
+    StopShake(group)
+    group.playedAt = now
     group:Play()
+    local serial = group.serial
+    C_Timer.After(secs, function()
+        if group.serial ~= serial then return end       -- 這段時間裡停過或重播過：不是這一次的事了
+        StopShake(group)
+        if group.onDone then group.onDone() end
+    end)
     return secs
 end
 FC.PlayShake = PlayShake
 
 -- 震動用的分身：h 的兄弟框（不是子框：本尊 alpha 0 時分身要看得到）、疊在同一個位置、零件是同一支 BuildParts。
--- 平常藏著，只在開唱後的那 0.3 秒顯示
+-- 平常藏著，只在開唱後震動的那幾秒（shakeTime）顯示
 local function BuildTwin(h, parent)
     local g = CreateFrame("Frame", nil, parent)
     g:SetAllPoints(h)
     BuildParts(g)
     g.shake = MakeShake(g)
-    g.shake:SetScript("OnFinished", function() FC.EndShakeOn(h) end)
+    g.shake.onDone = function() FC.EndShakeOn(h) end
     g:Hide()
     h.twin = g
     h.twinOn = false
@@ -519,7 +530,7 @@ end
 --   GoShakeOn(h, ni)    開唱畫完：分 alpha、分身顯示、開始震
 --   EndShakeOn(h)       震完／收條／被打斷／下一次開唱：分身收掉、本尊 alpha 回 1。可以重複叫
 -- ⚠ 本尊餵過 SetAlphaFromBoolean 之後帶 alpha 面向，GetAlpha 會回秘密值：這個檔與 Visibility 都不讀條的 alpha（只寫）
--- ⚠ 動畫組在框被藏起來時會停、不保證派 OnFinished ⇒ 另外記到期時間（h.shakeEnd），每輪計時（WatchShakeOn）補收
+-- ⚠ 震完由 PlayShake 的計時器收（group.onDone）；另外記到期時間（h.shakeEnd），每輪計時（WatchShakeOn）補收——兩邊都叫 EndShakeOn，重複叫沒事
 ------------------------------------------------------------
 local function ShakeMode()
     local m = (Cfg() or {}).shakeMode
@@ -531,7 +542,7 @@ local function EndShakeOn(h)
     if not (h and h.twinOn) then return end
     h.twinOn = false
     local g = h.twin
-    g.shake:Stop()
+    StopShake(g.shake)
     g:Hide()
     g.spark:Hide()
     Fx.Stop(g)
@@ -544,7 +555,7 @@ FC.EndShakeOn = EndShakeOn
 local function ArmShakeOn(h, ni)
     if not (h and h.twin) then return end
     EndShakeOn(h)                                         -- 上一次的還沒震完就又開唱
-    h.shake:Stop()
+    StopShake(h.shake)
     if ShakeMode() ~= "kick" then return end              -- always 不用分身（GoShakeOn 直接震本尊）
     if not IsSecret(ni) and ni then return end            -- 明文的不可中斷：不震
     h.twinOn = true
@@ -741,7 +752,7 @@ FC.UpdateKick = UpdateKick
 local function HideBar()
     local wasPreview = S.preview
     EndShakeOn(f)
-    f.shake:Stop()
+    StopShake(f.shake)
     S.active = false
     S.castState = nil
     S.preview = false
@@ -1279,6 +1290,36 @@ local function OnCastEvent(event, _, _, _, arg4, arg5)
     end
 end
 
+-- 同一幀收到的施法事件併成一批、下一幀一次處理（FlushCastEvents），**最後一則開唱之前的全部作廢**：
+-- StartDisplay 讀的是處理當下的 UnitCastingInfo／UnitChannelInfo，不是事件當下的——同一幀排了幾次開唱，每一次讀到的
+-- 都是同一份（最後那次）狀態，前面幾次只是把整條重畫、重震一遍；夾在中間的收條／打斷也馬上被下一次開唱蓋掉。
+-- 伐許尼克一招在同一幀對同一個單位連發八組 CHANNEL_START／CHANNEL_STOP：逐則處理就是八次整條重畫＋八次震動，
+-- 一幀凍住一秒多、跳「insecure scripts exceeded execution limit」（2026-12-11，首領戰記錄器抓到的）。
+local START_EVENTS = {
+    UNIT_SPELLCAST_START = true, UNIT_SPELLCAST_CHANNEL_START = true, UNIT_SPELLCAST_EMPOWER_START = true,
+}
+
+-- 這一批從第幾則開始處理（純函式；list[i][1] 是事件名稱，明文）：最後一則開唱；沒有開唱就從頭
+local function BatchStart(list)
+    for i = #list, 1, -1 do
+        if START_EVENTS[list[i][1]] then return i end
+    end
+    return 1
+end
+FC.BatchStart = BatchStart
+
+local castBatch, castBatchQueued = {}, false
+
+local function FlushCastEvents()
+    castBatchQueued = false
+    local list = castBatch
+    castBatch = {}
+    for i = BatchStart(list), #list do
+        local e = list[i]
+        xpcall(OnCastEvent, ns.ReportError, e[1], e[2], e[3], e[4], e[5], e[6])      -- 逐則隔離（同 ns.Defer）
+    end
+end
+
 local function RegisterEvents()
     if ev then return end
     ev = CreateFrame("Frame")
@@ -1308,7 +1349,12 @@ local function RegisterEvents()
             if f and f:IsShown() and f.kickFrame:IsShown() then ns.Defer(UpdateKick) end
             return
         end
-        ns.Defer(OnCastEvent, event, ...)
+        -- 參數原封存著（可能是秘密值：只轉交，不讀不比）
+        castBatch[#castBatch + 1] = { event, ... }
+        if not castBatchQueued then
+            castBatchQueued = true
+            ns.Defer(FlushCastEvents)
+        end
     end)
 end
 

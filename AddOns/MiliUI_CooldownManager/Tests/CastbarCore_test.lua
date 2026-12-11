@@ -195,6 +195,7 @@ local ns = {
     RegisterCallback = function() end,
     Fire = function() end,
     Defer = function(fn, ...) fn(...) end,
+    ReportError = function(e) check("處理器不該報錯", false, e) end,
     Guard = function(fn) return fn end,
     Write = function(bf, fn) fn(bf) end,
     Visibility = { Apply = function() end, Current = function() return 1 end },
@@ -490,6 +491,57 @@ local function Drive(tag, M, key, unit)
     eq(tag .. "：淡完 ⇒ 收條", S.castState, nil)
     chan = nil
     secrets = false
+
+    -- 同一幀連發好幾組引導開始／結束（伐許尼克一招八組，2026-12-11）：下一幀只照最後一次開唱畫一次、震一次。
+    -- 逐則處理的話是八次整條重畫＋八次震動，實機一幀凍住一秒多
+    if M.BatchStart then
+        local realDefer, queue = ns.Defer, {}
+        ns.Defer = function(fn, ...) queue[#queue + 1] = { fn = fn, n = select("#", ...), ... } end
+        local function Flush()
+            local list = queue
+            queue = {}
+            for _, job in ipairs(list) do job.fn(unpack(job, 1, job.n)) end
+        end
+        cfgs[key].shakeMode = "kick"
+        local g = f.twin
+        local plays, rawPlay = 0, g.shake.Play
+        g.shake.Play = function(self) plays = plays + 1; rawPlay(self) end
+        now = now + 10
+        chan = { "瘟疫泡沫", nil, "t4", now * 1000, (now + 3) * 1000, false, false, 10, false, 0 }
+        local reads = calls[tag].ReadCast or 0
+        for i = 1, 8 do
+            Fire("UNIT_SPELLCAST_CHANNEL_START", unit)
+            if i < 8 then Fire("UNIT_SPELLCAST_CHANNEL_STOP", unit) end
+        end
+        eq(tag .. "：連發 ⇒ 十五則事件只排一件延後工作", #queue, 1)
+        eq(tag .. "：連發 ⇒ 事件當下不畫", (calls[tag].ReadCast or 0) - reads, 0)
+        Flush()
+        eq(tag .. "：連發八次開唱 ⇒ 只畫一次", (calls[tag].ReadCast or 0) - reads, 1)
+        eq(tag .. "：連發八次開唱 ⇒ 只震一次", plays, 1)
+        check(tag .. "：連發 ⇒ 畫的是最後那次（引導中、分身在震）", S.castState == 2 and f.twinOn == true and g.shake._playing == true)
+        -- 下一幀又是新的一批：照常處理（不是「排過一次就不再排」）
+        Fire("UNIT_SPELLCAST_CHANNEL_STOP", unit)
+        eq(tag .. "：下一批照常排", #queue, 1)
+        Flush()
+        check(tag .. "：引導結束 ⇒ 淡出、分身收掉", S.castState == 3 and f.twinOn == false and g.shake._playing == false)
+        -- 同一批裡開唱在前、結束在後：開唱照畫（讀到的是當下狀態），結束照收
+        now = now + 10
+        f._scripts.OnUpdate(f, 10)
+        eq(tag .. "：淡完 ⇒ 收條", S.castState, nil)
+        chan = { "瘟疫泡沫", nil, "t4", now * 1000, (now + 3) * 1000, false, false, 10, false, 0 }
+        reads = calls[tag].ReadCast or 0
+        Fire("UNIT_SPELLCAST_CHANNEL_START", unit)
+        Fire("UNIT_SPELLCAST_CHANNEL_STOP", unit)
+        Flush()
+        check(tag .. "：同一批開唱後結束 ⇒ 畫一次、接著淡出", (calls[tag].ReadCast or 0) - reads == 1 and S.castState == 3)
+        now = now + 10
+        f._scripts.OnUpdate(f, 10)
+        g.shake.Play = rawPlay
+        chan = nil
+        cfgs[key].shakeMode = nil
+        ns.Defer = realDefer
+        RunTimers()                    -- 震動的計時器收乾淨（都已作廢）
+    end
 
     -- 設定套用、設定頁樣本
     cfgs[key].texture = "Flat"
