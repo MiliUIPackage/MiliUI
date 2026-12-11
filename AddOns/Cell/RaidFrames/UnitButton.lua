@@ -5893,3 +5893,12 @@ function CellUnitButton_OnLoad(button)
     button:RegisterForClicks("AnyDown")
 end
 end -- local-budget block (CellUnitButton_OnLoad)
+
+-------------------------------------------------
+-- fix from MiliUI: boss-trace probe -- see AD._TraceProbe in AuraDisplay.lua for the why.
+-- Registration only; called from Core.lua at login when function-level tracing is on.
+-- (Assigned into B rather than declared: this chunk has no room for another local.)
+-------------------------------------------------
+B._TraceProbe = function(probe)
+    probe.AddFunc(UnitButton_UpdateAll, "Cell.UnitButton_UpdateAll")
+end

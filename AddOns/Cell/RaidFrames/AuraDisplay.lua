@@ -5039,4 +5039,30 @@ SlashCmdList["CELLAURACONTAINER"] = function(msg)
     end
 end
 
+-- ============================================================
+-- fix from MiliUI: boss-trace probe (MiliUI/Options/BossTrace.lua, function-level mode).
+--
+-- The recorder times functions with GetFunctionCPUUsage, and it can only find the ones it can
+-- reach: frame scripts and whatever hangs off a global table. Everything that matters in this
+-- file is out of its sight -- Handle is a local metatable, Build / AddGroups / StyleButton are
+-- file locals, and they are entered from tickers and from Blizzard's container callbacks, not
+-- from a frame script of ours. Result (2026-12-11, three raid bosses): 40-50 frames per fight
+-- with 15-30 ms billed to Cell and not one Cell function above 3 ms in the same bucket.
+--
+-- This only REGISTERS the functions (no wrapping, nothing replaced, behaviour unchanged), and
+-- only when the recorder asks: Core.lua calls it at login if function-level tracing is on.
+-- ============================================================
+function AD._TraceProbe(probe)
+    probe.AddRoot("Cell.AD.Handle", Handle)
+    probe.AddFunc(Build, "Cell.AD.Build")
+    probe.AddFunc(AddGroups, "Cell.AD.AddGroups")
+    probe.AddFunc(StyleButton, "Cell.AD.StyleButton")
+    probe.AddFunc(StyleGlow, "Cell.AD.StyleGlow")
+    probe.AddFunc(ApplyLayout, "Cell.AD.ApplyLayout")
+    probe.AddFunc(BuildRecords, "Cell.AD.BuildRecords")
+    probe.AddFunc(ParkOrDiscard, "Cell.AD.ParkOrDiscard")
+    probe.AddFunc(AcquireParked, "Cell.AD.AcquireParked")
+    probe.AddFunc(BindDurStack, "Cell.AD.BindDurStack")
+end
+
 return AD
