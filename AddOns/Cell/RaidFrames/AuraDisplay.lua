@@ -4855,6 +4855,149 @@ do
     end
 end
 
+-- ============================================================
+-- /cab audit  -- fix from MiliUI
+--
+-- Why it exists: a container with ANY spell-ID candidate filter (includeSpellIDs /
+-- excludeSpellIDs) is registered by Blizzard for the PLAYER's UNIT_FLAGS / UNIT_FACTION and
+-- does a full aura rebuild on each one (Blizzard_AuraContainerUtil: "UNIT_FLAGS and
+-- UNIT_FACTION invalidate UnitCanAssist checks"). Every such container on every unit button
+-- rebuilds in the same frame -- measured 22-32 ms per event in a 30-man raid (2026-12-11), and
+-- none of it shows up in a Lua function of ours because it runs in the container's intrinsic
+-- handler. See .claude/notes/wow-auracontainer-unitflags-full-rebuild.md.
+--
+-- The only lever is having fewer such containers, i.e. replacing a curated spell list with the
+-- filter token Blizzard flags the same category with. This command answers "what would that
+-- lose": for every spell in the lists the current layout feeds to includeSpellIDs, does
+-- Blizzard flag it? Plus how many containers are actually in the storm right now.
+--
+-- Out of the game the flags cannot be read, so the result is stored in CellDB["auraFlagAudit"]
+-- (plain strings; overwritten each run) and a summary is printed. Read-only otherwise.
+-- ============================================================
+function AD.FlagAudit()
+    local S, UA = C_Spell or {}, C_UnitAuras or {}
+    local VT = Enum and Enum.SpellAuraVisibilityType
+    local inCombatVis = VT and VT.RaidInCombat or 0
+    local function flag(fn, ...)
+        if type(fn) ~= "function" then return "?" end
+        local ok, v = pcall(fn, ...)
+        if not ok or issecretvalue(v) then return "?" end
+        return v and "1" or "0"
+    end
+    local function vis(id)
+        if type(S.GetVisibilityInfo) ~= "function" then return "?" end
+        local ok, hasCustom, alwaysShowMine, showForMySpec = pcall(S.GetVisibilityInfo, id, inCombatVis)
+        if not ok or issecretvalue(hasCustom) then return "?" end
+        return (hasCustom and "1" or "0") .. (alwaysShowMine and "1" or "0") .. (showForMySpec and "1" or "0")
+    end
+    local function row(id)
+        local name = S.GetSpellName and S.GetSpellName(id)
+        if issecretvalue(name) then name = nil end
+        return ("%d|%s|ext=%s|big=%s|vis=%s|self=%s|known=%s"):format(id, tostring(name or "?"),
+            flag(S.IsExternalDefensive, id), flag(UA.AuraIsBigDefensive, id), vis(id),
+            flag(S.IsSelfBuff, id), flag(IsPlayerSpell, id))
+    end
+    local function list(ids)
+        local out = {}
+        if type(ids) == "table" then
+            local sorted = {}
+            -- two shapes: a set { [id] = true } (the curated lists) and the layout's own array
+            -- { id, id, ... } or { { id, colour }, ... } (custom indicators)
+            for k, v in pairs(ids) do
+                local id
+                if type(v) == "number" then id = v
+                elseif type(v) == "table" then id = type(v[1]) == "number" and v[1] or nil
+                elseif type(k) == "number" then id = k end
+                if id then sorted[#sorted + 1] = id end
+            end
+            table.sort(sorted)
+            for i, id in ipairs(sorted) do out[i] = row(id) end
+        end
+        return out
+    end
+    local function valid(f)
+        return ValidFilter(f) and true or false
+    end
+
+    local audit = {
+        t = date("%Y-%m-%d %H:%M:%S"),
+        build = (select(2, GetBuildInfo())),
+        class = Cell.vars.playerClass, spec = Cell.vars.playerSpecID,
+        layout = Cell.vars.currentLayout,
+        keys = "id|name|ext(EXTERNAL_DEFENSIVE)|big(BIG_DEFENSIVE)|vis(RaidInCombat: hasCustom,alwaysShowMine,showForMySpec)|self|known",
+        filters = {
+            ["HELPFUL|EXTERNAL_DEFENSIVE"] = valid("HELPFUL|EXTERNAL_DEFENSIVE"),
+            ["HELPFUL|BIG_DEFENSIVE"] = valid("HELPFUL|BIG_DEFENSIVE"),
+            ["HELPFUL|EXTERNAL_DEFENSIVE|!BIG_DEFENSIVE"] = valid("HELPFUL|EXTERNAL_DEFENSIVE|!BIG_DEFENSIVE"),
+            ["HELPFUL|PLAYER|RAID_IN_COMBAT"] = valid("HELPFUL|PLAYER|RAID_IN_COMBAT"),
+        },
+        externals = list(I.GetExternalSpellIDs and I.GetExternalSpellIDs()),
+        defensives = list(I.GetDefensiveSpellIDs and I.GetDefensiveSpellIDs()),
+        custom = {},
+    }
+    -- custom buff indicators of the current layout (the Healers row and friends)
+    local lt = Cell.vars.currentLayoutTable
+    for _, ind in ipairs(lt and lt["indicators"] or {}) do
+        if ind["type"] ~= "built-in" and ind["auraType"] == "buff" and ind["enabled"] then
+            audit.custom[#audit.custom + 1] = {
+                name = ind["name"], castBy = ind["castBy"], trackByName = ind["trackByName"] or nil,
+                spells = list(ind["auras"]),
+            }
+        end
+    end
+    -- who is in the UNIT_FLAGS storm right now
+    -- (_gateCFDependent is broader -- it also counts the boolean candidate filters, which do
+    -- NOT cause the registration -- so the records are checked for the two ID sets directly)
+    local function hasSpellIDFilter(h)
+        local ok, recs = pcall(function() return h.records or BuildRecords(h.config) end)
+        if not ok or type(recs) ~= "table" then return false end
+        for _, rec in ipairs(recs) do
+            local cf = rec.candidateFilters
+            if type(cf) == "table" and (cf.includeSpellIDs or cf.excludeSpellIDs) then return true end
+        end
+        return false
+    end
+    local total, visible, storm = 0, 0, 0
+    local byMode = {}
+    for h in pairs(AD._instances or {}) do
+        if not h._destroyed then
+            total = total + 1
+            local vis2 = h.container ~= nil and h.frame:IsVisible()
+            if vis2 then
+                visible = visible + 1
+                if hasSpellIDFilter(h) then
+                    storm = storm + 1
+                    local mode = tostring(h.config and h.config.mode or "important")
+                    if h.config and h.config.onlyMine then mode = mode .. "+mine" end
+                    byMode[mode] = (byMode[mode] or 0) + 1
+                end
+            end
+        end
+    end
+    audit.containers = { total = total, visible = visible, spellIDFiltered = storm, byMode = byMode }
+    CellDB["auraFlagAudit"] = audit
+
+    local function miss(rows, key)
+        local n, names = 0, {}
+        for _, r in ipairs(rows) do
+            if r:find(key .. "=0", 1, true) then
+                n = n + 1
+                if #names < 8 then names[#names + 1] = r:match("^%d+|([^|]*)") end
+            end
+        end
+        return n, table.concat(names, "、")
+    end
+    p(("容器：共 %d、看得見 %d、其中帶法術 ID 名單（玩家旗標一變就整個重掃）%d"):format(total, visible, storm))
+    local n, names = miss(audit.externals, "ext")
+    p(("外部減傷清單 %d 個法術，暴雪沒標成外部防禦的 %d 個%s"):format(#audit.externals, n, n > 0 and ("：" .. names) or ""))
+    n, names = miss(audit.defensives, "big")
+    p(("自身減傷清單 %d 個法術，暴雪沒標成主要防禦的 %d 個%s"):format(#audit.defensives, n, n > 0 and ("：" .. names) or ""))
+    for _, c in ipairs(audit.custom) do
+        p(("自訂增益「%s」%d 個法術（只看我放的：%s）"):format(tostring(c.name), #c.spells, c.castBy == "me" and "是" or "否"))
+    end
+    p("完整結果已存進 CellDB.auraFlagAudit，/reload 之後就寫進存檔。")
+end
+
 SLASH_CELLAURACONTAINER1 = "/cab"
 SlashCmdList["CELLAURACONTAINER"] = function(msg)
     local cmd, arg = strsplit(" ", strtrim(msg or ""), 2)
@@ -4898,6 +5041,9 @@ SlashCmdList["CELLAURACONTAINER"] = function(msg)
         end
         p(("身分閘：已重新掃描並強制重讀 %d 個容器%s"):format(n,
             InCombatLockdown() and "（戰鬥中只能標記，離開戰鬥後補跑）" or ""))
+    elseif cmd == "audit" then
+        -- 清單 vs 暴雪旗標的對照，結果存進 CellDB.auraFlagAudit（見 AD.FlagAudit）
+        AD.FlagAudit()
     elseif cmd == "spell" then
         -- 法術旗標分析視窗（AuraSpellInspector.lua）：arg 可以是 ID、名稱或法術連結，
         -- 空白就開一個空的視窗。視窗不在（檔案沒載入）才退回下面的一行版。
