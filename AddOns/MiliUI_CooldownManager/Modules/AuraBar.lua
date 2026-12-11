@@ -175,14 +175,21 @@ end
 function AB.AttachMasks(btn, bar, st)
     local ft = bar:GetStatusBarTexture()
     if not (ft and ft.AddMaskTexture) then return end
+    AB.AttachMasksTo(btn, bar, { ft }, st)
+end
+
+-- 同上，錨點框與要掛的貼圖由呼叫端給（門檻段：遮罩錨在按鈕上、掛在條的填色與「頭」兩張貼圖上）
+function AB.AttachMasksTo(btn, anchor, textures, st)
     for _, m in ipairs(st.mask) do
         local mask = btn:CreateMaskTexture()
         mask:SetTexture(AB.MaskFile(m.den, st.reversed), "REPEAT", "CLAMPTOWHITE")
         local top, bottom, x = AB.MaskAnchor(m, st.reversed)
-        mask:SetPoint(top, bar, top, x, 0)
-        mask:SetPoint(bottom, bar, bottom, x, 0)
+        mask:SetPoint(top, anchor, top, x, 0)
+        mask:SetPoint(bottom, anchor, bottom, x, 0)
         mask:SetWidth(m.w)
-        ft:AddMaskTexture(mask)
+        for _, t in ipairs(textures) do
+            if t and t.AddMaskTexture then t:AddMaskTexture(mask) end
+        end
     end
 end
 
@@ -356,6 +363,8 @@ end
 --          label = { name, font, size, outline, point, pad, w, off, icon, side, isize, gap, border, edge } | nil
 --                 （duration 專用、跟 inside 一起用：名字與圖示建在按鈕子樹裡，進簽章），
 --          strip = { h, r, g, b, a } | nil（applications 專用：條底部一條細的「光環剩餘時間」，SetDurationBar，進簽章）,
+--          tier = { at = N, step } | nil（applications 專用：門檻換色的一段，見 InitTierBar；進簽章）,
+--          decorUp = 數字 | nil（inside 的邊框 overlay 比條高幾層；沒給 ＝ 2。門檻段要疊在主條與邊框之間時給 8，進簽章）,
 --          count = { font, size, outline, suffix, mode, decimals } | nil（applications 專用：文字，進簽章）
 --                 mode ＝ "stacks"（預設，層數）｜"time"（剩餘秒數）｜"stacksTime"（層數 (秒數)）｜"timeStacks"（秒數 (層數)）；
 --                 decimals ＝ 秒數低於這個值印一位小數；point／pad ＝ 層數靠哪一邊（只有 stacks、沒有單位時）；
@@ -411,6 +420,10 @@ function AB.Signature(spec)
     if type(sp) == "table" then
         parts[#parts + 1] = table.concat({ "strip", Fmt(sp.h), Fmt(sp.r), Fmt(sp.g), Fmt(sp.b), Fmt(sp.a) }, ":")
     end
+    local tr = spec.kind ~= "instances" and spec.kind ~= "duration" and spec.tier
+    if type(tr) == "table" then
+        parts[#parts + 1] = table.concat({ "tier", tostring(tr.at), Fmt(tr.step) }, ":")
+    end
     local mk = spec.kind ~= "instances" and spec.kind ~= "duration" and spec.mask
     if type(mk) == "table" then
         parts[#parts + 1] = table.concat({ "mask", Fmt(mk.period), Fmt(mk.gap), Fmt(mk.pixel) }, ":")
@@ -433,6 +446,7 @@ function AB.Signature(spec)
         if type(sg) == "table" then
             parts[#parts + 1] = table.concat({ "sd", Fmt(sg.px), Fmt(sg.alpha), Fmt(sg.l), Fmt(sg.r) }, ":")
         end
+        if spec.decorUp then parts[#parts + 1] = "du:" .. tostring(spec.decorUp) end
     end
     return table.concat(parts, "|")
 end
@@ -661,6 +675,73 @@ local function InitCountText(btn, bar, cn, st)
     end
 end
 
+-- 門檻換色的一段（st.tier = { at = N, step }，自訂格子的層數列，Modules/Pips.lua）：層數 ≥ N 時把已填的格子整段蓋成這一段的顏色。
+-- 一顆按鈕只能交一條 ApplicationBar（暴雪 CustomAuraButtonSharedMixin:SetApplicationBar 是 self.applicationBar = …）
+-- ⇒ 一段一顆容器，Pips 依門檻由低到高把持有框的層級往上墊（高的贏）。這顆按鈕上：
+--   條    minApplications ＝ N（引擎每次套用 SetShown(層數 ≥ min)：不到 N 整條藏起來）、maxApplications ＝ 上限＋1；
+--         起點在第 N 層的終點（N × step）、每層寬 step（step ＝ 列寬 ÷ 上限，跟主條同一個比例）
+--         ⇒ 填充終點 ＝ N × step ＋ (層數 − N) × step ＝ 層數 × step，跟主條的填色對齊
+--   頭    條的子貼圖，蓋住前 N 層（按鈕起點到條的起點）；是條的 region ⇒ 條被藏起來它就跟著藏
+--   裁切框（整顆按鈕大）：層數超過上限時條的填充會多長一格到列外，剪掉
+-- 上限＋1：N ＝ 上限時條還有一格寬、min 不等於 max（min ＝ max 的條引擎怎麼畫沒查證），層數到不了那一格。
+-- 透明格距的遮罩錨在按鈕上（跟主條同一個位置），同時掛在條的填色與頭上。
+-- ⚠ 只能從 initializeFrame 呼叫（InitButton）；minApplications 要引擎認得（AB.MinApplicationsSupported，Pips 先問過）
+local function InitTierBar(btn, st)
+    local tr = st.tier
+    local clip = CreateFrame("Frame", nil, btn)
+    clip:SetAllPoints(btn)
+    clip:SetClipsChildren(true)
+    local bar = CreateFrame("StatusBar", nil, clip)
+    local lead = tr.at * tr.step
+    if st.reversed then
+        bar:SetPoint("TOPRIGHT", btn, "TOPRIGHT", -lead, 0)
+        bar:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -lead, 0)
+    else
+        bar:SetPoint("TOPLEFT", btn, "TOPLEFT", lead, 0)
+        bar:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", lead, 0)
+    end
+    bar:SetWidth((st.max + 1 - tr.at) * tr.step)
+    bar:SetStatusBarTexture(st.texture)
+    NoSnap(bar)              -- 填充跟裝飾的 1px 邊相接：不貼齊
+    bar:SetReverseFill(st.reversed)
+    local ft = bar:GetStatusBarTexture()
+    if ft then ft:SetVertexColor(st.r, st.g, st.b, st.alpha) end
+    local head = NoSnap(bar:CreateTexture(nil, "ARTWORK"))
+    head:SetTexture(st.texture)
+    head:SetVertexColor(st.r, st.g, st.b, st.alpha)
+    if st.reversed then
+        head:SetPoint("TOPRIGHT", btn, "TOPRIGHT", 0, 0)
+        head:SetPoint("BOTTOMLEFT", bar, "BOTTOMRIGHT", 0, 0)
+    else
+        head:SetPoint("TOPLEFT", btn, "TOPLEFT", 0, 0)
+        head:SetPoint("BOTTOMRIGHT", bar, "BOTTOMLEFT", 0, 0)
+    end
+    local opts = { maxApplications = st.max + 1, minApplications = tr.at }
+    if st.interp then opts.interpolation = st.interp end
+    btn:SetApplicationBar(bar, opts)
+    if st.mask and btn.CreateMaskTexture then
+        local ok, err = pcall(AB.AttachMasksTo, btn, btn, { ft, head }, st)
+        if not ok then AB.lastError = tostring(err) end
+    end
+end
+
+-- 引擎認不認得 ApplicationBar 的 minApplications（12.1.5 起才有；不認得的話條永遠顯示，門檻段會整段常亮 ⇒ 不畫）。
+-- 問暴雪自己的選項清洗函式：回來的表照樣帶著 min ＝ 認得。只問一次
+local minAppsOK
+function AB.MinApplicationsSupported()
+    if minAppsOK ~= nil then return minAppsOK end
+    local U = C_AuraContainerUtil
+    local fn = U and U.ProcessCustomAuraButtonApplicationBarOptions
+    if type(fn) ~= "function" then return false end      -- 函式不在：不記（不是問過的答案）
+    minAppsOK = false
+    local ok, res = pcall(fn, { maxApplications = 3, minApplications = 2 })
+    if ok and type(res) == "table" then
+        local ok2, v = pcall(function() return res.minApplications == 2 end)
+        minAppsOK = (ok2 and v == true) or false
+    end
+    return minAppsOK
+end
+
 -- ⚠ 只能從 initializeFrame 呼叫（外面包 xpcall）。不 CreateColor、不掛 script、顏色純數字
 local function InitButton(btn, c, st, h, sig)
     pcall(btn.SetMouseClickEnabled, btn, false)
@@ -682,6 +763,11 @@ local function InitButton(btn, c, st, h, sig)
         LayoutDecor(d, btn, g)
         st.decorOverlay = d.overlay
     end
+    if st.tier then
+        InitTierBar(btn, st)
+        h.okSigs[sig] = true
+        return
+    end
     local bar = CreateFrame("StatusBar", nil, btn)
     bar:SetAllPoints(btn)
     bar:SetStatusBarTexture(st.texture)
@@ -693,7 +779,7 @@ local function InitButton(btn, c, st, h, sig)
     bar:SetReverseFill(st.reversed)
     -- 不自己 SetMinMaxValues／SetValue：引擎每次套用都寫 (0, maxApplications) 與層數
     if g and st.decorOverlay then
-        st.decorOverlay:SetFrameLevel((bar:GetFrameLevel() or 1) + 2)
+        st.decorOverlay:SetFrameLevel((bar:GetFrameLevel() or 1) + (st.decorUp or 2))
     end
     if st.kind == "instances" then
         -- 一顆光環一格：剩餘時間（CustomAuraButtonDurationBarOptions：interpolation、direction）
@@ -834,6 +920,9 @@ function AB.Apply(h, spec)
             alpha = tonumber(spec.alpha) or 1, reversed = spec.reversed and true or false,
             inside = spec.inside, kind = spec.kind, cell = spec.cell,
             strip = (spec.kind ~= "instances" and spec.kind ~= "duration" and type(spec.strip) == "table") and spec.strip or nil,
+            -- 門檻換色的一段（InitTierBar）：門檻要在 1～上限、每層寬要是正數，不合就當這個簽章建不起來
+            tier = (spec.kind ~= "instances" and spec.kind ~= "duration" and type(spec.tier) == "table") and spec.tier or nil,
+            decorUp = tonumber(spec.decorUp),
             -- 透明格距：遮罩的擺法在這裡算好（initializeFrame 只照表建）
             mask = (spec.kind ~= "instances" and spec.kind ~= "duration" and type(spec.mask) == "table")
                 and AB.MaskPlan(spec.mask.period, (tonumber(spec.mask.gap) or 0) + (tonumber(spec.mask.pixel) or 0), spec.mask.pixel) or nil,
@@ -875,6 +964,12 @@ function AB.Apply(h, spec)
         end
         if st.kind == "instances" and type(st.cell) ~= "table" then
             h.errSigs[sig] = "instances without cell geometry"
+            return "failed"
+        end
+        local tr = st.tier
+        if tr and not (type(tr.at) == "number" and tr.at >= 1 and tr.at <= st.max
+                and type(tr.step) == "number" and tr.step > 0) then
+            h.errSigs[sig] = "bad tier"
             return "failed"
         end
         local ok, built = pcall(BuildContainer, h, st, sig)

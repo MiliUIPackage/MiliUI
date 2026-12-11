@@ -638,6 +638,46 @@ local function CustomOptionsRow(i, kind)
     end
 end
 
+-- 門檻換色（entry.thresholds，Modules/Pips.lua）：按鈕寫著目前段數，點開是門檻＋顏色的清單彈窗（Options/StackColors.lua
+-- 的通用版 OpenWith）。門檻上限 ＝ 這一列的格數（充能上限讀得到就用、讀不到退存檔）；第一段預設在上限（打滿才換色）
+local function ThresholdRow(i, kind)
+    return function(parent, x, y, width, ctx)
+        local Pips = ns.Pips
+        local btn = W.CreateButton(parent, L["Threshold colors"], "normal", 160, 22)
+        btn:SetPoint("LEFT", parent, "TOPLEFT", x, y - CUSTOM_ROW_H / 2)
+        local function Refresh()
+            local e = CustomEntry(i)
+            local list = e and Pips.CleanThresholds(e.thresholds)
+            btn:SetText(L["Threshold colors (%d)"]:format(list and #list or 0))
+            W.FitButton(btn, 160, 22)
+        end
+        btn:SetScript("OnClick", function()
+            local e = CustomEntry(i)
+            if not e then return end
+            local n = Pips.EntrySegments(e, Pips.gameProbe) or Pips.MAX_THRESHOLDS
+            ns.StackColors.OpenWith({
+                get = function()
+                    local e2 = CustomEntry(i)
+                    return e2 and e2.thresholds
+                end,
+                set = function(clean)
+                    local e2 = CustomEntry(i)
+                    if e2 then e2.thresholds = clean end
+                end,
+                clean = Pips.CleanThresholds, max = Pips.MAX_THRESHOLDS, maxAt = n, defaultAt = n,
+                title = L["Threshold colors"],
+                label = (kind == "charges") and L["Charges ≥"] or L["Stacks ≥"],
+                hint = L["Once the value reaches a threshold, the filled segments switch to its color; the highest one reached wins, and below all of them the row keeps its own color. Works in combat too. Up to %d."]:format(Pips.MAX_THRESHOLDS),
+            }, function()
+                Refresh()
+                Touched(ctx)
+            end)
+        end)
+        Refresh()
+        return CUSTOM_ROW_H, Refresh
+    end
+end
+
 -- 顯示時機（entry.showWhen）：選項依種類（Modules/Pips.lua 的 SHOW_WHEN），原地套用不換表單
 local SHOW_WHEN_TEXT = {
     charges = { always = L["Always"], active = L["Only while recharging"], activeOrCombat = L["While recharging or in combat"] },
@@ -809,6 +849,7 @@ local function AppendCustomRows(list)
             if not e.collapsed then
                 add({ type = "space", h = 4 })
                 add({ type = "custom", label = "", h = CUSTOM_ROW_H, noReset = true, build = CustomOptionsRow(i, e.kind) })
+                add({ type = "custom", label = "", h = CUSTOM_ROW_H, noReset = true, build = ThresholdRow(i, e.kind) })
                 add(HeightSpec(i))
                 add(ShowWhenSpec(i, e.kind))
                 AppendTextSpecs(add, i, e.kind)

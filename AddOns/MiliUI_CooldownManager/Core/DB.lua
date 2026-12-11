@@ -373,7 +373,8 @@ ResourcesDefaults = function()
         -- 五秒回魔游標（永恆版）：花了法力之後，法力列上一條線掃五秒
         fsrCursor       = true,
         -- [資源key] = { rule, … }：開放式鍵值表。預設只給新設定檔（Atomic：已有 conditions 的設定檔不合併，
-        -- 規則刪光也不會被補回來）。聖能／氣旋武器的兩段換色是使用者 2026-10-01 調好的
+        -- 規則刪光也不會被補回來）。聖能／氣旋武器的兩段換色是使用者 2026-10-01 調好的；
+        -- 龍能（2026-12-11 使用者指定）：層數照聖能（≥5／≥3）、顏色照氣旋武器（≥10 那段／≥9 那段）
         conditions    = Atomic({
             HolyPower = {
                 AtLeast(5, 0.914, 0.286, 0.361),
@@ -383,11 +384,16 @@ ResourcesDefaults = function()
                 AtLeast(10, 1, 0.231, 0.318),
                 AtLeast(9, 1, 0.596, 0.984),
             },
+            Essence = {
+                AtLeast(5, 1, 0.231, 0.318),
+                AtLeast(3, 1, 0.596, 0.984),
+            },
         }),
         -- 這個專精要顯示哪些：[specID] = { [資源key] = true／false }（nil ＝ 照那個專精的預設，
         -- 見 Modules/Resources.lua 的 R.RowOn／R.SetRow）；開放式、預設空。v3 以前是平面的 [資源key]
         rows          = {},
-        -- 自訂格子：[specID] = { { kind = "charges"|"stacks", spellID, max, color, showTime, showWhen, enabled }, … }
+        -- 自訂格子：[specID] = { { kind = "charges"|"stacks", spellID, max, color, showTime, showWhen, enabled, thresholds }, … }
+        -- （thresholds ＝ 門檻換色 { { at, color }, … }，沒存 ＝ 不換色；見 Modules/Pips.lua）
         -- 開放式、預設空。畫在自己的面板（profile.pips、Modules/Pips.lua），樣式沿用這張表
         customRows    = {},
         -- 自訂列（計時條）：[specID] = { { kind = "buff"|"debuff"|"cooldown", spellID, height, … }, … }

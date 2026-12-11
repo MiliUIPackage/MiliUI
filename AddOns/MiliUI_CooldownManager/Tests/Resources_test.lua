@@ -418,6 +418,16 @@ check("資源條預設：聖能兩段換色（5、3）", #res.conditions.HolyPow
     and res.conditions.HolyPower[2].check.value == 3 and res.conditions.HolyPower[1].overrides.color.r == 0.914)
 check("資源條預設：氣旋武器兩段換色（10、9）", #res.conditions.MaelstromWeapon == 2
     and res.conditions.MaelstromWeapon[1].check.value == 10 and res.conditions.MaelstromWeapon[2].check.value == 9)
+do
+    -- 龍能（2026-12-11）：層數照聖能（5、3）、顏色照氣旋武器（10 那段、9 那段）
+    local es, mw = res.conditions.Essence, res.conditions.MaelstromWeapon
+    check("資源條預設：龍能兩段換色（5、3）", type(es) == "table" and #es == 2
+        and es[1].check.var == "powerValue" and es[1].check.cmp == ">=" and es[1].check.value == 5 and es[2].check.value == 3)
+    local function same(a, b) return a.r == b.r and a.g == b.g and a.b == b.b end
+    check("資源條預設：龍能顏色照氣旋武器", type(es) == "table" and same(es[1].overrides.color, mw[1].overrides.color)
+        and same(es[2].overrides.color, mw[2].overrides.color))
+    check("資源條預設：龍能的色表不跟氣旋武器共用", type(es) == "table" and es[1].overrides.color ~= mw[1].overrides.color)
+end
 check("資源條預設：列高 14、格距 0", res.rowHeight == 14 and res.segmentSpacing == 0)
 check("資源條預設：邊框 1px 不透明黑（＝ 加設定以前的樣子）", res.borderSize == 1 and type(res.borderColor) == "table"
     and res.borderColor.r == 0 and res.borderColor.g == 0 and res.borderColor.b == 0 and res.borderColor.a == 1)
@@ -776,6 +786,72 @@ eq("充能：秘密的 isActive 不收", act2, nil)
 eq("充能：秘密的充能數照樣轉手", cv, SECRET)
 env.C_Spell.GetSpellCharges = nil
 
+-- 門檻換色（entry.thresholds，2026-12-11）：清洗、依格數過濾、明文語意、規劃帶著走
+do
+    local red, blue = { r = 1, g = 0, b = 0 }, { r = 0, g = 0, b = 1, a = 0.5 }
+    local c = PI.CleanThresholds({ { at = 3, color = red }, { at = 1, color = blue }, { at = 3, color = blue },
+        { at = 0, color = red }, { at = 2 }, "x", { at = 2.7, color = red } })
+    eq("門檻清洗：壞資料、0、沒顏色、重複的丟掉，小數取整", c and #c, 3)
+    eq("門檻清洗：由低到高（1）", c[1].at, 1)
+    eq("門檻清洗：由低到高（2，2.7 取整）", c[2].at, 2)
+    eq("門檻清洗：同門檻留第一筆", c[3].color.r, 1)
+    eq("門檻清洗：alpha 照收", c[1].color.a, 0.5)
+    eq("門檻清洗：沒給 alpha ＝ 1", c[3].color.a, 1)
+    check("門檻清洗：回新表（不改原色表）", c[3].color ~= red)
+    eq("門檻清洗：空 ⇒ nil", PI.CleanThresholds({}), nil)
+    eq("門檻清洗：不是表 ⇒ nil", PI.CleanThresholds(5), nil)
+    local many = {}
+    for i = 1, 8 do many[i] = { at = 9 - i, color = red } end
+    local cm = PI.CleanThresholds(many)
+    eq("門檻清洗：最多 5 段", #cm, PI.MAX_THRESHOLDS)
+    check("門檻清洗：留最低的 5 段", cm[1].at == 1 and cm[5].at == 5)
+    eq("門檻清洗：上限 99", PI.CleanThresholds({ { at = 500, color = red } })[1].at, 99)
+
+    local e = { kind = "charges", spellID = 1, thresholds = { { at = 2, color = red }, { at = 4, color = blue } } }
+    local t2 = PI.Thresholds(e, 3)
+    eq("門檻：超過格數的丟掉（永遠到不了）", t2 and #t2, 1)
+    eq("門檻：全超過 ⇒ nil", PI.Thresholds(e, 1), nil)
+    eq("門檻：沒存 ⇒ nil", PI.Thresholds({ kind = "charges" }, 3), nil)
+    eq("門檻：壞 entry ⇒ nil", PI.Thresholds(nil, 3), nil)
+
+    local list = PI.Thresholds(e, 5)
+    eq("門檻顏色：沒到第一段 ⇒ nil（用這一列的色）", PI.ThresholdColor(list, 1), nil)
+    eq("門檻顏色：剛好到 ⇒ 那段", PI.ThresholdColor(list, 2), list[1].color)
+    eq("門檻顏色：兩段之間 ⇒ 低的那段", PI.ThresholdColor(list, 3), list[1].color)
+    eq("門檻顏色：都到了 ⇒ 最高的贏", PI.ThresholdColor(list, 5), list[2].color)
+    check("門檻顏色：值對得上存檔的色", list[1].color.r == 1 and list[2].color.b == 1)
+    eq("門檻顏色：值不是數字 ⇒ nil", PI.ThresholdColor(list, SECRET), nil)
+    eq("門檻顏色：沒清單 ⇒ nil", PI.ThresholdColor(nil, 3), nil)
+
+    -- 格子路徑的閘門語意：第 k 段的閘門 (N-1, N)＋色條 (i-1, i)，跟明文語意（ThresholdColor）一致：
+    -- 第 i 格看得到第 k 段的色 ⇔ 閘門滿且色條滿；最上面那段看得到的 ＝ 這一格的顏色
+    for cur = 0, 5 do
+        for i = 1, 5 do
+            local top
+            for k, th in ipairs(list) do
+                if fillFrac(th.at - 1, th.at, cur) == 1 and fillFrac(i - 1, i, cur) == 1 then top = th.color end
+            end
+            local want = (cur >= i) and PI.ThresholdColor(list, cur) or nil
+            check(("閘門語意：值 %d、第 %d 格"):format(cur, i), top == want)
+        end
+    end
+
+    -- 規劃帶著門檻（依格數過濾）
+    local cfgT = { customRows = { [62] = { { kind = "stacks", spellID = 9, max = 3,
+        thresholds = { { at = 3, color = red }, { at = 6, color = blue } } } } } }
+    local pt = PI.PlanCustomRows(cfgT, 62, {})
+    check("規劃：帶著門檻、超過上限的丟掉", pt[1] and pt[1].thresholds and #pt[1].thresholds == 1 and pt[1].thresholds[1].at == 3)
+    local cfgN = { customRows = { [62] = { { kind = "stacks", spellID = 9, max = 3 } } } }
+    eq("規劃：沒門檻 ⇒ nil", PI.PlanCustomRows(cfgN, 62, {})[1].thresholds, nil)
+
+    -- 格數（設定頁的門檻上限也照這支）
+    eq("格數：充能讀得到上限", PI.EntrySegments({ kind = "charges", spellID = 1 }, { maxCharges = function() return 3 end }), 3)
+    eq("格數：充能讀不到 ⇒ 存檔的 max", PI.EntrySegments({ kind = "charges", spellID = 1, max = 4 }, {}), 4)
+    eq("格數：充能都沒有 ⇒ 2", PI.EntrySegments({ kind = "charges", spellID = 1 }, nil), 2)
+    eq("格數：層數沒存 ⇒ 預設", PI.EntrySegments({ kind = "stacks", spellID = 1 }, nil), PI.CUSTOM_DEFAULT_STACKS)
+    eq("格數：壞資料 ⇒ nil", PI.EntrySegments(nil, nil), nil)
+end
+
 ------------------------------------------------------------
 -- 8. 補齊的職業資源
 ------------------------------------------------------------
@@ -997,6 +1073,42 @@ do
     local i1 = AB.Signature(base)
     base.mask = nil
     eq("簽章：instances 不收遮罩", AB.Signature(base), i1)
+    -- 門檻段（tier）：門檻、每層寬進簽章；instances／duration 不收；decorUp 只跟著 inside
+    local tb = { spellIDs = { 1 }, max = 5, color = { r = 1, g = 1, b = 1 } }
+    local t0 = AB.Signature(tb)
+    tb.tier = { at = 3, step = 20 }
+    local t1 = AB.Signature(tb)
+    check("簽章：門檻段不同", t1 ~= t0)
+    tb.tier.at = 4
+    check("簽章：門檻變了不同", AB.Signature(tb) ~= t1)
+    tb.tier = { at = 3, step = 21 }
+    check("簽章：每層寬變了不同", AB.Signature(tb) ~= t1)
+    tb.kind = "duration"
+    local d1 = AB.Signature(tb)
+    tb.tier = nil
+    eq("簽章：duration 不收門檻段", AB.Signature(tb), d1)
+    local ib = { spellIDs = { 1 }, max = 5, color = { r = 1, g = 1, b = 1 } }
+    local n0 = AB.Signature(ib)
+    ib.decorUp = 8
+    eq("簽章：沒有 inside 時 decorUp 不進簽章", AB.Signature(ib), n0)
+    ib.inside = { W = 100, H = 8, n = 5, gap = 0, segW = 20, segments = true, dim = { 0, 0, 0, 1 } }
+    local in8 = AB.Signature(ib)
+    ib.decorUp = nil
+    check("簽章：inside 的 decorUp 進簽章", AB.Signature(ib) ~= in8)
+    -- 門檻段的條：起點 N × step、寬 (上限＋1−N) × step、範圍 (N, 上限＋1) ⇒ 填充終點 ＝ 層數 × step（跟主條對齊）；
+    -- 層數 < N 引擎把條藏起來（頭也跟著藏）⇒ 看得到的範圍 ＝ 0 ～ 層數 × step
+    local max, step = 5, 20
+    for N = 1, max do
+        for stacks = 0, max + 2 do
+            local shown = stacks >= N
+            local lead = N * step
+            local width = (max + 1 - N) * step
+            local frac = fillFrac(N, max + 1, stacks)
+            local right = shown and math.min(lead + frac * width, max * step) or 0     -- 裁切框 ＝ 按鈕（列寬 max × step）
+            local main = math.min(stacks, max) * step
+            check(("門檻段幾何：N %d、層數 %d"):format(N, stacks), right == (shown and main or 0), right .. " vs " .. main)
+        end
+    end
 end
 do
     -- 從右往左填（st.reversed）：整套鏡像。MaskTexture 的 SetTexCoord 翻轉無效（2026-12-01 實機），所以反向用預先翻好的

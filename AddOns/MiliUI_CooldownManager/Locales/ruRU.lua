@@ -1247,3 +1247,9 @@ L["Screen"] = "Экран"
 L["Own position, %s of the screen"] = "Своя позиция, %s экрана"
 L["This bar's own point follows its growth direction and can't be changed here."] = "Собственная точка этой панели задаётся направлением роста и здесь не меняется."
 L["The anchor picker is a new file: restart the game to load it (/reload isn't enough)."] = "Выбор точек привязки — новый файл: перезапустите игру, чтобы он загрузился (/reload недостаточно)."
+
+-- 自訂格子的門檻換色（Options/Tab_Resources.lua 的 ThresholdRow、Options/StackColors.lua 的 OpenWith，2026-12-11）
+L["Threshold colors"] = "Цвета по порогам"
+L["Threshold colors (%d)"] = "Цвета по порогам (%d)"
+L["Charges ≥"] = "Заряды ≥"
+L["Once the value reaches a threshold, the filled segments switch to its color; the highest one reached wins, and below all of them the row keeps its own color. Works in combat too. Up to %d."] = "Когда значение достигает порога, заполненные сегменты принимают его цвет; побеждает наибольший достигнутый порог, а ниже всех строка сохраняет свой цвет. Работает и в бою. До %d."

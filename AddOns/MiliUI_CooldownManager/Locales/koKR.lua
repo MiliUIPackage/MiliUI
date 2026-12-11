@@ -1247,3 +1247,9 @@ L["Screen"] = "화면"
 L["Own position, %s of the screen"] = "자체 위치, 화면 %s"
 L["This bar's own point follows its growth direction and can't be changed here."] = "이 바 자신의 기준점은 배치 방향으로 정해지며 여기서 바꿀 수 없습니다."
 L["The anchor picker is a new file: restart the game to load it (/reload isn't enough)."] = "기준점 선택기는 새로 추가된 파일이라 게임을 완전히 다시 시작해야 불러옵니다(/reload로는 부족합니다)."
+
+-- 自訂格子的門檻換色（Options/Tab_Resources.lua 的 ThresholdRow、Options/StackColors.lua 的 OpenWith，2026-12-11）
+L["Threshold colors"] = "임계값별 색상"
+L["Threshold colors (%d)"] = "임계값별 색상 (%d)"
+L["Charges ≥"] = "충전 ≥"
+L["Once the value reaches a threshold, the filled segments switch to its color; the highest one reached wins, and below all of them the row keeps its own color. Works in combat too. Up to %d."] = "값이 임계값에 도달하면 채워진 칸이 그 색으로 바뀝니다. 여러 개에 도달하면 가장 높은 임계값이 우선이며, 모두 미달이면 이 줄의 원래 색을 유지합니다. 전투 중에도 작동합니다. 최대 %d개."

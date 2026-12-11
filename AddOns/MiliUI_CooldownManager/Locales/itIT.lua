@@ -1247,3 +1247,9 @@ L["Screen"] = "Schermo"
 L["Own position, %s of the screen"] = "Posizione propria, %s dello schermo"
 L["This bar's own point follows its growth direction and can't be changed here."] = "Il punto proprio di questa barra dipende dalla direzione di crescita e non si cambia qui."
 L["The anchor picker is a new file: restart the game to load it (/reload isn't enough)."] = "Il selettore dei punti di ancoraggio è un file nuovo: riavvia il gioco per caricarlo (/reload non basta)."
+
+-- 自訂格子的門檻換色（Options/Tab_Resources.lua 的 ThresholdRow、Options/StackColors.lua 的 OpenWith，2026-12-11）
+L["Threshold colors"] = "Colori per soglia"
+L["Threshold colors (%d)"] = "Colori per soglia (%d)"
+L["Charges ≥"] = "Cariche ≥"
+L["Once the value reaches a threshold, the filled segments switch to its color; the highest one reached wins, and below all of them the row keeps its own color. Works in combat too. Up to %d."] = "Quando il valore raggiunge una soglia, i segmenti pieni passano al suo colore; vince la soglia più alta raggiunta e, sotto tutte, la riga mantiene il proprio colore. Funziona anche in combattimento. Fino a %d."

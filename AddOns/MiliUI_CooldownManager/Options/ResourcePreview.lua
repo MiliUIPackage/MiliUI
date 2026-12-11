@@ -12,7 +12,7 @@
 --            CB.PanelHeight、CB.Geometry、CB.Look（填色、材質、底色、邊框、圖示、字型、文字位置）、AuraBar.RowDecor（條身的
 --            暗底與邊框，引擎的一直顯示列也是這支）
 --   自訂格子  Pips.PlanCustomRows（格數：充能上限讀得到明文就用、讀不到退存檔、再退 2）、Pips.CustomColor、Pips.RowText、
---            Pips.TextMode、Pips.ChargeAlpha（顯示時機）；充能列一格一框（R.SegCell＋R.Edges／PaintEdges＋R.DimColor，
+--            Pips.TextMode、Pips.ChargeAlpha（顯示時機）、Pips.ThresholdColor（門檻換色）；充能列一格一框（R.SegCell＋R.Edges／PaintEdges＋R.DimColor，
 --            同 LayoutCustomRow）、層數列是裝飾＋分段（AuraBar.RowDecor＋AuraBar.Geometry，同 LayoutStackEngine）。
 --            自訂格子在遊戲裡一律從面板上緣往下排（Relayout 不看錨定），預覽照做
 -- 寬、列距照資源條（R.Width(style, 面板)、rowSpacing），放不下就縮到框內寬；高度＝上下內距＋各列高＋列距，
@@ -324,6 +324,7 @@ local function LayoutPipRow(row, plan, style, Wd)
         bgTex = ns.Resources.BgTexture(style), reversed = ns.FillReversed(style),
         show = show, size = size, font = font, outline = outline }
     row.plan, row.look = plan, look
+    row.fillC = false                -- 版面剛把填色畫回這一列自己的色（門檻換色在每幀的 Tick 換）
     if plan.kind == "charges" then
         HideFrom(row.fills, 1)
         ns.AuraBar.HideRowDecor(row)
@@ -335,14 +336,27 @@ local function LayoutPipRow(row, plan, style, Wd)
     end
 end
 
+-- 門檻換色（Pips.ThresholdColor：值到了哪一段就用那段的色，都沒到 ＝ 這一列自己的色）。遊戲裡靠閘門的幾何
+-- （值可能是秘密），預覽的值是明文、直接查；已滿的格子整段換色，跟遊戲一樣。顏色換了才寫（row.fillC 記上一次的）
+local function FillColor(row, value)
+    local plan, look = row.plan, row.look
+    local c = ns.Pips.ThresholdColor(plan.thresholds, value) or false
+    local changed = row.fillC ~= c
+    row.fillC = c
+    if c then return changed, c.r, c.g, c.b, look.alpha * (c.a or 1) end
+    return changed, look.r, look.g, look.b, look.alpha
+end
+
 local function TickChargeRow(row, t)
     local plan, look = row.plan, row.look
     local n = plan.numSeg
     local cur, prog, rem = RP.ChargeState(t, n, row.run)
     local a = ns.Pips.ChargeAlpha(plan.showWhen, cur < n, InCombatLockdown() and true or false, 1)
     row:SetAlpha(a or 1)
+    local recolor, fr, fg, fb, fa = FillColor(row, cur)
     for i = 1, n do
         local cell = row.cells[i]
+        if recolor then cell.bar:SetStatusBarColor(fr, fg, fb, fa) end
         cell.bar:SetValue(cur)
         local isNext = prog and i == cur + 1
         cell.rc:SetShown(isNext and true or false)
@@ -361,9 +375,13 @@ local function TickStackRow(row, t)
     -- 只在有光環時顯示：0 層（沒有光環）整列透明、照樣佔位
     row:SetAlpha((plan.showWhen == "active" and stacks == 0) and 0 or 1)
     -- 填充方向反向時格子本來就是從右邊排過來的：第 i 個貼圖就是第 i 層
+    local recolor, fr, fg, fb, fa = FillColor(row, stacks)
     for i = 1, plan.numSeg do
         local f = row.fills[i]
-        if f then f:SetShown(i <= stacks) end
+        if f then
+            if recolor then f:SetVertexColor(fr, fg, fb, fa) end
+            f:SetShown(i <= stacks)
+        end
     end
     if look.show and stacks > 0 then
         row.text:SetText(RP.StackText(ns.Pips.TextMode(plan.entry), stacks, rem))

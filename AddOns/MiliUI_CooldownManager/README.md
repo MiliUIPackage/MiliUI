@@ -2306,7 +2306,7 @@ that frame implicitly protected as well"（被錨的是保護框、「那個框�
   例外：**連續條**（漩渦、怒氣、能量…）秘密值時，「整條」的規則事先展開成 Step 色曲線交給 `UnitPowerPercent(…, 曲線)` 在 C 端挑色
   （`RC.CurvePointsBy`）：填充色、背景色（規則 `bgColor` ＞ 自訂底色 ＞ 填充色 × 0.25，alpha 乘背景不透明度，建曲線時算進去）、
   數值文字色（`tagColor`）各一條，沒人設那一項就不建。透明度（`alpha`）秘密值時不套（條件編輯器的透明度列後面有「?」寫給玩家，點數型不掛）。挑出來的顏色只交給 `SetVertexColor`／`SetTextColor`。
-  預設規則（聖能 ≥5／≥3、氣旋武器 ≥10／≥9 換色）是 `Core/DB.lua` 的 `Atomic` 表：設定檔**沒有** `conditions` 才整張給
+  預設規則（聖能 ≥5／≥3、氣旋武器 ≥10／≥9 換色；龍能 ≥5／≥3、顏色照氣旋武器那兩段，2026-12-11）是 `Core/DB.lua` 的 `Atomic` 表：設定檔**沒有** `conditions` 才整張給
   （新設定檔、恢復預設），已經有的（含空表）一個字都不合併——否則預設規則的欄位會併進玩家自己的規則，刪光也會被補回來。
   Ayije 匯入照樣蓋過預設（匯入記自己寫過哪些資源，不看 `conditions[key]` 是不是 nil）。
 - **格距 0**：每格自帶 1px 黑邊，間距 0 時兩條邊並排成 2px ⇒ 一格一框的（點數型、自訂格子）重疊 1 實體像素共用一條邊
@@ -2391,6 +2391,7 @@ customRows[specID] = {
       showTime = true,     -- 舊欄位：charges 的「下一格」顯示回充秒數（text.show 沒存時才看）
       text = nil,          -- 這一列自己的數字：{ show, size, font, outline }（2026-10-03；見下面「數字」）
       showWhen = nil,      -- nil／"always" ＝ 一直顯示；"active"（充能：回充中；層數：有光環）；"activeOrCombat"（充能限定）
+      thresholds = nil,    -- 門檻換色：{ { at = N, color = { r, g, b, a } }, … } 最多 5 段（2026-12-11；見下面「門檻換色」）
       enabled = true },    -- false ＝ 不建列（目前沒有介面開關）
 }
 ```
@@ -2421,6 +2422,25 @@ customRows[specID] = {
   StatusBar（`maxApplications` ＝ 上限），暗底、黑邊、分隔是列上另外畫的裝飾。首領戰／M+ 裡 `GetPlayerAuraBySpellID` 回 nil 也照樣對。
   容器還沒建好（戰鬥中新增／登入）或建失敗時退回**明文路徑**：`GetPlayerAuraBySpellID().applications` 直接餵每格的 `SetValue`，
   讀不到整列半透明；脫戰建好換回引擎。
+- **門檻換色**（`entry.thresholds`，2026-12-11；設定頁每筆卡片「門檻換色（N）」開 `Options/StackColors.lua` 的通用彈窗 `SC.OpenWith`，
+  門檻上限＝這一列的格數 `Pips.EntrySegments`、第一段預設在上限）：值 ≥ N 時已滿的格子整段換成那一段的顏色，好幾段都到了門檻最高的贏，
+  一段都沒到照這一列自己的色——跟資源條聖能／氣漩武器的「≥N 換色」同一種效果。純函式 `Pips.CleanThresholds`（由低到高、同門檻留第一筆、
+  最多 5 段、門檻 1～99）／`Pips.Thresholds(entry, numSeg)`（超過格數的丟掉，`PlanCustomRows` 帶在 `plan.thresholds`）／
+  `Pips.ThresholdColor(list, 明文值)`（只給預覽與測試對語意）。**Lua 一律不比較**，兩條路：
+  - **格子路徑**（充能列、層數列的明文退路）：每段一組「**閘門**（整列大的透明 StatusBar，`SetMinMaxValues(N-1, N)`＋`SetValue(值)`）→
+    **裁切框**（錨在閘門的填充貼圖上：值 ≥ N 整列大、否則寬 0）→ 每格一條**色條**（錨在格子上，`SetMinMaxValues(i-1, i)`＋`SetValue(值)`，
+    只蓋住已滿的格子）」，跟 `Core/StackGate.lua` 的層數換色同一招；層級 格子+4+k（門檻由低到高 ⇒ 高的贏），每格的四條邊搬到最上面一層
+    （`cell.top`，格子 +10）。
+  - **引擎路徑**（層數列）：一顆 `CustomAuraButton` 只能交一條 `SetApplicationBar`（暴雪 `self.applicationBar = …`），所以**每段一顆自己的
+    持有框＋容器**（`AuraBar` 的 `tier = { at, step }` spec，`InitTierBar`）：條 `minApplications = N`（引擎每次 `SetShown(層數 ≥ min)`）、
+    `maxApplications = 上限 + 1`，起點在 `N × step`、寬 `(上限 + 1 − N) × step`（`step` ＝ 列寬 ÷ 上限）⇒ 填充終點 ＝ 層數 × step，跟主條對齊；
+    條的子貼圖「頭」蓋住前 N 層、跟著條一起藏；整顆按鈕一個裁切框剪掉超過上限長出去的那格；透明格距的遮罩錨在按鈕上、同時掛在填色與頭上
+    （`AB.AttachMasksTo`）。持有框層級 列+1+k（主條在 列+4、第 k 段的條在 列+5+k），列上的邊框裝飾墊到 列+12（`DECOR_LV`），
+    「有光環才顯示」的列按鈕子樹裡的邊框 overlay 用 `decorUp = 8`（主條 +8；層數文字是 +10）。`minApplications` 是 12.1.5 才有的欄位：
+    `AB.MinApplicationsSupported()` 拿暴雪的 `C_AuraContainerUtil.ProcessCustomAuraButtonApplicationBarOptions` 問一次，不認得就不畫（不然條永遠顯示、
+    前 N 格常亮）。`/mcdm debug` 每列多印「門檻 ≥N 狀態」（引擎：容器 ready／pending／failed；格子：有沒有排上）。**兩條路都未實機。**
+  - 設定頁的預覽照 `Pips.ThresholdColor` 換已滿格子的顏色（預覽的值是明文）。
+  - 已知小瑕疵：填充透明度 < 1 時，門檻色是疊在這一列原色上面畫的（原色沒有藏），兩層半透明會混在一起。
 - **顯示時機**（`showWhen`，設定頁每筆一個下拉）：
   | 選項 | 充能列 | 層數列 |
   |---|---|---|

@@ -30,6 +30,16 @@
 --            容器還沒建好（戰鬥中登入、建失敗）時退回明文路徑：GetPlayerAuraBySpellID().applications 直接餵
 --            每格的 SetValue（讀不到整列半透明）。
 --
+-- 門檻換色（entry.thresholds ＝ { { at = N, color }, … }，最多 5 段，2026-12-11）：值 ≥ N 時已滿的格子整段換成那一段的
+-- 顏色，跟資源條聖能／氣漩武器的「≥N 換色」同一種效果；好幾段都成立時門檻最高的贏。Lua 一律不比較（秘密值照樣對）：
+--   格子路徑（充能列、層數列的明文退路）：每段一組「閘門＋裁切框＋每格一條色條」，跟 Core/StackGate.lua 的層數換色
+--            同一招 —— 閘門 SetMinMaxValues(N-1, N)＋SetValue(值)、裁切框錨在閘門的填充貼圖上（值 ≥ N 時整列大、
+--            否則寬 0），色條錨在格子上、SetMinMaxValues(i-1, i)＋SetValue(值)（只蓋住已滿的格子）。
+--            門檻由低到高、層級由低到高疊 ⇒ 高的贏由繪製順序決定。每格的邊框搬到色條上面一層（cell.top）。
+--   引擎路徑（層數列）：一顆按鈕只能交一條 ApplicationBar ⇒ 每段一顆自己的持有框＋容器（AuraBar 的 tier spec：
+--            minApplications ＝ N，層數 < N 時引擎把那條藏起來），層級一樣由低到高往上墊；列上的邊框裝飾墊到它們上面。
+--            引擎不認 minApplications（12.1.5 以前）就不畫（AuraBar.MinApplicationsSupported）。
+--
 -- 每列的顯示時機（entry.showWhen）：
 --   always           一直顯示（預設）
 --   active           charges：回充中（充能不滿）才顯示 —— GetSpellCharges().isActive 是明文布林（NeverSecret），
@@ -73,7 +83,9 @@ Pips.Cfg, Pips.StyleCfg = Cfg, StyleCfg
 ------------------------------------------------------------
 -- 清單與「要建哪些列」
 --
---   resources.customRows[specID] = { { kind = "charges"|"stacks", spellID, max, color, height, text, showTime, enabled }, … }
+--   resources.customRows[specID] = { { kind = "charges"|"stacks", spellID, max, color, height, text, showTime, enabled,
+--                                       thresholds }, … }
+--   thresholds = { { at = N, color = { r, g, b, a } }, … }：門檻換色（Pips.CleanThresholds／Pips.Thresholds），沒存 ＝ 不換色
 --   height 沒存 ＝ CUSTOM_DEFAULT_HEIGHT（不跟資源條的列高走）
 --   text = { show, size, font, outline, mode }：這一列自己的數字（充能＝回充秒數、層數＝引擎寫的層數；
 --   層數列的 mode 選印層數／秒數／兩者，Pips.TextMode）；
@@ -133,6 +145,61 @@ function Pips.TextMode(entry)
     local modes = ns.Resources and ns.Resources.AURA_TEXT_MODES
     if modes and modes[v] then return v end
     return "stacks"
+end
+
+-- 門檻換色（entry.thresholds）：最多幾段、門檻的上限（同 Core/StackGate.lua 的層數換色）
+Pips.MAX_THRESHOLDS = 5
+Pips.THRESHOLD_MAX_AT = 99
+
+-- 純函式：門檻值（整數 1～99）；壞值 nil
+function Pips.ThresholdAt(v)
+    if type(v) ~= "number" or v ~= v then return nil end
+    v = math.floor(v)
+    if v < 1 then return nil end
+    return math.min(Pips.THRESHOLD_MAX_AT, v)
+end
+
+-- 純函式：thresholds 清洗（存檔前、引擎讀之前都過這支）：丟掉壞資料、門檻由低到高、同門檻留第一筆、最多 MAX_THRESHOLDS 段。
+-- 回新表 { { at, color = { r, g, b, a } }, … }；一段都沒有回 nil
+function Pips.CleanThresholds(list)
+    if type(list) ~= "table" then return nil end
+    local tmp, seen = {}, {}
+    for _, e in ipairs(list) do
+        local at = type(e) == "table" and Pips.ThresholdAt(e.at) or nil
+        local c = at and RC.ValidColor(e.color)
+        if c and not seen[at] then
+            seen[at] = true
+            tmp[#tmp + 1] = { at = at, color = { r = c.r, g = c.g, b = c.b, a = tonumber(c.a) or 1 } }
+        end
+    end
+    table.sort(tmp, function(a, b) return a.at < b.at end)
+    for i = Pips.MAX_THRESHOLDS + 1, #tmp do tmp[i] = nil end
+    if tmp[1] == nil then return nil end
+    return tmp
+end
+
+-- 純函式：這一列實際要畫的門檻（清洗過、門檻超過格數的丟掉：永遠到不了）；沒有回 nil
+function Pips.Thresholds(entry, numSeg)
+    local list = Pips.CleanThresholds(type(entry) == "table" and entry.thresholds or nil)
+    if not list then return nil end
+    local n = tonumber(numSeg) or 0
+    local out = {}
+    for _, t in ipairs(list) do
+        if t.at <= n then out[#out + 1] = t end
+    end
+    if out[1] == nil then return nil end
+    return out
+end
+
+-- 純函式：明文值 value 落在哪一段（門檻 ≤ value 的最高那段）→ 顏色；都沒到 nil。
+-- 遊戲裡不走這支（值可能是秘密，靠閘門的幾何），給設定頁的預覽與離線測試對語意
+function Pips.ThresholdColor(list, value)
+    if type(list) ~= "table" or type(value) ~= "number" then return nil end
+    local hit
+    for _, t in ipairs(list) do
+        if type(t) == "table" and type(t.at) == "number" and value >= t.at then hit = t.color end
+    end
+    return hit
 end
 
 -- 這個專精的清單；create ＝ 沒有就建（寫入用），否則沒有回 nil
@@ -254,6 +321,17 @@ local function ClampSegments(n)
 end
 Pips.ClampSegments = ClampSegments
 
+-- 純函式：一筆的格數（不管學了沒）。充能上限：API 讀得到就用它（天賦會改），讀不到才退回存檔的 max、再退 2；
+-- 層數：存檔的 max、沒存 CUSTOM_DEFAULT_STACKS。設定頁的門檻上限也照這支
+function Pips.EntrySegments(e, probe)
+    if type(e) ~= "table" then return nil end
+    if e.kind == "charges" then
+        local m = probe and probe.maxCharges and type(e.spellID) == "number" and probe.maxCharges(e.spellID)
+        return ClampSegments(m) or ClampSegments(e.max) or 2
+    end
+    return ClampSegments(e.max) or Pips.CUSTOM_DEFAULT_STACKS
+end
+
 -- 純函式：這個專精實際要建哪些自訂列。
 --   probe.known(spellID)      → 充能法術學了沒（stacks 不問：沒有光環 ＝ 全空，列照顯示）
 --   probe.maxCharges(spellID) → 明文的充能上限或 nil（讀不到／秘密值）
@@ -267,18 +345,13 @@ function Pips.PlanCustomRows(cfg, specID, probe)
     for i, e in ipairs(list) do
         if type(e) == "table" and CUSTOM_KINDS[e.kind] and type(e.spellID) == "number" and e.enabled ~= false then
             local n
-            if e.kind == "charges" then
-                if not probe.known or probe.known(e.spellID) then
-                    -- 充能上限：API 讀得到就用它（天賦會改），讀不到才退回存檔的 max
-                    local m = probe.maxCharges and probe.maxCharges(e.spellID)
-                    n = ClampSegments(m) or ClampSegments(e.max) or 2
-                end
-            else
-                n = ClampSegments(e.max) or Pips.CUSTOM_DEFAULT_STACKS
+            if e.kind ~= "charges" or not probe.known or probe.known(e.spellID) then
+                n = Pips.EntrySegments(e, probe)
             end
             if n then
                 out[#out + 1] = { index = i, entry = e, kind = e.kind, spellID = e.spellID, numSeg = n,
-                                  showWhen = Pips.ShowWhen(e), height = Pips.CustomHeight(e) }
+                                  showWhen = Pips.ShowWhen(e), height = Pips.CustomHeight(e),
+                                  thresholds = Pips.Thresholds(e, n) }
             end
         end
     end
@@ -477,9 +550,101 @@ local function MakeCustomCell(row)
     cell.bar:SetAllPoints(cell)
     cell.bar:SetStatusBarTexture(SOLID)
     NoSnap(cell.bar)
-    cell.edges = R.Edges(cell.bar)
+    -- 邊框自己一層：門檻換色的色條疊在填色上面，邊框要再壓在色條上面（層級在 LayoutCustomRow）
+    cell.top = CreateFrame("Frame", nil, cell)
+    cell.top:SetAllPoints(cell)
+    cell.edges = R.Edges(cell.top)
     cell:Hide()
     return cell
+end
+
+-- 層級（相對於格子）：填色 +4、門檻第 k 段 +4+k、邊框在最上面
+local TIER_LV = 4
+local TOP_LV = TIER_LV + Pips.MAX_THRESHOLDS + 1
+-- 引擎路徑：列上的邊框裝飾墊到門檻容器上面（主容器的條在 列+4、第 k 段的條在 列+5+k；層數文字是主條 +10）
+local DECOR_LV = 12
+
+-- 門檻換色的一段（格子路徑，見檔頭）：閘門與裁切框掛在列上，色條懶建在裁切框底下
+local function MakeTier(row)
+    local tier = { bars = {} }
+    tier.gate = CreateFrame("StatusBar", nil, row)
+    tier.gate:SetAllPoints(row)
+    tier.gate:SetStatusBarTexture(SOLID)
+    local gt = tier.gate:GetStatusBarTexture()
+    if gt then gt:SetVertexColor(0, 0, 0, 0) end
+    tier.clip = CreateFrame("Frame", nil, row)
+    tier.clip:SetClipsChildren(true)
+    -- ⚠ 閘門餵過秘密值之後填充貼圖的幾何是秘密的：只有裁切框錨在它上面，色條一律錨回格子、不讀任何幾何
+    if gt then
+        tier.clip:SetPoint("TOPLEFT", gt, "TOPLEFT", 0, 0)
+        tier.clip:SetPoint("BOTTOMRIGHT", gt, "BOTTOMRIGHT", 0, 0)
+    end
+    tier.ok = gt ~= nil
+    return tier
+end
+
+local function HideCellTiers(row, from)
+    local tiers = row.tiers
+    if not tiers then return end
+    for k = from, #tiers do
+        tiers[k].gate:Hide()
+        tiers[k].clip:Hide()
+    end
+end
+
+-- 格子路徑的門檻：照 plan.thresholds 排版（值在 UpdateCustomRow 餵）。回傳實際排了幾段
+local function LayoutCellTiers(row, plan, tex, alpha, lv)
+    local list = plan.thresholds
+    local n = list and #list or 0
+    row.tiers = row.tiers or {}
+    local shown = 0
+    for k = 1, n do
+        local th = list[k]
+        local tier = row.tiers[k]
+        if not tier then
+            tier = MakeTier(row)
+            row.tiers[k] = tier
+        end
+        if tier.ok then
+            shown = k
+            tier.gate:SetFrameLevel(lv + TIER_LV)
+            tier.gate:SetMinMaxValues(th.at - 1, th.at)
+            tier.clip:SetFrameLevel(lv + TIER_LV + k)
+            local c = th.color
+            for i = 1, plan.numSeg do
+                local b = tier.bars[i]
+                if not b then
+                    b = CreateFrame("StatusBar", nil, tier.clip)
+                    NoSnap(b)
+                    tier.bars[i] = b
+                end
+                b:SetFrameLevel(lv + TIER_LV + k)
+                b:ClearAllPoints()
+                b:SetAllPoints(row.cells[i])
+                b:SetStatusBarTexture(tex)
+                b:SetMinMaxValues(Pips.FillRange(i))
+                local t = b:GetStatusBarTexture()
+                if t then t:SetVertexColor(c.r, c.g, c.b, (c.a or 1) * alpha) end
+                b:Show()
+            end
+            for i = plan.numSeg + 1, #tier.bars do tier.bars[i]:Hide() end
+            tier.gate:Show()
+            tier.clip:Show()
+        else
+            tier.gate:Hide()
+            tier.clip:Hide()
+        end
+    end
+    HideCellTiers(row, n + 1)
+    row.tierCount = shown
+    return shown
+end
+
+-- 引擎路徑的門檻：一段一顆持有框（AuraBar.New），from 之後的收起來
+local function HideEngineTiers(row, from)
+    local hs = row.abTiers
+    if not (hs and ns.AuraBar) then return end
+    for k = from, #hs do ns.AuraBar.HideContainer(hs[k]) end
 end
 
 local function OnAuraRegen() Pips.Mark(true) end
@@ -512,10 +677,45 @@ local function RowText(plan, style)
 end
 Pips.RowText = RowText                -- 設定頁的預覽框（Options/ResourcePreview.lua）用同一支
 
+-- 持有框的層級：戰鬥中保護框寫不得（重排本來就延到脫戰，這裡只是保險）
+local function SetHolderLevel(h, lv)
+    if InCombatLockdown() and ns.IsProtectedFrame and ns.IsProtectedFrame(h) then return end
+    h:SetFrameLevel(lv)
+end
+
+-- 引擎路徑的門檻（主容器 ready 之後才叫）：第 k 段的持有框墊在 列+1+k，每段的條比主條高 ⇒ 高的贏
+local function LayoutEngineTiers(row, plan, W, n, tex, alpha, reversed, mask, count)
+    row.abTiers = row.abTiers or {}
+    local base = row:GetFrameLevel() or 1
+    local list = plan.thresholds
+    for k = 1, count do
+        local th = list[k]
+        local h = row.abTiers[k]
+        if not h then
+            h = ns.AuraBar.New(row, OnAuraRegen)
+            row.abTiers[k] = h
+        end
+        SetHolderLevel(h, base + 1 + k)
+        local c = th.color
+        local status = ns.AuraBar.Apply(h, {
+            spellIDs = { plan.spellID }, max = n, texture = tex, color = { r = c.r, g = c.g, b = c.b },
+            alpha = alpha * (tonumber(c.a) or 1), reversed = reversed, mask = mask,
+            tier = { at = th.at, step = W / n },
+        })
+        h.tierStatus = status
+        if status ~= "ready" then ns.AuraBar.HideContainer(h) end
+    end
+    HideEngineTiers(row, count + 1)
+end
+
 local function LayoutStackEngine(row, plan, style, W, H, gap, r, g, b, alpha, reversed, tex, count)
     if not ns.AuraBar then return false end
     row.ab = row.ab or ns.AuraBar.New(row, OnAuraRegen)
+    SetHolderLevel(row.ab, (row:GetFrameLevel() or 1) + 1)
     local n = plan.numSeg
+    -- 門檻換色要幾段（引擎不認 minApplications 就不畫）
+    local tiers = (plan.thresholds and ns.AuraBar.MinApplicationsSupported and ns.AuraBar.MinApplicationsSupported())
+        and #plan.thresholds or 0
     local geom = {
         W = W, H = H, n = n, gap = gap, segW = (W - gap * (n - 1)) / n, reversed = reversed, segments = true,
         dim = ns.Resources.DimArray(style), px = R.DecorPx(style), edge = R.EdgeArray(style),
@@ -529,18 +729,22 @@ local function LayoutStackEngine(row, plan, style, W, H, gap, r, g, b, alpha, re
         spellIDs = { plan.spellID }, max = n, texture = tex, color = { r = r, g = g, b = b }, alpha = alpha,
         reversed = reversed, inside = inside and geom or nil, mask = mask,
         count = count,          -- 層數文字（引擎寫；樣式進簽章，改了換容器、戰鬥中等脫戰）
+        -- 「有光環才顯示」的裝飾在按鈕子樹裡：有門檻時邊框墊到門檻的條上面（主條 +8，層數文字是 +10）
+        decorUp = (inside and tiers > 0) and 8 or nil,
     })
     row.engineStatus = status
     if status ~= "ready" then
         ns.AuraBar.HideContainer(row.ab)
         ns.AuraBar.HideRowDecor(row)
+        HideEngineTiers(row, 1)
         return false
     end
     if inside then
         ns.AuraBar.HideRowDecor(row)
     else
-        ns.AuraBar.RowDecor(row, geom, (row:GetFrameLevel() or 1) + 8)
+        ns.AuraBar.RowDecor(row, geom, (row:GetFrameLevel() or 1) + DECOR_LV)
     end
+    LayoutEngineTiers(row, plan, W, n, tex, alpha, reversed, mask, tiers)
     return true
 end
 
@@ -570,11 +774,14 @@ local function LayoutCustomRow(row, plan, style, W, H)
         row.engine = LayoutStackEngine(row, plan, style, W, H, gap, r, g, b, alpha, reversed, tex, count)
         if row.engine then
             HideCells(row, 1)
+            HideCellTiers(row, 1)
+            row.tierCount = 0
             return
         end
     else
         if row.ab then ns.AuraBar.HideContainer(row.ab) end
         if ns.AuraBar then ns.AuraBar.HideRowDecor(row) end
+        HideEngineTiers(row, 1)
     end
 
     local fmt = ns.Text and ns.Text.PlainFormatter and ns.Text.PlainFormatter(0)
@@ -605,7 +812,8 @@ local function LayoutCustomRow(row, plan, style, W, H)
         cell.gate:SetFrameLevel(lv + 1)
         cell.clip:SetFrameLevel(lv + 1)
         cell.rc:SetFrameLevel(lv + 2)
-        cell.bar:SetFrameLevel(lv + 4)
+        cell.bar:SetFrameLevel(lv + TIER_LV)
+        cell.top:SetFrameLevel(lv + TOP_LV)
         cell.bar:SetStatusBarTexture(tex)
         cell.bar:SetMinMaxValues(Pips.FillRange(i))
         local t = cell.bar:GetStatusBarTexture()
@@ -641,6 +849,8 @@ local function LayoutCustomRow(row, plan, style, W, H)
         cell:Show()
     end
     HideCells(row, numSeg + 1)
+    -- 門檻換色（充能列與層數的明文退路）：層級照格子的（格子都是列的子框，同一層）
+    LayoutCellTiers(row, plan, tex, alpha, row.cells[1] and row.cells[1]:GetFrameLevel() or ((row:GetFrameLevel() or 1) + 1))
 end
 
 -- 充能列的顯示時機：Lua 決定得了就 SetAlpha，決定不了（isActive 讀不到）交給引擎
@@ -715,6 +925,16 @@ local function UpdateCustomRow(row)
             end
         end
     end
+    -- 門檻換色：每段的閘門與色條餵同一個值（秘密值原樣轉手；讀不到 ⇒ 閘門關、色條空）
+    local tiers, nt = row.tiers, row.tierCount or 0
+    for k = 1, nt do
+        local tier = tiers[k]
+        if readable then tier.gate:SetValue(cur) else tier.gate:SetValue(-1) end
+        for i = 1, plan.numSeg do
+            local b = tier.bars[i]
+            if readable then b:SetValue(cur) else b:SetValue(0) end
+        end
+    end
 end
 
 ------------------------------------------------------------
@@ -731,7 +951,10 @@ local function HideRows(from)
         row:Hide()
         row.plan, row.valueState, row.engine = nil, nil, false
         HideCells(row, 1)
+        HideCellTiers(row, 1)
+        row.tierCount = 0
         if row.ab and ns.AuraBar then ns.AuraBar.HideContainer(row.ab) end
+        HideEngineTiers(row, 1)
         if ns.AuraBar then ns.AuraBar.HideRowDecor(row) end
     end
 end
@@ -782,6 +1005,9 @@ local function Relayout(style, W)
         row:Show()
         LayoutCustomRow(row, plan, style, W, H)
         if row.ab and ns.AuraBar then ns.AuraBar.KickPending(row.ab) end
+        if row.abTiers and ns.AuraBar then
+            for _, h in ipairs(row.abTiers) do ns.AuraBar.KickPending(h) end
+        end
     end
     HideRows(#plans + 1)
     customShown = #plans
@@ -993,6 +1219,26 @@ function Pips.DebugLines()
                 local bound = ns.AuraBar.Bound(row.ab)
                 extra = ("  容器 %s／交條 %s"):format(tostring(row.engineStatus),
                     bound == true and "是" or bound == false and "失敗" or "未知")
+            end
+            -- 門檻換色：每段走哪條路（引擎：容器狀態；格子：有沒有排上）
+            local th = row.plan.thresholds
+            if th then
+                local parts = {}
+                for k, t in ipairs(th) do
+                    local st
+                    if row.engine then
+                        local th_h = row.abTiers and row.abTiers[k]
+                        if not (ns.AuraBar.MinApplicationsSupported and ns.AuraBar.MinApplicationsSupported()) then
+                            st = "引擎不支援"
+                        else
+                            st = th_h and tostring(th_h.tierStatus) or "—"
+                        end
+                    else
+                        st = (k <= (row.tierCount or 0)) and "格子" or "—"
+                    end
+                    parts[#parts + 1] = ("≥%d %s"):format(t.at, st)
+                end
+                extra = extra .. "  門檻 " .. table.concat(parts, "／")
             end
             out[#out + 1] = ("    自訂 %d. %-7s spellID %s  ×%d  高 %d  值 %s  顯示 %s%s")
                 :format(i, kind, id, row.plan.numSeg, row.plan.height, state, SHOW_TEXT[row.plan.showWhen] or "?", extra)

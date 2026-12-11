@@ -1307,3 +1307,9 @@ L["Screen"] = "画面"
 L["Own position, %s of the screen"] = "自己的位置，画面%s"
 L["This bar's own point follows its growth direction and can't be changed here."] = "这条自己的点由排列方向决定，不能在这里改。"
 L["The anchor picker is a new file: restart the game to load it (/reload isn't enough)."] = "锚点选择器是新加的文件，要完全重启游戏才会加载（/reload 不够）。"
+
+-- 自訂格子的門檻換色（Options/Tab_Resources.lua 的 ThresholdRow、Options/StackColors.lua 的 OpenWith，2026-12-11）
+L["Threshold colors"] = "阈值换色"
+L["Threshold colors (%d)"] = "阈值换色（%d）"
+L["Charges ≥"] = "充能 ≥"
+L["Once the value reaches a threshold, the filled segments switch to its color; the highest one reached wins, and below all of them the row keeps its own color. Works in combat too. Up to %d."] = "数值达到阈值时，已填满的格子整段换成那一段的颜色；同时达到多段时以阈值最高的为准，一段都没达到就是这一列自己的颜色。战斗中同样有效。最多 %d 段。"

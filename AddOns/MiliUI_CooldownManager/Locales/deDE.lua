@@ -1247,3 +1247,9 @@ L["Screen"] = "Bildschirm"
 L["Own position, %s of the screen"] = "Eigene Position, %s des Bildschirms"
 L["This bar's own point follows its growth direction and can't be changed here."] = "Der eigene Punkt dieser Leiste ergibt sich aus der Wachstumsrichtung und lässt sich hier nicht ändern."
 L["The anchor picker is a new file: restart the game to load it (/reload isn't enough)."] = "Die Ankerpunkt-Auswahl ist eine neue Datei: Starte das Spiel neu, um sie zu laden (/reload reicht nicht)."
+
+-- 自訂格子的門檻換色（Options/Tab_Resources.lua 的 ThresholdRow、Options/StackColors.lua 的 OpenWith，2026-12-11）
+L["Threshold colors"] = "Schwellenfarben"
+L["Threshold colors (%d)"] = "Schwellenfarben (%d)"
+L["Charges ≥"] = "Aufladungen ≥"
+L["Once the value reaches a threshold, the filled segments switch to its color; the highest one reached wins, and below all of them the row keeps its own color. Works in combat too. Up to %d."] = "Erreicht der Wert eine Schwelle, wechseln die gefüllten Segmente zu deren Farbe; die höchste erreichte Schwelle gewinnt, unterhalb aller behält die Zeile ihre eigene Farbe. Funktioniert auch im Kampf. Bis zu %d."
