@@ -99,8 +99,18 @@ local function EnsureSession()
     return session
 end
 
+-- 首領戰／整趟鑰石／PvP 對戰期間（聊天封鎖那一段；下面 AFK 那條用的同一個判斷）
+local function InEncounter()
+    local f = C_ChatInfo and C_ChatInfo.InChatMessagingLockdown
+    return f ~= nil and f() == true
+end
+
 local function Snapshot(kind, forceCollect)
     if InCombatLockdown() then return end
+    -- 只看戰鬥鎖定不夠：人死了（或脫戰等復活）InCombatLockdown 就是 false，但首領戰還在打。
+    -- UpdateAddOnMemoryUsage 的全堆掃描是一百多毫秒的一頓（2026-12-11 首領戰記錄：克希斯 202 秒一幀 180 毫秒、
+    -- 尼札利一幀 164 毫秒，都是這支的「GC 收完一輪」快照）。這張不拍沒關係，下一輪脫戰後的谷底再拍
+    if InEncounter() then return end
     if type(UpdateAddOnMemoryUsage) ~= "function" then return end
     local s = EnsureSession()
 
