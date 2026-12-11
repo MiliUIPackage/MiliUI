@@ -122,6 +122,76 @@ function F.HideBlizzardParty()
     end
 end
 
+-- fix from MiliUI: Blizzard's main tank / main assist target frames repaint EVERY frame, hidden or not.
+--
+-- For each raid member flagged MAINTANK / MAINASSIST the container adds two extra frames -- that
+-- member's target and target-of-target (CompactRaidFrameContainerMixin:AddFlaggedUnits) -- and
+-- switches both to CompactUnitFrame_SetUpdateAllOnUpdate(frame, true), because there are no events
+-- for "raid1targettarget". That helper is a parentless frame whose OnUpdate calls
+-- CompactUnitFrame_UpdateAll(frame); Blizzard's own comment: "so UpdateAll is called even when the
+-- frame is hidden". Parking the container therefore does not stop it.
+--
+-- Measured 2026-12-11 (boss trace, function level, 28-29 players): two tanks = 4 frames, three
+-- flagged = 6, a full UpdateAll each, every frame -- 1.8-2.6 ms per frame, 5.6-9.3% of the fight's
+-- wall time (inflated somewhat by the profiler itself), for frames nobody can see.
+--
+-- What we do: hide that helper frame. A hidden frame gets no OnUpdate, and visibility is plain
+-- widget state -- no field of a Blizzard frame is written, no script is replaced (both would taint
+-- whatever Blizzard code touches them next; see .claude/notes/wow-121-addon-code-in-secure-stack.md).
+-- Blizzard only ever calls SetScript on the helper, never Show, so it stays stopped when the frame
+-- is reused for another unit.
+--   * the hook runs in Blizzard's execution path (the container's layout): it only queues, the
+--     work happens on the next frame
+--   * only frames that live in the raid container we parked -- the same function may be used on
+--     compact frames elsewhere, and those are visible
+--   * one-way until /reload, exactly like the rest of this file
+local tankTargetQueue, tankTargetArmed, tankTargetHooked = {}, false, false
+
+-- The helper of a frame we are allowed to stop, or nil. Runs under pcall: the function we hook is
+-- shared by every compact frame, and some of those (nameplates) can be forbidden objects.
+local function TankTargetTicker(frame, container)
+    if frame:IsForbidden() or frame:GetParent() ~= container then return nil end
+    return frame.onUpdateFrame                          -- read only
+end
+
+local function StopTankTargetTicks()
+    tankTargetArmed = false
+    local container = _G.CompactRaidFrameContainer
+    for frame in pairs(tankTargetQueue) do
+        tankTargetQueue[frame] = nil
+        if container then
+            local ok, ticker = pcall(TankTargetTicker, frame, container)
+            if ok and ticker then ticker:Hide() end
+        end
+    end
+end
+
+local function QueueTankTarget(frame)
+    tankTargetQueue[frame] = true
+    if not tankTargetArmed then
+        tankTargetArmed = true
+        C_Timer.After(0, StopTankTargetTicks)
+    end
+end
+
+local function HookTankTargetTicks()
+    if tankTargetHooked or type(_G.CompactUnitFrame_SetUpdateAllOnUpdate) ~= "function" then return end
+    tankTargetHooked = true
+    hooksecurefunc("CompactUnitFrame_SetUpdateAllOnUpdate", function(frame, doUpdate)
+        if doUpdate and type(frame) == "table" then QueueTankTarget(frame) end
+    end)
+    -- frames switched on before this hook existed (a /reload inside a raid)
+    pcall(function()
+        local container = _G.CompactRaidFrameContainer
+        local list = container and container.flowFrames
+        if type(list) ~= "table" then return end
+        for i = 1, #list do
+            local frame = list[i]                       -- unit frames, group frames, and "linebreak" strings
+            if type(frame) == "table" and frame.onUpdateFrame then QueueTankTarget(frame) end
+        end
+    end)
+end
+
 -- Same dead UIParent:UnregisterEvent call removed here too. See the note above.
 function F.HideBlizzardRaid()
     if _G.CompactRaidFrameContainer then
@@ -131,6 +201,7 @@ function F.HideBlizzardRaid()
         else
             _G.CompactRaidFrameContainer:SetParent(hiddenParent)
         end
+        HookTankTargetTicks()
     end
 end
 
