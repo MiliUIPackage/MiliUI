@@ -155,7 +155,7 @@ local RESOURCES = {
     SoulShards      = { name = PowerName("SOUL_SHARDS", "Soul Shards"), mode = "pip", power = PT.SoulShards,
                         fractionalSpec = 267 },
     ArcaneCharges   = { name = PowerName("ARCANE_CHARGES", "Arcane Charges"), mode = "pip", power = PT.ArcaneCharges },
-    Essence         = { name = PowerName("ESSENCE", "Essence"),       mode = "pip", power = PT.Essence, fill = "essence" },
+    Essence         = { name = PowerName("POWER_TYPE_ESSENCE", "Essence"),       mode = "pip", power = PT.Essence, fill = "essence" },
     Runes           = { name = PowerName("RUNES", "Runes"),           mode = "pip", power = PT.Runes, fill = "rune" },
     -- 光環／技能次數型（資料來源都是暴雪開放的查詢）
     MaelstromWeapon = { name = L["Maelstrom Weapon"], mode = "pip", aura = 344179, max = 10, passive = 187880, foldable = true },

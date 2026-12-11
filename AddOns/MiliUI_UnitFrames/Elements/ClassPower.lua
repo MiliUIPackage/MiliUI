@@ -66,7 +66,7 @@ local RESOURCES = {
     Chi             = { name = PowerName("CHI", "Chi"),     mode = "pip", power = PT.Chi },
     SoulShards      = { name = PowerName("SOUL_SHARDS", "Soul Shards"), mode = "pip", power = PT.SoulShards, fractionSpec = 267 },
     ArcaneCharges   = { name = PowerName("ARCANE_CHARGES", "Arcane Charges"), mode = "pip", power = PT.ArcaneCharges },
-    Essence         = { name = PowerName("ESSENCE", "Essence"),     mode = "pip", power = PT.Essence, fill = "essence" },
+    Essence         = { name = PowerName("POWER_TYPE_ESSENCE", "Essence"),     mode = "pip", power = PT.Essence, fill = "essence" },
     Runes           = { name = PowerName("RUNES", "Runes"),     mode = "pip", power = PT.Runes, fill = "rune" },
     -- 光環／技能次數型（Ayije_CDM 的 custom power，資料來源都是明文 API）
     -- 中文名一律取自 Ayije_CDM/Locales/zhTW.lua（使用者已對過官方譯名，別自己翻）
