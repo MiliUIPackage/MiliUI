@@ -73,6 +73,7 @@ Enhance\KeystoneLoot_GearStats.lua
 
 Fix\DeprecatedGlobals.lua
 Fix\TooltipTaintFix.lua
+Fix\Blizzard_EquipmentFlyoutPaging.lua
 Fix\TinyInspectRemake_FlyoutItemLocation.lua
 Fix\TinyInspectRemake_OffhandEnchant.lua
 Fix\TinyInspectRemake_InspectSpec.lua
