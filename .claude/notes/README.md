@@ -120,6 +120,8 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [wow-getspellcooldown-isongcd-nil.md](wow-getspellcooldown-isongcd-nil.md) | `C_Spell.GetSpellCooldown` 不在 GCD 時 `isOnGCD` 是 **nil 不是 false**；判真冷卻要 `not isOnGCD`，比 `== false` 永遠不成立 |
 | [wow-inspect-ready-slots-not-settled.md](wow-inspect-ready-slots-not-settled.md) | `INSPECT_READY` 當下物品沒進快取的格子 link 與 ID **一起 nil**、跟空格分不開；觀察裝等要等值穩定 0.5 秒＋跟暴雪整數對帳才收 |
 | [wow-unit-power-update-2s.md](wow-unit-power-update-2s.md) | `UNIT_POWER_UPDATE` 在回能／衰減期間**兩秒才送一次** ——「能量要 2 秒才更新」的成因；掛 `UNIT_POWER_FREQUENT`，UPDATE 留 force 當「回滿」的保底 |
+| [wow-unit-spellcast-burst-same-frame.md](wow-unit-spellcast-burst-same-frame.md) | 首領會在**同一幀**對同一個單位連發好幾組 `UNIT_SPELLCAST_CHANNEL_START`／`STOP`（伐許尼克一招八組）；施法條逐則處理＝整條重畫八次 —— 同一幀併成一批、只從最後一則開唱處理起 |
+| [wow-animgroup-many-steps-play-cost.md](wow-animgroup-many-steps-play-cost.md) | 動畫組段數多（六十段 Translation）`Play()` 一次 17～22 毫秒，同一幀 Stop→Play 連播八次凍一秒多 —— 長時間的反覆動畫用幾段＋`SetLooping("REPEAT")`＋計時器喊停 |
 | [wow-transmog-roll-chat-garbage.md](wow-transmog-roll-chat-garbage.md) | 團隊骰裝按**塑形**聊天印出 `u`、`]` 之類怪字元：GlobalStrings 缺塑形的 `_SELF` 字串，客戶端把首領編號的原始位元組當訊息（**位元組當整數解回來＝lootHistory 編號**是指紋）；GlobalStrings 可從 wago.tools 整張抓；含四條看起來很像真的錯路 |
 | [wow-secure-flyout-pattern.md](wow-secure-flyout-pattern.md) | 戰鬥中可開合／施法／改內容的自訂 flyout 做法：SecureHandler 總管、WrapScript 包暴雪動作按鈕、片段內 SetBindingClick、CallMethod 單向通知；片段寫法規矩與資源成本（讀 FallensFlyouts 整理，授權不准搬碼） |
 | [project-miliui-flyouts.md](project-miliui-flyouts.md) | 米利的彈出快捷列 MiliUI_Flyouts：自製 secure flyout（2026-12-08，三輪審查、**全部未實機**、只在本機 master）；文件位置、三個最可能壞的引擎假設、出問題先要 `/mfly trace show`、push 前要處理的事 |
@@ -272,7 +274,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-tinyinspect-secret-guid.md](project-tinyinspect-secret-guid.md) | TinyInspect 秘密 GUID —— 讀不到就退回比對 unit token |
 
 <!-- notes-index:start -->
-## 全部筆記（自動產生，共 202 篇）
+## 全部筆記（自動產生，共 204 篇）
 
 由 `python3 .claude/scripts/notes-index.py` 從各篇 frontmatter 的 `description` 產生；`sync-notes.sh` 匯出後會自動重寫。上面的分組索引是人手整理的，這裡保證不漏篇。
 
@@ -311,6 +313,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [wow-actionbar-text-overlay-level-500.md](wow-actionbar-text-overlay-level-500.md) | 自訂 HUD 被快捷鍵文字蓋住的真正原因——ActionButton 的文字層在 MEDIUM level 500，按鈕本體只有 3 |
 | [wow-addon-profiler-cost.md](wow-addon-profiler-cost.md) | 插件效能數據的官方來源——C_AddOnProfiler 讀值免費，UpdateAddOnMemoryUsage 是全堆掃描；兩者的成本差了好幾個數量級。**記帳規則是「誰建的框／計時器就算誰的」**，跨插件開窗會把整場的 OnUpdate 記到呼叫者頭上 |
 | [wow-addon-texture-negative-fileid.md](wow-addon-texture-negative-fileid.md) | 插件自己的貼圖（Masque 皮等）GetTextureFileID／GetTexture 回負數編號、GetTextureFilePath 回 nil；判斷「有沒有貼圖」不能用 id > 0 |
+| [wow-animgroup-many-steps-play-cost.md](wow-animgroup-many-steps-play-cost.md) | 動畫組段數多（六十段 Translation）時 Play() 一次就是 17～22 毫秒；同一幀 Stop→Play 連著來會越播越貴（八次＝一秒多）。長時間的反覆動畫用少數幾段＋SetLooping REPEAT＋計時器喊停 |
 | [wow-autoaccept-quest-delay.md](wow-autoaccept-quest-delay.md) | 自動接任務要延後約 0.5 秒才按，立刻接會被伺服器丟掉；含七輪實測打掉的六個假設；實作形狀（2026-12-04 改版）＝認 NPC 不認任務：slowNPCs 名單上的 NPC 先等共用秒數、其餘秒接；內建名單＋dismissedNPCs；**共用秒數只在「等過還失敗」才加**、questID 讀不到時不查勤 |
 | [wow-blizzard-window-skin-strategies.md](wow-blizzard-window-skin-strategies.md) | 暴雪原生視窗換皮（12.x）的通用策略——背景直接建成目標框的貼圖、池化框與選單的層級、進度條邊與文字同框交錯、池化列掛法、物品格方框、SetVertexColor 的 alpha 陷阱、哪些區域一律不碰與原因；做 MiliUI_Skin 或任何「重畫暴雪視窗」時先看 |
 | [wow-cdm-equipslot-stale-cache.md](wow-cdm-equipslot-stale-cache.md) | 暴雪冷卻管理器的飾品格「有時變灰、沒給框」＝設定資料提供者的 isKnown 快取過期（API 已是 true）；不能從插件標髒。MCDM 的出路：代畫缺框的格、增益法術從 linkedSpellIDs 解（暴雪沒給框照樣讀得到）、觸發增益＝全部扣掉使用效果（SlotUseBuffIDs 沒使用效果時會退回第 1 個增益，先判有沒有使用效果） |
@@ -377,6 +380,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [wow-uiparent-inset-dock.md](wow-uiparent-inset-dock.md) | 把 UIParent 往內縮一條就能讓整個介面替停靠的資訊列讓位——**動它的錨點要在 secure snippet 裡做**（插件端 SetPoint 會把整條快捷列重排染髒）；上緣是暴雪 UpdateUIParentPosition（瀏海／除錯列）在管，要疊在它的偏移上並掛勾它；重貼前先比對現況（一次 100ms 以上）；代價是錨在中央的東西移半條 |
 | [wow-uispecialframes-login-closed.md](wow-uispecialframes-login-closed.md) | 登記在 UISpecialFrames 的彈窗在 PLAYER_LOGIN 開會被暴雪的 CloseAllWindows 收掉，玩家看不到也不會再出現 |
 | [wow-unit-power-update-2s.md](wow-unit-power-update-2s.md) | UNIT_POWER_UPDATE 在自然回復／衰減時兩秒才送一次；「能量每兩秒跳一格」的成因，要掛 UNIT_POWER_FREQUENT，UPDATE 留著當回滿的保底 |
+| [wow-unit-spellcast-burst-same-frame.md](wow-unit-spellcast-burst-same-frame.md) | 首領會在同一幀對同一個單位連發好幾組 UNIT_SPELLCAST_CHANNEL_START／STOP（伐許尼克一招八組）；施法條逐則處理＝整條重畫八次。同一幀併成一批、只從最後一則開唱處理起 |
 | [wow-unitclass-npc-returns-name.md](wow-unitclass-npc-returns-name.md) | UnitRace 對非玩家單位回 nil、UnitClass 回的是「單位名字」，種族/職業欄要先用 UnitIsPlayer 閘掉 |
 | [wow-unitclassbase-npc-returns-rogue.md](wow-unitclassbase-npc-returns-rogue.md) | UnitClassBase 對非玩家回一個合法但無意義的職業 token（術士惡魔僕從回 ROGUE），會讓職業色查表命中錯的顏色 |
 | [wow-unitframe-event-dispatch-cost.md](wow-unitframe-event-dispatch-cost.md) | 團隊框架真正的效能成本在事件派送與 per-frame 輪詢，不在畫面更新——RegisterUnitEvent 的 C 層過濾、共用 ticker 取代 N 個 OnUpdate、光環 filter 字串共用解析 |

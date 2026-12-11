@@ -142,3 +142,23 @@ SV 在 `MiliUI_DB.perf.leak`（`on` / `sessions[]`，最多 4 次登入、每次
   只登記不包裝。MCDM 已接：登入時交 ns、`ns.Guard` 的包裝逐顆登記（標籤 `MCDM.Guard@檔:行`，上限 4000）、`FlushDefer`。要在記錄器開著且函式級生效的狀態下 /reload 才會登記。
   別的插件要查同類盲區照抄那三行。計時器的匿名 callback 仍看不到（只看得到它呼叫的模組函式）。
 - **慢幀門檻 2026-12-05 改成 50ms／插件 15ms／回收 8MB**（原 33／8：團本兩成幀都算慢幀，500 筆額度三分鐘用完、後半場沒錄到）；另加 `gc` 時間線（`t:MB:幀ms`，不管幀慢不慢都記）。
+- **2026-12-11 實機四場（尼札利／埋葬衛哨／伐許尼克，28～29 人，函式級）＋分析流程**：存檔在 `WTF/Account/<帳號>/SavedVariables/MiliUI.lua`
+  （上一次登出的在 `.bak`，一場六筆會被擠掉的可以去那裡撈）。流程：`lua` 載入 SV → 把 `MiliUI_DB.perf.trace.runs` 倒成 JSON → python。
+  先看 `slow` 裡 ms ≥ 150 的幀與它的 `bill` 榜首，再拿那個時間點去 `fb` 找同一格與**之後兩秒內**的函式
+  （冷的函式輪到才讀，耗時會記在晚一兩格），`fnTop` 的「合計÷次數」直接看得出單次很貴的函式。
+  ⚠ 名冊裡 `MCDM.Anchor.G.*` 是全域函式（MCDM 的 ns 裡有一顆指到 `_G`），不是 MCDM 的；`pcall`／`xpcall`／`securecall*` 是包裝，耗時含子呼叫。
+  ⚠ 同一個處理函式給很多框共用時只會掛在其中一顆的名字下（`CellRaidFrameHeader6UnitButton4 …:OnEvent`＝全部 Cell 按鈕）。
+- **當晚結論**：
+  1. **4 王伐許尼克的卡頓＝MCDM 專注目標施法條的開唱震動**：整場 8 次 1.03～1.15 秒的凍結全是 `MCDM.FlushDefer → FocusCastbar.GoShakeOn → PlayShake`
+     （[[wow-unit-spellcast-burst-same-frame]]＋[[wow-animgroup-many-steps-play-cost]]）。11/26、11/30 的 `insecure scripts exceeded execution limit`
+     （點名 BugGrabber）就是它。**12-04 沒抓到來源的「MCDM 每場十來次 21ms」也是它**（每次專注目標開唱 PlayShake 17～22 毫秒）。
+     已修（`fc4556a9a` MCDM、`2db546c75` MiliUI_Focus），**未實機**：下次看 `MCDM.FocusCastbar.PlayShake` 單次還剩多少。
+  2. **暴雪藏起來的團隊框還在每幀重畫**：每個被標成主坦克／主助攻的團員，暴雪的 `CompactRaidFrameContainer:AddFlaggedUnits` 會多建
+     「他的目標」「目標的目標」兩顆框並開 `CompactUnitFrame_SetUpdateAllOnUpdate`（每幀 `CompactUnitFrame_UpdateAll`，原始碼註解自己寫
+     「框藏著也照跑」）。兩位主坦＝4 顆、三位＝6 顆；函式級量到佔戰鬥時間 5.6～9.3%（每幀 1.8～2.6 毫秒，含 scriptProfile 的膨脹）。
+     Cell／MUF 把容器藏起來不會停掉它。關法：暴雪選項「顯示主坦克和主助攻」（CVar `raidOptionDisplayMainTankAndAssist`）。
+     套組要不要代為處理**還沒決定、沒動**。
+  3. **Cell 每場四五十幀 15～30 毫秒、來源未抓到**：成群出現（每 50～60 秒一群、群內間隔固定約 1.5／0.3／1.5 秒，三場不同的王都一樣 ⇒ 不是王的技能），
+     跟回收輪、`GateSweep` 都對不上；名冊裡看得到的 Cell 函式在那幾格都只有 1～3 毫秒 ⇒ 在掛勾／計時器／區域函式裡。要查得先幫 Cell 接探針。
+  4. 基準沒變：平均幀 33 毫秒、插件合計佔 15%；回收每 20～25 秒一輪、一輪 300～350MB。
+
