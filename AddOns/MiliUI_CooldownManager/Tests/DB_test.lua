@@ -1478,5 +1478,51 @@ do
     DB.SetOverride(777, "hideIcon", nil)
 end
 
+------------------------------------------------------------
+-- v16（2026-12-11）：龍能的預設兩段換色補進已經有 conditions 的設定檔（Atomic 表不會自己合併）
+------------------------------------------------------------
+do
+    local def = DB.BuildDefaults().profile.resources.conditions.Essence
+    check("預設：龍能兩段（5、3）", type(def) == "table" and #def == 2 and def[1].check.value == 5 and def[2].check.value == 3)
+    -- 有 conditions、沒有龍能 ⇒ 補上
+    local hp = { { check = { var = "always" }, overrides = { alpha = 0.5 } } }
+    local p1 = { resources = { conditions = { HolyPower = hp } } }
+    DB.MIGRATIONS[16](p1)
+    local es = p1.resources.conditions.Essence
+    check("v16：補上龍能兩段", type(es) == "table" and #es == 2 and es[1].check.value == 5 and es[2].check.value == 3)
+    check("v16：顏色照預設", es and es[1].overrides.color.r == def[1].overrides.color.r
+        and es[2].overrides.color.b == def[2].overrides.color.b)
+    check("v16：是新表（不共用預設那張）", es ~= def and es[1] ~= def[1])
+    eq("v16：別的資源的規則不動", p1.resources.conditions.HolyPower, hp)
+    -- 玩家自己設過龍能 ⇒ 不碰
+    local mine = { { check = { var = "powerValue", cmp = ">=", value = 6 }, overrides = { color = { r = 0, g = 1, b = 0, a = 1 } } } }
+    local p2 = { resources = { conditions = { Essence = mine } } }
+    DB.MIGRATIONS[16](p2)
+    eq("v16：玩家的龍能規則不蓋", p2.resources.conditions.Essence, mine)
+    eq("v16：玩家的龍能規則不加料", #p2.resources.conditions.Essence, 1)
+    -- 沒有 conditions ⇒ 不建表（合併預設會整張給）
+    local p3 = { resources = {} }
+    DB.MIGRATIONS[16](p3)
+    eq("v16：沒有 conditions 不建表", p3.resources.conditions, nil)
+    DB.MIGRATIONS[16]({})
+    DB.MIGRATIONS[16]({ resources = "壞" })
+    DB.MIGRATIONS[16]({ resources = { conditions = "壞" } })
+    check("v16：壞形狀不炸", true)
+    -- 整條路：v15 的存檔登入 ⇒ 每份有 conditions 的設定檔都補；重跑（已經是 v16）不再動
+    sv.profiles.Default.resources.conditions = { HolyPower = hp }
+    sv.profiles.Other16 = { resources = { conditions = { MaelstromWeapon = {} } } }
+    sv.schemaVersion, sv.schemaVersionSeen = 15, nil
+    ns.profile, ns.profileName = nil, nil
+    DB.Init()
+    eq("v16 登入遷移：版本推到目前", sv.schemaVersion, ns.DB_VERSION)
+    check("v16 登入遷移：目前設定檔補上龍能", type(sv.profiles.Default.resources.conditions.Essence) == "table"
+        and #sv.profiles.Default.resources.conditions.Essence == 2)
+    check("v16 登入遷移：別份設定檔也補", type(sv.profiles.Other16.resources.conditions.Essence) == "table")
+    sv.profiles.Default.resources.conditions.Essence = nil       -- 玩家刪光了（PruneRules 會把鍵拿掉）
+    ns.profile, ns.profileName = nil, nil
+    DB.Init()
+    eq("v16：已經是目前版本 ⇒ 刪光的不會被補回來", sv.profiles.Default.resources.conditions.Essence, nil)
+end
+
 print(("DB_test: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

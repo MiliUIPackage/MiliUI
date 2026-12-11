@@ -29,7 +29,7 @@ ns.DB = {}
 local DB = ns.DB
 
 -- schemaVersion。加 MIGRATIONS 條目時一起 bump；**號碼不要重用**。
-ns.DB_VERSION = 15
+ns.DB_VERSION = 16
 
 -- ⚠ 存進 SV 的 key，**不要翻譯**：翻了之後換客戶端語系就對不上。
 DB.DEFAULT_PROFILE = "Default"
@@ -374,7 +374,8 @@ ResourcesDefaults = function()
         fsrCursor       = true,
         -- [資源key] = { rule, … }：開放式鍵值表。預設只給新設定檔（Atomic：已有 conditions 的設定檔不合併，
         -- 規則刪光也不會被補回來）。聖能／氣旋武器的兩段換色是使用者 2026-10-01 調好的；
-        -- 龍能（2026-12-11 使用者指定）：層數照聖能（≥5／≥3）、顏色照氣旋武器（≥10 那段／≥9 那段）
+        -- 龍能（2026-12-11 使用者指定）：層數照聖能（≥5／≥3）、顏色照氣旋武器（≥10 那段／≥9 那段）；
+        -- 舊設定檔由 MIGRATIONS[16] 補（Atomic 表不會自己合併進去）
         conditions    = Atomic({
             HolyPower = {
                 AtLeast(5, 0.914, 0.286, 0.361),
@@ -1149,6 +1150,17 @@ local MIGRATIONS = {
             cb.animSpeed = m
         end
         cb.rainbowFlow, cb.rainbowFlowSpeed = nil, nil
+    end,
+    -- v16（2026-12-11）：龍能多了預設的兩段換色（≥5／≥3，顏色同氣旋武器；使用者指定要遷移）。conditions 是 Atomic 表，
+    -- 已經有 conditions 的設定檔（＝幾乎每個人：聖能／氣旋武器的預設就在裡面）合併預設時一個字都不會補 ⇒ 這裡補。
+    -- 值閘：conditions 是表、而且 Essence 這個鍵是 nil 才寫（玩家自己設過龍能規則的不碰）；沒有 conditions 的設定檔
+    -- 合併預設時整張給（含龍能），這裡不建表。規則照預設值深複製一份（單一來源：ResourcesDefaults）
+    [16] = function(profile)
+        local res = profile.resources
+        local conds = type(res) == "table" and res.conditions
+        if type(conds) ~= "table" or conds.Essence ~= nil then return end
+        local def = ResourcesDefaults().conditions.Essence
+        if type(def) == "table" then conds.Essence = def end
     end,
 }
 DB.MIGRATIONS = MIGRATIONS
