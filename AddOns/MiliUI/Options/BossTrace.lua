@@ -244,9 +244,11 @@ function Probe.AddFunc(fn, label)
     AddFunc(fn, type(label) == "string" and label or "?")
 end
 
+-- 堆疊上有秘密值參與時 debugstack 回的是秘密字串（type 照樣是 "string"），
+-- 對它 :match 就拋錯；而呼叫端是在掛勾當下要標籤，拋錯會連掛勾一起裝不上 ⇒ 一律回 "?"。
 function Probe.Site(level)
-    local s = debugstack((tonumber(level) or 1) + 1, 1, 0)
-    if type(s) ~= "string" then return "?" end
+    local s = Plain(debugstack((tonumber(level) or 1) + 1, 1, 0))
+    if not s then return "?" end
     local file, line = s:match("[Aa]dd[Oo]ns[/\\](.-%.lua)%]?:(%d+)")
     return file and (file .. ":" .. line) or "?"
 end

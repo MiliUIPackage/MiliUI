@@ -61,7 +61,9 @@ local sites = {}
 local MY_FILE = "HeapCensus%.lua"
 
 local function CallSite()
-    local stack = debugstack(3, 8, 0) or ""
+    local stack = debugstack(3, 8, 0)
+    -- 堆疊上有秘密值時 debugstack 是秘密字串（type 照樣是 "string"），gmatch 會拋錯
+    if type(stack) ~= "string" or isSecret(stack) then return "?" end
     local found = {}
     for path, line in stack:gmatch("([%w_%-%./\\ ]-%.lua)\"?%]?:(%d+)") do
         if not path:find(MY_FILE) then

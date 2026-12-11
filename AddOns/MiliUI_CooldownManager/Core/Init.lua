@@ -69,7 +69,11 @@ function ns.Guard(fn)
     end
     if traceProbe and guardSeen < 4000 then           -- 名冊留著強參照：有上限，免得誰在熱路徑上包
         guardSeen = guardSeen + 1
-        pcall(traceProbe.AddFunc, wrapped, "MCDM.Guard@" .. traceProbe.Site(2))
+        -- 標籤也要在 pcall 裡取：探針拋錯不能讓 Guard 失敗（那等於掛勾沒裝上）。
+        -- pcall 自己佔一層堆疊，所以是 3 不是 2（Site → pcall → Guard → 包的人）。
+        local ok, site = pcall(traceProbe.Site, 3)
+        if not ok or type(site) ~= "string" or (issecretvalue and issecretvalue(site)) then site = "?" end
+        pcall(traceProbe.AddFunc, wrapped, "MCDM.Guard@" .. site)
     end
     return wrapped
 end

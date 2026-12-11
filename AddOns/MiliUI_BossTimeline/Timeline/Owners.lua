@@ -88,8 +88,9 @@ end
 
 -- 呼叫堆疊裡第一個不是自己的插件資料夾
 local function CallerAddon()
-    local stack = debugstack(2, 24, 0)
-    if type(stack) ~= "string" then return end
+    -- 堆疊上有秘密值時 debugstack 是秘密字串（type 照樣是 "string"），gmatch 會拋錯
+    local stack = S.PlainText(debugstack(2, 24, 0))
+    if not stack then return end
     for name in stack:gmatch("[Aa][Dd][Dd][Oo][Nn][Ss][/\\]([^/\\%]\"]+)[/\\]") do
         if name ~= ADDON then return name end
     end
