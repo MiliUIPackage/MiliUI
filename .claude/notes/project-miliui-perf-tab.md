@@ -175,4 +175,15 @@ SV 在 `MiliUI_DB.perf.leak`（`on` / `sessions[]`，最多 4 次登入、每次
   - **慢幀事件清單 20 → 60**（`SLOW_EVENTS`）：照次數排，原本被截掉的正好是只來一次、最能指認觸發點的那幾種。
   - 別的插件要交私有函式：照 Cell 的做法——模組各自寫 `X._TraceProbe(probe)`（`AddRoot` 私有方法表、`AddFunc` 區域函式），
     `Cell/Core.lua` 檔尾一顆 PLAYER_LOGIN 的小框在 `probe.Wanted()` 時逐個叫（比 MiliUI 早載入的插件，載入當下探針還不存在）。
+- **2026-12-11 23:29 克希斯（30 人、257 秒、滅團）驗收：當晚的修正全部生效，記錄器的新勾子沒出事**（沒自停、沒有被擋的動作、沒有 LUA 警告，
+  自己每幀最高 0.65 毫秒，登記了 255 顆計時器 callback）。
+  - 開唱震動：`PlayShake` 28 次、**單次 0.35～0.62 毫秒**（原本 17～22）；MCDM 整場沒有超過 5 毫秒的幀（原本每場 26～34 幀）。六段循環的推測成立。
+  - 主坦克目標框：`CompactUnitFrame_UpdateAll` **918 次／100 毫秒**（原本 39,475 次／17.9 秒），那幾顆 OnUpdate 從名冊前段消失。
+  - 幀時間：平均 22.1 毫秒、p99 42、最大 180（同一隻王 12-04 的 23 人場是 20～22／38～39／94～249，人數不同只能粗比）。
+  - **Cell 那群 20～30 毫秒破案**：不在 Cell 的任何 Lua 裡（探針與計時器登記都沒點到），是暴雪的光環容器在玩家自己的 `UNIT_FLAGS` 時
+    全體重掃——[[wow-auracontainer-unitflags-full-rebuild]]。這場 20 幀、合計 0.5 秒。要不要重整 Cell 的容器還沒決定。
+  - 計時器登記順手抓到 **洩漏追蹤在首領戰中拍快照**（`ticker@MiliUI/Options/LeakTrack.lua:181` 一格 154 毫秒；人死了 `InCombatLockdown` 是 false）
+    ⇒ `Snapshot` 加 `C_ChatInfo.InChatMessagingLockdown()` 閘（首領戰／鑰石／PvP 期間不拍），未實機。
+  - 另外看到 `Cell.AD.Handle.SetUnit`／`ReassertEnable` 一場各被叫 34 萬次（每秒 1300 次，每次光環更新逐容器叫、同單位直接返回），
+    合計 0.4 秒，不急。
 

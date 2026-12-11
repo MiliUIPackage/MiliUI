@@ -15,6 +15,6 @@ metadata:
 **How to apply:** 施法事件同一幀併成一批（一幀只排一件延後工作），**從最後一則 START／CHANNEL_START／EMPOWER_START 處理起**，
 之前的全部作廢；沒有開唱就整批照順序處理。換單位（PLAYER_FOCUS_CHANGED）時作廢還沒處理的。音效要即時就事件當下響、同一幀只響一次。
 做法在 `MiliUI_CooldownManager/Modules/FocusCastbar.lua` 的 `FlushCastEvents`／`FC.BatchStart`（有離線測試）與
-`MiliUI_Focus/Modules/CastBar.lua`（同一套，沒有測試）。兩支都 2026-12-11 改、**未實機**。
+`MiliUI_Focus/Modules/CastBar.lua`（同一套，沒有測試）。兩支都 2026-12-11 改；MCDM 那支同一晚克希斯實機正常（沒遇到連發的招，併批路徑照常顯示施法條），MiliUI_Focus 那支未實機。
 
 相關：[[wow-animgroup-many-steps-play-cost]]、[[project-miliui-perf-tab]]
