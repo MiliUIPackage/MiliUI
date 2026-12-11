@@ -128,6 +128,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [wow-combat-drag-release.md](wow-combat-drag-release.md) | 拖曳保護框進戰會黏著游標放不開；`PLAYER_REGEN_DISABLED` 是強制鬆開的窗口；**隱式保護沿錨點鏈遞迴傳** —— 排版鏈尾巴一顆 secure 鈕，前面整排都成保護框，要直接錨父框 |
 | [wow-repopme-release-suppressed.md](wow-repopme-release-suppressed.md) | `RepopMe` 在遭遇壓制釋放／禁止釋放光環／墜落中是空操作，自動釋放要照暴雪 DEATH 彈窗三條件重試、不能固定延遲單發；`GetSelfResurrectOptions` 要看 `canUse`（冷卻中的也會列） |
 | [wow-hasrestrictions-mouse-apis.md](wow-hasrestrictions-mouse-apis.md) | `SetPassThroughButtons`／`SetPropagateMouseClicks`／`SetPropagateMouseMotion` 戰鬥中對**任何**框都封鎖（API 文件標 HasRestrictions，不是 IsProtectedFunction）；懶建的列池要在戰鬥外預建 |
+| [wow-compactraid-flagged-target-updateall.md](wow-compactraid-flagged-target-updateall.md) | 暴雪團隊框替每位主坦克／主助攻多建「目標」「目標的目標」兩顆框並**每幀整個重畫**（框藏著也照跑，佔戰鬥時間 5～9%）—— 藏容器停不掉，要把那顆計時框 `Hide()`；做法在 `Cell/HideBlizzard.lua` |
 | [wow-chattynator-chat-window-frame.md](wow-chattynator-chat-window-frame.md) | 要吸附／對齊「聊天視窗」時 `ChatFrame1` 是錯的答案 —— 沒名字的那顆怎麼認 |
 | [wow-addon-texture-negative-fileid.md](wow-addon-texture-negative-fileid.md) | 插件貼圖的 `GetTexture`／`GetTextureFileID` 回負數（-5272 之類）、FilePath 讀不到；判「有沒有貼圖」要 `~= 0` |
 
@@ -274,7 +275,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-tinyinspect-secret-guid.md](project-tinyinspect-secret-guid.md) | TinyInspect 秘密 GUID —— 讀不到就退回比對 unit token |
 
 <!-- notes-index:start -->
-## 全部筆記（自動產生，共 204 篇）
+## 全部筆記（自動產生，共 205 篇）
 
 由 `python3 .claude/scripts/notes-index.py` 從各篇 frontmatter 的 `description` 產生；`sync-notes.sh` 匯出後會自動重寫。上面的分組索引是人手整理的，這裡保證不漏篇。
 
@@ -322,6 +323,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [wow-chattynator-chat-window-frame.md](wow-chattynator-chat-window-frame.md) | 要吸附／對齊「聊天視窗」時，Chattynator 在場的話 ChatFrame1 不是對的框，怎麼找到真正那顆 |
 | [wow-child-frame-steals-mouse-focus.md](wow-child-frame-steals-mouse-focus.md) | 覆蓋在父框上的子按鈕會搶走滑鼠焦點，父框的 OnEnter/OnLeave 就不觸發——症狀是「滑鼠移動快會卡住、慢慢移動正常」 |
 | [wow-combat-drag-release.md](wow-combat-drag-release.md) | 拖曳保護框進戰會黏著游標放不開的成因，與 PLAYER_REGEN_DISABLED 強制鬆開窗口；**隱式保護沿錨點鏈遞迴傳**——排版鏈尾巴一顆 secure 鈕，前面整排都成保護框 |
+| [wow-compactraid-flagged-target-updateall.md](wow-compactraid-flagged-target-updateall.md) | 暴雪團隊框替每位主坦克／主助攻多建「目標」「目標的目標」兩顆框並每幀整個重畫（SetUpdateAllOnUpdate，框藏著也照跑）；藏暴雪團隊框的插件要把那顆計時框藏起來才停得掉 |
 | [wow-cooldownviewer-buffbar-text-gate.md](wow-cooldownviewer-buffbar-text-gate.md) | 暴雪增益長條只在文字框「正在顯示」的那一刻寫字——名字一律保持顯示讓暴雪寫、插件只管樣式與位置；絕不從污染路徑叫 RefreshName（召喚物的 totemData 是秘密表）；**召喚物第一拍名字是 nil 而且暴雪不會再補寫 ⇒ SetText 後掛勾用法術名字頂是必要的不是好看**（先問 item:GetSpellID 再退目錄；秘密字串先擋再比 nil） |
 | [wow-cooldownviewer-charge-cache-stale.md](wow-cooldownviewer-charge-cache-stale.md) | 暴雪冷卻管理器的充能資訊只在 RefreshData 重讀、GCD 輕量路徑用舊快取、檢視器不聽 SPELL_UPDATE_CHARGES ⇒ 最後一層用掉時「有時候」整段冷卻不去飽和；插件修法是去飽和自己照引擎的 duration 物件算、0 充能看 GetSpellCooldown 的明文旗標不讀 currentCharges；資料的 charges 旗標只是「可以有充能」 |
 | [wow-cooldownviewer-layout-order-wash.md](wow-cooldownviewer-layout-order-wash.md) | 暴雪冷卻管理器的資料提供者每次重建都拿當下的類別集合去對作用中版面的存檔順序（刪掉集合沒有的、照預設接回集合有的）並寫回、下次 SaveLayouts 存檔；被系統換專精時集合是另一個專精的 ⇒ 玩家在暴雪面板排的順序被洗成預設，暴雪自己的檢視器一樣；插件寫不回去，只能自己記住（MCDM 順序保護） |

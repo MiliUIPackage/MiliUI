@@ -156,9 +156,23 @@ SV 在 `MiliUI_DB.perf.leak`（`on` / `sessions[]`，最多 4 次登入、每次
   2. **暴雪藏起來的團隊框還在每幀重畫**：每個被標成主坦克／主助攻的團員，暴雪的 `CompactRaidFrameContainer:AddFlaggedUnits` 會多建
      「他的目標」「目標的目標」兩顆框並開 `CompactUnitFrame_SetUpdateAllOnUpdate`（每幀 `CompactUnitFrame_UpdateAll`，原始碼註解自己寫
      「框藏著也照跑」）。兩位主坦＝4 顆、三位＝6 顆；函式級量到佔戰鬥時間 5.6～9.3%（每幀 1.8～2.6 毫秒，含 scriptProfile 的膨脹）。
-     Cell／MUF 把容器藏起來不會停掉它。關法：暴雪選項「顯示主坦克和主助攻」（CVar `raidOptionDisplayMainTankAndAssist`）。
-     套組要不要代為處理**還沒決定、沒動**。
+     把容器藏起來不會停掉它。**同一晚已在 Cell 處理**（`bacfb94e8`，藏容器時把那幾顆框的計時框藏起來；使用者指定放 Cell：
+     藏團隊框的是 Cell，停用跟著它才一致）——細節與驗證法在 [[wow-compactraid-flagged-target-updateall]]，**未實機**。
   3. **Cell 每場四五十幀 15～30 毫秒、來源未抓到**：成群出現（每 50～60 秒一群、群內間隔固定約 1.5／0.3／1.5 秒，三場不同的王都一樣 ⇒ 不是王的技能），
-     跟回收輪、`GateSweep` 都對不上；名冊裡看得到的 Cell 函式在那幾格都只有 1～3 毫秒 ⇒ 在掛勾／計時器／區域函式裡。要查得先幫 Cell 接探針。
+     跟回收輪、`GateSweep` 都對不上；名冊裡看得到的 Cell 函式在那幾格都只有 1～3 毫秒 ⇒ 在掛勾／計時器／區域函式裡。
+     已知的線索：重幀 59～91% 的**前一幀**帶 `UNIT_FLAGS`（其他慢幀 1～3%），同時有 `SPELL_UPDATE_COOLDOWN`、`ACTIONBAR_SLOT_CHANGED`、
+     `UNIT_SPELLCAST_SENT` 等玩家自己的動作，MCDM／MUF 同一幀也小幅升高 ⇒ 觸發點是玩家自己的某個動作（變形／切形態一類），不是團隊事件。
+     Cell 自己聽 `UNIT_FLAGS` 的只有單位按鈕（逐單位登記）與 BuffTracker（重排 3 秒計時器），都不重。
+     最大嫌疑是 `AuraDisplay.lua`：`Handle` 是區域 metatable、`Build`／`AddGroups` 是區域函式、由 ticker 進來（框第一次顯示才建光環群組，一次十顆框）。
+     **已接探針（`c44481414`）**：下一場看 `Cell.AD.Handle.*`、`Cell.AD.Build`、`timer@Cell/…`／`ticker@Cell/…` 哪一顆在重幀那一格冒出來。
+     ⚠ **`slow` 的 `bill` 是前一幀的帳單（`LastTime`），所以找觸發事件要看 `ev0` 不是 `ev`**——這次一開始看 `ev` 什麼都對不上。
   4. 基準沒變：平均幀 33 毫秒、插件合計佔 15%；回收每 20～25 秒一輪、一輪 300～350MB。
+- **記錄器 2026-12-11 補的兩個盲區（`c44481414`，假環境測過、未實機）**：
+  - **計時器回呼**：函式級生效時對 `C_Timer.After`／`NewTimer`／`NewTicker` 掛後置勾（登入時裝），錄製中把插件排進來的 callback 登記進名冊，
+    標籤 `timer@檔案:行號`（排它的那一行）、ticker 是 `ticker@…`（不分場次都收）。同一行一場最多 8 顆、一場 2000 顆、每秒最多取 40 次呼叫點；
+    一次性的收場時放掉、名冊格回收（`deep.free`）；被排第二次的算具名函式、跨場保留。暴雪排的不收。場次多一欄 `timerFns`（這場登記幾顆）。
+    勾不到：載入時把 `C_Timer.After` 存成 local 的、勾子裝上前就建好的 ticker（Cell 比 MiliUI 早載入）。
+  - **慢幀事件清單 20 → 60**（`SLOW_EVENTS`）：照次數排，原本被截掉的正好是只來一次、最能指認觸發點的那幾種。
+  - 別的插件要交私有函式：照 Cell 的做法——模組各自寫 `X._TraceProbe(probe)`（`AddRoot` 私有方法表、`AddFunc` 區域函式），
+    `Cell/Core.lua` 檔尾一顆 PLAYER_LOGIN 的小框在 `probe.Wanted()` 時逐個叫（比 MiliUI 早載入的插件，載入當下探針還不存在）。
 
