@@ -20,3 +20,12 @@ metadata:
 - 兩邊對暴雪框只讀不寫（弱鍵表記帳）、hook 裡只排程到下一幀。開關都要重載才生效（解事件是單向的）。
 - Cell 的標記框層級要在 `indicatorFrame`（按鈕 +220）之上，現用 +240；放 +120 會被名字遮住。
 - 待驗證（團隊）：manager 活著時暴雪會不會把容器／管理員面板弄回畫面上；大團多跑一套暴雪框的效能；傳奇鑰石。
+- **Nucleus 對照（2026-12-13 讀原始碼）**：同一招（鏡射 `pingIconFrame`），沒有別的管道。差別：
+  - 它不搬父層、不 Hide，只 alpha 0＋關滑鼠＋容器縮到 0.001，ping 開著（預設）時**一個事件都不解** ⇒ 暴雪整套團隊框是「看得見」的狀態在跑
+    （每格 OnUpdate、暴雪自己註明很貴的 `UNIT_IN_RANGE_UPDATE`／`UNIT_DISTANCE_CHECK_UPDATE` 也掛著），主坦克目標框每幀重畫也沒處理。我們搬到隱藏父層的做法比較省。
+  - 它會把 CVar `showPingsOnRaidFrames` 強制設成 1；我們只依賴、沒檢查 ⇒ 玩家關掉那個選項時我們的標記會安靜地不亮（缺口，未處理）。
+  - 它多掛 `PlayerFrame`／`TargetFrame`／`FocusFrame` 的 `pingIconFrame` 當備援來源（不靠精簡框活著）；我們沒掛。
+  - 它在暴雪圖示上寫欄位（`icon.nucPingHooked`），我們用弱鍵表，別學。
+- **收事件的是 `pingIconFrame` 自己**（`DefaultCompactUnitFrameSetup` 只給它 `SetGUIDMatch(function(guid) return frame.unit and guid == UnitGUID(frame.unit) end)`），
+  不是那一格精簡框的 `CompactUnitFrame_OnEvent` ⇒ **推論**：那一格的二十幾個單位事件（UNIT_AURA／UNIT_HEALTH…）對 ping 不是必要的，只要 `frame.unit` 是對的。
+  「保留 manager 排版、把每格的單位事件解掉」理論上可行，Nucleus 沒這樣做（它認為解事件會壞 ping），我們也沒做；**未實機**，要做先用記錄器量 `CompactUnitFrame_OnEvent` 值不值得。
