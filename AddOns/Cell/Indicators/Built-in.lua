@@ -1114,6 +1114,8 @@ function I.CreateDebuffs(parent)
             orientation = t.orientation,
             animationStyle = t.animationStyle,
             showAnimation = t.showAnimation,
+            -- fix from MiliUI: the engine's own aura tooltip (AuraDisplay StyleButton)
+            tooltip = t.showTooltip == true,
             -- ⚠ The blacklist only bites on spells flagged NeverSecret: ID filtering is
             -- banned for harmful auras on assistable units. That still covers what it is
             -- actually for -- the noisy always-on debuffs (Exhaustion/Sated and friends).
@@ -1697,6 +1699,8 @@ function I.CreateRaidDebuffs(parent)
                     orientation         = t.orientation,
                     animationStyle      = t.animationStyle,
                     showAnimation       = t.showAnimation,
+                    -- fix from MiliUI: the engine's own aura tooltip (AuraDisplay StyleButton)
+                    tooltip             = t.showTooltip == true,
                 }
                 RingOpts(opts, t)
                 -- Cell font tables: [1] = stack, [2] = duration

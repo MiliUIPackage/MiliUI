@@ -1602,15 +1602,45 @@ local function StyleGlow(handle, button, width, height)
     end
 end
 
+-- fix from MiliUI: where the engine's aura tooltip hangs off the icon (see StyleButton).
+-- ANCHOR_RIGHT is what the stock raid frames use. /run Cell.AuraDisplay.TOOLTIP_ANCHOR = "ANCHOR_BOTTOMRIGHT"
+-- then toggle the option to re-style; any anchor name GameTooltip:SetOwner accepts works.
+AD.TOOLTIP_ANCHOR = "ANCHOR_RIGHT"
+
 local function StyleButton(handle, button)
     local cfg = handle.config
     local size = cfg.size or 22
     local sizeH = cfg.sizeH or size -- cooldown indicators are 12x20, not square
     local border = cfg.border or 1
 
-    -- click-through; tooltip opt-in
+    -- click-through ALWAYS; mouse motion is the tooltip opt-in (cfg.tooltip).
+    --
+    -- fix from MiliUI: the tooltip is the ENGINE's. An AuraButton that takes mouse motion shows
+    -- its own aura tooltip from OnEnter_Intrinsic (Blizzard_AuraButton.lua), reading the aura
+    -- on the secure side -- so it works while auras are secret, which the old route
+    -- (GameTooltip:SetUnitDebuffByAuraInstanceID from our OnEnter) cannot: we can neither
+    -- read the instance ID nor attach a script to these buttons.
+    --
+    -- Nothing has to be passed down by hand. The AuraButton template carries
+    -- ForbiddenAspect.AlwaysPropagateInput -- documented as "Forces propagation of mouse and
+    -- keypress input for this object" -- so the unit button underneath keeps its hover, its
+    -- mouseover unit and every click whether or not the icon takes motion.
+    -- ⚠ Do NOT add SetPropagateMouseMotion here: it is refused in combat on ANY frame
+    --   (HasRestrictions), and this function also runs for buttons the engine creates mid-fight.
+    -- ⚠ The tooltip is AuraButtonTooltip, a frame of its own, not GameTooltip: with unit
+    --   tooltips on, both are up while the cursor is on an icon. Hence the icon-relative
+    --   anchor instead of Cell's tooltip position -- two tooltips on one spot would overlap.
     if button.SetMouseClickEnabled then button:SetMouseClickEnabled(false) end
-    if button.SetMouseMotionEnabled then button:SetMouseMotionEnabled(false) end
+    local tip = cfg.tooltip == true
+    if button.SetMouseMotionEnabled then button:SetMouseMotionEnabled(tip) end
+    if tip then
+        -- plain setters on the button's own table, valid anchor names only (it asserts).
+        -- Never hidden in combat: reading a debuff mid-fight is what this is for.
+        if button.SetTooltipAnchorPoint then
+            pcall(button.SetTooltipAnchorPoint, button, AD.TOOLTIP_ANCHOR or "ANCHOR_RIGHT", 0, 0)
+        end
+        if button.SetHideTooltipInCombat then pcall(button.SetHideTooltipInCombat, button, false) end
+    end
     if button.SetCollapsesLayout then button:SetCollapsesLayout(true) end
     button:SetSize(size, sizeH)
 
@@ -2986,6 +3016,8 @@ local COSMETIC_KEYS = {
     blockBorderColor = true,
     -- glow colour: the lib repaints the textures it already has (see StyleGlow)
     glowColor = true,
+    -- aura tooltip on/off: StyleButton flips mouse motion on the cached buttons
+    tooltip = true,
 }
 
 -- geometry keys: 12.1 has SetAuraGroupLayout as a LIVE setter and StyleButton already
@@ -3574,6 +3606,9 @@ function AD.Create(parent, config)
     config.size = config.size or 22
     config.border = config.border or 1
     config.spacing = config.spacing or 2
+    -- a definite false, so the first SetOptions carrying `tooltip = false` is not a change
+    -- (nil ~= false would count as one and restyle -- or, with auras secret, rebuild)
+    if config.tooltip == nil then config.tooltip = false end
 
     local frame = CreateFrame("Frame", nil, parent)
     frame:SetSize(config.size, config.size)

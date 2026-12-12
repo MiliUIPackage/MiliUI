@@ -310,6 +310,7 @@ L["bossBadge"] = "Segna i debuff del boss con «!»"
 L["bossBadgeTips"] = "Ogni icona dei debuff di boss/ruolo mostra|un piccolo «!» giallo bordato di nero in alto a sinistra."
 L["dispelBadge"] = "Segna i debuff dissolvibili con «+»"
 L["dispelBadgeTips"] = "I debuff che la tua specializzazione attuale può dissolvere|mostrano un piccolo «+» bianco bordato di nero in alto a destra.|Vale per tutte le categorie mostrate qui."
+L["showTooltipTips"] = "Passa il mouse su un'icona per vedere il tooltip dell'aura.|È disegnato dal gioco stesso, quindi funziona anche in combattimento.|Le icone restano attraversabili dai clic."
 L["Dispels"] = "Dispel"
 L["Display a gradient texture when the unit receives a heal from your certain healing spells."] = "Mostra una texture a gradiente quando l'unità riceve cure da alcune abilità di cura AoE."
 --[[Translation missing --]]
