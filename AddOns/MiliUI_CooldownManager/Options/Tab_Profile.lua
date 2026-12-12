@@ -279,6 +279,7 @@ local function ImportRow(page)
         summary:SetPoint("TOPLEFT", nameNote, "BOTTOMLEFT", 0, -6)
         summary:SetWidth(w)
         summary:SetJustifyH("LEFT")
+        local overwriteCB                    -- 名字對得到現有的設定檔才出現；預設不勾（照舊存成新的一份）
         local switchCB = W.CreateCheckButton(review, L["Switch to it now"])
         local bindCB = W.CreateCheckButton(review, L["Bind it to my current specialization"])
         local importBtn = W.CreateButton(review, L["Import"], "primary", 100, 22)
@@ -289,8 +290,11 @@ local function ImportRow(page)
         local function RelayoutReview()
             local extra = bindCB:SetLabelMaxWidth(w - 30)
             extra = type(extra) == "number" and extra or 0
+            local owH = overwriteCB:IsShown() and 24 or 0
+            overwriteCB:ClearAllPoints()
+            overwriteCB:SetPoint("TOPLEFT", summary, "BOTTOMLEFT", 0, -10)
             switchCB:ClearAllPoints()
-            switchCB:SetPoint("TOPLEFT", summary, "BOTTOMLEFT", 0, -10)
+            switchCB:SetPoint("TOPLEFT", summary, "BOTTOMLEFT", 0, -10 - owH)
             bindCB:ClearAllPoints()
             bindCB:SetPoint("TOPLEFT", switchCB, "TOPLEFT", 0, -24 - extra / 2)
             importBtn:ClearAllPoints()
@@ -298,20 +302,41 @@ local function ImportRow(page)
             local nnH, sumH = nameNote:GetStringHeight(), summary:GetStringHeight()
             nnH = type(nnH) == "number" and nnH or 12
             sumH = type(sumH) == "number" and sumH or 24
-            review:SetHeight(4 + 20 + 10 + nnH + 6 + sumH + 10 + 24 + extra + 26 + 22)
+            review:SetHeight(4 + 20 + 10 + nnH + 6 + sumH + 10 + owH + 24 + extra + 26 + 22)
         end
         review:SetScript("OnShow", RelayoutReview)
+
+        -- 輸入的名字指的是哪一份現有的設定檔（沒有 → nil）。預設那份存的 key 是 "Default"，
+        -- 玩家看到的卻是譯名（「預設設定檔」）⇒ 照譯名打也要認得，否則會多出一份同名的
+        local function ExistingTarget(want)
+            if ns.DB.GetProfile(want) then return want end
+            if want == L["Default profile"] then return ns.DB.DEFAULT_PROFILE end
+        end
 
         local function UpdateNameNote()
             local want = strtrim(nameBox:GetText() or "")
             if want == "" then want = "Imported" end
-            local final = ns.DB.UniqueProfileName(want)
-            if final ~= want then
+            local target = ExistingTarget(want)
+            local was = overwriteCB:IsShown()
+            overwriteCB:SetShown(target ~= nil)
+            if not target then overwriteCB:SetChecked(false) end
+            if target and overwriteCB:GetChecked() then
+                nameNote:SetText(L["The settings in \"%s\" will be replaced. This can't be undone."]:format(Display(target)))
+            elseif target then
+                local final = ns.DB.UniqueProfileName(want)
+                if final == want then final = ns.DB.UniqueProfileName(want .. " (2)") end   -- 撞的是譯名
                 nameNote:SetText(L["That name is taken; it will be saved as \"%s\"."]:format(final))
             else
-                nameNote:SetText(L["Imports always create a new profile; nothing existing is overwritten."])
+                nameNote:SetText(L["It will be saved as a new profile. To replace an existing profile, enter its name."])
             end
+            local c = (target and overwriteCB:GetChecked()) and W.EMPHASIS_COLOR or nil   -- 會蓋掉東西：黃字
+            nameNote:SetTextColor(c and c.r or 0.65, c and c.g or 0.65, c and c.b or 0.65)
+            if was ~= overwriteCB:IsShown() then RelayoutReview() end
         end
+        overwriteCB = W.CreateCheckButton(review, L["Overwrite the existing profile"], function()
+            UpdateNameNote()
+            RelayoutReview()
+        end)
         nameBox:SetScript("OnTextChanged", function(_, user) if user then UpdateNameNote() end end)
 
         local box
@@ -321,6 +346,7 @@ local function ImportRow(page)
                 status:SetText("|cff44ff44" .. L["The string is valid. Check the details below, then import."] .. "|r")
                 nameBox:SetText(data.name or "Imported")
                 nameBox:SetCursorPosition(0)
+                overwriteCB:SetChecked(false)
                 UpdateNameNote()
                 local builtin, custom = ns.DB.SummarizeProfile(data.profile)
                 local names = {}
@@ -359,8 +385,22 @@ local function ImportRow(page)
 
         importBtn:SetScript("OnClick", function()
             if not pending then return end
-            local name = ns.DB.ImportProfile(pending.profile, pending.schemaVersion, nameBox:GetText())
-            if not name then return end
+            local want = strtrim(nameBox:GetText() or "")
+            local target = ExistingTarget(want)
+            local name, why
+            if target and overwriteCB:GetChecked() then
+                name, why = ns.DB.ImportProfile(pending.profile, pending.schemaVersion, target, true)
+            else
+                -- 撞的是預設那份的譯名：不能真的存成那個名字（清單上會有兩份同名的）
+                if target and target ~= want then want = want .. " (2)" end
+                name, why = ns.DB.ImportProfile(pending.profile, pending.schemaVersion, want)
+            end
+            if not name then
+                if why == "combat" then
+                    status:SetText("|cffff5555" .. L["Can't change settings during combat"] .. "|r")
+                end
+                return
+            end
             if bindCB:GetChecked() and ns.specIndex then
                 ns.DB.SetSpecProfilesEnabled(true)
                 ns.DB.SetSpecProfile(ns.specIndex, name)
