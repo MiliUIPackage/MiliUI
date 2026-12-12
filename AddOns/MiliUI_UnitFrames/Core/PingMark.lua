@@ -207,3 +207,28 @@ local function Sweep()
 end
 ns.Events.Register("PLAYER_ENTERING_WORLD", "pingmark_sweep", Sweep)
 ns.Events.Register("GROUP_ROSTER_UPDATE", "pingmark_sweep", Sweep)
+
+-- 暴雪要先看到 CVar showPingsOnRaidFrames 是開的，才會呼叫那顆圖示的 ShowPing。玩家把那個選項
+-- 關掉的話，暴雪的圖示永遠不亮、我們沒有東西可以鏡射 —— 標記安靜地不見，看不出原因。
+-- 所以這個功能開著時就把它打開（成熟的同類團隊框也是這樣做）。
+--   * 只在功能開著時動；關掉 ping 標記之後不再碰它（也不替玩家改回去）。
+--   * 戰鬥中不寫 CVar，等脫戰再補。
+--   * 讀不到（改名／拿掉了）就什麼都不做 —— 對不存在的 CVar 寫值會報錯。
+--   /dump MiliUIUF.PingMark.stats 的 cvar 欄：nil＝本來就開著、"forced"＝這次登入替玩家開的、"blocked"＝寫不進去
+local PING_CVAR = "showPingsOnRaidFrames"
+local cvarPending = false
+local function EnsurePingCVar()
+    if not Enabled() then return end
+    if InCombatLockdown() then
+        cvarPending = true
+        return
+    end
+    cvarPending = false
+    local okG, v = pcall(C_CVar.GetCVar, PING_CVAR)
+    if not okG or type(v) ~= "string" or v == "1" then return end
+    PM.stats.cvar = pcall(C_CVar.SetCVar, PING_CVAR, "1") and "forced" or "blocked"
+end
+ns.Events.Register("PLAYER_ENTERING_WORLD", "pingmark_cvar", EnsurePingCVar)
+ns.Events.Register("PLAYER_REGEN_ENABLED", "pingmark_cvar", function()
+    if cvarPending then EnsurePingCVar() end
+end)
