@@ -25,6 +25,7 @@ embeds.xml
 Locales\Locales.xml
 
 Sink.xml
+Styles.lua
 ChatBar.lua
 Anchor.lua
 

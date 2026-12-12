@@ -91,6 +91,17 @@ L["TAB_ABOUT"]         = "關於"
 L["ORIENTATION"]       = "排列方向"
 L["ORIENT_HORIZONTAL"] = "橫向"
 L["ORIENT_VERTICAL"]   = "直向"
+
+-- 按鈕樣式（代號在 Styles.lua 的 S.ORDER；名稱只在這裡，改名不影響存檔）
+L["STYLE"]         = "按鈕樣式"
+L["STYLE_DESC"]    = "「經典」與「充能」的字在色條上方；其他樣式的字在按鈕裡，按鈕會自動撐高到放得下字，而且不畫底條。「蜂巢」的按鈕寬度固定，不跟著聊天視窗平分。"
+L["STYLE_CLASSIC"] = "經典"
+L["STYLE_CHIP"]    = "彩旗"
+L["STYLE_PLATE"]   = "夜幕"
+L["STYLE_TAG"]     = "名牌"
+L["STYLE_PIPS"]    = "充能"
+L["STYLE_HEX"]     = "蜂巢"
+
 L["SECTION_SIZE"]      = "尺寸"
 L["SECTION_RESET"]     = "重置"
 L["SECTION_BACKGROUND"] = "底色"

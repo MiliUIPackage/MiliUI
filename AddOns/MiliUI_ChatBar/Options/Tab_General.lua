@@ -1,5 +1,5 @@
 ------------------------------------------------------------
--- 「一般」分頁：鎖定、跟聊天視窗同組、排列方向、字級與按鈕尺寸、
+-- 「一般」分頁：鎖定、跟聊天視窗同組、排列方向、按鈕樣式、字級與按鈕尺寸、
 --               自適應寬度、底色、開怪倒數秒數、重置
 ------------------------------------------------------------
 local _, ns = ...
@@ -30,6 +30,15 @@ local function Apply()
     ns.UpdateBackground()      -- 底色與透明度
     ns.UpdateDBMButton()       -- 開怪倒數秒數（巨集內文與工具提示）
     RefreshAll()
+end
+
+-- 樣式清單：順序與代號在 Styles.lua，名稱在語系檔（STYLE_<代號大寫>）
+local function StyleItems()
+    local items = {}
+    for _, key in ipairs(ns.Style.ORDER) do
+        items[#items + 1] = { text = L["STYLE_" .. key:upper()], value = key }
+    end
+    return items
 end
 
 local function OrientationItems()
@@ -127,6 +136,8 @@ local CONTROLS = {
     { type = "toggle", key = "GroupWithChat", label = L["GROUP_WITH_CHAT"] },
     { type = "text",   label = L["GROUP_WITH_CHAT_DESC"] },
     { type = "dropdown", key = "Orientation", label = L["ORIENTATION"], items = OrientationItems },
+    { type = "dropdown", key = "Style", label = L["STYLE"], items = StyleItems },
+    { type = "text",   label = L["STYLE_DESC"] },
 
     { type = "header", label = L["SECTION_SIZE"] },
     { type = "slider", key = "FontSize",     label = L["FONT_SIZE"],     min = 6,  max = 24, step = 1 },

@@ -44,3 +44,13 @@ cd AddOns/MiliUI_ChatBar/Media && python3 ../../../.claude/skills/miliui-chatbar
   `AddRGBButton` 呼叫上；玩家自訂色存 `CustomColors`，改初始值不需要遷移。
 
 新增圖檔要**重開遊戲**才載得到，`/reload` 不夠。
+
+## 樣式用的形狀貼圖（2026-12-13）
+
+`Media/shape-*.png` 七張（斜切塊的左／中／右、斜切光暈的端片與中段、六角、六角光暈）是另一支腳本
+`scripts/chatbar-shapes.py` 產生的，跑法相同（先 `cd` 到 `Media/`）。全部是白圖，遊戲裡用頂點色上色；
+斜切塊三張帶同一條直向亮度（頂端高光往下壓暗）。
+
+- 腳本開頭的 `SLANT`／`GLOW_PAD`／`GLOW_IN`／`HEX_PAD` 要跟 `Styles.lua` 的同名常數一致，改一邊就要改另一邊。
+- 一律存 8-bit RGBA（灰階 PNG 遊戲載不載得動沒驗過）。
+- 右端的光暈是左端片上下左右都翻；右端蓋因為帶直向亮度不能翻，所以另存一張。
