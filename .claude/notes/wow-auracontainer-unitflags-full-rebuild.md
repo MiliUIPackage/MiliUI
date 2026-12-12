@@ -56,5 +56,9 @@ end
 - **別家團隊框一樣中**（2026-12-12 讀 `Interface/tmp/EUIStandaloneRaidFrames` 的原始碼，沒實測）：EUI 的減益管理員每一筆 record 都無條件掛
   `excludeSpellIDs`（「永遠隱藏」名單＋預設開的隱藏疲憊；空表也算，暴雪只看是不是 nil），增益管理員的指示器走 `includeSpellIDs`，
   整個專案沒有任何一處提到這條 UNIT_FLAGS 規則 ⇒ 機制相同，嚴重程度看它每格幾顆容器，沒量過。這是暴雪容器的通則，不是 Cell 的寫法問題。
+- **Nucleus（NeeRgY 的團隊框，`Interface/tmp/Nucleus` 2.0.0）也一樣中**（2026-12-13 讀原始碼，沒實測）：一列一顆容器、一顆容器多個 group。
+  預設開的四列裡三列帶名單——減益列無條件 `excludeSpellIDs`（疲憊類 8 個）、自身減傷 `includeSpellIDs`（57 個）、外部減傷 `includeSpellIDs`（24 個）；
+  驅散列用 `includeDispelTypes` 不算。30 人團約 90 顆（我們的 Cell 設定約 120）。它也有「改用暴雪分類」（`useFilter`）與「兩列合一」（`defext`）兩個選項，
+  預設都關、照樣用名單 ⇒ 它的作者同樣判斷暴雪旗標不夠用。更新記錄與程式都沒提 UNIT_FLAGS。授權是 All Rights Reserved（不得散佈、含部分）：只能學做法，不能搬碼進公開 repo。
 
 相關：[[wow-121-aura-containers]]、[[project-cell-auracontainer-rewrite]]、[[project-miliui-perf-tab]]、[[wow-121-identity-gate-failopen]]
