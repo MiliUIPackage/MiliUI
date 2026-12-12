@@ -202,7 +202,34 @@ end
 local sweeper = CreateFrame("Frame")
 sweeper:RegisterEvent("PLAYER_ENTERING_WORLD")
 sweeper:RegisterEvent("GROUP_ROSTER_UPDATE")
-sweeper:SetScript("OnEvent", function()
+
+-- 暴雪要先看到 CVar showPingsOnRaidFrames 是開的，才會呼叫那顆圖示的 ShowPing。玩家把那個選項
+-- 關掉的話，暴雪的圖示永遠不亮、我們沒有東西可以鏡射 —— 標記安靜地不見，看不出原因。
+-- 所以這個功能開著時就把它打開（成熟的同類團隊框也是這樣做）。暴雪的團隊框本來就被 Cell 藏著，
+-- 畫面上不會多出東西。
+--   * 只在功能開著時動；關掉「顯示指示標記」之後不再碰它（也不替玩家改回去）。
+--   * 戰鬥中不寫 CVar，等脫戰再補。
+--   * 讀不到（改名／拿掉了）就什麼都不做 —— 對不存在的 CVar 寫值會報錯。
+--   /dump Cell.pingStats 的 cvar 欄：nil＝本來就開著、"forced"＝這次登入替玩家開的、"blocked"＝寫不進去
+local PING_CVAR = "showPingsOnRaidFrames"
+local function EnsurePingCVar()
+    if not Enabled() then return end
+    if InCombatLockdown() then
+        sweeper:RegisterEvent("PLAYER_REGEN_ENABLED")
+        return
+    end
+    sweeper:UnregisterEvent("PLAYER_REGEN_ENABLED")
+    local okG, v = pcall(C_CVar.GetCVar, PING_CVAR)
+    if not okG or type(v) ~= "string" or v == "1" then return end
+    Cell.pingStats.cvar = pcall(C_CVar.SetCVar, PING_CVAR, "1") and "forced" or "blocked"
+end
+
+sweeper:SetScript("OnEvent", function(_, event)
+    if event == "PLAYER_REGEN_ENABLED" then
+        EnsurePingCVar()
+        return
+    end
+    if event == "PLAYER_ENTERING_WORLD" then EnsurePingCVar() end
     for i = 1, 40 do HookCuf(_G["CompactRaidFrame" .. i]) end
     for g = 1, 8 do
         for i = 1, 5 do HookCuf(_G["CompactRaidGroup" .. g .. "Member" .. i]) end

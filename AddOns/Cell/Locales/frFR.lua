@@ -229,6 +229,7 @@ L["bossBadge"] = "Marquer les affaiblissements de boss d'un « ! »"
 L["bossBadgeTips"] = "Chaque icône d'affaiblissement de boss/rôle affiche|un petit « ! » jaune bordé de noir en haut à gauche."
 L["dispelBadge"] = "Marquer les affaiblissements dissipables d'un « + »"
 L["dispelBadgeTips"] = "Les affaiblissements que votre spécialisation actuelle peut dissiper|affichent un petit « + » blanc bordé de noir en haut à droite.|S'applique à toutes les catégories affichées ici."
+L["showTooltipTips"] = "Survolez une icône pour afficher l'infobulle de l'aura.|Dessinée par le jeu lui-même, elle fonctionne aussi en combat.|Les icônes restent traversables par les clics."
 --[[Translation missing --]]
 --[[ L["Dispels"] = "Dispels"--]]
 L["Display a gradient texture when the unit receives a heal from your certain healing spells."] = "Affiche une texture dégradée lorsque l'unité reçoit un soin de certains de vos sorts de soins de zone."

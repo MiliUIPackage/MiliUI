@@ -60,5 +60,6 @@ end
   預設開的四列裡三列帶名單——減益列無條件 `excludeSpellIDs`（疲憊類 8 個）、自身減傷 `includeSpellIDs`（57 個）、外部減傷 `includeSpellIDs`（24 個）；
   驅散列用 `includeDispelTypes` 不算。30 人團約 90 顆（我們的 Cell 設定約 120）。它也有「改用暴雪分類」（`useFilter`）與「兩列合一」（`defext`）兩個選項，
   預設都關、照樣用名單 ⇒ 它的作者同樣判斷暴雪旗標不夠用。更新記錄與程式都沒提 UNIT_FLAGS。授權是 All Rights Reserved（不得散佈、含部分）：只能學做法，不能搬碼進公開 repo。
+- **「脫戰後分幀」Cell 早就有**（2026-12-13 對照 Nucleus 的更新記錄後查的）：`AuraDisplay.lua` 的脫戰佇列每幀 8 毫秒預算（`AD.FLUSH_BUDGET_MS`，建容器／補宣告／重套樣式），戰後補彈延後 1 秒、每幀 10 顆（`SETTLE_PER_TICK`）、只在這場出現過秘密值才跑。脫戰那一幀沒分掉的只剩每顆按鈕的 `UnitButton_UpdateLeader`（很輕）。**首領戰記錄器停在 ENCOUNTER_END，脫戰後那幾秒沒有資料**——要知道戰後還卡不卡，得先讓記錄器多錄一段尾巴。
 
 相關：[[wow-121-aura-containers]]、[[project-cell-auracontainer-rewrite]]、[[project-miliui-perf-tab]]、[[wow-121-identity-gate-failopen]]
