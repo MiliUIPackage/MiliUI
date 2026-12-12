@@ -2220,16 +2220,35 @@ function DB.UniqueProfileName(base)
     return ("%s (%d)"):format(base, n)
 end
 
--- 匯入一律建成新的一份（不覆蓋現有的）。profile 是解碼出來的表（呼叫端已驗過形狀），
+-- 匯入預設建成新的一份（撞名加序號）。profile 是解碼出來的表（呼叫端已驗過形狀），
 -- fromVersion 是字串裡帶的 schemaVersion。回傳實際用的名字。
-function DB.ImportProfile(profile, fromVersion, name)
+--
+-- overwrite＝true 而且 name 那份存在 ⇒ 換掉它的內容，名字、角色與專精的綁定都不動。
+-- 換的是目前這份的話要原地清空再灌（各處抓著的是這張表的參照，跟 ResetProfile 同一個理由），
+-- 而且重套會動到容器層 ⇒ 戰鬥中不做，回 nil, "combat"。
+function DB.ImportProfile(profile, fromVersion, name, overwrite)
     if type(profile) ~= "table" then return nil end
-    name = DB.UniqueProfileName(name)
+    local sv = SV()
+    local target = overwrite and CleanName(name) or nil
+    if not (target and sv.profiles[target]) then
+        target = nil
+        name = DB.UniqueProfileName(name)
+    end
+    if target and target == ns.profileName and InCombatLockdown() then return nil, "combat" end
     local copy = DeepCopy(profile)
     DB.MigrateProfile(copy, fromVersion)
-    SV().profiles[name] = copy
-    DB.TouchCustom()                      -- 新的一份（不是目前這份）；照 plan 一律作廢，便宜
-    return name
+    if target and target == ns.profileName and ns.profile then
+        local p = ns.profile
+        Wipe(p)
+        for k, v in pairs(copy) do p[k] = v end
+        MergeDefaults(p, DB.BuildDefaults().profile)
+        DB.TouchCustom()
+        ns.Fire("ProfileChanged", target)
+        return target
+    end
+    sv.profiles[target or name] = copy    -- 不是目前這份：切過去時 Activate 會補預設值
+    DB.TouchCustom()                      -- 照 plan 一律作廢，便宜
+    return target or name
 end
 
 ------------------------------------------------------------

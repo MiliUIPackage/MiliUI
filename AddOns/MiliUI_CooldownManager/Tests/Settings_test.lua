@@ -277,6 +277,20 @@ local name = DB.ImportProfile(data.profile, data.schemaVersion, "B")
 eq("匯入撞名加序號", name, "B (2)")
 check("匯入是複本", sv.profiles[name] ~= data.profile and sv.profiles[name].bars.essential.layout.size.w == 46)
 eq("目前這份沒被換掉", ns.profileName, "B")
+-- 覆蓋：名字、綁定不動，內容換掉
+DB.CreateProfile("Old")
+sv.profiles.Old.bars.essential.layout.size.w = 99
+local oldRef = sv.profiles.Old
+eq("覆蓋別份：名字照舊", DB.ImportProfile(data.profile, data.schemaVersion, "Old", true), "Old")
+check("覆蓋別份：內容換了、目前這份沒動", sv.profiles.Old ~= oldRef and sv.profiles.Old.bars.essential.layout.size.w == 46
+    and ns.profileName == "B")
+eq("覆蓋但沒有那一份 ⇒ 照舊建新的", DB.ImportProfile(data.profile, data.schemaVersion, "Nope", true), "Nope")
+ns.profile.bars.essential.layout.size.w = 77
+local curRef = ns.profile
+eq("覆蓋目前這份：名字照舊", DB.ImportProfile(data.profile, data.schemaVersion, "B", true), "B")
+check("覆蓋目前這份：原地換（表的參照不變）", ns.profile == curRef and sv.profiles.B == curRef
+    and curRef.bars.essential.layout.size.w == 46)
+eq("專精綁定沒被動到", sv.specProfiles["米利 - 世界之樹"][2], "B")
 local builtin, custom = DB.SummarizeProfile(data.profile)
 eq("摘要：四條", #builtin, 4)
 eq("摘要：順序", builtin[1] .. "," .. builtin[4], "essential,buffbars")
