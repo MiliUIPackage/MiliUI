@@ -346,3 +346,17 @@ Cell 矩形指示器的「剩餘 < 50%／< 3 秒變色」在 2026-08-27（3f727e
 - DF 的 pandemic 走 `AddPandemicRegion`（Tint／Border 兩種、可閃爍），跟到期警示並存；zhTW 譯「延續判定」。
 
 對 Cell 的意義：buff 矩形被拿掉的「剩餘 < 50%／< 3 秒」兩條色帶可以用這招整條補回（見 [[project-cell-auracontainer-rewrite]]），不必只靠 pandemic 窗口。
+
+## AuraButton 的提示（2026-12-13 讀 `Blizzard_AuraButton.lua`／`.xml`，未實機）
+
+- 按鈕收滑鼠移動時，`OnEnter_Intrinsic` 自己開提示（secure 端讀光環 ⇒ 秘密值下照樣有內容）。插件要做的只有 `SetMouseMotionEnabled(true)`。
+- 兩支設定：`SetTooltipAnchorPoint(point, x, y)`（只收 `ANCHOR_*` 名稱，不合法會 assert；模板預設 `ANCHOR_BOTTOMLEFT`）、`SetHideTooltipInCombat(bool)`（看的是 `UnitAffectingCombat("player")`）。都是按鈕自己 table 上的 setter。
+- 提示框是 **`AuraButtonTooltip`**（`AuraContainerUtil.GetDefaultTooltip()`），**不是 GameTooltip** ⇒ 不吃我們的提示皮；游標在圖示上時它跟底下單位框的 GameTooltip 會同時出現，兩個別錨在同一個位置。暴雪另外有 `SetTooltipNineSlice`／`SetTooltipBackdrop`／`SetTooltipTextureSlice`／`ResetTooltipStyle` 幾支樣式入口（`AuraContainerInbound`），沒研究怎麼從插件呼叫。
+- **AuraButton 模板帶 `ForbiddenAspect.AlwaysPropagateInput`**，文件原文「Forces propagation of mouse and keypress input for this object. Propagates to any children.」⇒ 滑鼠（含點擊）一律往下傳，底下的單位按鈕照樣有 hover、mouseover 單位與點擊施法。**不需要、也不要**呼叫 `SetPropagateMouseMotion`（戰鬥中對任何框都被擋，見 [[wow-hasrestrictions-mouse-apis]]；別家團隊框用 pcall 包著呼叫，是多餘的）。
+- 同一張模板的其他禁止面向：`UntrustedScriptExecution`（插件的腳本不會跑 ⇒ 不能 HookScript OnEnter）、`ScriptedInput`、`QueryFocus`、`ChangeParent`、`RemoveSecretAspects`。列舉全表在 `ForbiddenAspectConstantsDocumentation.lua`。
+
+## 容器什麼時候全量重掃（`FullAuraRefreshEvents`）
+
+`PLAYER_ENTERING_WORLD`／`PLAYER_LEAVING_WORLD`／`PLAYER_REGEN_DISABLED`／`PLAYER_REGEN_ENABLED`／`PLAYER_SPECIALIZATION_CHANGED`／`UNIT_FACTION`／`UNIT_FLAGS` 任一個進來就 `UpdateAllAuras()`。
+前五個只有 `SetAuraProcessingPolicy(ProcessAura)` 的容器才註冊（預設是 None；Cell 沒開）；後兩個是帶法術 ID 名單的容器才註冊（[[wow-auracontainer-unitflags-full-rebuild]]）。
+⇒ 用了 ProcessAura 的容器在**每次進出戰鬥**都整個重掃，全部擠在同一幀、在暴雪的處理器裡，插件分不了幀。

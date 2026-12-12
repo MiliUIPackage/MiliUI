@@ -149,7 +149,7 @@ layout key `dispelBadge`（`checkbutton4`，預設開，Revise 同一段補 nil�
 - **環色三段規則**：有學派 → `CellDB.debuffTypeColor` 使用者調色盤；無學派且 HARMFUL → `debuffTypeColor["none"]`（Cell 可調項，預設 0.8/0/0）；無學派且 HELPFUL → 綠 `{0, 0.55, 0.15}`（刻意調暗，太亮會在小圖示上蓋過圖示本身）。`cfg.borderColor` 可覆寫後兩者。`ACC.GetNoDispelColor()` 回傳**共用表**，呼叫端只可讀不可留存。
 - ⚠ **兩層絕不能同色**：暴雪學派上色是 vertex colour，紅 tint 疊深綠底會相乘成近黑。職責分離 —— `dfBG`（BACKGROUND）自家 fallback 色恆亮；`dfDispelBorder`（BORDER）**純白**交給暴雪 tint、只在有學派時顯示。
 - 字體：依 `cfg.stackFont`/`cfg.durationFont` 套 Cell 字體表，倒數強制置中（對齊暴雪 `ApplyCountdownFont`，所以倒數字體選項沒有偏移欄位）。容器支援非正方形 `size`/`sizeH`（減傷 12×20）。
-- tooltip/滑鼠：`SetMouseClickEnabled(false)` + `SetMouseMotionEnabled(false)`（tooltip 尚未接，見待辦）。
+- tooltip/滑鼠（2026-12-13 接上，**未實機**）：點擊永遠關；`cfg.tooltip == true` 時 `SetMouseMotionEnabled(true)`＋`SetTooltipAnchorPoint(AD.TOOLTIP_ANCHOR, 0, 0)`＋`SetHideTooltipInCombat(false)`，提示由暴雪的 `AuraButtonTooltip` 自己畫（秘密值下也有效）。`tooltip` 是 COSMETIC_KEYS（只重套樣式、不重建），`AD.Create` 預設成 false（不然第一次 `SetOptions` 的 nil→false 會被當成變動）。目前只有減益、重要減益兩個指示器帶（`t.showTooltip`，正式服設定頁兩顆勾選框，說明文字 `showTooltipTips`）。不要補 `SetPropagateMouseMotion`，理由見 [[wow-121-aura-containers]] 的「AuraButton 的提示」。離線測試（暫存區，沒進 repo）：用萬用替身載入整支 AuraDisplay.lua、從 `AD._TraceProbe` 拿真正的 StyleButton 驗。
 
 ## 外框顏色選項與圖示格線（2026-09-17，玩家回報 R299，未在遊戲內驗證）
 
@@ -294,7 +294,7 @@ TOC 排在 AuraDisplay 後面；舊的一行版只在這支沒載入時才退回
    bossRole 關掉時 priority 自動遞補，語意自洽。
    ⚠ 這是改**程式碼**不是改 DB 預設值 ⇒ 不需要 revise 版本閘，也不會覆寫任何人調好的值。
    **尚未在遊戲內驗證**（要實際撞到多顆同類重要減益才看得出差別）。
-2. glow / tooltip 尚未接到容器（`SetMouseMotionEnabled(false)` 寫死）。
+2. ~~glow / tooltip 尚未接到容器~~ tooltip 2026-12-13 已接（減益、重要減益；其餘指示器要接只要在 ConfigureContainer 的 opts 多帶 `tooltip`）。
 3. dispel 自訂 icon 樣式要走 CustomAsset+map。
 4. `crowdControls` 指示器還在手動路。
 5. 效果型自訂指示器只剩 glow 與 blocks 還在手動路（secret 內容中凍住）—— 要做要另外設計，不是照抄圖示路（bar／bars 2026-10-15 已接）。

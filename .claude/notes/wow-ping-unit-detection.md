@@ -23,7 +23,7 @@ metadata:
 - **Nucleus 對照（2026-12-13 讀原始碼）**：同一招（鏡射 `pingIconFrame`），沒有別的管道。差別：
   - 它不搬父層、不 Hide，只 alpha 0＋關滑鼠＋容器縮到 0.001，ping 開著（預設）時**一個事件都不解** ⇒ 暴雪整套團隊框是「看得見」的狀態在跑
     （每格 OnUpdate、暴雪自己註明很貴的 `UNIT_IN_RANGE_UPDATE`／`UNIT_DISTANCE_CHECK_UPDATE` 也掛著），主坦克目標框每幀重畫也沒處理。我們搬到隱藏父層的做法比較省。
-  - 它會把 CVar `showPingsOnRaidFrames` 強制設成 1；我們只依賴、沒檢查 ⇒ 玩家關掉那個選項時我們的標記會安靜地不亮（缺口，未處理）。
+  - 它會把 CVar `showPingsOnRaidFrames` 強制設成 1；我們原本只依賴、沒檢查。**2026-12-13 照做**：Cell（`PingMarker.lua`）與 MUF（`PingMark.lua`）在功能開著時，登入（PLAYER_ENTERING_WORLD）就把它寫成 1；戰鬥中等脫戰、`GetCVar` 回 nil（CVar 不存在）就略過、功能關掉不碰。診斷：`Cell.pingStats.cvar`／`MiliUIUF.PingMark.stats.cvar`（nil＝本來開著、`forced`、`blocked`）。未實機。
   - 它多掛 `PlayerFrame`／`TargetFrame`／`FocusFrame` 的 `pingIconFrame` 當備援來源（不靠精簡框活著）；我們沒掛。
   - 它在暴雪圖示上寫欄位（`icon.nucPingHooked`），我們用弱鍵表，別學。
 - **收事件的是 `pingIconFrame` 自己**（`DefaultCompactUnitFrameSetup` 只給它 `SetGUIDMatch(function(guid) return frame.unit and guid == UnitGUID(frame.unit) end)`），
