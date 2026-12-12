@@ -46,13 +46,46 @@ local runeRechargeColor = { r = 0, g = 0, b = 0 }
 local shadeColor = { r = 0, g = 0, b = 0 }  -- 碎片累積中／精華回充中的那一格：沒自訂時 R.PartialColor 寫在這
 
 -- 精華回充的狀態：上一次的明文顆數、這一輪回充從什麼時候開始、上次讀到的明文回充速度
-local essence = { last = nil, since = nil, rate = nil }
+local essence = { last = nil, since = nil, rate = nil, code = nil }
+R.essenceState = essence     -- /mcdm debug 讀
+
+-- 診斷（「戰鬥中有時候不畫回充」，2026-12-13 起追）：進度的來源換了才記一行（Diag.Note；ticker 每 0.1 秒來一次，
+-- 平常只比一個數字）。code ＝ 來源（1 partial／2 回充速度／3 畫不出來／4 顆數是秘密／5 滿了）×100
+-- ＋ UnitPartialPower 的長相 ×10 ＋ GetPowerRegenForPowerType 的長相；長相：0 沒這支／呼叫失敗、1 秘密、2 明文 ≤0、3 明文 >0
+local ESS_SRC = { "partial", "rate", "畫不出來", "顆數是秘密", "滿" }
+local ESS_SHAPE = { [0] = "無", "秘密", "≤0", "明文" }
+local function Shape(ok, v)
+    if not ok or v == nil then return 0 end
+    if ns.IsSecret(v) then return 1 end
+    if type(v) ~= "number" then return 0 end
+    return v > 0 and 3 or 2
+end
+local function EssenceNote(src, ps, rs)
+    local code = src * 100 + ps * 10 + rs
+    if essence.code == code then return end
+    essence.code = code
+    if ns.Diag and ns.Diag.Note then
+        ns.Diag.Note("essence", ("%s  partial %s  regen %s  記住的速度 %s  %s"):format(
+            ESS_SRC[src], ESS_SHAPE[ps], ESS_SHAPE[rs], tostring(essence.rate),
+            (InCombatLockdown and InCombatLockdown()) and "戰鬥中" or "脫戰"))
+    end
+end
+R.EssenceNote = EssenceNote
 
 -- 回傳下一格的進度（0～1）或 nil（滿了、讀不到）。pc 是明文顆數
 local function EssenceProgress(pc, n)
     local now = GetTime()
+    -- 回充速度先讀（滿的時候也讀）：戰鬥中要是讀不到明文，靠的就是之前記住的這個值；
+    -- 以前滿了就提早 return，登入後沒花過精華就進戰鬥的話一個值都沒記到
+    local rs = 0
+    if GetPowerRegenForPowerType then
+        local ok, r = pcall(GetPowerRegenForPowerType, PT.Essence)
+        rs = Shape(ok, r)
+        if rs == 3 then essence.rate = r end
+    end
     if pc >= n then
         essence.last, essence.since = pc, nil
+        EssenceNote(5, 0, rs)
         return nil
     end
     -- 多一顆 ＝ 上一輪回充完成、下一輪從現在起算；從滿的掉下來 ＝ 回充從現在開始。
@@ -60,16 +93,15 @@ local function EssenceProgress(pc, n)
     if essence.since == nil or essence.last == nil or pc > essence.last then essence.since = now end
     essence.last = pc
     local partial
+    local ps = 0
     if UnitPartialPower then
         local ok, v = pcall(UnitPartialPower, "player", PT.Essence)
-        if ok then partial = Plain(v) end
+        ps = Shape(ok, v)
+        if ps >= 2 then partial = v end
     end
-    if GetPowerRegenForPowerType then
-        local ok, r = pcall(GetPowerRegenForPowerType, PT.Essence)
-        r = ok and Plain(r) or nil
-        if r and r > 0 then essence.rate = r end
-    end
-    return R.EssenceFrac(partial, essence.rate, now - essence.since)
+    local frac = R.EssenceFrac(partial, essence.rate, now - essence.since)
+    EssenceNote(frac == nil and 3 or (ps == 3 and 1 or 2), ps, rs)
+    return frac
 end
 
 -- 純函式：沒轉好的符文的填充進度（0～1）。countQueued 關：只算自己那段冷卻（排隊中＝0）；
@@ -217,6 +249,7 @@ local function UpdatePipRow(row, cfg, def, key, numSeg, cc, conds)
     local value = cur or 0
     if def.fill == "essence" then
         local frac = pc and EssenceProgress(pc, numSeg)
+        if not pc then R.EssenceNote(4, 0, 0) end
         if frac then
             value = pc + frac
             partialIdx = pc + 1

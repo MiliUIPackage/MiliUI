@@ -2200,6 +2200,12 @@ function R.DebugLines()
         :format((cfg and cfg.enabled ~= false) and "開" or "關", tostring(specID), #cand, shownCount,
                 tostring(R.Width(cfg)), tostring(ns.Visibility and ns.Visibility.Current("resources")),
                 pendingRelayout and "  （戰鬥中，重排延到脫戰）" or "")
+    local es = R.essenceState
+    if es and es.code then
+        out[#out + 1] = ("    精華回充：狀態碼 %s  上次顆數 %s  起算 %s 秒前  記住的速度 %s  ticker %s")
+            :format(tostring(es.code), tostring(es.last), es.since and ("%.1f"):format(GetTime() - es.since) or "—",
+                    tostring(es.rate), rechargeTicker and "開" or "停")
+    end
     for i = 1, shownCount do
         local row = rows[i]
         local key = row.key
