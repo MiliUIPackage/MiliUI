@@ -90,6 +90,17 @@ L["TAB_ABOUT"]         = "About"
 L["ORIENTATION"]       = "Orientation"
 L["ORIENT_HORIZONTAL"] = "Horizontal"
 L["ORIENT_VERTICAL"]   = "Vertical"
+
+-- 按鈕樣式（代號在 Styles.lua 的 S.ORDER；名稱只在這裡，改名不影響存檔）
+L["STYLE"]         = "Button Style"
+L["STYLE_DESC"]    = "Classic and Charge put the label above the bar. The other styles put it inside the button, grow the button to fit, and hide the bar background. Honeycomb buttons keep a fixed width."
+L["STYLE_CLASSIC"] = "Classic"
+L["STYLE_CHIP"]    = "Pennant"
+L["STYLE_PLATE"]   = "Nightfall"
+L["STYLE_TAG"]     = "Name Tag"
+L["STYLE_PIPS"]    = "Charge"
+L["STYLE_HEX"]     = "Honeycomb"
+
 L["SECTION_SIZE"]      = "Size"
 L["SECTION_RESET"]     = "Reset"
 L["SECTION_BACKGROUND"] = "Background"

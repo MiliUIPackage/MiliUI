@@ -49,6 +49,8 @@ local function BgColor()
     return c.r or BG_DEFAULT.r, c.g or BG_DEFAULT.g, c.b or BG_DEFAULT.b, c.a or BG_DEFAULT.a
 end
 
+ns.BgColor = BgColor   -- Styles.lua 畫經典款的按鈕底要用
+
 --------
 -- SavedVariables
 --------
@@ -67,6 +69,8 @@ local function InitDB()
     if cb.ButtonHeight      == nil then cb.ButtonHeight      = height       end
     if cb.FontSize          == nil then cb.FontSize          = 9            end
     if cb.Padding           == nil then cb.Padding           = 5            end
+    -- 按鈕樣式（Styles.lua 的代號）。預設是原本那款，舊玩家不會被換掉。
+    if cb.Style             == nil then cb.Style             = "classic"    end
     -- 跟聊天視窗綁在一起：預設開。位置本身存在 cb.Position，由 Anchor.lua 管
     -- （舊玩家的 SetUserPlaced 位置在 Anchor.Init 抄過來，所以這裡不給預設值）
     if cb.GroupWithChat     == nil then cb.GroupWithChat     = true         end
@@ -125,7 +129,46 @@ local function HexRGB(r, g, b)
     return string.format("|cff%02x%02x%02x", r*255, g*255, b*255)
 end
 
+------------------------------------------------------------
+-- 滑過
+--
+-- 進入有兩條路（按鈕自己的 OnEnter、Sink 的 OnHyperlinkEnter——滑鼠停在連結區上時
+-- 按鈕收到的反而是 OnLeave），離開的順序兩條路會交錯。所以離開不聽事件：有按鈕亮著
+-- 的期間每幀問一次「游標還在不在它身上」，不在了就熄。平常這個框是藏著的，不花成本。
+-- 只換顏色與貼圖顯示，戰鬥中也可以做。
+------------------------------------------------------------
+local S = ns.Style
+local hoverBtn
+local hoverWatch = CreateFrame("Frame")
+hoverWatch:Hide()
+
+local function SetHover(bu)
+    if hoverBtn == bu then return end
+    local old = hoverBtn
+    hoverBtn = bu
+    if old then
+        old.hover = nil
+        S.Paint(old)
+    end
+    if bu then
+        bu.hover = true
+        S.Paint(bu)
+        hoverWatch:Show()
+    else
+        hoverWatch:Hide()
+    end
+end
+
+hoverWatch:SetScript("OnUpdate", function()
+    local bu = hoverBtn
+    -- hoverTop：標籤在按鈕上方的樣式，點擊矩形往上撐了多少（RenderLink／SizeLabelIcon 記的）
+    if not bu or not bu:IsVisible() or not bu:IsMouseOver(bu.hoverTop or 0, 0, 0, 0) then
+        SetHover(nil)
+    end
+end)
+
 local function ShowButtonTooltip(bu)
+    SetHover(bu)
     if not bu.tooltipText then return end
     GameTooltip:SetOwner(bu, bu.tooltipAnchor or "ANCHOR_TOP")
     GameTooltip:ClearLines()
@@ -298,11 +341,15 @@ local function RenderLink(bu)
 
     -- ① 標籤：字本身就是連結。標籤在條的上方、在按鈕矩形外，所以把按鈕的點擊矩形
     --    往上撐到蓋住它 —— 滑鼠事件要先落在按鈕上，按鈕的 FontString 才輪得到比對連結。
+    --    字放在按鈕裡的樣式不必撐：字本來就在按鈕矩形內。
     local labelH = 0
     if bu.fs and bu.labelText then
         bu.fs:SetFormattedText("|H%s|h%s|h", bu.hyperlink, bu.labelText)
-        labelH = math.ceil(bu.fs:GetStringHeight() + 1)
+        if not S.Def().inside then
+            labelH = math.ceil(bu.fs:GetStringHeight() + 1)
+        end
     end
+    bu.hoverTop = labelH
     SyncMouseRect(bu, labelH)
 
     -- ② 條：一串空白撐出跟條一樣大的連結。字級＝條的高度（一行的高度就是條的高度），
@@ -383,7 +430,7 @@ UpdateFontSize = function()
     local size = (MiliUI_ChatBar_DB and MiliUI_ChatBar_DB.Chatbar and MiliUI_ChatBar_DB.Chatbar.FontSize) or 9
     for _, btn in ipairs(buttonList) do
         if btn.fs then
-            btn.fs:SetFont(STANDARD_TEXT_FONT, size, "OUTLINE")
+            btn.fs:SetFont(STANDARD_TEXT_FONT, size, S.FontFlags())
             RenderLink(btn)   -- 標籤高度變了，點擊矩形跟著撐
         end
         SizeLabelIcon(btn)
@@ -454,12 +501,24 @@ SizeLabelIcon = function(bu)
     if not bu.iconTint then return end
     local size = math.floor(LabelFontSize() * ICON_SCALE + 0.5)
     bu.iconTint:SetSize(size, size)
+    if S.Def().inside then
+        -- 字在按鈕裡的樣式：圖示擺在字的位置（S.Layout 算的位移），點擊矩形不必往上撐
+        bu.iconTint:ClearAllPoints()
+        bu.iconTint:SetPoint("CENTER", bu, "CENTER", bu.labelOX or 0, bu.labelOY or 0)
+        bu.hoverTop = 0
+        local _, _, top = bu:GetHitRectInsets()
+        if top ~= 0 and not InCombatLockdown() then
+            bu:SetHitRectInsets(0, 0, 0, 0)
+        end
+        return
+    end
     -- 往下沉一點：畫布底部有一圈留白，圖示又比字高，貼著條放的話頂端會比旁邊的字高出一截。
     -- 沉掉留白那一段，頂端就跟字的頂端接近，底部剛好碰到色條。
     local drop = math.floor(size * ICON_DROP + 0.5)
     bu.iconTint:ClearAllPoints()
     bu.iconTint:SetPoint("BOTTOM", bu, "TOP", 0, -drop)
     size = size - drop   -- 以下是點擊矩形要往上撐的高度
+    bu.hoverTop = size
     -- 圖示在按鈕矩形外（條的上方），點擊矩形往上撐到蓋住它，滑過有提示、點下去有作用。
     -- 功能按鈕是 secure 鈕，SetHitRectInsets 戰鬥中被擋 ⇒ 值有變、且不在戰鬥中才寫；
     -- 戰鬥中改字級的留給脫戰那次 UpdateLayout 補。
@@ -469,10 +528,10 @@ SizeLabelIcon = function(bu)
     end
 end
 
--- 標籤（字或圖示的染色層）的顏色。色條的顏色各呼叫點自己設，這裡只管條上面那個。
-local function SetLabelColor(bu, r, g, b)
-    if bu.fs then bu.fs:SetTextColor(r, g, b) end
-    if bu.iconTint then bu.iconTint:SetVertexColor(r, g, b) end
+-- 按鈕色改了之後重畫。按鈕色存在 bu.Icon 的頂點色上（各呼叫點自己設），字、圖示染色層、
+-- 形狀各層怎麼分配這個顏色由樣式決定（Styles.lua）。
+local function SetLabelColor(bu)
+    S.Paint(bu)
 end
 
 -- Find-or-create a button by configKey. Pooled: existing buttons are reused.
@@ -499,8 +558,8 @@ local function CreateOrRecycleButton(configKey)
 
     local fs = bu:CreateFontString(nil, "OVERLAY")
     local fSize = (MiliUI_ChatBar_DB and MiliUI_ChatBar_DB.Chatbar and MiliUI_ChatBar_DB.Chatbar.FontSize) or 9
-    fs:SetFont(STANDARD_TEXT_FONT, fSize, "OUTLINE")
-    fs:SetPoint("BOTTOM", bu, "TOP", 0, 1)
+    fs:SetFont(STANDARD_TEXT_FONT, fSize, S.FontFlags())
+    fs:SetPoint("BOTTOM", bu, "TOP", 0, 1)   -- 暫時的；排版時 S.Layout 會照樣式重擺
     bu.fs = fs
 
     local iconName = FUNCTION_ICONS[configKey]
@@ -537,7 +596,7 @@ local function ConfigureButton(bu, configKey, colorKey, r, g, b, text, labelText
     else
         bu.fs:Hide()   -- 有圖示的功能按鈕不畫字
     end
-    SetLabelColor(bu, r, g, b)
+    SetLabelColor(bu)
     RenderLink(bu)
 
     if func then bu:SetScript("OnClick", func) end
@@ -854,8 +913,21 @@ UpdateLayout = function()
     if InCombatLockdown() then return end
     local cb = (MiliUI_ChatBar_DB and MiliUI_ChatBar_DB.Chatbar) or {}
     local orientation = cb.Orientation or "HORIZONTAL"
+    -- 樣式只在這裡（脫戰）換：換樣式會改 secure 鈕的大小與位置
+    local styleChanged = S.Sync()
+    local def = S.Def()
+    local gap = def.gap or padding
     local bw = GetButtonWidth()
-    local bh = GetButtonHeight()
+    local bh = S.ButtonHeight(GetButtonHeight(), LabelFontSize())
+    -- 固定長寬比的樣式（六角）不吃按鈕寬度，也不平分聊天視窗的寬度
+    if def.aspect then bw = math.floor(bh * def.aspect + 0.5) end
+    if styleChanged then
+        -- 描不描邊跟著樣式走；要在下面量標籤高度之前換好
+        local flags, fSize = S.FontFlags(), LabelFontSize()
+        for _, btn in ipairs(buttonList) do
+            if btn.fs then btn.fs:SetFont(STANDARD_TEXT_FONT, fSize, flags) end
+        end
+    end
     -- 邊緣留白（設定頁可調，預設 5）：按鈕到條邊的距離，上下左右同一個值。
     -- （手動寬度時左右原本是 10；2026-12-11 使用者決定不要兩倍。）
     local sidePadding = tonumber(cb.Padding) or 5
@@ -874,9 +946,10 @@ UpdateLayout = function()
     end
 
     if orientation == "VERTICAL" then
-        local spacing = 15
-        local vTopPadding = 20
-        local vBottomPadding = 10
+        -- 字在上方的樣式要替每顆的標籤留位置；字在裡面的只要按鈕間距
+        local spacing = def.inside and gap or 15
+        local vTopPadding = def.inside and sidePadding or 20
+        local vBottomPadding = def.inside and sidePadding or 10
         
         -- Height calculation uses distinct top/bottom padding
         local barHeight = (#visibleButtons * bh) + ((#visibleButtons - 1) * spacing) + vTopPadding + vBottomPadding
@@ -886,6 +959,7 @@ UpdateLayout = function()
         for i, bu in ipairs(visibleButtons) do
             -- 直向沒有自適應寬度，但橫向可能剛把寬度算成別的值，這裡要收回來
             bu:SetSize(bw, bh)
+            S.Layout(bu, bw, bh)
             RenderLink(bu)   -- 超連結的點擊區跟著按鈕大小走
             SizeLabelIcon(bu)
             bu:ClearAllPoints()
@@ -920,8 +994,8 @@ UpdateLayout = function()
         -- 兩端：前 extra 顆各多 1。以前是左右各 endPadding 再加上一半的餘數，顆數多的時候
         -- 兩端的空白是上下的三倍（2026-12-11 使用者回報）。
         local extra = 0
-        if chatWidth and cb.AutoButtonWidth and n > 0 then
-            local avail = chatWidth - (sidePadding * 2) - ((n - 1) * padding)
+        if chatWidth and cb.AutoButtonWidth and n > 0 and not def.aspect then
+            local avail = chatWidth - (sidePadding * 2) - ((n - 1) * gap)
             local base = math.floor(avail / n)
             if base >= MIN_AUTO_BUTTON_W then
                 bw = base
@@ -932,7 +1006,7 @@ UpdateLayout = function()
         end
 
         -- Width calculation uses endPadding (Left/Right)
-        local totalButtonWidth = (n * bw) + extra + ((n - 1) * padding)
+        local totalButtonWidth = (n * bw) + extra + ((n - 1) * gap)
         local fitWidth = totalButtonWidth + (endPadding * 2)
 
         local barWidth = chatWidth or fitWidth
@@ -950,11 +1024,12 @@ UpdateLayout = function()
         for i, bu in ipairs(visibleButtons) do
             local w = bw + (i <= extra and 1 or 0)
             bu:SetSize(w, bh)
+            S.Layout(bu, w, bh)
             RenderLink(bu)   -- 超連結的點擊區跟著按鈕大小走
             SizeLabelIcon(bu)
             bu:ClearAllPoints()
             bu:SetPoint("LEFT", Chatbar, "LEFT", x, 0)
-            x = x + w + padding
+            x = x + w + gap
         end
         
         -- Adjust background for horizontal
@@ -964,6 +1039,9 @@ UpdateLayout = function()
         bgFrame:SetPoint("CENTER", Chatbar, "CENTER")
         bgFrame:SetHeight(barHeight)
     end
+
+    -- 底條畫不畫也跟著樣式（檔案載入時的第一次排版 UpdateBackground 還沒定義）
+    if styleChanged and UpdateBackground then UpdateBackground() end
 end
 
 -- 聊天視窗改變大小要重排（總寬度對齊聊天視窗時尤其明顯）。
@@ -986,8 +1064,10 @@ grad:SetColorTexture(BgColor())   -- 此時 DB 還沒載入 ⇒ 預設值；PLAY
 UpdateBackground = function()
     local r, g, b, a = BgColor()
     grad:SetColorTexture(r, g, b, a)
+    -- 浮在畫面上的樣式不畫底條（框還在，右鍵選單照常）
+    grad:SetShown(S.Def().bg ~= false)
     for _, bu in ipairs(buttonList) do
-        if bu.SetBackdropColor then bu:SetBackdropColor(r, g, b, a) end
+        S.Paint(bu)   -- 經典款的按鈕底跟條同色；其他款不畫按鈕底
     end
 end
 
@@ -1102,7 +1182,7 @@ loader:SetScript("OnEvent", function(self, event)
             local c = ChatTypeInfo[bu.colorKey]
             if c then
                 bu.Icon:SetVertexColor(c.r, c.g, c.b)
-                SetLabelColor(bu, c.r, c.g, c.b)
+                SetLabelColor(bu)
             end
         end
 
@@ -1110,7 +1190,7 @@ loader:SetScript("OnEvent", function(self, event)
         if MiliUI_ChatBar_DB.Chatbar.CustomColors[bu.configKey] then
             local cc = MiliUI_ChatBar_DB.Chatbar.CustomColors[bu.configKey]
             bu.Icon:SetVertexColor(cc.r, cc.g, cc.b)
-            SetLabelColor(bu, cc.r, cc.g, cc.b)
+            SetLabelColor(bu)
         end
     end
 
@@ -1220,5 +1300,5 @@ function ns.SetButtonColor(bu, r, g, b)
     InitDB()
     MiliUI_ChatBar_DB.Chatbar.CustomColors[bu.configKey] = { r = r, g = g, b = b }
     bu.Icon:SetVertexColor(r, g, b)
-    SetLabelColor(bu, r, g, b)
+    SetLabelColor(bu)
 end
