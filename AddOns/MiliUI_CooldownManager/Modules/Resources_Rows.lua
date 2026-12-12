@@ -50,9 +50,12 @@ local essence = { last = nil, since = nil, rate = nil, code = nil }
 R.essenceState = essence     -- /mcdm debug 讀
 
 -- 診斷（「戰鬥中有時候不畫回充」，2026-12-13 起追）：進度的來源換了才記一行（Diag.Note；ticker 每 0.1 秒來一次，
--- 平常只比一個數字）。code ＝ 來源（1 partial／2 回充速度／3 畫不出來／4 顆數是秘密／5 滿了）×100
+-- 平常只比一個數字）。code ＝ 來源（1 partial／2 回充速度／3 預設 5 秒一顆／4 顆數是秘密／5 滿了）×100
 -- ＋ UnitPartialPower 的長相 ×10 ＋ GetPowerRegenForPowerType 的長相；長相：0 沒這支／呼叫失敗、1 秘密、2 明文 ≤0、3 明文 >0
-local ESS_SRC = { "partial", "rate", "畫不出來", "顆數是秘密", "滿" }
+local ESS_SRC = { "partial", "rate", "預設 5 秒", "顆數是秘密", "滿" }
+-- 回充速度戰鬥中讀到的是秘密值；一次明文都沒記到時（登入後滿著龍能就進戰鬥）當 5 秒一顆——
+-- 同類插件的做法：照計時畫、沒有速度就用預設，寧可略有誤差也不要整場不畫
+local ESSENCE_DEFAULT_RATE = 1 / 5
 local ESS_SHAPE = { [0] = "無", "秘密", "≤0", "明文" }
 local function Shape(ok, v)
     if not ok or v == nil then return 0 end
@@ -99,8 +102,8 @@ local function EssenceProgress(pc, n)
         ps = Shape(ok, v)
         if ps >= 2 then partial = v end
     end
-    local frac = R.EssenceFrac(partial, essence.rate, now - essence.since)
-    EssenceNote(frac == nil and 3 or (ps == 3 and 1 or 2), ps, rs)
+    local frac = R.EssenceFrac(partial, essence.rate or ESSENCE_DEFAULT_RATE, now - essence.since)
+    EssenceNote(ps == 3 and 1 or (essence.rate and 2 or 3), ps, rs)
     return frac
 end
 

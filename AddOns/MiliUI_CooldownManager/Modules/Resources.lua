@@ -412,7 +412,8 @@ end
 ------------------------------------------------------------
 -- 精華回充（喚能師）
 --   來源優先 UnitPartialPower（0～1000，明文且 > 0 才用）；拿不到 → 回充速度（每秒幾顆，
---   GetPowerRegenForPowerType，明文才收、記住上次的）× 距離上次精華變動的秒數。兩者都沒有 ＝ 不畫
+--   GetPowerRegenForPowerType，明文才收、記住上次的；一次都沒記到就當 5 秒一顆，見 Resources_Rows.lua）
+--   × 距離上次精華變動的秒數。純函式本身：兩者都沒有 ＝ 不畫
 ------------------------------------------------------------
 function R.EssenceFrac(partial, rate, elapsed)
     local f
