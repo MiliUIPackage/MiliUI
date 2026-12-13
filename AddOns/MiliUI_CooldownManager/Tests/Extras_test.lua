@@ -1292,6 +1292,30 @@ do
     calls = {}
     onSet(cd, 100, 20, 1)
     eq("GCD 中還有充能 ⇒ 走回充那條", last("FromDur") and last("FromDur")[2], chargeDur)
+    -- 自帶短冷卻的充能技能（閃光術）：兩次施放之間旗標也是「isActive 且不是 GCD」、技能冷卻那顆物件有長度，
+    -- 但還有充能 ⇒ 暴雪那一格說「充能在手」就走回充那條、不灰
+    cdInfo = { isActive = true, isOnGCD = false }
+    chargeInfo = { currentCharges = Secret(), maxCharges = 3, isActive = true }
+    curDur.EvaluateRemainingDuration = function() return 1 end      -- 短冷卻：物件有長度
+    item.HasVisualDataSource_Charges = function() return true end
+    calls = {}
+    onSet(cd, 100, 20, 1)
+    eq("短冷卻、暴雪說充能在手 ⇒ 走回充那條", last("FromDur") and last("FromDur")[2], chargeDur)
+    eq("短冷卻、充能在手 ⇒ 只畫邊緣", last("SetDrawSwipe") and last("SetDrawSwipe")[2], false)
+    eq("短冷卻、充能在手 ⇒ 不灰", last("SetDesaturation") and last("SetDesaturation")[2], 0)
+    eq("短冷卻、充能在手：記在 rec 上", rec.auraInHand, true)
+    calls = {}
+    icon:SetDesaturated(false)                                      -- 暴雪增益期間寫 false ⇒ 後掛勾照樣不灰
+    eq("充能在手：後掛勾也寫 0", last("SetDesaturation") and last("SetDesaturation")[2], 0)
+    -- 暴雪說沒有充能在手（0 層；上限 3 層也準）⇒ 技能冷卻、轉圈、去飽和
+    item.HasVisualDataSource_Charges = function() return false end
+    calls = {}
+    onSet(cd, 100, 20, 1)
+    eq("暴雪說沒有充能 ⇒ 改餵技能冷卻", last("FromDur") and last("FromDur")[2], curDur)
+    eq("暴雪說沒有充能 ⇒ 畫轉圈", last("SetDrawSwipe") and last("SetDrawSwipe")[2], true)
+    eq("暴雪說沒有充能 ⇒ 去飽和", last("SetDesaturation") and last("SetDesaturation")[2], 1)
+    eq("暴雪說沒有充能：不記在手", rec.auraInHand, nil)
+    item.HasVisualDataSource_Charges = nil
     -- 旗標讀不到：退回比充能數（明文）
     cdInfo = { isActive = Secret(), isOnGCD = Secret() }
     chargeInfo = { currentCharges = 0, maxCharges = 2 }
@@ -1333,8 +1357,8 @@ do
     chargeInfo = { currentCharges = 2, maxCharges = 2 }
     eq("IsChargeSpell 明文 2", D.IsChargeSpell(r1, 6, true), true)
 
-    -- 充能技能、沒在倒光環時間的格：暴雪的充能快取過期時每次 GCD 都寫 SetDesaturated(false) ⇒ 後掛勾照引擎的
-    -- 「不含 GCD 的技能冷卻」重算；SPELL_UPDATE_CHARGES 延一幀對一次
+    -- 充能技能、沒在倒光環時間的格：去飽和照暴雪的，不重算（12.1.7 暴雪自己聽 SPELL_UPDATE_CHARGES；
+    -- 我們照引擎物件重算會把閃光術兩次施放之間的短冷卻當成真冷卻）
     do
         local icon2 = {
             GetObjectType = function() return "Texture" end,
@@ -1354,21 +1378,32 @@ do
         end
         check("第二格掛了 SetDesaturated 後掛勾", onDesat2 ~= nil)
         chargeInfo = { currentCharges = Secret(), maxCharges = 2, isActive = true }
-        eq("充能技能、沒倒光環 ⇒ 要重算", D.ChargeDesatTarget(rec2), 1200)
         curDur.EvaluateRemainingDuration = function() return 1 end
         calls = {}
-        onDesat2(icon2, false)                       -- 暴雪（舊快取：還有 1 層在回充）寫 false
-        eq("暴雪寫 false ⇒ 照引擎重算成 1", last("SetDesaturation2") and last("SetDesaturation2")[2], 1)
-        calls = {}
+        onDesat2(icon2, false)
+        eq("充能技能：暴雪寫 false ⇒ 不重算", count("SetDesaturation2"), 0)
+        onDesat2(icon2, true)
+        eq("充能技能：暴雪寫 true ⇒ 不重算", count("SetDesaturation2"), 0)
         check("傳進來的值是秘密也不報錯", pcall(onDesat2, icon2, Secret()))
-        eq("秘密值照樣重算", count("SetDesaturation2"), 1)
-        -- 引擎說零（還有充能）⇒ 0
-        curDur.EvaluateRemainingDuration = function() return 0 end
+        eq("沒有回寫 SetDesaturated", count("SetDesaturated2"), 0)
+        -- 關掉「冷卻中去飽和」照舊壓回 false
+        rec2.style.desaturate = false
         calls = {}
         onDesat2(icon2, true)
-        eq("引擎說沒在冷卻 ⇒ 0", last("SetDesaturation2") and last("SetDesaturation2")[2], 0)
-        curDur.EvaluateRemainingDuration = function() return 1 end
-        -- 自帶短冷卻的充能技能（閃光術 0.5 秒）：階梯往後挪到「短冷卻＋0.1 秒」，那半秒不算在冷卻
+        eq("關掉去飽和：照舊壓回 false", last("SetDesaturated2") and last("SetDesaturated2")[2], false)
+        rec2.style.desaturate = nil
+
+        -- 暴雪那一格「還有充能在手」（D.ChargesInHand）：方法優先、退回欄位；讀不到 ⇒ nil
+        eq("在手：方法回 true", D.ChargesInHand({ HasVisualDataSource_Charges = function() return true end }), true)
+        eq("在手：方法回 false", D.ChargesInHand({ HasVisualDataSource_Charges = function() return false end }), false)
+        eq("在手：沒有方法 ⇒ 看欄位", D.ChargesInHand({ wasSetFromCharges = true }), true)
+        eq("在手：方法拋錯 ⇒ 看欄位", D.ChargesInHand({ HasVisualDataSource_Charges = function() error("x") end,
+            wasSetFromCharges = false }), false)
+        eq("在手：都沒有 ⇒ nil", D.ChargesInHand({}), nil)
+        eq("在手：秘密值 ⇒ nil", D.ChargesInHand({ wasSetFromCharges = Secret() }), nil)
+        eq("在手：不是表 ⇒ nil", D.ChargesInHand(nil), nil)
+
+        -- 自訂法術用的階梯（D.DesatCurveFor）：自帶短冷卻的充能技能（閃光術 0.5 秒）往後挪到「短冷卻＋0.1 秒」
         do
             local oldCreate = env.C_CurveUtil.CreateCurve
             local made = {}
@@ -1378,72 +1413,35 @@ do
                 made[#made + 1] = c
                 return c
             end
-            local used
-            curDur.EvaluateRemainingDuration = function(_, curve) used = curve return 0 end
             env.GetSpellBaseCooldown = function() return 500, 0 end
-            calls = {}
-            onDesat2(icon2, false)
+            local used = D.DesatCurveFor(1200)
             eq("短冷卻：另建一顆曲線", #made, 1)
-            check("短冷卻：求值用的是那一顆", used ~= nil and used == made[1])
+            check("短冷卻：回的是那一顆", used ~= nil and used == made[1])
             eq("短冷卻：階梯在 0.6 秒", used and used.pts[2] and used.pts[2][1], 0.6)
-            eq("短冷卻：照引擎的結果寫", last("SetDesaturation2") and last("SetDesaturation2")[2], 0)
-            onDesat2(icon2, false)
-            eq("短冷卻：曲線照毫秒數快取", #made, 1)
+            D.DesatCurveFor(1200)
+            eq("短冷卻：曲線照長度快取", #made, 1)
             -- ShortCD 確認是 0 充能（旗標成立超過間隔）⇒ 原本那顆，準到零
             do
                 local keep = cdInfo
                 cdInfo = { isActive = true, isOnGCD = false }
                 ns.ShortCD.state[1200] = { since = state.now - 5, idle = true }
-                onDesat2(icon2, false)
-                check("確認 0 充能 ⇒ 原本那顆（準到零）", used == D.DesatCurve())
-                -- 滿的時候施放（是間隔）⇒ 挪後的那顆
+                check("確認 0 充能 ⇒ 原本那顆（準到零）", D.DesatCurveFor(1200) == D.DesatCurve())
                 ns.ShortCD.state[1200] = { idle = false }
-                onDesat2(icon2, false)
-                check("間隔內 ⇒ 挪後的那顆", used == made[1])
+                check("間隔內 ⇒ 挪後的那顆", D.DesatCurveFor(1200) == made[1])
                 ns.ShortCD.state[1200] = nil
                 cdInfo = keep
             end
-            local icdCurve = used
             env.GetSpellBaseCooldown = function() return 0, 0 end
-            onDesat2(icon2, false)
-            check("沒有短冷卻 ⇒ 原本那顆", used ~= icdCurve and used == D.DesatCurve())
+            check("沒有短冷卻 ⇒ 原本那顆", D.DesatCurveFor(1200) == D.DesatCurve())
             env.GetSpellBaseCooldown = function() return 25000, 0 end
-            onDesat2(icon2, false)
-            check("太長不像間隔（天賦才給充能）⇒ 原本那顆", used == D.DesatCurve())
+            check("太長不像間隔（天賦才給充能）⇒ 原本那顆", D.DesatCurveFor(1200) == D.DesatCurve())
             env.GetSpellBaseCooldown = function() return Secret() end
-            check("讀到秘密值不報錯", pcall(onDesat2, icon2, false))
-            check("讀到秘密值 ⇒ 原本那顆", used == D.DesatCurve())
+            check("讀到秘密值 ⇒ 原本那顆", D.DesatCurveFor(1200) == D.DesatCurve())
             env.GetSpellBaseCooldown = nil
             env.C_CurveUtil.CreateCurve = oldCreate
-            curDur.EvaluateRemainingDuration = function() return 1 end
         end
-        -- 不碰的情況
-        rec2.auraFlag = true
-        eq("暴雪在倒光環時間 ⇒ 不重算", D.ChargeDesatTarget(rec2), nil)
-        calls = {}
-        onDesat2(icon2, false)
-        eq("倒光環時間：暴雪的值不動", count("SetDesaturation2"), 0)
-        rec2.auraFlag = false
-        chargeInfo = { currentCharges = 1, maxCharges = 1 }
-        eq("不是充能技能 ⇒ 不重算", D.ChargeDesatTarget(rec2), nil)
-        calls = {}
-        onDesat2(icon2, false)
-        eq("非充能：暴雪的值不動", count("SetDesaturation2"), 0)
-        chargeInfo = { currentCharges = Secret(), maxCharges = 2, isActive = true }
-        rec2.parked = true
-        eq("停放中 ⇒ 不重算", D.ChargeDesatTarget(rec2), nil)
-        rec2.parked = nil
-        rec2.barKey = "buffs"
-        eq("增益條 ⇒ 不重算", D.ChargeDesatTarget(rec2), nil)
-        rec2.barKey = "essential"
-        rec2.style.desaturate = false
-        eq("關掉冷卻中去飽和 ⇒ 不重算", D.ChargeDesatTarget(rec2), nil)
-        calls = {}
-        onDesat2(icon2, true)
-        eq("關掉去飽和：照舊壓回 false", last("SetDesaturated2") and last("SetDesaturated2")[2], false)
-        eq("關掉去飽和：不求值", count("SetDesaturation2"), 0)
-        rec2.style.desaturate = nil
-        -- SPELL_UPDATE_CHARGES：延一幀、整批對一次（第二格走充能重算；第一格蓋掉增益那一段 ⇒ ApplyHiddenDesat）
+
+        -- SPELL_UPDATE_CHARGES：延一幀，只重餵蓋掉增益那一段的格（第一格）；一般的充能格不碰
         local onCharges = events.SPELL_UPDATE_CHARGES and events.SPELL_UPDATE_CHARGES.decorate_desat
         check("登記了 SPELL_UPDATE_CHARGES", onCharges ~= nil)
         deferred = {}
@@ -1451,14 +1449,10 @@ do
         onCharges()
         onCharges()
         eq("同一幀只排一次", #deferred, 1)
-        eq("事件當下不動", count("SetDesaturation2"), 0)
+        eq("事件當下不動", count("SetDesaturation"), 0)
         Flush()
-        eq("延一幀：充能格照引擎重算", last("SetDesaturation2") and last("SetDesaturation2")[2], 1)
-        eq("延一幀：蓋掉增益那一段的格也對一次", count("SetDesaturation"), 1)
-        calls = {}
-        onCharges()
-        Flush()
-        eq("排過的放掉後可以再排", count("SetDesaturation2"), 1)
+        eq("延一幀：一般的充能格不碰", count("SetDesaturation2"), 0)
+        check("延一幀：蓋掉增益那一段的格重餵一次", count("SetDesaturation") >= 1)
         ns.Viewers.frames[item2] = nil
     end
 

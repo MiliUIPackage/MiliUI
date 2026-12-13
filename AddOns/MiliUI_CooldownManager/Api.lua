@@ -623,6 +623,8 @@ function ns.DebugText()
     if ns.debugView == "glow" and ns.GlowLines then return table.concat(ns.GlowLines(ns.debugGlowAll), "\n") end
     -- /mcdm charge 開的：換成充能格的回充長相（ChargeLines 同樣定義在下面）
     if ns.debugView == "charge" and ns.ChargeLines then return table.concat(ns.ChargeLines(), "\n") end
+    -- /mcdm shortcd 錄完的：充能法術短冷卻的事件順序（Core/SpellIndex.lua 的 ns.ShortCD.TraceLines）
+    if ns.debugView == "shortcd" and ns.ShortCD then return table.concat(ns.ShortCD.TraceLines(), "\n") end
     -- /mcdm cs 開的：征戰聖擊鏡射列的現況與轉換記錄（CSLines 同樣定義在下面）
     if ns.debugView == "cs" and ns.CSLines then return table.concat(ns.CSLines(), "\n") end
     local lines = Debug(true)
@@ -1051,6 +1053,24 @@ SlashCmdList.MILIUICDM = function(msg)
             ns.Options.ShowDebugTab()
         else
             for _, line in ipairs(ChargeLines()) do print(line) end
+        end
+    elseif msg == "shortcd" then
+        -- 充能法術短冷卻的事件順序：打一次開始錄、施放幾次、再打一次停下來看（ns.ShortCD.TraceToggle）
+        local SC = ns.ShortCD
+        if not SC then
+            print(ns.PREFIX_COLOR .. "[米利冷卻 shortcd]|r 引擎沒有載入")
+        elseif SC.TraceToggle() then
+            print(ns.PREFIX_COLOR .. "[米利冷卻 shortcd]|r 開始錄。現在施放充能技能（例如閃光術）幾次，放完再打一次 /mcdm shortcd")
+        else
+            ns.debugView = "shortcd"
+            local lines = SC.TraceLines()
+            if ns.Diag and ns.Diag.SaveShortCD then ns.Diag.SaveShortCD(lines) end
+            if ns.ready and ns.Options and ns.Options.ShowDebugTab then
+                print(ns.PREFIX_COLOR .. ("[米利冷卻 shortcd]|r 停了（%d 行）。已開設定視窗的「除錯」分頁：按「全選」、Ctrl+C 複製貼給作者"):format(#lines))
+                ns.Options.ShowDebugTab()
+            else
+                for _, line in ipairs(lines) do print(line) end
+            end
         end
     elseif msg == "cs" then
         ns.debugView = "cs"
