@@ -83,11 +83,39 @@ end
 ------------------------------------------------------------
 -- post-call 處理器
 ------------------------------------------------------------
+-- 頭像框叫出來的提示（owner 是帶 unit 的框：暴雪 UnitFrame_UpdateTooltip、各家單位框都是 SetOwner(框)＋SetUnit(框.unit)）
+-- ⇒ 框上那個明文 token。只讀 owner 的欄位／屬性，不寫。
+-- 用在身分受限的單位（副本裡）：GetUnit 的 token 是 UnitTokenFromGUID(秘密 GUID)＝秘密字串，餵不進任何 Unit API；
+-- 世界游標可以換 "mouseover"，但指在頭像框上時 mouseover 跟框上的單位對不起來（Modules/Model.lua 檔頭）
+-- ⇒ 面板不接、舊樣式拿秘密 token 什麼都讀不到，畫面是暴雪原樣的三行＋預設邊色（2026-12-13 玩家截圖：
+-- 副本首領，指模型是面板、指目標框是原樣）
+local function OwnerUnit(tip)
+    if not tip.GetOwner then return end
+    local ok, owner = pcall(tip.GetOwner, tip)
+    if not ok or S.IsSecret(owner) or type(owner) ~= "table" or owner == UIParent then return end
+    local okU, unit = pcall(function() return owner.unit end)
+    unit = okU and S.PlainText(unit) or nil
+    if (not unit or unit == "") and owner.GetAttribute then
+        local okA, attr = pcall(owner.GetAttribute, owner, "unit")
+        unit = okA and S.PlainText(attr) or nil
+    end
+    if not unit or unit == "" then return end
+    if not S.SafeBool(UnitExists, unit) then return end
+    return unit
+end
+
 local function OnUnit(tip, data)
     local state = Gate(tip)
     if not state then return end
     if not tip.GetUnit then return end
     local ok, _, unit = pcall(tip.GetUnit, tip)
+    if ok and S.IsSecret(unit) then
+        local ownerUnit = OwnerUnit(tip)
+        if ownerUnit then
+            if ns.logEnabled then ns.Log("OnUnit 秘密 token ⇒ 改用 owner 框上的 %s", ownerUnit) end
+            unit = ownerUnit
+        end
+    end
     if ns.logEnabled then
         ns.Log("OnUnit tip=%s getunit_ok=%s unit=%s state.unit=%s combat=%s",
             tip:GetName() or "?", tostring(ok), ns.Describe(unit),
