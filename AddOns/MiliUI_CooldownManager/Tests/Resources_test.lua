@@ -1780,18 +1780,21 @@ do
     glowing[357211] = "x"
     eq("龍能爆發：發光回的不是 true ⇒ 不在", R.BurstActive(burst), nil)
     env.C_SpellActivationOverlay = nil
-    -- 設定：預設關、只勾條色白色；開了才回設定表
+    -- 設定：沒有總開關；預設只勾條色白色、保底關
     local bd = ns.DB.BuildDefaults().profile.resources.burst
-    check("龍能爆發：預設關、保底關", type(bd) == "table" and bd.Essence.enabled == false and bd.Essence.floor == false)
+    check("龍能爆發：預設保底關、沒有總開關", type(bd) == "table" and bd.Essence.floor == false and bd.Essence.enabled == nil)
     local bov = bd.Essence.overrides
     check("龍能爆發：預設只勾條色、白色", bov.color.r == 1 and bov.color.g == 1 and bov.color.b == 1
         and bov.bgColor == nil and bov.alpha == nil and bov.tagColor == nil)
-    eq("BurstCfg：預設（關）⇒ nil", R.BurstCfg({ burst = bd }, "Essence"), nil)
+    eq("BurstCfg：預設 ⇒ 生效（回那張表）", R.BurstCfg({ burst = bd }, "Essence"), bd.Essence)
     eq("BurstCfg：沒有這張表 ⇒ nil", R.BurstCfg({}, "Essence"), nil)
     eq("BurstCfg：cfg 是 nil 也不炸", R.BurstCfg(nil, "Essence"), nil)
-    local onCfg = { enabled = true, floor = true, overrides = {} }
-    eq("BurstCfg：開了 ⇒ 回那張表", R.BurstCfg({ burst = { Essence = onCfg } }, "Essence"), onCfg)
-    eq("BurstCfg：別的資源不受影響", R.BurstCfg({ burst = { Essence = onCfg } }, "HolyPower"), nil)
+    eq("BurstCfg：四項都沒勾、保底也沒勾 ⇒ nil（不查光環）", R.BurstCfg({ burst = { Essence = { floor = false, overrides = {} } } }, "Essence"), nil)
+    local floorOnly = { floor = true, overrides = {} }
+    eq("BurstCfg：只開保底 ⇒ 生效", R.BurstCfg({ burst = { Essence = floorOnly } }, "Essence"), floorOnly)
+    eq("BurstCfg：舊存檔帶 enabled = false 也照樣生效（總開關已拿掉）",
+        R.BurstCfg({ burst = { Essence = { enabled = false, floor = false, overrides = bov } } }, "Essence") ~= nil, true)
+    eq("BurstCfg：別的資源不受影響", R.BurstCfg({ burst = { Essence = floorOnly } }, "HolyPower"), nil)
     check("龍能爆發：喚能師不是光環驅動的職業也要聽 UNIT_AURA", R.WantedEvents({ "Essence" }, "EVOKER").UNIT_AURA == true)
     check("沒有 burst 的列照舊不聽", R.WantedEvents({ "HolyPower" }, "PALADIN").UNIT_AURA == nil)
     -- 2 顆 ＋ 0.5 ⇒ 第 3 格（min 2、max 3）填一半、第 1～2 格滿

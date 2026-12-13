@@ -1271,7 +1271,6 @@ L["Charges ≥"] = "충전 ≥"
 L["Once the value reaches a threshold, the filled segments switch to its color; the highest one reached wins, and below all of them the row keeps its own color. Works in combat too. Up to %d."] = "값이 임계값에 도달하면 채워진 칸이 그 색으로 바뀝니다. 여러 개에 도달하면 가장 높은 임계값이 우선이며, 모두 미달이면 이 줄의 원래 색을 유지합니다. 전투 중에도 작동합니다. 최대 %d개."
 
 -- 資源條：龍能爆發在身上時（Options/ResourceSettings.lua 的 AppendBurst）
-L["Change this row while the effect is active"] = "효과가 활성화된 동안 이 줄 바꾸기"
 L["While this effect is active (your next spender is free), the row changes as set below. It takes priority over the conditions."] = "이 효과가 활성화된 동안(다음 소모 기술이 무료) 이 줄이 아래 설정대로 바뀝니다. 조건보다 우선합니다."
 L["Show at least %d segments"] = "최소 %d칸 표시"
 L["With fewer than %d, the row still lights %d segments, because the free spender is worth that many."] = "%d칸보다 적어도 %d칸을 밝힙니다. 무료 소모 기술이 그만큼의 가치가 있기 때문입니다."

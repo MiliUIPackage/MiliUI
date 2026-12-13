@@ -1331,7 +1331,6 @@ L["Charges ≥"] = "充能 ≥"
 L["Once the value reaches a threshold, the filled segments switch to its color; the highest one reached wins, and below all of them the row keeps its own color. Works in combat too. Up to %d."] = "数值达到阈值时，已填满的格子整段换成那一段的颜色；同时达到多段时以阈值最高的为准，一段都没达到就是这一列自己的颜色。战斗中同样有效。最多 %d 段。"
 
 -- 資源條：龍能爆發在身上時（Options/ResourceSettings.lua 的 AppendBurst）
-L["Change this row while the effect is active"] = "生效时改变这一行"
 L["While this effect is active (your next spender is free), the row changes as set below. It takes priority over the conditions."] = "这个效果在身上时（下一个消耗技能免费），这一行按下面的设置改变，优先于条件规则。"
 L["Show at least %d segments"] = "至少显示 %d 格"
 L["With fewer than %d, the row still lights %d segments, because the free spender is worth that many."] = "不足 %d 格时这一行照样亮 %d 格，因为免费的那一发值这么多。"

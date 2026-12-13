@@ -183,11 +183,11 @@ end
 ------------------------------------------------------------
 -- 「下一發免費」的增益（def.burst；喚能師的龍能爆發）：在身上時這一列照玩家的設定變。
 --
---   設定 cfg.burst[key] = { enabled, floor, overrides }（預設關；Core/DB.lua）
+--   設定 cfg.burst[key] = { floor, overrides }（沒有總開關；預設只有 overrides.color 白色；Core/DB.lua）
 --     overrides  跟條件規則的 overrides 同一個形狀（color／bgColor／alpha／tagColor），生效時**取代**條件規則的整條覆寫；
 --                有 color 時亮著的格換這個色（條件色讓位），沒有 color 時格子照平常畫（含條件色）
 --     floor      開著 ⇒ 前 def.burst.floor 格一律畫滿（未滿三顆畫成三顆、三顆以上照實際數量——免費的那一發值三顆）
---   R.BurstCfg(cfg, key) → 那張設定表（enabled 才回，否則 nil；關著時連光環都不查）
+--   R.BurstCfg(cfg, key) → 那張設定表（有東西要變才回：floor 開著、或 overrides 不是空的；否則 nil，連光環都不查）
 -- 實機（2026-12-13 團隊副本戰鬥中）：光環那條讀不到，靠的是技能發光那條。
 --
 --   R.BurstActive(burst) → "aura"｜"glow"｜nil
@@ -208,7 +208,8 @@ local NO_OVERRIDES = {}
 function R.BurstCfg(cfg, key)
     local root = type(cfg) == "table" and cfg.burst
     local b = type(root) == "table" and root[key]
-    if type(b) == "table" and b.enabled == true then return b end
+    if type(b) ~= "table" then return nil end
+    if b.floor == true or (type(b.overrides) == "table" and next(b.overrides) ~= nil) then return b end
     return nil
 end
 

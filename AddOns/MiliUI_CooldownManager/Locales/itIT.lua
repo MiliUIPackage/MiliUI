@@ -1271,7 +1271,6 @@ L["Charges ≥"] = "Cariche ≥"
 L["Once the value reaches a threshold, the filled segments switch to its color; the highest one reached wins, and below all of them the row keeps its own color. Works in combat too. Up to %d."] = "Quando il valore raggiunge una soglia, i segmenti pieni passano al suo colore; vince la soglia più alta raggiunta e, sotto tutte, la riga mantiene il proprio colore. Funziona anche in combattimento. Fino a %d."
 
 -- 資源條：龍能爆發在身上時（Options/ResourceSettings.lua 的 AppendBurst）
-L["Change this row while the effect is active"] = "Cambia questa riga mentre l'effetto è attivo"
 L["While this effect is active (your next spender is free), the row changes as set below. It takes priority over the conditions."] = "Mentre questo effetto è attivo (la tua prossima abilità di spesa è gratuita), la riga cambia come impostato sotto. Ha la precedenza sulle condizioni."
 L["Show at least %d segments"] = "Mostra almeno %d segmenti"
 L["With fewer than %d, the row still lights %d segments, because the free spender is worth that many."] = "Con meno di %d, la riga illumina comunque %d segmenti, perché l'abilità gratuita ne vale altrettanti."
