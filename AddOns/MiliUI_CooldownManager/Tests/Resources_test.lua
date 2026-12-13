@@ -1780,10 +1780,18 @@ do
     glowing[357211] = "x"
     eq("龍能爆發：發光回的不是 true ⇒ 不在", R.BurstActive(burst), nil)
     env.C_SpellActivationOverlay = nil
-    local bc = R.ResolveColor(nil, "Essence", "burstColor")
-    check("龍能爆發：預設白色", bc.r == 1 and bc.g == 1 and bc.b == 1)
-    local own = { r = 1, g = 0, b = 0 }
-    eq("龍能爆發：玩家調過的顏色優先", R.ResolveColor({ colors = { Essence = { burstColor = own } } }, "Essence", "burstColor"), own)
+    -- 設定：預設關、只勾條色白色；開了才回設定表
+    local bd = ns.DB.BuildDefaults().profile.resources.burst
+    check("龍能爆發：預設關、保底關", type(bd) == "table" and bd.Essence.enabled == false and bd.Essence.floor == false)
+    local bov = bd.Essence.overrides
+    check("龍能爆發：預設只勾條色、白色", bov.color.r == 1 and bov.color.g == 1 and bov.color.b == 1
+        and bov.bgColor == nil and bov.alpha == nil and bov.tagColor == nil)
+    eq("BurstCfg：預設（關）⇒ nil", R.BurstCfg({ burst = bd }, "Essence"), nil)
+    eq("BurstCfg：沒有這張表 ⇒ nil", R.BurstCfg({}, "Essence"), nil)
+    eq("BurstCfg：cfg 是 nil 也不炸", R.BurstCfg(nil, "Essence"), nil)
+    local onCfg = { enabled = true, floor = true, overrides = {} }
+    eq("BurstCfg：開了 ⇒ 回那張表", R.BurstCfg({ burst = { Essence = onCfg } }, "Essence"), onCfg)
+    eq("BurstCfg：別的資源不受影響", R.BurstCfg({ burst = { Essence = onCfg } }, "HolyPower"), nil)
     check("龍能爆發：喚能師不是光環驅動的職業也要聽 UNIT_AURA", R.WantedEvents({ "Essence" }, "EVOKER").UNIT_AURA == true)
     check("沒有 burst 的列照舊不聽", R.WantedEvents({ "HolyPower" }, "PALADIN").UNIT_AURA == nil)
     -- 2 顆 ＋ 0.5 ⇒ 第 3 格（min 2、max 3）填一半、第 1～2 格滿

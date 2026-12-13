@@ -298,7 +298,27 @@ end
 ------------------------------------------------------------
 -- 覆寫列：勾選框 ＋ 控件。勾掉＝把那一項設回 nil。勾選**不換表單**（原地顯示／隱藏）
 ------------------------------------------------------------
+-- index == "burst"：不是條件規則，是「龍能爆發在身上時」那一組覆寫（cfg.burst[key].overrides；UI.AppendOverrides）
 local function Overrides(key, index, create)
+    if index == "burst" then
+        local cfg = Cfg()
+        if not cfg then return nil end
+        if type(cfg.burst) ~= "table" then
+            if not create then return nil end
+            cfg.burst = {}
+        end
+        local b = cfg.burst[key]
+        if type(b) ~= "table" then
+            if not create then return nil end
+            b = {}
+            cfg.burst[key] = b
+        end
+        if type(b.overrides) ~= "table" then
+            if not create then return nil end
+            b.overrides = {}
+        end
+        return b.overrides
+    end
     local rule = RuleAt(key, index)
     if not rule then return nil end
     local ov = rule.overrides
@@ -463,15 +483,21 @@ local function AppendRule(list, key, index)
         return ROW_H_TALL
     end }
     list[#list + 1] = { type = "header", label = L["Then"], nested = true }
-    list[#list + 1] = { type = "custom", label = L["Bar color"], h = ROW_H, build = ColorOverrideRow(key, index, "color") }
     if wholeBar then
-        list[#list + 1] = { type = "custom", label = L["Background"], h = ROW_H, build = ColorOverrideRow(key, index, "bgColor") }
-        list[#list + 1] = { type = "custom", label = L["Opacity"], h = ROW_H_TALL, build = AlphaOverrideRow(key, index) }
-        list[#list + 1] = { type = "custom", label = L["Value text color"], h = ROW_H, build = ColorOverrideRow(key, index, "tagColor") }
+        UI.AppendOverrides(list, key, index)
     else
+        list[#list + 1] = { type = "custom", label = L["Bar color"], h = ROW_H, build = ColorOverrideRow(key, index, "color") }
         list[#list + 1] = { type = "text",
             label = L["Background, opacity and value text color belong to the whole bar, so a rule aimed at one segment only offers the bar color."] }
     end
+end
+
+-- 「則」底下那四列（條色／背景／透明度／數值文字顏色）。index ＝ 規則序號，或 "burst"（見 Overrides）
+function UI.AppendOverrides(list, key, index)
+    list[#list + 1] = { type = "custom", label = L["Bar color"], h = ROW_H, build = ColorOverrideRow(key, index, "color") }
+    list[#list + 1] = { type = "custom", label = L["Background"], h = ROW_H, build = ColorOverrideRow(key, index, "bgColor") }
+    list[#list + 1] = { type = "custom", label = L["Opacity"], h = ROW_H_TALL, build = AlphaOverrideRow(key, index) }
+    list[#list + 1] = { type = "custom", label = L["Value text color"], h = ROW_H, build = ColorOverrideRow(key, index, "tagColor") }
 end
 
 function UI.Append(list, cand)

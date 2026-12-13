@@ -96,6 +96,35 @@ local function Touched(ctx)
 end
 
 ------------------------------------------------------------
+-- 「下一發免費」的增益在身上時（info.burst；龍能的龍能爆發）：cfg.burst[key]，畫法在 Modules/Resources_Rows.lua
+--
+--   龍能爆發
+--   ☐ 生效時改變這一列            （預設關；開了才有下面幾列 ⇒ 進表單簽章）
+--   ☐ 至少顯示 3 格
+--   則
+--   條色 ☑ ■（預設白）／背景 ☐／透明度 ☐／數值文字顏色 ☐   （跟條件規則的「則」同一組控件）
+------------------------------------------------------------
+local function BurstOn(key)
+    local c = Cfg()
+    local b = c and type(c.burst) == "table" and c.burst[key]
+    return type(b) == "table" and b.enabled == true
+end
+
+local function AppendBurst(add, list, key, info)
+    local burst = info.burst
+    local name = burst.auras and burst.auras[1] and C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(burst.auras[1])
+    add({ type = "header", label = (type(name) == "string" and name ~= "") and name or "Essence Burst" })
+    add(BS("toggle", "burst." .. key .. ".enabled", L["Change this row while the effect is active"], { noReset = true }))
+    add(Note(L["While this effect is active (your next spender is free), the row changes as set below. It takes priority over the conditions."]))
+    if not BurstOn(key) then return end
+    local n = tonumber(burst.floor) or 3
+    add(BS("toggle", "burst." .. key .. ".floor", L["Show at least %d segments"]:format(n), { noReset = true }))
+    add(Note(L["With fewer than %d, the row still lights %d segments, because the free spender is worth that many."]:format(n, n)))
+    add({ type = "header", label = L["Then"], nested = true })
+    ns.ResourceConditionsUI.AppendOverrides(list, key, "burst")
+end
+
+------------------------------------------------------------
 -- 外觀（style[key]）
 ------------------------------------------------------------
 local function OwnStyle(key)
@@ -699,6 +728,7 @@ local function Controls(key)
     AppendStyle(add, key, info)
     AppendNumbers(add, key, info)
     AppendColors(add, key, info)
+    if info.burst then AppendBurst(add, list, key, info) end
     -- 條件規則只給 Lua 讀得到值的列（引擎寫的、血量沒有值可比）；只這一種資源，編輯器不出「編輯對象」下拉
     if R.SupportsConditions(key) then ns.ResourceConditionsUI.Append(list, { key }) end
     -- 噬靈魂碎片：虛空化身計時＋崩陷之星計數（兩個子分頁）
@@ -716,6 +746,8 @@ local function Signature(key)
     return table.concat({
         key,
         R.SupportsConditions(key) and ns.ResourceConditionsUI.FormSignature({ key }) or "-",
+        -- 龍能爆發區塊：開了才有底下那幾列
+        (info.burst and BurstOn(key)) and "b" or "-",
         -- 氣漩武器摺疊改了格數：條件規則的「第幾格」選單跟著換
         (info.foldable and cfg.maelstromFold) and "f" or "-",
         -- 征戰聖擊不在追蹤量條裡時多一行紅字

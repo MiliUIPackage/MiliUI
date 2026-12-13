@@ -19,7 +19,7 @@ metadata:
 **怎麼用**
 
 - 只要知道「在不在」（換色、發光）：先試光環（戰鬥外拿得到），讀不到退到技能發光；兩條都只認明文 true，都說不出來當作不在。
-  MCDM 龍能列就是這樣（`Modules/Resources_Rows.lua` 的 `R.BurstActive`，走哪條印在 `/mcdm debug` 的「龍能爆發」那一行）。
+  MCDM 龍能列就是這樣（`Modules/Resources_Rows.lua` 的 `R.BurstActive`，走哪條印在 `/mcdm debug` 的「龍能爆發」那一行；功能預設關，在龍能的設定視窗「龍能爆發」區塊開：`cfg.burst[key]`，可選保底三格與條色／背景／透明度／數值文字顏色）。
 - 技能發光這條要先確定「這個增益會讓哪些技能發光」。湮滅的裂解 356995／葬火 357211 實機確認；
   恩護（翡翠花 355913、回音 364343）、增輝（精華迸發 395160）是照印象列的，**未實機**。同一個技能若會因為別的觸發而發光會誤判。
 - 要層數、剩餘時間：Lua 拿不到，交給引擎（AuraContainer 的 `SetApplicationBar`／`SetDurationBar`，見 [[wow-121-aura-containers]]、

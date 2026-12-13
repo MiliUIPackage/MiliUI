@@ -1269,3 +1269,9 @@ L["Threshold colors"] = "Cores por limiar"
 L["Threshold colors (%d)"] = "Cores por limiar (%d)"
 L["Charges ≥"] = "Cargas ≥"
 L["Once the value reaches a threshold, the filled segments switch to its color; the highest one reached wins, and below all of them the row keeps its own color. Works in combat too. Up to %d."] = "Quando o valor atinge um limiar, os segmentos preenchidos mudam para a cor dele; vale o limiar mais alto atingido e, abaixo de todos, a linha mantém a própria cor. Funciona também em combate. Até %d."
+
+-- 資源條：龍能爆發在身上時（Options/ResourceSettings.lua 的 AppendBurst）
+L["Change this row while the effect is active"] = "Mudar esta linha enquanto o efeito estiver ativo"
+L["While this effect is active (your next spender is free), the row changes as set below. It takes priority over the conditions."] = "Enquanto este efeito estiver ativo (seu próximo gastador é gratuito), a linha muda conforme definido abaixo. Tem prioridade sobre as condições."
+L["Show at least %d segments"] = "Mostrar pelo menos %d segmentos"
+L["With fewer than %d, the row still lights %d segments, because the free spender is worth that many."] = "Com menos de %d, a linha ainda acende %d segmentos, porque o gastador gratuito vale isso."

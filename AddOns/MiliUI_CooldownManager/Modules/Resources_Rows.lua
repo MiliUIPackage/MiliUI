@@ -181,9 +181,14 @@ function R.RuneSeconds(remain, queued, countQueued)
 end
 
 ------------------------------------------------------------
--- 「下一發免費」的增益（def.burst；喚能師的龍能爆發）：在身上時亮著的格換 burstColor。
---（「至少亮 floor 格」做過、使用者 2026-12-13 實機後說先不用：UpdatePipRow 裡那兩段註解著，R.BurstFloor 留著沒人叫。）
--- 實機（團隊副本戰鬥中）：光環那條讀不到，靠的是技能發光那條。
+-- 「下一發免費」的增益（def.burst；喚能師的龍能爆發）：在身上時這一列照玩家的設定變。
+--
+--   設定 cfg.burst[key] = { enabled, floor, overrides }（預設關；Core/DB.lua）
+--     overrides  跟條件規則的 overrides 同一個形狀（color／bgColor／alpha／tagColor），生效時**取代**條件規則的整條覆寫；
+--                有 color 時亮著的格換這個色（條件色讓位），沒有 color 時格子照平常畫（含條件色）
+--     floor      開著 ⇒ 前 def.burst.floor 格一律畫滿（未滿三顆畫成三顆、三顆以上照實際數量——免費的那一發值三顆）
+--   R.BurstCfg(cfg, key) → 那張設定表（enabled 才回，否則 nil；關著時連光環都不查）
+-- 實機（2026-12-13 團隊副本戰鬥中）：光環那條讀不到，靠的是技能發光那條。
 --
 --   R.BurstActive(burst) → "aura"｜"glow"｜nil
 --     1. 光環直接讀（GetPlayerAuraBySpellID 回得出東西 ＝ 在；只看有沒有，不碰欄位）
@@ -196,6 +201,15 @@ function R.BurstFloor(floor, numSeg)
     floor, numSeg = tonumber(floor) or 0, tonumber(numSeg) or 0
     if floor < 0 then floor = 0 end
     return floor < numSeg and floor or numSeg
+end
+
+local NO_OVERRIDES = {}
+
+function R.BurstCfg(cfg, key)
+    local root = type(cfg) == "table" and cfg.burst
+    local b = type(root) == "table" and root[key]
+    if type(b) == "table" and b.enabled == true then return b end
+    return nil
 end
 
 function R.BurstActive(burst)
@@ -311,14 +325,15 @@ local function UpdatePipRow(row, cfg, def, key, numSeg, cc, conds)
         RC.FillState(condState, whole, row.folded and numSeg * 2 or numSeg, CurrentSpecID())
         barOv = RC.FirstMatch(conds, condState, nil)
     end
-    local dimC, dimA = DimColor(barOv, cfg)
-    -- 龍能爆發：亮著的格全部換 burstColor（條件色讓位；整條的覆寫 barOv 照舊）
-    -- 「至少亮 floor 格」（未滿三顆畫成三顆）使用者 2026-12-13 實機後說先不用 ⇒ 註解起來留著，要再開把兩段註解拿掉
-    local burstCC
-    if def.burst and R.BurstActive(def.burst) then
-        burstCC = ResolveColor(cfg, key, "burstColor")
+    -- 龍能爆發（玩家開了才查）：它的覆寫取代條件規則的整條覆寫；有條色 ⇒ 亮著的格換色；保底格數開著 ⇒ 前幾格畫滿
+    local burstCC, burstN = nil, 0
+    local bcfg = def.burst and R.BurstCfg(cfg, key)
+    if bcfg and R.BurstActive(def.burst) then
+        barOv = type(bcfg.overrides) == "table" and bcfg.overrides or NO_OVERRIDES
+        burstCC = RC.ValidColor(barOv.color)
+        if bcfg.floor == true then burstN = R.BurstFloor(def.burst.floor, numSeg) end
     end
-    -- local burstN = burstCC and R.BurstFloor(def.burst.floor, numSeg) or 0
+    local dimC, dimA = DimColor(barOv, cfg)
     local overs = row.folded and row.overs or nil
     local overCC = overs and ResolveColor(cfg, key, "overflowColor") or nil
     for i = 1, numSeg do
@@ -330,15 +345,14 @@ local function UpdatePipRow(row, cfg, def, key, numSeg, cc, conds)
         if i == partialIdx then c = shade end
         -- 充能且已填滿的格子跳過條件：充能色是「這一格值兩點」的訊號，不能被蓋掉。
         -- 摺疊時格子序號 1～5、條件只套底層
+        if i <= burstN then
+            seg:SetMinMaxValues(0, 1)
+            seg:SetValue(1)
+            if i == partialIdx then c = isCharged and chargedCC or cc end   -- 保底畫滿的那一格不是「回充中」的暗色
+        end
         if burstCC then
-            -- if i <= burstN then
-            --     seg:SetMinMaxValues(0, 1)
-            --     seg:SetValue(1)
-            --     c = burstCC
-            -- elseif i ~= partialIdx then
-            if i ~= partialIdx then
-                c = burstCC                       -- 亮多少照實際值，亮著的才看得到這個色；回充中的那一格照舊
-            end
+            -- 保底以外的格：亮多少照實際值，亮著的才看得到這個色；回充中的那一格照舊
+            if i <= burstN or i ~= partialIdx then c = burstCC end
         elseif conds and whole and not isCharged and i <= whole then
             condState.pipRecharging = false
             local ov = RC.FirstMatch(conds, condState, i)

@@ -1269,3 +1269,9 @@ L["Threshold colors"] = "Schwellenfarben"
 L["Threshold colors (%d)"] = "Schwellenfarben (%d)"
 L["Charges ≥"] = "Aufladungen ≥"
 L["Once the value reaches a threshold, the filled segments switch to its color; the highest one reached wins, and below all of them the row keeps its own color. Works in combat too. Up to %d."] = "Erreicht der Wert eine Schwelle, wechseln die gefüllten Segmente zu deren Farbe; die höchste erreichte Schwelle gewinnt, unterhalb aller behält die Zeile ihre eigene Farbe. Funktioniert auch im Kampf. Bis zu %d."
+
+-- 資源條：龍能爆發在身上時（Options/ResourceSettings.lua 的 AppendBurst）
+L["Change this row while the effect is active"] = "Diese Zeile ändern, solange der Effekt aktiv ist"
+L["While this effect is active (your next spender is free), the row changes as set below. It takes priority over the conditions."] = "Solange dieser Effekt aktiv ist (dein nächster Verbraucher ist kostenlos), ändert sich die Zeile wie unten eingestellt. Das hat Vorrang vor den Bedingungen."
+L["Show at least %d segments"] = "Mindestens %d Segmente anzeigen"
+L["With fewer than %d, the row still lights %d segments, because the free spender is worth that many."] = "Bei weniger als %d leuchten trotzdem %d Segmente, weil der kostenlose Verbraucher so viel wert ist."

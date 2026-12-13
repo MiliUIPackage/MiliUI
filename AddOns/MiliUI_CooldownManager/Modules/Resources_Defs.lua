@@ -155,7 +155,7 @@ local RESOURCES = {
     SoulShards      = { name = PowerName("SOUL_SHARDS", "Soul Shards"), mode = "pip", power = PT.SoulShards,
                         fractionalSpec = 267 },
     ArcaneCharges   = { name = PowerName("ARCANE_CHARGES", "Arcane Charges"), mode = "pip", power = PT.ArcaneCharges },
-    -- burst：龍能爆發（下一個消耗龍能的技能免費）在身上時亮著的格換 burstColor（見 R.BurstActive；floor ＝ 至少亮幾格，目前停用）。
+    -- burst：龍能爆發（下一個消耗龍能的技能免費）在身上時這一列照 cfg.burst[key] 變（見 R.BurstCfg／R.BurstActive；floor ＝「至少亮幾格」開著時的格數）。
     --   auras 三個專精各一個增益；spells 是它讓快捷列發光的技能（光環讀不到時的後援）：
     --   裂解、葬火、精華迸發、翡翠花、回音
     Essence         = { name = PowerName("POWER_TYPE_ESSENCE", "Essence"),       mode = "pip", power = PT.Essence, fill = "essence",
