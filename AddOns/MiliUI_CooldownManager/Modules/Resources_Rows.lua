@@ -181,8 +181,9 @@ function R.RuneSeconds(remain, queued, countQueued)
 end
 
 ------------------------------------------------------------
--- 「下一發免費」的增益（def.burst；喚能師的龍能爆發）：在身上時整列換 burstColor、至少亮 floor 格
---（使用者 2026-12-13：未滿三顆都畫成三顆、三顆以上照實際數量——免費的那一發值三顆）。
+-- 「下一發免費」的增益（def.burst；喚能師的龍能爆發）：在身上時亮著的格換 burstColor。
+--（「至少亮 floor 格」做過、使用者 2026-12-13 實機後說先不用：UpdatePipRow 裡那兩段註解著，R.BurstFloor 留著沒人叫。）
+-- 實機（團隊副本戰鬥中）：光環那條讀不到，靠的是技能發光那條。
 --
 --   R.BurstActive(burst) → "aura"｜"glow"｜nil
 --     1. 光環直接讀（GetPlayerAuraBySpellID 回得出東西 ＝ 在；只看有沒有，不碰欄位）
@@ -311,12 +312,13 @@ local function UpdatePipRow(row, cfg, def, key, numSeg, cc, conds)
         barOv = RC.FirstMatch(conds, condState, nil)
     end
     local dimC, dimA = DimColor(barOv, cfg)
-    -- 龍能爆發：前 burstN 格一律畫滿、亮著的格全部換 burstColor（條件色讓位；整條的覆寫 barOv 照舊）
-    local burstCC, burstN = nil, 0
+    -- 龍能爆發：亮著的格全部換 burstColor（條件色讓位；整條的覆寫 barOv 照舊）
+    -- 「至少亮 floor 格」（未滿三顆畫成三顆）使用者 2026-12-13 實機後說先不用 ⇒ 註解起來留著，要再開把兩段註解拿掉
+    local burstCC
     if def.burst and R.BurstActive(def.burst) then
         burstCC = ResolveColor(cfg, key, "burstColor")
-        burstN = R.BurstFloor(def.burst.floor, numSeg)
     end
+    -- local burstN = burstCC and R.BurstFloor(def.burst.floor, numSeg) or 0
     local overs = row.folded and row.overs or nil
     local overCC = overs and ResolveColor(cfg, key, "overflowColor") or nil
     for i = 1, numSeg do
@@ -329,12 +331,13 @@ local function UpdatePipRow(row, cfg, def, key, numSeg, cc, conds)
         -- 充能且已填滿的格子跳過條件：充能色是「這一格值兩點」的訊號，不能被蓋掉。
         -- 摺疊時格子序號 1～5、條件只套底層
         if burstCC then
-            if i <= burstN then
-                seg:SetMinMaxValues(0, 1)
-                seg:SetValue(1)
-                c = burstCC
-            elseif i ~= partialIdx then
-                c = burstCC                       -- 第 burstN 格以後：亮多少照實際值，亮著的才看得到這個色
+            -- if i <= burstN then
+            --     seg:SetMinMaxValues(0, 1)
+            --     seg:SetValue(1)
+            --     c = burstCC
+            -- elseif i ~= partialIdx then
+            if i ~= partialIdx then
+                c = burstCC                       -- 亮多少照實際值，亮著的才看得到這個色；回充中的那一格照舊
             end
         elseif conds and whole and not isCharged and i <= whole then
             condState.pipRecharging = false
