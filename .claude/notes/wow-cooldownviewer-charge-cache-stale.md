@@ -52,3 +52,9 @@ wago `SpellCooldowns.RecoveryTime`；`GetSpellBaseCooldown(id)` 回這個毫秒�
 一般暴雪格照暴雪的。蓋掉增益的格與冷卻狀態用 `Decorate.ChargesInHand(item)`（暴雪旗標）判，讀不到才退回 `ns.ShortCD`；自訂法術沒有暴雪格，
 只能用 `ns.ShortCD`（殘留：上限 ≥3 的 0.6 秒、跨幀假設）。量測指令 `/mcdm shortcd`（開始錄／再打一次停，輸出在除錯分頁）。
 若懲戒「用完還是彩色」的回報回來 ⇒ 暴雪的修正不完整，再考慮加回保險。
+
+**2026-12-13 實機（`/mcdm shortcd`，奧法閃光術，脫戰）：施放那一刻的事件順序。** 同一幀內依序
+`UNIT_SPELLCAST_SUCCEEDED`（這時冷卻旗標與充能資料都**還是施放前的**）→ `SPELL_UPDATE_CHARGES`（冷卻旗標、回充旗標、層數**一起**換新，
+暴雪格的 `wasSetFromCharges` 也已經是新的）→ `SPELL_UPDATE_COOLDOWN(spellID)`。⇒ 充能資料與冷卻旗標不會跨幀；要「施放前的狀態」
+在 `UNIT_SPELLCAST_SUCCEEDED` 當下讀就是。另：短冷卻那半秒 `isOnGCD` 是 nil、0 充能時是 false（只看過這一招，別當判準——惡魔暴君真冷卻中也是 nil）。
+戰鬥中（層數秘密）還沒錄。
