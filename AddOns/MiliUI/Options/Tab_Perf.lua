@@ -562,7 +562,7 @@ function RefreshMemPanel()
     if not memStamp then
         mem.note:SetText("|cff666666尚未歸戶|r")
         mem.comp.fill:Hide()
-        mem.foot:SetText(memDeferred and "|cff666666戰鬥中不測量（會卡一下），脫戰後自動補上|r"
+        mem.foot:SetText(memDeferred and "|cff666666戰鬥中不測量（會卡頓），脫戰後自動補上|r"
             or "|cff666666按「重新測量記憶體」把總量歸戶到各插件|r")
         mem.footRight:SetText("")
         return
