@@ -108,6 +108,7 @@ curl -sL https://raw.githubusercontent.com/Gethe/wow-ui-source/live/Interface/Ad
 滑世界上的玩家拿到 `"nameplate2"`、滑選為目標的 NPC 拿到 `"target"`，都沒有才是 `"mouseover"`。要問「是不是游標下那一隻」
 就跟 `UnitGUID("mouseover")` 比 GUID，別比字面值（MiliUI_Tooltip 的 3D 模型因此有名條／選為目標的單位全部不畫）。
 但**指在頭像框上時 mouseover 跟提示的單位不一定對得起來**（目標框的提示 "target"，實機比 GUID 比不到）——要的是「畫這個單位」就直接用提示的明文 token，別繞 mouseover。
+**受限單位＋頭像框**（副本首領指目標框）：`GetUnit` 的 token 是秘密字串、mouseover 又對不起來 ⇒ 兩條路都斷，畫面是暴雪原樣。解法：秘密 token 時讀提示的 owner 框（`tip:GetOwner()` 的 `.unit`／`GetAttribute("unit")`，明文且 `UnitExists`）當 token——MiliUI_Tooltip 的 `Core/Hooks.lua` `OwnerUnit`，2026-12-13 實機驗過（副本首領、MUF 目標框拿到 "target"，面板照受限畫法接手）。
 
 **事件參數的 unit 也是秘密字串來源**（2026-09-08 實測，Cell 團隊框架 `READY_CHECK` 12 連發）：
 不只 API 回傳值，**事件派送給處理函式的 arg1 一樣可能是秘密的**。已證實的是
