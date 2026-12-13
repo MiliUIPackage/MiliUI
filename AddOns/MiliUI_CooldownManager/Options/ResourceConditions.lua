@@ -503,7 +503,8 @@ end
 function UI.Append(list, cand)
     local key = ResolveEditKey(cand)
     if not key then return end
-    list[#list + 1] = { type = "header", label = L["Conditions"], nested = true }
+    -- 獨立區塊的標題（跟「顏色」「龍能爆發」同一級；使用者 2026-12-13：不要畫成小標題）
+    list[#list + 1] = { type = "header", label = L["Conditions"] }
     list[#list + 1] = { type = "text",
         label = L["Rules are checked from the top down and the first one that matches wins. Charged combo points keep their own color."] }
     if #cand > 1 then

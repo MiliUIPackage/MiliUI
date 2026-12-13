@@ -35,7 +35,7 @@ local function RefreshAll()
 end
 
 local function Apply()
-    -- 外部來源的下拉改了：重新解析、轉接器即時開關（用不到的那個來源清空）
+    -- 外部來源的勾選或順序改了：重新解析、轉接器即時開關（用不到的那個來源清空）
     ns.Sources.Refresh()
     ns.Screen.Apply()
     if ns.Minimap then ns.Minimap.Apply() end
@@ -105,8 +105,7 @@ local function LiveLines()
     -- 目前場景：這裡每一格的設定與實際使用的來源、藏原條的狀態
     lines[#lines + 1] = L["Where you are: %s"]:format(SRC.SceneLabel())
     for _, cell in ipairs(SRC.SceneCells()) do
-        lines[#lines + 1] = "|cff9d9d9d" .. L["%s — setting: %s. %s"]:format(SRC.CellLabel(cell),
-            SRC.PickLabel(SRC.Pick(cell)), SRC.Describe(cell)) .. "|r"
+        lines[#lines + 1] = "|cff9d9d9d" .. SRC.CellLabel(cell) .. " — " .. SRC.Describe(cell) .. "|r"
     end
     local hides = {}
     for _, src in ipairs(SRC.HIDE_ORDER) do
@@ -244,8 +243,9 @@ local ADVANCED = {
 }
 
 ------------------------------------------------------------
--- 外部來源：每個場景一個下拉（一次只用一個）＋底下一列「目前實際使用」＋藏原條的開關（一個管兩家）
--- 選項文字後面標「未安裝」，所以每次建頁時才產生（插件可能比我們晚載入）
+-- 外部來源：每個場景一份清單（每列一個來源：勾選＝要用，拖左邊的把手排順序，越上面合併時越優先；
+-- MRT 是預測，固定在最後、沒有把手）＋底下一列「目前實際使用」＋藏原條的開關（一個管兩家）
+-- 來源名稱後面標「未安裝」，所以每次建頁時才產生（插件可能比我們晚載入）
 ------------------------------------------------------------
 local EXTERNAL_NOTES = {
     dbm     = L["DBM's own timers: boss abilities its modules know, trash abilities and the pull countdown."],
@@ -265,54 +265,164 @@ local function WithInstalled(src, label)
     return label
 end
 
--- 下拉選項：自動、DBM、BigWigs、EXBoss、MRT、不使用（小怪那格沒有 MRT）
-local function PickItems(cell)
-    local SRC = ns.Sources
-    local items = {}
-    for _, v in ipairs(SRC.PickValues(cell)) do
-        local text = SRC.PickLabel(v)
-        if SRC.LABEL[v] then text = WithInstalled(v, text) end
-        items[#items + 1] = { text = text, value = v }
-    end
-    return items
-end
+local SRC_ROW_H, SRC_GRIP_W, SRC_LIST_W = 24, 34, 280
 
--- 下拉底下那列灰字（custom spec）：下拉改了之後 Apply → RefreshAll 會重寫
-local function ResolvedLine(cell)
+-- 一格的來源清單（custom spec）。拖曳自己做：按住把手後每幀看游標落在第幾列，名次變了就當場換位、寫回存檔，
+-- 放開才 Apply（轉接器重新判斷、合併重算）。不用 RegisterForDrag／StartMoving：列是釘在清單裡的，不是自由移動的框
+local function SourceList(cell)
     return function(parent, x, y, width)
+        local SRC = ns.Sources
+        local order = SRC.Order(cell)
+        local n = #order
+        local hasMRT = SRC.HasCell(cell, "mrt")
+        local listH = (n + (hasMRT and 1 or 0)) * SRC_ROW_H
+
+        local box = CreateFrame("Frame", nil, parent)
+        box:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y - 2)
+        box:SetSize(math.min(width, SRC_LIST_W), listH)
+
+        local function SetOn(src, v)
+            local d = ns.db.display
+            d.sourceOn = type(d.sourceOn) == "table" and d.sourceOn or {}
+            d.sourceOn[cell] = type(d.sourceOn[cell]) == "table" and d.sourceOn[cell] or {}
+            d.sourceOn[cell][src] = v and true or false
+            Apply()
+        end
+
+        local rows = {}
+        local function MakeRow(src, draggable)
+            local row = CreateFrame("Frame", nil, box)
+            row:SetSize(box:GetWidth(), SRC_ROW_H)
+            local hl = row:CreateTexture(nil, "BACKGROUND")
+            hl:SetAllPoints()
+            hl:SetColorTexture(1, 1, 1, 0.08)
+            hl:Hide()
+            row.hl = hl
+            local cb = W.CreateCheckButton(row, WithInstalled(src, SRC.SourceLabel(src)), function(v) SetOn(src, v) end)
+            cb:SetPoint("LEFT", row, "LEFT", SRC_GRIP_W, 0)
+            row.cb = cb
+            if draggable then
+                local grip = CreateFrame("Frame", nil, row)
+                grip:SetPoint("TOPLEFT")
+                grip:SetPoint("BOTTOMLEFT")
+                grip:SetWidth(SRC_GRIP_W - 4)
+                grip:EnableMouse(true)
+                local rank = grip:CreateFontString(nil, "OVERLAY")
+                rank:SetFontObject(W.fontSmall)
+                rank:SetPoint("LEFT", grip, "LEFT", 2, 0)
+                row.rank = rank
+                local bars = {}
+                for i = 1, 3 do
+                    local t = grip:CreateTexture(nil, "ARTWORK")
+                    t:SetSize(10, 2)
+                    t:SetPoint("RIGHT", grip, "RIGHT", -2, (2 - i) * 4)
+                    bars[i] = t
+                end
+                local function Paint(hot)
+                    local r, g, b = 0.6, 0.6, 0.6
+                    if hot then r, g, b = W.Accent() end
+                    for i = 1, 3 do bars[i]:SetColorTexture(r, g, b, 1) end
+                end
+                Paint(false)
+                row.grip, row.paintGrip = grip, Paint
+            end
+            rows[src] = row
+            return row
+        end
+        for _, src in ipairs(order) do MakeRow(src, true) end
+        if hasMRT then
+            local row = MakeRow("mrt", false)
+            row:SetPoint("TOPLEFT", box, "TOPLEFT", 0, -n * SRC_ROW_H)
+        end
+
+        local function Layout()
+            for i, src in ipairs(order) do
+                local row = rows[src]
+                row:ClearAllPoints()
+                row:SetPoint("TOPLEFT", box, "TOPLEFT", 0, -(i - 1) * SRC_ROW_H)
+                row.rank:SetText(i)
+            end
+        end
+
+        local dragging      -- 拖曳中的來源
+        local function StopDrag()
+            if not dragging then return end
+            local row = rows[dragging]
+            dragging = nil
+            box:SetScript("OnUpdate", nil)
+            row.hl:Hide()
+            row.paintGrip(row.grip:IsMouseOver())
+            Apply()
+        end
+        local function OnDragUpdate()
+            if not IsMouseButtonDown("LeftButton") then return StopDrag() end
+            local top = box:GetTop()
+            if not top then return end
+            local _, cy = GetCursorPosition()
+            cy = cy / box:GetEffectiveScale()
+            local to = math.floor((top - cy) / SRC_ROW_H) + 1
+            if to < 1 then to = 1 elseif to > n then to = n end
+            local from
+            for i, src in ipairs(order) do
+                if src == dragging then from = i break end
+            end
+            if not from or from == to then return end
+            table.remove(order, from)
+            table.insert(order, to, dragging)
+            local d = ns.db.display
+            d.sourceOrder = type(d.sourceOrder) == "table" and d.sourceOrder or {}
+            d.sourceOrder[cell] = { unpack(order) }
+            Layout()
+        end
+        for _, src in ipairs(order) do
+            local row = rows[src]
+            local grip = row.grip
+            grip:SetScript("OnEnter", function() row.paintGrip(true) end)
+            grip:SetScript("OnLeave", function() if dragging ~= src then row.paintGrip(false) end end)
+            grip:SetScript("OnMouseDown", function(_, button)
+                if button ~= "LeftButton" or dragging then return end
+                dragging = src
+                row.hl:Show()
+                row.paintGrip(true)
+                box:SetScript("OnUpdate", OnDragUpdate)
+            end)
+            grip:SetScript("OnMouseUp", StopDrag)
+        end
+        -- 拖到一半頁面被收起來：當成放開
+        box:SetScript("OnHide", StopDrag)
+
+        -- 清單底下那列灰字：目前實際使用哪些
         local fs = parent:CreateFontString(nil, "OVERLAY")
         fs:SetFontObject(W.fontSmall)
-        fs:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y - 4)
+        fs:SetPoint("TOPLEFT", box, "BOTTOMLEFT", 0, -4)
         fs:SetWidth(width)
         fs:SetJustifyH("LEFT")
         -- 列高照最長的那一句量（譯文換行時才不會壓到下一列）
-        fs:SetText(L["%s isn't installed, and no other external source is available: only Blizzard's entries show."]:format("BigWigs"))
-        local h = math.max(26, math.ceil(fs:GetStringHeight() or 0) + 10)
-        return h, function() fs:SetText(ns.Sources.Describe(cell)) end
-    end
-end
+        fs:SetText(L["None of the ticked sources is installed: only Blizzard's entries show."])
+        local noteH = math.max(22, math.ceil(fs:GetStringHeight() or 0) + 10)
 
--- 自動的順序（照 Sources.AUTO_ORDER 產生，改順序不用改字）
-local function AutoOrderText(cell)
-    local names = {}
-    for _, src in ipairs(ns.Sources.AUTO_ORDER[cell]) do names[#names + 1] = ns.Sources.LABEL[src] end
-    return table.concat(names, " → ")
+        return listH + noteH + 4, function()
+            if not dragging then
+                local fresh = SRC.Order(cell)
+                for i = 1, n do order[i] = fresh[i] end
+                Layout()
+            end
+            for src, row in pairs(rows) do row.cb:SetChecked(SRC.IsOn(cell, src)) end
+            fs:SetText(SRC.Describe(cell))
+        end
+    end
 end
 
 local function ExternalControls(list)
     local SRC = ns.Sources
-    list[#list + 1] = { type = "text", label = L["Timers from other addons: each place uses one at a time. Blizzard's boss abilities still show and are merged with it. Raids also covers everywhere outside dungeons: the open world, delves and events."] }
-    list[#list + 1] = { type = "text", label = L["Automatic picks the first one installed. Raids: %s. Dungeon bosses: %s. Dungeon trash: %s."]:format(
-        AutoOrderText("raid"), AutoOrderText("dungeon"), AutoOrderText("trash")) }
+    list[#list + 1] = { type = "text", label = L["Timers from other addons: in each place, tick the ones to use and drag the handle on the left to order them. When several of them time the same ability, only one entry shows, using the time from whichever is highest in the list."] }
+    list[#list + 1] = { type = "text", label = L["Blizzard's boss abilities always show and their time always wins; the MRT prediction always comes last. An addon that isn't installed can stay ticked: it starts working once you install it. Raids also covers everywhere outside dungeons: the open world, delves and events."] }
     for _, cell in ipairs(SRC.CELLS) do
-        list[#list + 1] = { type = "dropdown", sub = "display", sub2 = "sourcePick", key = cell,
-            label = SRC.CellLabel(cell), items = PickItems(cell) }
-        list[#list + 1] = { type = "custom", build = ResolvedLine(cell) }
+        list[#list + 1] = { type = "custom", label = SRC.CellLabel(cell), build = SourceList(cell) }
     end
     for _, src in ipairs(SRC.ORDER) do
         list[#list + 1] = { type = "text", label = EXTERNAL_NOTES[src] }
     end
-    list[#list + 1] = { type = "text", label = L["The same ability is merged into one entry, timed by the first of: Blizzard, BigWigs, DBM, EXBoss, MRT. In dungeons this also applies between the boss and trash sources when they differ."] }
 
     list[#list + 1] = { type = "toggle", sub = "display", key = "originalNames",
         label = L["Show spell names for other addons"], requires = { sub = "display", key = "enabled" } }
@@ -320,7 +430,7 @@ local function ExternalControls(list)
 
     -- 藏 DBM／BigWigs 原本的計時條：一個開關管兩家（EXBoss 不代藏，只給說明）。
     -- 「未安裝」不接在標籤上（標籤欄固定寬，長了會換行），兩家都沒裝時放在底下灰字的開頭
-    local hideNote = L["While this timeline uses an external source where you are, DBM's and BigWigs' own timer bars are put away, whichever source is picked. Places set to \"Don't use\" leave them alone. DBM is hidden as a whole group (break and queue timers too); BigWigs only hides boss abilities, the pull countdown and the Blizzard timeline entries it mirrors, so break and custom bars stay. When the picked source isn't that addon, timers only it has show in neither place: pick it as the source to see them. Don't use DBM's own \"hide bars\" option instead: then this timeline gets nothing from DBM either."]
+    local hideNote = L["While this timeline uses at least one external source where you are, DBM's and BigWigs' own timer bars are put away, whether or not that addon is one of them. Places with nothing ticked leave them alone. DBM is hidden as a whole group (break and queue timers too); BigWigs only hides boss abilities, the pull countdown and the Blizzard timeline entries it mirrors, so break and custom bars stay. When an addon isn't ticked, timers only it has show in neither place: tick it to see them. Don't use DBM's own \"hide bars\" option instead: then this timeline gets nothing from DBM either."]
     if not SRC.Installed("dbm") and not SRC.Installed("bigwigs") then
         hideNote = NotInstalledTag() .. " " .. hideNote
     end
