@@ -136,6 +136,7 @@ local memHasPrev = false
 local memEntries = {}           -- 記憶體子頁的排序副本（固定 MB 由大到小）
 local memTotalKB = 0
 local memStamp                  -- 上次測量的 GetTime()，nil = 這次開窗還沒量過
+local memDeferred = false       -- 戰鬥中要求過測量，脫戰後補（見 MeasureMemory）
 -- ⚠ 前置宣告：MeasureMemory 在上面就會呼叫它們。local 宣告在讀取點下面的話，
 --    讀取點那個名字會靜默解析成全域 nil（本檔已經踩過一次，見 SetBar）
 local RebuildMemEntries, RefreshMemPanel, RefreshMemList
@@ -280,6 +281,15 @@ local function MeasureMemory(fresh)
             or type(GetAddOnMemoryUsage) ~= "function" then
         return
     end
+    -- 戰鬥中不掃：全堆掃描一百多毫秒，而戰鬥中每段腳本有執行時間上限 —— 掃描本身就把額度
+    -- 吃掉大半，後面重畫清單時在隨便一行爆「script ran too long」（2026-12-13 實際報錯，
+    -- 斷在 SetBar 的一行除法上）。記下來，脫戰後補量。fresh 那條是別人掃好的，不受限
+    if not fresh and InCombatLockdown() then
+        memDeferred = true
+        if ramPage and ramPage:IsShown() then RefreshMemPanel() end
+        return
+    end
+    memDeferred = false
     if not fresh then UpdateAddOnMemoryUsage() end
     -- 「變化」欄跟上一次測量比。快照要在覆寫前抄走 —— 存參照的話新舊是同一張表，
     -- 差值永遠是 0（同一個坑見 Cell 筆記的 sig 快照）
@@ -552,7 +562,8 @@ function RefreshMemPanel()
     if not memStamp then
         mem.note:SetText("|cff666666尚未歸戶|r")
         mem.comp.fill:Hide()
-        mem.foot:SetText("|cff666666按「重新測量記憶體」把總量歸戶到各插件|r")
+        mem.foot:SetText(memDeferred and "|cff666666戰鬥中不測量（會卡頓），脫戰後自動補上|r"
+            or "|cff666666按「重新測量記憶體」把總量歸戶到各插件|r")
         mem.footRight:SetText("")
         return
     end
@@ -1524,6 +1535,17 @@ local function Init()
         end)
     end)
     tab:SetScript("OnUpdate", OnTabUpdate)
+
+    -- 戰鬥中被擋下的測量，脫戰後補（分頁還開著才補）
+    tab:RegisterEvent("PLAYER_REGEN_ENABLED")
+    tab:SetScript("OnEvent", function()
+        if not memDeferred then return end
+        memDeferred = false
+        if tab:IsShown() then
+            MeasureMemory()
+            if cpuPage:IsShown() then Refresh(true) end
+        end
+    end)
 end
 
 -- 對外入口（跨插件，例如 MiliUI_InfoBar 的 CPU／記憶體方塊）：開設定視窗到
@@ -1554,6 +1576,7 @@ ns.RegisterCallback("ShowOptionsTab", "perfTab", function(id)
     -- 記憶體重新量：每次開分頁都當作沒量過，免得顯示的是上次開窗留下的舊數字。
     -- 「上一次」的快照也一起丟 —— 隔了一個開窗週期的差值沒有意義
     memStamp = nil
+    memDeferred = false
     wipe(memKB)
     wipe(memPrevKB)
     memHasPrev = false
