@@ -51,6 +51,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [wow-auracontainer-unitflags-full-rebuild.md](wow-auracontainer-unitflags-full-rebuild.md) | 玩家自己的 `UNIT_FLAGS`／`UNIT_FACTION` 一來，**所有**帶 spellID 候選過濾的光環容器整個重掃（暴雪寫死的）；團隊框架一幀多 20～30 毫秒，而且不在任何插件的 Lua 函式裡 ——「帳單有、函式沒有」的指紋 |
 | [wow-121-aura-filter-vocabulary.md](wow-121-aura-filter-vocabulary.md) | 光環過濾詞彙：filter token ＋ candidateFilters 全清單、六條硬規則 |
 | [wow-121-percent-api-signature.md](wow-121-percent-api-signature.md) | `UnitHealthPercent` / `UnitPowerPercent` 的簽章（curve 在第 3／第 4 位）；**別把別的插件註解裡的參數名當權威** |
+| [wow-121-proc-buff-presence-in-combat.md](wow-121-proc-buff-presence-in-combat.md) | 戰鬥中判斷觸發型增益（龍能爆發這類）在不在：光環 API 用法術 ID 問不到；明文訊號是技能發光（IsSpellOverlayed）與暴雪冷卻管理器那一格的 IsActive，那一格的光環法術 ID 是秘密；2026-12-13 團隊副本實機 |
 | [wow-121-duration-objects.md](wow-121-duration-objects.md) | 秘密值倒數用 duration 物件：自己建的餵不進秘密值，但 arm 過就由引擎跑；getter 取得可以、測試不行；「剩 N 秒」Lua 訊號戰鬥中拿不到（六條路全封），能做的只有「施放後固定秒數」並照實標示；要精確秘密計時就鏡射或寄生暴雪的框 |
 | [wow-121-absorb-shield-secret.md](wow-121-absorb-shield-secret.md) | 吸收盾／溢盾：`isClamped`、`SetAlphaFromBoolean`；**`UnitGetDetailedHealPrediction` 的 healer 參數不能傳 nil**；敵方的盾只能走 `UnitGetTotalAbsorbs` |
 | [wow-121-identity-gate-failopen.md](wow-121-identity-gate-failopen.md) | 身分閘 fail-open：白名單 buff 變成顯示全部、且只有 `/reload` 有效；⚠ 09-05 原始碼核對說機制不是 `UnitCanAssist`，未定案 |
@@ -277,7 +278,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-tinyinspect-secret-guid.md](project-tinyinspect-secret-guid.md) | TinyInspect 秘密 GUID —— 讀不到就退回比對 unit token |
 
 <!-- notes-index:start -->
-## 全部筆記（自動產生，共 207 篇）
+## 全部筆記（自動產生，共 208 篇）
 
 由 `python3 .claude/scripts/notes-index.py` 從各篇 frontmatter 的 `description` 產生；`sync-notes.sh` 匯出後會自動重寫。上面的分組索引是人手整理的，這裡保證不漏篇。
 
@@ -296,6 +297,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [wow-121-identity-gate-failopen.md](wow-121-identity-gate-failopen.md) | 12.1 AuraContainer 的 includeSpellIDs 白名單在 UnitCanAssist 失敗時整組跳過（fail-open），顯示全部增益且不會自己恢復 |
 | [wow-121-other-api-changes.md](wow-121-other-api-changes.md) | Non-secret WoW 12.1.0 API changes worth using — SVG, radial masks, rolesets, OnUpdateMode, Bootstrap, XML mixins, deprecations |
 | [wow-121-percent-api-signature.md](wow-121-percent-api-signature.md) | UnitHealthPercent / UnitPowerPercent 的官方簽章，以及「別把其他插件註解裡的參數名當權威」 |
+| [wow-121-proc-buff-presence-in-combat.md](wow-121-proc-buff-presence-in-combat.md) | 戰鬥中判斷玩家身上「觸發型增益在不在」（龍能爆發這類）：光環 API 照舊讀不到，明文拿得到的是技能發光與暴雪冷卻管理器那一格的生效狀態 |
 | [wow-121-secret-values.md](wow-121-secret-values.md) | WoW 12.x Secret Values rules — what tainted addon code may/may not do with secrets, plus 12.1's new table-security APIs |
 | [wow-121-setdesaturation-acegui.md](wow-121-setdesaturation-acegui.md) | WoW 12.1 removed FrameXML globals (SetDesaturation, AnimateTexCoords; 12.1.5 GetItemInfo); restore them in MiliUI/Fix/DeprecatedGlobals.lua instead of patching each library copy |
 | [wow-121-spell-target-apis.md](wow-121-spell-target-apis.md) | 12.x「這個施法打向誰／是不是打我」的 API 全貌：UnitSpellTargetName 系列、PlayerIsSpellTarget（秘密布林）、UnitIsSpellTarget 已移除；「只列對我施法的敵人」在受限內容做不到 Lua 過濾；暴雪名條本來就有 CastTargetIndicator；EUI 的 Cast Bars 不過濾對我 |
