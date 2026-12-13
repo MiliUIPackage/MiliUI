@@ -724,9 +724,14 @@ end
 --   → nil      照常放
 --     "blank"  收掉、格子照留（固定格位：這一格空著，後面的不往前補；佔一格、算顆數）
 --     "skip"   收掉、讓位（不佔格、不算顆數，後面的往前補）
+--
+-- 固定格位留空格只為了「戰鬥中會變」的理由（noItem：藥水用完）——格子不動，保護框就不必在戰鬥中移。
+-- 被動飾品（"passive"）與沒有可追蹤增益的飾品（"noBuff"）跟著裝備走，飾品戰鬥中換不了 ⇒ 固定格位也讓位，
+-- 不留一格空的（使用者 2026-12-13 拍板）。武器欄戰鬥中換得了：那一輪保護框的寫入照舊由 ns.Write 排到脫戰。
 ------------------------------------------------------------
+local EQUIP_REASON = { passive = true, noBuff = true }
 function Layout.HiddenSlot(reason, fixed)
     if not reason then return nil end
-    if fixed then return "blank" end
+    if fixed and not EQUIP_REASON[reason] then return "blank" end
     return "skip"
 end

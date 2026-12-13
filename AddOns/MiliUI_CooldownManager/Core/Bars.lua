@@ -48,7 +48,7 @@
 --
 -- 沒有物品時隱藏／被動飾品不顯示（判準 Catalog.HideReason，排法 Layout.HiddenSlot）：自訂物品、飾品欄、代畫格被收掉時
 -- **在決定 entries 這一層讓位**（不放進 entries ⇒ Custom.EndBar 收起來、後面的往前補；Occupancy 同一個判準 ⇒ 不算顆數、
--- 溢出跟著重算），不是 alpha 0。固定格位的條（光環格／飾品疊增益／可點擊強制、或玩家自己開）只留空格（blank entry：
+-- 溢出跟著重算），不是 alpha 0。固定格位的條（光環格／飾品疊增益／可點擊強制、或玩家自己開）沒有物品的只留空格（被動飾品照樣讓位，見 Layout.HiddenSlot；blank entry：
 -- 佔一格、什麼都不放），位置不動 ⇒ 戰鬥中也不會移動保護框。被收掉的框都是普通框（自訂物品／飾品欄的圖示框），
 -- 戰鬥中 Hide 照做；飾品欄的增益疊層持有框（保護框）照舊走 ns.Write 記帳。
 -- 會變的訊號：包包數量（BAG_UPDATE_DELAYED）、物品資料到了（GET_ITEM_INFO_RECEIVED）——只在有條需要時註冊
@@ -1227,7 +1227,7 @@ local function Relayout(key, level, index, gen, s)
         end
     end
     -- 增益不在時（條層）：條上有光環格、或這條可點擊 ⇒ 收合不成立（光環格的持有框與可點擊的 secure 鈕戰鬥中都不能移）。
-    -- fixed ＝ 條層不收合：沒有物品時隱藏／被動飾品不顯示的格留空格（Layout.HiddenSlot）
+    -- fixed ＝ 條層不收合：沒有物品時隱藏的格留空格；被動飾品不顯示的照樣讓位（Layout.HiddenSlot）
     local ring = ns.Layout.IsRings(bar.layout, bar.kind, bar.source)
     -- 圓環條不可點擊（見檔頭）
     local clickable = not ring and ns.Clickable and ns.Clickable.Enabled(key) or false

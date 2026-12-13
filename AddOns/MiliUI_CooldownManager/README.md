@@ -682,7 +682,7 @@ texcoord、補外框圖，尺寸照套皮當下的 item），item 尺寸變了�
   （讓位的不佔、不算顆數，溢出跟著重算；空格照佔）。被收的自訂框／代畫格沒被 `Place` ⇒ `Custom.EndBar` 收起來（代畫格收掉時
   不拿 rec；`IsProxied` 照記，預覽才知道它是代畫）。暴雪自己給框的裝備欄格不歸這兩個開關管。
 - **戰鬥中**：被收的是普通框（自訂物品／飾品欄的圖示框），`Hide` 照做；不在保護鏈上的條即時讓位。保護鏈上的條本來就是固定格位
-  ⇒ 只會留空格、位置不動，不對保護框做結構寫入；飾品欄增益疊層的持有框與可點擊的 secure 鈕照舊走 `ns.Write` 記帳到脫戰
+  ⇒ 沒有物品的只會留空格、位置不動，不對保護框做結構寫入（被動飾品／沒有可追蹤增益的飾品跟著裝備走、戰鬥中不會變 ⇒ 固定格位也讓位，不留空格）；飾品欄增益疊層的持有框與可點擊的 secure 鈕照舊走 `ns.Write` 記帳到脫戰
   （那段期間空格上的鈕還點得到，點了沒有東西可用）。
 - **事件**：每輪 `Relayout` 重記 `hideWatch[條]`（要聽的格與「理由:watch」簽章），`Flush` 結尾 `SyncHideEvents`：有開著的自訂物品格
   才註冊 `BAG_UPDATE_DELAYED`、有資料沒到的飾品才註冊 `GET_ITEM_INFO_RECEIVED`，沒有就一個都不聽。事件只排下一幀重算，
@@ -1842,7 +1842,7 @@ ID 框有焦點時收 Shift 點天賦樹）＋灰字。跟一般分頁那個決�
 - **暴雪的飾品增益格**（資料帶裝備欄位）跟隨條的 `dim` 時只留空位（2026-10-05 被動飾品回報）；逐法術自己選 `dim` 的照畫。
 - **判準**（純函式）：`Layout.BarEmptyMode(stored, forced, isBars, legacyStyle)`、`Layout.SpellEmptyMode(override, barMode, forced)` → `mode, own`、
   `Layout.AuraSlot(shown, mode)` → `"item"`／`"placeholder"`／`"blank"`／nil。`Bars.Relayout` 放格、`Bars.Occupancy`（溢出顆數）、
-  光環格的占位（`Custom.WantPlaceholder`：`dim` 才畫）共用。條層不收合（`barMode ~= "collapse"`）時「沒有物品時隱藏／被動飾品不顯示」留空格（`Layout.HiddenSlot` 的 fixed）。
+  光環格的占位（`Custom.WantPlaceholder`：`dim` 才畫）共用。條層不收合（`barMode ~= "collapse"`）時「沒有物品時隱藏／被動飾品不顯示」留空格（`Layout.HiddenSlot` 的 fixed；只限「沒有物品」，被動飾品照樣讓位）。
 - **設定頁**：條頁版面節一列下拉（增益圖示／增益長條／自訂群組），下一列灰字說明選中那一項；forced 時「往前補」灰掉（`|cff808080`、value `"locked"`，選了不寫）、
   灰字換成原因（黃）。逐法術小窗「一般」分頁：光環格與暴雪的增益同一列，第一項「跟隨「條名」（條的生效值）」；forced 時同樣灰掉、灰字補原因；右鍵標籤清。
 - **遷移（v7）**：條層 `fixedSlots` true ⇒ 圖示類 `dim`／長條類照 `emptyStyle`；false ⇒ `collapse`；`fixedSlots` 刪掉。

@@ -2728,6 +2728,8 @@ do
         eq("HiddenSlot：照常", ns.Layout.HiddenSlot(nil, true), nil)
         eq("HiddenSlot：固定格位 ⇒ 空格", ns.Layout.HiddenSlot("noItem", true), "blank")
         eq("HiddenSlot：非固定 ⇒ 讓位", ns.Layout.HiddenSlot("passive", false), "skip")
+        eq("HiddenSlot：固定格位的被動飾品也讓位", ns.Layout.HiddenSlot("passive", true), "skip")
+        eq("HiddenSlot：固定格位、沒有可追蹤的增益也讓位", ns.Layout.HiddenSlot("noBuff", true), "skip")
 
         -- 輔助：21（暴雪）＋物品 5512（替代品 5513）＋槽 14（被動）＋法術 500
         local iItem = DB.AddCustom({ kind = "item", itemID = 5512, alts = { 5513 }, bar = "utility" })
@@ -2823,25 +2825,26 @@ do
         eq("戰鬥中（非固定）：物品收起來", rItem.placedBar, nil)
         combat = false
 
-        -- 固定格位 ⇒ 留空格（格數不變、後面的不往前補、不佔位以外照算）
+        -- 固定格位 ⇒ 沒有物品的留空格（後面的不往前補）；被動飾品跟著裝備走、戰鬥中不會變 ⇒ 固定格位也讓位
         local util = DB.BarTable("utility")
         util.layout = util.layout or {}
         util.layout.emptyMode = "blank"
         local xFixed
         Fresh()
         B.Relayout("utility", 2, index, 303)
-        eq("固定格位：4 格照留", B.Count("utility"), 4)
+        eq("固定格位：物品留空格、被動飾品讓位 ⇒ 3 格", B.Count("utility"), 3)
         eq("固定格位：物品不放", rItem.placedBar, nil)
         eq("固定格位：被動飾品不放", rPas.placedBar, nil)
         xFixed = rSp.frame.last_SetPoint[4]
-        check("固定格位：法術留在第 4 格（不往前補）", xFixed and xFixed > 80, xFixed)
+        check("固定格位：法術在第 3 格（物品的空格照留、被動飾品不佔）", xFixed and xFixed > 40 and xFixed < 80, xFixed)
         local occ2 = B.Occupancy(index)
         eq("Occupancy：固定格位的空格照佔", occ2("utility", idItem), true)
+        eq("Occupancy：固定格位的被動飾品不佔", occ2("utility", idPas), false)
         combat = true
         bag[5512] = 1
         Fresh()
         B.Relayout("utility", 2, index, 304)
-        eq("戰鬥中（固定）：放回原格，格數不變", B.Count("utility"), 4)
+        eq("戰鬥中（固定）：放回原格，格數不變", B.Count("utility"), 3)
         eq("戰鬥中（固定）：物品放回", rItem.placedBar, "utility")
         combat = false
         util.layout.emptyMode = nil
