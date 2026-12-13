@@ -284,6 +284,17 @@ eq("PickItem：數量不是數字當沒有", CU.PickItem({ 5, 6 }, function(id) 
 eq("PickItem：沒給 countOf ⇒ 主的", CU.PickItem({ 5, 6 }), 5)
 eq("PickItem：不是表 ⇒ nil", CU.PickItem(nil, countOf), nil)
 
+-- 數量文字（CU.CountText）：讀不到／非消耗品 1 個不寫；數量太多時不顯示（門檻含本身照寫）
+eq("CountText：消耗品照寫", CU.CountText(27, true, false, 99), "27")
+eq("CountText：讀不到 ⇒ 空", CU.CountText(nil, true, false, 99), "")
+eq("CountText：非消耗品 1 個 ⇒ 空", CU.CountText(1, false, false, 99), "")
+eq("CountText：非消耗品 3 個照寫", CU.CountText(3, false, false, 99), "3")
+eq("CountText：消耗品 0 個照寫", CU.CountText(0, true, false, 99), "0")
+eq("CountText：開關關著 152 照寫", CU.CountText(152, true, false, 99), "152")
+eq("CountText：超過門檻 ⇒ 空", CU.CountText(152, true, true, 99), "")
+eq("CountText：剛好等於門檻照寫", CU.CountText(99, true, true, 99), "99")
+eq("CountText：門檻不是數字當 99", CU.CountText(100, true, true, nil), "")
+
 eqList("AuraIDs：主＋spellIDs", CU.AuraIDs({ kind = "aura", spellID = 2825, spellIDs = { 32182, 80353 }, filter = "HELPFUL" }), { 2825, 32182, 80353 })
 eqList("AuraIDs：沒 filter 當增益", CU.AuraIDs({ kind = "aura", spellID = 2825, spellIDs = { 32182 } }), { 2825, 32182 })
 eqList("AuraIDs：減益只認主的", CU.AuraIDs({ kind = "aura", spellID = 800, spellIDs = { 801 }, filter = "HARMFUL" }), { 800 })
@@ -2874,6 +2885,61 @@ do
         B.Relayout("utility", 2, index, 306)
         px = CU.Proxies()[198604]
         eq("代畫格主動：放上輔助", px and px.placedBar, "utility")
+
+        -- 不顯示的飾品（名單，2026-12-13）：主動飾品在名單上 ⇒ 代畫格收起來；暴雪給框的那一輪不放、Occupancy 不佔；
+        -- 拿掉就回來。名單認物品不認格位
+        eq("預設：數量太多時不顯示 關", th.hideCountOver, false)
+        eq("預設：數量門檻 99", th.countOverMax, 99)
+        eq("SPELL_FALLBACK hideCountOver", DB.SPELL_FALLBACK.hideCountOver, "icon.hideCountOver")
+        eq("名單：空的", #DB.HiddenItemList(), 0)
+        eq("名單：不是物品 ID 不收", DB.SetItemHidden("x", true), false)
+        eq("名單：加入", DB.SetItemHidden(280000, true), true)
+        eq("名單：重複加入不算變", DB.SetItemHidden(280000, true), false)
+        eq("名單：IsItemHidden", DB.IsItemHidden(280000), true)
+        eq("名單：別件不在", DB.IsItemHidden(290000), false)
+        eq("名單：列得出來", DB.HiddenItemList()[1], 280000)
+        eq("SlotListed：槽 14 裝著名單上的", C.SlotListed(14), true)
+        eq("SlotListed：槽 13 不是", C.SlotListed(13), false)
+        eq("HideReason：名單上 ⇒ 收", C.HideReason("utility", 198604), "listed")
+        DB.SetOverride(idPas, "hidePassiveTrinket", false)
+        eq("HideReason：自訂飾品欄同一格也收（不看被動開關）", C.HideReason("utility", idPas), "listed")
+        DB.SetOverride(idPas, "hidePassiveTrinket", nil)
+        Fresh()
+        B.Relayout("utility", 2, index, 306.2)
+        eq("名單上：代畫格收起來", px.placedBar, nil)
+        local function Native()
+            local it = Obj("Frame")
+            ns.Viewers.frames[it] = { barKey = "utility", cooldownID = 198604 }
+            index[198604] = it
+        end
+        Native()
+        eq("EquipCellListed：暴雪給框的格", C.EquipCellListed(198604), true)
+        -- 這一條現在是固定格位（主動飾品會疊增益）：名單上的照樣讓位、不佔（不留空格）
+        check("固定格位（主動飾品疊增益）", B.BarEmptyMode("utility") ~= "collapse")
+        eq("Occupancy：固定格位也不佔", B.Occupancy(index)("utility", 198604), false)
+        eq("HiddenSlot：名單上的固定格位也讓位", ns.Layout.HiddenSlot("listed", true), "skip")
+        eq("HiddenSlot：名單上的非固定讓位", ns.Layout.HiddenSlot("listed", false), "skip")
+        eq("名單：拿掉", DB.SetItemHidden(280000, false), true)
+        eq("名單：空了整張拿掉", p.hiddenItems, nil)
+        eq("EquipCellListed：拿掉之後", C.EquipCellListed(198604), false)
+        -- 換成不疊增益的那件（條不是固定格位）⇒ 名單上的讓位、不佔
+        equipped[14] = 290000
+        C.InvalidateSlotBuffs()
+        DB.SetItemHidden(290000, true)
+        check("非固定格位", B.BarEmptyMode("utility") == "collapse")
+        eq("Occupancy：名單上的暴雪格讓位不佔", B.Occupancy(index)("utility", 198604), false)
+        Fresh()
+        Native()
+        B.Relayout("utility", 2, index, 306.4)
+        local nListed = B.Count("utility")
+        DB.SetItemHidden(290000, false)
+        eq("Occupancy：拿掉之後照佔", B.Occupancy(index)("utility", 198604), true)
+        Fresh()
+        Native()
+        B.Relayout("utility", 2, index, 306.6)
+        eq("拿掉之後：暴雪格放回來（多一格）", B.Count("utility"), nListed + 1)
+        ns.Viewers.frames[index[198604]] = nil
+        index[198604] = nil
         equipped[14] = 290000
         C.InvalidateSlotBuffs()
         Fresh()

@@ -1055,6 +1055,8 @@ function Proto:Refresh()
         local hideWhy = nil
         if not e.plus and (type(e.id) ~= "number" or c.proxied) then
             hideWhy = ns.Catalog.HideReason(key, e.id)
+        elseif not e.plus and ns.Catalog.EquipCellListed(e.id) then
+            hideWhy = "listed"                  -- 暴雪給框的裝備欄冷卻格裝著「不顯示的飾品」名單上的東西
         end
         c.itemHidden = hideWhy or false
         -- 圓環條只收增益（Core/Bars.lua 的 RingRefuses）：技能冷卻、自訂法術／物品畫面上不會有，預覽照樣列
@@ -1277,6 +1279,8 @@ local function ShowTip(c)
         GameTooltip:AddLine(L["None left in your bags, so it isn't shown on screen."], 1, 0.3, 0.3, true)
     elseif c.itemHidden == "passive" then
         GameTooltip:AddLine(L["The equipped item has no use effect, so it isn't shown on screen."], 1, 0.3, 0.3, true)
+    elseif c.itemHidden == "listed" then
+        GameTooltip:AddLine(L["The equipped item is on your hidden trinkets list, so it isn't shown on screen."], 1, 0.3, 0.3, true)
     end
     if c.hideOnly then
         GameTooltip:AddLine(L["Not shown: kept in Blizzard's tracking list only for other addons to read."], 1, 0.82, 0, true)

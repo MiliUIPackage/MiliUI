@@ -968,8 +968,16 @@ function Specs.Themed(mode, key)
         -- 沒有物品時隱藏（自訂物品）／被動飾品不顯示（飾品欄、代畫格）：收掉＝讓位（Core/Bars.lua）；逐法術小窗可以蓋
         TS("icon", "toggle", "icon.hideNoItem", L["Hide when none in bags"]),
         Note(L["Items you added yourself don't show once none are left in your bags (alternatives count too), and the icons after them move up. Bars with fixed slots keep the slot empty."], "icon"),
+        -- 數量太多時不顯示（自訂物品的數量文字；Modules/Custom.lua 的 CU.CountText）：門檻列在開關關著時停用
+        TS("icon", "toggle", "icon.hideCountOver", L["Hide large item counts"]),
+        TS("icon", "slider", "icon.countOverMax", L["Hide above"], { min = 1, max = 999, step = 1,
+            disabled = function(info) return not ReadThemed(info, "icon.hideCountOver") end }),
+        Note(L["Items you added yourself don't show their count while you carry more than this many."], "icon"),
         TS("icon", "toggle", "icon.hidePassiveTrinket", L["Hide passive trinkets"]),
         Note(L["Equipment slot icons don't show while the equipped item has no use effect, such as a passive trinket. Trinket buff icons don't show while the trinket has no buff to track. Empty slots still show."], "icon"),
+        -- 不顯示的飾品（名單視窗，Options/HiddenItems.lua；名單跟著設定檔，不分條）
+        ns.HiddenItems.ButtonRow("icon"),
+        Note(L["Trinkets you never want on your bars, even though they can be used. Click a slot's icon above and tick Hide this item, or manage the list here."], "icon"),
         TS("icon", "toggle", "icon.tooltips", L["Show tooltip on hover"]),
         Note(L["Off also hides Blizzard's own tooltip for these icons. Clicks still pass through."], "icon"),
         -- 按鍵鏡射（Core/Keybinds.lua）：長條類與增益圖示列不做（同按鍵文字的 NoKeybind），條頁不出現這三列

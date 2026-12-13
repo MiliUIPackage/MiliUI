@@ -719,7 +719,7 @@ end
 -- 被「沒有物品時隱藏／被動飾品不顯示」收掉的格怎麼排（Bars.Relayout 放格與 Bars.Occupancy 佔位判斷共用）
 --
 --   mode = Layout.HiddenSlot(reason, fixed)
---     reason  Catalog.HideReason 的結果（"noItem"／"passive"／"noBuff"；nil ＝ 照常顯示）
+--     reason  Catalog.HideReason 的結果（"noItem"／"passive"／"noBuff"／"listed"；nil ＝ 照常顯示）
 --     fixed   條的固定格位開著／被強制（光環格、飾品疊增益、可點擊）
 --   → nil      照常放
 --     "blank"  收掉、格子照留（固定格位：這一格空著，後面的不往前補；佔一格、算顆數）
@@ -727,6 +727,9 @@ end
 ------------------------------------------------------------
 function Layout.HiddenSlot(reason, fixed)
     if not reason then return nil end
+    -- 「不顯示的飾品」名單上的（"listed"）：固定格位也讓位（使用者 2026-12-13：名單上的不要佔格位）。
+    -- 它只在換裝、改名單時變（都不是戰鬥中一直跳的訊號），不像數量會在戰鬥中來回
+    if reason == "listed" then return "skip" end
     if fixed then return "blank" end
     return "skip"
 end
