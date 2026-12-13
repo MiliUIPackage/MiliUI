@@ -255,6 +255,7 @@ local function HidePassiveWhen(kind)
     if e and e.kind == "slotbuff" then return true end
     return kind == nil and Pop.cur ~= nil and type(Pop.cur.id) == "number" and ns.Catalog.ProxySlotOf(Pop.cur.id) ~= nil
 end
+Pop.HidePassiveWhen = HidePassiveWhen          -- 跨檔：SpellPopover_Tabs.lua 的「不顯示這件飾品」同一個適用範圍
 
 -- 隱藏圖示：暴雪的格（kind nil；增益圖示與冷卻格都有，2026-12-07）與自訂法術／物品／飾品欄格（光環格的圖示是引擎畫的，不出）
 -- 放在圖示類的條上（長條有自己的「圖示位置：無」、圓環沒有方形圖示）
@@ -293,6 +294,8 @@ local TOGGLES = {
     -- 沒有物品時隱藏（自訂物品）／被動飾品不顯示（飾品欄、代畫格）：決定格子在不在 ⇒ 一般分頁
     { field = "hideNoItem",       label = L["Hide when none in bags"], when = HideNoItemWhen, tab = "general" },
     { field = "hidePassiveTrinket", label = L["Hide passive trinkets"], when = HidePassiveWhen, tab = "general" },
+    -- 數量太多時不顯示（自訂物品的數量文字）：門檻照條層
+    { field = "hideCountOver",    label = L["Hide large item counts"], when = HideNoItemWhen, tab = "general" },
     -- 隱藏倒數／層數搬到「文字」分頁（H，跟那一段的其他列放一起；存檔欄位不變）
 }
 
@@ -1704,6 +1707,8 @@ local function Build()
     Pop.BuildTextTab(DurationRows, ColorOverrideRow, NoteRow)
     -- 圖示分頁（長條上的圖示位置、自訂圖示）：同上，自己的函式
     Pop.BuildIconTab(NoteRow)
+    -- 不顯示這件飾品（一般分頁；同上，自己的函式）
+    Pop.BuildTrinketRow(NoteRow)
 
     -- 層數那幾列、音效分頁（拆成 Pop.BuildStackRows／BuildSoundRows：Build 的 upvalue 上限）
     Pop.BuildStackRows(NoteRow)
@@ -2308,6 +2313,7 @@ function Pop.Refresh()
         ns.Glow.PreviewActive(frame.glowHost, key, (class == "aura" or kind == nil) and id or nil)
     end
     Pop.RefreshIconTab()          -- 圖示分頁：位置下拉的選項與選中值、自訂圖示的「清除」
+    Pop.RefreshTrinketRow()       -- 一般分頁：不顯示這件飾品（勾選與物品名）
     -- 語音播報：勾著＝有覆寫（true 或字串）；換了一格才清輸入框（同一格沒勾時保留剛打的字）
     for _, r in ipairs(speaks) do
         local v = Override(r.field)

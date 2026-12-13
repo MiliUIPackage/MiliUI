@@ -116,6 +116,7 @@ Options\Tab_Theme.lua
 Options\Tab_Profile.lua
 Options\ResourceConditions.lua
 Options\HealthThresholds.lua
+Options\HiddenItems.lua
 Options\MetaRules.lua
 Options\SettingsWindow.lua
 Options\AnchorWindow.lua

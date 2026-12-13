@@ -675,6 +675,15 @@ texcoord、補外框圖，尺寸照套皮當下的 item），item 尺寸變了�
   （`IsItemDataCachedByID` 明文 true）、`GetItemSpell` 明文沒有使用效果。讀不到（秘密、資料沒到、API 不在）一律不收；
   資料沒到時 `RequestLoadItemDataByID` 一次並聽 `GET_ITEM_INFO_RECEIVED`。空格（沒裝東西）不屬於這條，照舊畫空格圖；
   飾品欄增益（slotbuff）不受影響。
+- **不顯示的飾品（名單，2026-12-13）**：`profile.hiddenItems = { [itemID] = true }`（`DB.IsItemHidden`／`SetItemHidden`／
+  `HiddenItemList`，跟著設定檔、不分條）。那一格**現在裝的東西**在名單上 ⇒ `HideReason` 回 `"listed"`（自訂飾品欄、代畫格、
+  飾品欄增益；不看「被動飾品不顯示」的開關）。暴雪**自己給框**的裝備欄冷卻格不走 `HideReason`：
+  `Catalog.EquipCellListed(id)` 成立時 `Bars.Relayout` 不放、不認領（停放掃描收走），`Occupancy` 同判準。
+  名單上的**固定格位也不佔格**（`Layout.HiddenSlot("listed", …)` 一律 `"skip"`，使用者 2026-12-13）。
+  入口兩個：逐法術小窗「一般」分頁的「不顯示這件」（`Pop.BuildTrinketRow`，勾的是那一格現在裝的物品）與條頁「圖示」節的
+  名單視窗（`Options/HiddenItems.lua`：移除、補物品 ID、加入現在裝著的飾品）。
+- **數量太多時不顯示（2026-12-13）**：`icon.hideCountOver`（預設關）＋`icon.countOverMax`（預設 99）；自訂物品的數量文字
+  超過門檻就不寫（純函式 `Custom.CountText`）。逐法術只蓋開關，門檻照條層。暴雪自己的消耗品格的數字不歸這裡管。
 - **放在哪一層**：決定 entries 的那一層（`Bars.Relayout`），不是 Catalog 的清單、也不是 alpha 0。理由：數量在戰鬥中會變、
   固定格位要看條（Catalog 的 `BarHasAuraSlot` 又會回頭讀 `BarBase`，放進清單層會繞回自己）；天賦條件放在清單層是因為它只在
   戰鬥外隨目錄事件變。排法 `Layout.HiddenSlot(理由, fixed)`：非固定 ⇒ `"skip"` 讓位（不放、後面的往前補）；固定格位（自己開、
