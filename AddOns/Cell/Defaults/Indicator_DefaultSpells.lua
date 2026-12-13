@@ -1275,12 +1275,17 @@ local spells =  {
 -- fix from MiliUI: 永恆（WoW Forever）把客戶端認不得的正式服法術拿掉，預設版面的「治療者」才不會列一排
 -- 「無效」。玩家自己各階的 ID 不用列：光環容器那邊從法術書補（F.ExpandSpellRanks），回春術 774／
 -- 癒合 8936／恢復 139／真言術：盾 17 的第一階 ID 跟正式服相同，都在這張表裡。
+-- 癒合禱言在永恆的增益 ID 跟正式服（41635）不同：列第一階的增益 1240848，其餘階與施放的 ID 由
+-- F.ExpandSpellRanks 的同組表補。
 if Cell.isForever then
     local temp = {}
     for _, id in ipairs(spells) do
         if F.GetSpellInfo(id) then
             tinsert(temp, id)
         end
+    end
+    if F.GetSpellInfo(1240848) then
+        tinsert(temp, 1240848) -- 癒合禱言 - Prayer of Mending
     end
     spells = temp
 end

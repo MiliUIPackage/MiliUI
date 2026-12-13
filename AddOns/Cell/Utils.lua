@@ -2484,6 +2484,18 @@ if Cell.isForever then
         return ""
     end
 
+    -- 施放的法術跟掛在身上的增益不是同一個 spellID 的法術：法術書裡只有施放的那個，玩家從法術書／
+    -- 名稱加進清單的也是那個，而容器只認增益的 ID ⇒ 清單裡有同組任何一個，就把整組都餵進去。
+    -- 癒合禱言（取自 1.60.1.71346 的 SpellEffect／SpellAuraOptions）：施放 1240826／1240827（等級 1／2）、
+    -- 增益 1240848／1240849（可疊 5 層）；401859／401877 是另一組同名的施放／增益。
+    local AURA_GROUPS = {
+        { 1240826, 1240827, 1240848, 1240849, 401859, 401877 },
+    }
+    local auraGroupOf = {}
+    for _, group in ipairs(AURA_GROUPS) do
+        for _, id in ipairs(group) do auraGroupOf[id] = group end
+    end
+
     function F.ExpandSpellRanks(ids)
         if type(ids) ~= "table" then return ids end
         local out = {}
@@ -2492,6 +2504,12 @@ if Cell.isForever then
             if type(id) == "number" then
                 for _, rankId in ipairs(F.GetSameNameSpellIDs(id)) do
                     if out[rankId] == nil then out[rankId] = true end
+                end
+                local group = auraGroupOf[id]
+                if group then
+                    for _, auraId in ipairs(group) do
+                        if out[auraId] == nil then out[auraId] = true end
+                    end
                 end
             end
         end
