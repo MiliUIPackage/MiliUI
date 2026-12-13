@@ -105,6 +105,9 @@ local function InEncounter()
     return f ~= nil and f() == true
 end
 
+local snapQueued = false      -- 掃描跑了、讀數那一段還在等下一幀
+local FinishSnapshot
+
 local function Snapshot(kind, forceCollect)
     if InCombatLockdown() then return end
     -- 只看戰鬥鎖定不夠：人死了（或脫戰等復活）InCombatLockdown 就是 false，但首領戰還在打。
@@ -112,13 +115,31 @@ local function Snapshot(kind, forceCollect)
     -- 尼札利一幀 164 毫秒，都是這支的「GC 收完一輪」快照）。這張不拍沒關係，下一輪脫戰後的谷底再拍
     if InEncounter() then return end
     if type(UpdateAddOnMemoryUsage) ~= "function" then return end
+    if snapQueued then return end
     local s = EnsureSession()
 
     -- 強制回收與全堆掃描都是看得見的一頓，別讓卡頓記錄器把它當嫌犯廣播
     if ns.LagWatch and ns.LagWatch.Suppress then ns.LagWatch.Suppress(3) end
+
+    -- ⚠ 分兩段跑：這一段只做那兩個昂貴的 C 呼叫，讀數與後續（含分頁的報告重算）排到下一幀。
+    -- 腳本的執行時間上限是算「同一次進入」的：回收＋掃描吃掉的時間也算在內，接在後面跑的
+    -- Lua 會在隨便一行爆「script ran too long」（2026-12-13 讀取畫面的快照，斷在報告的迴歸
+    -- 迴圈裡；當時堆 960MB、InCombatLockdown 是 false）。所以掃描之後這一段幾乎不能再有程式
+    snapQueued = true
+    lastSnapAt = GetTime()
+    local at, tot = time() - s.start, nil
+    C_Timer.After(0, function()
+        snapQueued = false
+        FinishSnapshot(s, kind, at, tot)
+    end)
     if forceCollect then collectgarbage("collect") end
     UpdateAddOnMemoryUsage()
+    -- 總量要在掃描當下讀：下一幀（讀取畫面的話是讀完之後）才讀，會跟歸戶數字對不上
+    tot = collectgarbage("count")
+end
 
+-- 前置宣告過的 local，這裡是本體
+function FinishSnapshot(s, kind, at, tot)
     local m = {}
     for i = 1, C_AddOns.GetNumAddOns() do
         local folder = C_AddOns.GetAddOnInfo(i)
@@ -142,9 +163,9 @@ local function Snapshot(kind, forceCollect)
 
     local _, instType = IsInInstance()
     s.snaps[#s.snaps + 1] = {
-        t = time() - s.start,
+        t = at,
         k = kind,
-        tot = math.floor(collectgarbage("count") + 0.5),
+        tot = math.floor((tot or collectgarbage("count")) + 0.5),
         m = m,
         ev = ev,
         z = GetRealZoneText() or "",
@@ -152,7 +173,6 @@ local function Snapshot(kind, forceCollect)
     }
     while #s.snaps > MAX_SNAPS do table.remove(s.snaps, 1) end
 
-    lastSnapAt = GetTime()
     peakKB, dropping, valleyKB = collectgarbage("count"), false, nil
     cache = nil
     if LT.onSnapshot then LT.onSnapshot() end

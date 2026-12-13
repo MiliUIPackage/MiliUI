@@ -1165,9 +1165,9 @@ function leak.Build(anchor, innerW)
     if LT then
         LT.onSnapshot = function()
             if tab and tab:IsShown() and ramPage:IsShown() then
-                MeasureMemory(true)
+                MeasureMemory(true)     -- 裡面會順手 leak.Refresh()
             end
-            leak.Refresh()
+            -- 分頁沒開就不重算報告：沒人在看，開頁時本來就會重畫
         end
     end
 end
