@@ -415,14 +415,14 @@ end
 
 local function ExternalControls(list)
     local SRC = ns.Sources
-    list[#list + 1] = { type = "text", label = L["Timers from other addons: tick the ones to use in each place, and drag the handle on the left to order them. Blizzard's boss abilities always show. Raids also covers everywhere outside dungeons: the open world, delves and events."] }
+    list[#list + 1] = { type = "text", label = L["Timers from other addons: in each place, tick the ones to use and drag the handle on the left to order them. When several of them time the same ability, only one entry shows, using the time from whichever is highest in the list."] }
+    list[#list + 1] = { type = "text", label = L["Blizzard's boss abilities always show and their time always wins; the MRT prediction always comes last. An addon that isn't installed can stay ticked: it starts working once you install it. Raids also covers everywhere outside dungeons: the open world, delves and events."] }
     for _, cell in ipairs(SRC.CELLS) do
         list[#list + 1] = { type = "custom", label = SRC.CellLabel(cell), build = SourceList(cell) }
     end
     for _, src in ipairs(SRC.ORDER) do
         list[#list + 1] = { type = "text", label = EXTERNAL_NOTES[src] }
     end
-    list[#list + 1] = { type = "text", label = L["The same ability is merged into one entry. Blizzard's time comes first, then the ticked sources from top to bottom; the MRT prediction always comes last. A source whose addon isn't installed does nothing, and starts working once it is installed."] }
 
     list[#list + 1] = { type = "toggle", sub = "display", key = "originalNames",
         label = L["Show spell names for other addons"], requires = { sub = "display", key = "enabled" } }
