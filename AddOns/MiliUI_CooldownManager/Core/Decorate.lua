@@ -777,36 +777,46 @@ function D.DesatCurve()
 end
 
 ------------------------------------------------------------
--- 充能技能自帶的短冷卻（閃光術 0.5 秒：兩次施放之間的間隔，資料表 SpellCooldowns.RecoveryTime）
+-- 充能技能自帶的短冷卻（閃光術 0.5 秒：兩次施放之間的間隔；判法與來龍去脈見 Core/SpellIndex.lua 的 ns.ShortCD）
 --
 -- 還有充能時「不含 GCD 的技能冷卻」不是零，而是這一小段；它轉完沒有任何事件，求值當下寫進去的去飽和就停在那裡
 -- ⇒ 用掉一層圖示就灰掉、放別的技能（暴雪下一次刷新）才回彩色（2026-12-13 奧法閃光術回報；有 GCD 的充能技能
 -- 這一段被 GCD 蓋住，所以只有不佔 GCD 的才看得到）。
--- 這段的長度是靜態資料（GetSpellBaseCooldown，明文毫秒）⇒ 這種技能的階梯往後挪：剩餘超過「短冷卻＋0.1 秒」才算
--- 真的在冷卻（0 充能的那一段是回充剩餘，長得多）。代價：0 充能只剩最後半秒多時重算會提早回彩色，可以接受。
--- 沒有短冷卻／讀不到／長得不像間隔（> ICD_MAX：天賦才給充能的技能，底下記的是沒充能時的冷卻）⇒ 原本那顆
+-- D.DesatCurveFor(id)：這種技能用哪一顆階梯——
+--   * ShortCD 確認是 0 充能（旗標成立超過短冷卻、或照施放前的回充狀態推得出來）⇒ 原本那顆（剩餘 > 0 就灰，準到零）
+--   * 其餘（是間隔、或那一小段內判不出來）⇒ 階梯往後挪：剩餘超過「短冷卻＋0.1 秒」才灰（0 充能的那一段是回充剩餘，
+--     長得多）。判不出來的那一小段過完 ShortCD 會通知，OnShortSettle 照現況再算一次
+--   * 沒有短冷卻／不是充能 ⇒ 原本那顆
 ------------------------------------------------------------
-local ICD_MAX = 3000
 local icdCurves = {}
 function D.DesatCurveFor(id)
     local base = D.DesatCurve()
-    if not base or type(id) ~= "number" or type(GetSpellBaseCooldown) ~= "function" then return base end
-    local ok, ms = pcall(GetSpellBaseCooldown, id)
-    if not ok or ns.IsSecret(ms) or type(ms) ~= "number" or ms <= 0 or ms > ICD_MAX then return base end
-    local c = icdCurves[ms]
+    local SC = ns.ShortCD
+    local len = base and SC and SC.Length(id) or nil
+    if not len then return base end
+    if SC.RealNow(id) == true then return base end
+    local c = icdCurves[len]
     if c ~= nil then return c or base end
-    icdCurves[ms] = false
+    icdCurves[len] = false
     local okC, nc = pcall(C_CurveUtil.CreateCurve)
     if not okC or not nc then return base end
     local step = Enum and Enum.LuaCurveType and Enum.LuaCurveType.Step
     if step and nc.SetType then pcall(nc.SetType, nc, step) end
     local added = pcall(function()
         nc:AddPoint(0, 0)
-        nc:AddPoint(ms / 1000 + 0.1, 1)
+        nc:AddPoint(len + SC.PAD, 1)
         nc:AddPoint(86400, 1)
     end)
-    if added then icdCurves[ms] = nc end
-    return icdCurves[ms] or base
+    if added then icdCurves[len] = nc end
+    return icdCurves[len] or base
+end
+
+-- 「isActive 且不是 isOnGCD」是不是真的 0 充能（兩個旗標都是明文布林才問）：自帶短冷卻的充能技能那一小段不算。
+-- → true／false；那一小段內判不出來 ⇒ false（當作還有充能，過完會重算）
+local function RealCooldown(id, active, gcd)
+    local SC = ns.ShortCD
+    if SC then return SC.Real(id, active, gcd) == true end
+    return (active and not gcd) and true or false
 end
 
 ------------------------------------------------------------
@@ -896,7 +906,8 @@ local function ChargeState(id)
     local cd = C_Spell and C_Spell.GetSpellCooldown and TryDur(C_Spell.GetSpellCooldown, id)
     local active, gcd
     if type(cd) == "table" then active, gcd = Plain(cd.isActive), GCDOf(cd) end
-    if active == true and gcd == false then return false, false end   -- 0 充能：暴雪畫技能冷卻（轉圈）
+    -- 0 充能：暴雪畫技能冷卻（轉圈）。自帶短冷卻的充能技能（閃光術）那一小段旗標也成立 ⇒ 過 RealCooldown
+    if active == true and gcd == false and RealCooldown(id, active, gcd) then return false, false end
     local info = C_Spell and C_Spell.GetSpellCharges and TryDur(C_Spell.GetSpellCharges, id)
     if type(info) ~= "table" then return true, false end
     local flags = type(active) == "boolean" and type(gcd) == "boolean"
@@ -1002,6 +1013,20 @@ D.OnChargesChanged = OnChargesChanged                              -- 測試用
 if ns.Events and ns.Events.Register then
     ns.Events.Register("SPELL_UPDATE_CHARGES", "decorate_desat", OnChargesChanged)
 end
+
+-- 短冷卻那一小段過完（ns.ShortCD.OnSettle）：那段時間內照「判不出來」畫的東西照現況重來一次——
+-- 去飽和（RefreshChargeDesat）、蓋掉增益那一段的格（轉圈／邊緣，D.SyncAuraHide）、冷卻狀態與隱藏 GCD（D.RefreshCooldownAll）。
+-- 沒有事件會替我們做：間隔轉完引擎不發任何事件
+local function OnShortSettle()
+    if ns.released then return end
+    RefreshChargeDesat()
+    for item, rec in pairs(ns.Viewers.frames) do
+        if rec.auraHidden and not rec.custom and rec.style and D.SyncAuraHide then D.SyncAuraHide(item, rec) end
+    end
+    if D.RefreshCooldownAll then D.RefreshCooldownAll() end
+end
+D.OnShortSettle = OnShortSettle                                    -- 測試用
+if ns.ShortCD and ns.ShortCD.OnSettle then ns.ShortCD.OnSettle(OnShortSettle) end
 
 -- 把這格的 Cooldown 改餵技能自己的冷卻（呼叫端確認過 rec.auraHidden）
 local function FeedRealCooldown(item, rec, cd)
@@ -1559,7 +1584,7 @@ function D.CooldownState(item, rec)
             if ok and type(cd) == "table" then
                 local active, gcd = Plain(cd.isActive), GCDOf(cd)
                 if type(active) == "boolean" and type(gcd) == "boolean" then
-                    return "plain", (active and not gcd) and true or false
+                    return "plain", RealCooldown(id, active, gcd)       -- 充能技能的短冷卻不算（ns.ShortCD）
                 end
             end
         end

@@ -992,7 +992,9 @@ local function UpdateSpell(rec)
     -- 用掉了（進了真的冷卻，GCD 不算）：還亮著的就緒發光當場熄。兩個旗標都要明文
     if ns.Glow and known then
         local info = Try(C_Spell and C_Spell.GetSpellCooldown, id)
-        if type(info) == "table" and Plain(info.isActive) == true and GCDOf(info) == false then
+        -- 充能法術自帶的短冷卻（閃光術）那一小段不算用掉（ns.ShortCD）
+        if type(info) == "table" and Plain(info.isActive) == true and GCDOf(info) == false
+            and (not ns.ShortCD or ns.ShortCD.Real(id, true, false) == true) then
             ns.Glow.CooldownStarted(rec)
         end
     end
@@ -1239,7 +1241,11 @@ function CU.CooldownState(rec)
     local info = Try(C_Spell and C_Spell.GetSpellCooldown, rec.overrideID or rec.spellID)
     if type(info) == "table" then
         local active, gcd = Plain(info.isActive), GCDOf(info)
-        if type(active) == "boolean" and type(gcd) == "boolean" then return "plain", (active and not gcd) and true or false end
+        if type(active) == "boolean" and type(gcd) == "boolean" then
+            -- 充能法術自帶的短冷卻那一小段不算在冷卻（ns.ShortCD；判不出來當作沒有，過完會重算）
+            if ns.ShortCD then return "plain", ns.ShortCD.Real(rec.overrideID or rec.spellID, active, gcd) == true end
+            return "plain", (active and not gcd) and true or false
+        end
     end
     local dur = rec.dur
     if dur and dur.IsZero then
@@ -1390,6 +1396,13 @@ local function OnCooldownBatch(all, entries, gcd)
     if any then Flush() end
 end
 CU.OnCooldownBatch = OnCooldownBatch
+
+-- 充能法術的短冷卻那一小段過完（沒有事件）：全標重算一次（去飽和、冷卻狀態、就緒發光）
+if ns.ShortCD and ns.ShortCD.OnSettle then
+    ns.ShortCD.OnSettle(function()
+        if CU.activeNonAura > 0 then MarkAll(); Flush() end
+    end)
+end
 
 -- 目前生效的冷卻類項目（法術／物品／飾品欄）有幾筆（Sync 數；SpellIndex 的 wants 看它：0 ⇒ 冷卻事件對 Custom 沒事做）
 CU.activeNonAura = 0

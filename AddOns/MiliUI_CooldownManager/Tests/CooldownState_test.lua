@@ -898,5 +898,145 @@ do
     env.C_Spell.GetSpellCharges, env.C_Spell.GetSpellName, env.InCombatLockdown = save.charges, save.name, save.combat
 end
 
+------------------------------------------------------------
+-- 充能技能自帶的短冷卻（ns.ShortCD，Core/SpellIndex.lua）：旗標成立時分辨「0 充能」與「兩次施放的間隔」
+------------------------------------------------------------
+do
+    local SC = ns.ShortCD
+    local save = { charges = env.C_Spell.GetSpellCharges, time = env.GetTime, base = env.GetSpellBaseCooldown }
+    local now, base, info = 100, 500, nil
+    env.GetTime = function() return now end
+    env.GetSpellBaseCooldown = function() return base, 0 end
+    env.C_Spell.GetSpellCharges = function() return info end
+    local settled = {}
+    SC.OnSettle(function(id) settled[#settled + 1] = id end)
+    local function Charges(max, run, cur) info = { maxCharges = max, isActive = run, currentCharges = cur or Secret(1) } end
+    local ID = 212653
+    local function Fresh() SC.state[ID] = nil; timers = {} end
+
+    near("Length：毫秒 → 秒", SC.Length(ID), 0.5)
+    base = 0;      eq("Length：沒有短冷卻 ⇒ nil", SC.Length(ID), nil)
+    base = 25000;  eq("Length：太長不像間隔 ⇒ nil", SC.Length(ID), nil)
+    base = Secret(500); eq("Length：秘密值 ⇒ nil", SC.Length(ID), nil)
+    base = 0
+    Charges(2, true)
+    eq("沒有短冷卻：照旗標（在冷卻）", SC.Real(ID, true, false), true)
+    eq("沒有短冷卻：照旗標（GCD）", SC.Real(ID, true, true), false)
+    base = 500
+    info = nil
+    eq("不是充能技能：照旗標", SC.Real(ID, true, false), true)
+    Charges(1, false)
+    eq("上限 1 層（天賦沒點）：照旗標", SC.Real(ID, true, false), true)
+    eq("旗標讀不到 ⇒ nil", SC.Real(ID, nil, false), nil)
+
+    -- 滿的 → 施放：是間隔，不是 0 充能
+    Fresh(); Charges(2, false)
+    now = 99
+    eq("滿的、沒在冷卻 ⇒ false", SC.Real(ID, false, false), false)
+    now = 100
+    Charges(2, true)
+    eq("滿的施放後（間隔內）⇒ false", SC.Real(ID, true, false), false)
+    eq("排了到期重判", #timers, 1)
+    now = 100.3
+    eq("間隔內再問：照舊 false", SC.Real(ID, true, false), false)
+    eq("不重複排計時器", #timers, 1)
+    -- 間隔過完：旗標不成立，通知消費者
+    now = 100.6
+    cooldowns[ID] = { isActive = false }
+    timers[1]()
+    eq("到期通知", settled[#settled], ID)
+    eq("到期後清掉這一小段", SC.state[ID].since, nil)
+    -- 還在回充（剩 1 層）→ 再施放：上限 2 ⇒ 現在 0 充能，當場就知道
+    now = 105
+    eq("回充中再施放（上限 2）⇒ 當場 true", SC.Real(ID, true, false), true)
+    now = 110
+    eq("旗標一直成立 ⇒ true", SC.Real(ID, true, false), true)
+    -- 回到 1 層：旗標不成立
+    eq("回到 1 層 ⇒ false", SC.Real(ID, false, false), false)
+    eq("記下回充還在跑", SC.state[ID].idle, true)
+
+    -- 上限 3 層、施放前在回充：判不出來，過了間隔旗標還成立才算 0 充能
+    Fresh(); Charges(3, true)
+    SC.Real(ID, false, false)
+    now = 200
+    eq("上限 3、回充中施放 ⇒ nil", SC.Real(ID, true, false), nil)
+    now = 200.6
+    eq("超過間隔旗標還成立 ⇒ true", SC.Real(ID, true, false), true)
+    -- 間隔一結束馬上再施放（計時器還沒對到）：施放事件重新起算
+    Fresh(); Charges(3, false)
+    SC.Real(ID, false, false)
+    Charges(3, true)
+    now = 300
+    eq("上限 3、滿的施放 ⇒ false", SC.Real(ID, true, false), false)
+    now = 300.55
+    SC.OnCast("player", "guid", ID)
+    eq("施放事件 ⇒ 這一小段重新起算", SC.state[ID].since, nil)
+    eq("重新起算後判不出來（不會被舊的起點當成 0 充能）", SC.Real(ID, true, false), nil)
+    SC.OnCast("player", ID)
+    eq("施放事件的兩種參數形狀都認", SC.state[ID].since, nil)
+    check("施放事件：秘密 spellID 不報錯", pcall(SC.OnCast, "player", "guid", Secret(1)))
+
+    -- 施放那一幀充能資料先更新（先看到「回充在跑」、同一幀旗標才成立）：那一筆不算施放前
+    Fresh(); Charges(2, false)
+    now = 350
+    SC.Real(ID, false, false)                       -- 上一幀：滿的
+    now = 351
+    Charges(2, true)
+    SC.Real(ID, false, false)                       -- 施放那一幀：充能先動、旗標還沒
+    eq("同一幀先看到回充：仍照上一幀（滿的）判成間隔", SC.Real(ID, true, false), false)
+    now = 351.6
+    cooldowns[ID] = { isActive = false }
+    SC.RealNow(ID)
+    now = 352
+    eq("下一次（跨幀記的回充中）⇒ 0 充能", SC.Real(ID, true, false), true)
+    cooldowns[ID] = nil
+
+    -- 第一次看到就在冷卻：判不出來 → 過了間隔才算
+    Fresh(); Charges(2, true)
+    now = 400
+    eq("第一次看到 ⇒ nil", SC.Real(ID, true, false), nil)
+
+    -- 脫戰：充能數是明文，直接看
+    Fresh(); Charges(2, true, 1)
+    eq("明文 1 層、旗標成立 ⇒ false", SC.Real(ID, true, false), false)
+    eq("明文路徑不排計時器", #timers, 0)
+    Charges(2, true, 0)
+    eq("明文 0 層 ⇒ true", SC.Real(ID, true, false), true)
+    Charges(2, false, 2)
+    SC.Real(ID, false, false)
+    eq("明文滿 ⇒ 記下回充沒在跑", SC.state[ID].idle, false)
+
+    -- SPELL_UPDATE_CHARGES：看過的法術全對一次（施放前的狀態不過期）
+    Fresh(); Charges(2, true)
+    SC.Real(ID, false, false)
+    Charges(2, false)                               -- 回滿了，沒有消費者來問
+    cooldowns[ID] = { isActive = false }
+    SC.OnCharges()
+    eq("充能事件：更新施放前的狀態", SC.state[ID].idle, false)
+    -- RealNow：自己讀旗標；isOnGCD 沒給 ＝ false
+    now = now + 1
+    cooldowns[ID] = { isActive = true }
+    Charges(2, true)
+    eq("RealNow：滿的施放後 ⇒ false", SC.RealNow(ID), false)
+    cooldowns[ID] = { isActive = Secret(true) }
+    eq("RealNow：旗標是秘密值 ⇒ nil", SC.RealNow(ID), nil)
+
+    -- 消費者：冷卻狀態（D.CooldownState）在間隔內不算在冷卻
+    Fresh(); Charges(2, false)
+    cooldowns[ID] = { isActive = false }
+    SC.RealNow(ID)
+    Charges(2, true)
+    cooldowns[ID] = { isActive = true }
+    infos[9901] = { spellID = ID }
+    local kind, on = ns.Decorate.CooldownState({}, { cooldownID = 9901 })
+    eq("冷卻狀態：間隔內是明文", kind, "plain")
+    eq("冷卻狀態：間隔內不算在冷卻", on, false)
+    infos[9901] = nil
+    cooldowns[ID] = nil
+    SC.state[ID] = nil
+    timers = {}
+    env.C_Spell.GetSpellCharges, env.GetTime, env.GetSpellBaseCooldown = save.charges, save.time, save.base
+end
+
 print(("CooldownState_test: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

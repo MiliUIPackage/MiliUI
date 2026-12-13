@@ -36,5 +36,9 @@ MCDM 的實作在 `Core/Decorate.lua` 的 `ChargeDesatTarget`／`ChargeDesat`／
 **2026-12-13 補：充能技能自帶的短冷卻。** 不佔 GCD 的充能技能兩次施放之間有自己的短冷卻（閃光術 212653 是 0.5 秒，
 wago `SpellCooldowns.RecoveryTime`；`GetSpellBaseCooldown(id)` 回這個毫秒數，靜態資料）。所以「有充能時 `GetSpellCooldownDuration(id, true)` 是零」
 **不成立**：那半秒有長度、`GetSpellCooldown` 也是 `isActive` 且不是 `isOnGCD`，轉完沒有事件 ⇒ 一次性求值的去飽和停在灰色，放別的技能才回來
-（NGA 奧法回報）。修法：這種技能的階梯曲線挪到「短冷卻＋0.1 秒」（`Decorate.DesatCurveFor`，> 3 秒不當間隔）；未實機。
-`ChargeState` 的 0 充能判斷在那半秒內同樣會誤判，沒動。
+（NGA 奧法回報）。
+修法（MCDM `ns.ShortCD`，Core/SpellIndex.lua；**未實機**）：旗標成立時分辨間隔與 0 充能——脫戰看明文充能數；戰鬥中看「施放前回充有沒有在跑」
+（`GetSpellCharges.isActive` 明文，只認上一幀以前的取樣）：滿的 ⇒ 間隔；回充中且上限 2 ⇒ 0 充能；上限 ≥3 判不出來；旗標成立超過
+短冷卻＋0.1 秒 ⇒ 0 充能；到期用計時器重判並通知消費者重畫（間隔轉完沒有事件）。> 3 秒的 base cooldown 不當間隔。
+凡是拿「`isActive` 且不是 `isOnGCD`」當「真的在冷卻／0 充能」的地方都要過它（去飽和、ChargeState、冷卻狀態）。
+使用者要求：CDM 的判斷越準越好，不接受「提早半秒變色」這種代價（2026-12-13）。

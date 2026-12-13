@@ -240,3 +240,154 @@ end
 if ns.Events and ns.Events.Register then
     ns.Events.Register("SPELL_UPDATE_COOLDOWN", "spellindex", function(...) SI.OnCooldownEvent(...) end)
 end
+
+------------------------------------------------------------
+-- 充能技能自帶的短冷卻：GetSpellCooldown 的「isActive 且不是 isOnGCD」到底是「0 充能」還是「兩次施放的間隔」
+--
+-- 不佔 GCD 的充能技能兩次施放之間有自己的一小段冷卻（閃光術 0.5 秒，資料表 SpellCooldowns.RecoveryTime；
+-- GetSpellBaseCooldown 回這個毫秒數，靜態明文）。這段時間內旗標跟「0 充能」一模一樣、充能數戰鬥中又是秘密值；
+-- 它轉完也沒有任何事件 ⇒ 照旗標畫的去飽和／轉圈／冷卻狀態會停在「冷卻中」到下一次刷新（2026-12-13 奧法閃光術回報）。
+--
+--   ns.ShortCD.Length(id)              → 這招的短冷卻秒數；沒有／讀不到／長得不像間隔（> MAX 毫秒：天賦才給充能的技能，
+--                                        底下記的是沒充能時的冷卻）⇒ nil
+--   ns.ShortCD.Real(id, active, gcd)   兩個旗標（明文布林）→ true 真的在冷卻（0 充能）｜false 沒有｜nil 這一小段內判不出來
+--                                        （到期會自己再判一次並通知）。沒有短冷卻／不是充能技能 ⇒ 就是 active and not gcd
+--   ns.ShortCD.RealNow(id)             自己讀旗標版；旗標讀不到 ⇒ nil
+--   ns.ShortCD.OnSettle(fn)            短冷卻那一小段過完（判斷可能變了）⇒ fn(id)，消費者照現況重畫
+--
+-- 判法（由準到不準）：
+--   1. 充能數讀得到明文（脫戰）：直接看是不是 0
+--   2. 旗標不成立 ⇒ 沒在冷卻；順手記下「回充有沒有在跑」（GetSpellCharges 的 isActive，明文）＝ 下一次施放**之前**的狀態
+--   3. 旗標剛成立（這一小段內）：
+--        施放前回充沒在跑（滿的）          ⇒ 用掉一層還有剩 ⇒ 是間隔
+--        施放前在回充、上限 2 層           ⇒ 原本剩 1 層 ⇒ 現在 0 充能
+--        其餘（上限 3 層以上、第一次看到） ⇒ 判不出來（nil）
+--   4. 旗標成立超過「短冷卻＋PAD」⇒ 間隔早就過了 ⇒ 0 充能
+--   「施放前」只認上一幀以前記的（SCIdle）：施放那一幀充能資料可能比冷卻旗標早更新
+--   間隔一結束就再施放（計時器還沒對到）：UNIT_SPELLCAST_SUCCEEDED 把這一小段重新起算（那時一定在回充 ⇒ 照 3 重判）
+-- 取樣點：消費者每次判斷、SPELL_UPDATE_CHARGES（看過的法術全對一次，「施放前的狀態」才不會過期）、到期計時器
+------------------------------------------------------------
+local SC = { MAX = 3000, PAD = 0.1 }
+ns.ShortCD = SC
+local scState = {}              -- spellID → { since, guess, idle }
+local scSettle = {}
+SC.state = scState              -- 測試／除錯用
+
+-- 記下「回充有沒有在跑」。同一幀裡先後寫的只算最後一次、而且保留上一幀的值（prev）：施放那一幀充能資料可能比
+-- 冷卻旗標早更新（先看到「回充開始跑」、同一幀稍後旗標才成立）——那一筆是施放**之後**的，不能拿來當施放前
+local function SCIdle(st, run, now)
+    if st.idleAt ~= now then
+        st.prev = st.idle
+        st.idleAt = now
+    end
+    st.idle = run
+end
+
+local function SCPlain(v)
+    if v == nil or ns.IsSecret(v) then return nil end
+    local can = _G.canaccessvalue
+    if can and not can(v) then return nil end
+    return v
+end
+
+function SC.Length(id)
+    if type(id) ~= "number" or type(GetSpellBaseCooldown) ~= "function" then return nil end
+    local ok, ms = pcall(GetSpellBaseCooldown, id)
+    ms = ok and SCPlain(ms) or nil
+    if type(ms) ~= "number" or ms <= 0 or ms > SC.MAX then return nil end
+    return ms / 1000
+end
+
+function SC.OnSettle(fn)
+    scSettle[#scSettle + 1] = fn
+end
+
+local function SCSettle(id)
+    if ns.released then return end
+    SC.RealNow(id)                                  -- 對一次（間隔過了 ⇒ 旗標不成立 ⇒ 清掉這一小段）
+    local report = ns.ReportError or geterrorhandler
+    for i = 1, #scSettle do
+        xpcall(scSettle[i], report, id)
+    end
+end
+SC.Settle = SCSettle                                -- 測試用
+
+function SC.Real(id, active, gcd)
+    if type(active) ~= "boolean" or type(gcd) ~= "boolean" then return nil end
+    local a = active and not gcd
+    local len = SC.Length(id)
+    if not len then return a end
+    local okI, info = pcall(C_Spell.GetSpellCharges, id)
+    if not okI or type(info) ~= "table" then return a end           -- 不是充能技能
+    local max = SCPlain(info.maxCharges)
+    if type(max) == "number" and max <= 1 then return a end         -- 天賦沒點第二層
+    local run = SCPlain(info.isActive)
+    local st = scState[id]
+    if not st then st = {}; scState[id] = st end
+    local cur = SCPlain(info.currentCharges)
+    local now = GetTime()
+    if type(cur) == "number" then                                   -- 1. 明文充能數
+        st.since, st.guess = nil, nil
+        if type(max) == "number" then SCIdle(st, cur < max, now) elseif type(run) == "boolean" then SCIdle(st, run, now) end
+        return a and cur <= 0
+    end
+    if not a then                                                   -- 2.
+        st.since, st.guess = nil, nil
+        if type(run) == "boolean" then SCIdle(st, run, now) end
+        return false
+    end
+    if not st.since then                                            -- 3. 剛成立
+        st.since = now
+        local before = st.idle                                      -- 施放前：這一幀才寫的不算，用上一幀的
+        if st.idleAt == now then before = st.prev end
+        if before == false then st.guess = false
+        elseif before == true and max == 2 then st.guess = true
+        else st.guess = nil end
+        SCIdle(st, true, now)                                       -- 從現在起一定在回充
+        if C_Timer and C_Timer.After then
+            C_Timer.After(len + SC.PAD, function() SCSettle(id) end)
+        end
+    end
+    if now - st.since >= len + SC.PAD - 0.01 then return true end   -- 4.
+    return st.guess
+end
+
+function SC.RealNow(id)
+    if type(id) ~= "number" or not (C_Spell and C_Spell.GetSpellCooldown) then return nil end
+    local ok, cd = pcall(C_Spell.GetSpellCooldown, id)
+    if not ok or type(cd) ~= "table" then return nil end
+    local active = SCPlain(cd.isActive)
+    local gcd = cd.isOnGCD
+    if gcd == nil then gcd = false else gcd = SCPlain(gcd) end       -- 不在 GCD 時暴雪不給這個欄位（見 Decorate 的 GCDOf）
+    return SC.Real(id, active, gcd)
+end
+
+-- 施放成功：還在上一段間隔裡（計時器沒對到）⇒ 重新起算。(unit, castGUID, spellID)／(unit, spellID) 兩種形狀
+function SC.OnCast(_, a2, a3)
+    local id = a3
+    if type(a2) == "number" then id = a2 end
+    id = SCPlain(id)
+    local st = type(id) == "number" and scState[id] or nil
+    if st and st.since then st.since, st.guess = nil, nil end
+end
+
+local scArmed = false
+local function SCSample()
+    scArmed = false
+    if ns.released then return end
+    for id in pairs(scState) do SC.RealNow(id) end
+end
+
+-- 當場對一次、下一幀再對一次（事件當下充能資料可能還沒更新）
+function SC.OnCharges()
+    if next(scState) == nil then return end
+    SCSample()
+    if scArmed or not ns.Defer then return end
+    scArmed = true
+    ns.Defer(SCSample)
+end
+
+if ns.Events and ns.Events.Register then
+    ns.Events.Register("SPELL_UPDATE_CHARGES", "shortcd", SC.OnCharges)
+    ns.Events.Register("UNIT_SPELLCAST_SUCCEEDED", "shortcd", SC.OnCast, "player")
+end

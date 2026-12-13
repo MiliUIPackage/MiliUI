@@ -1389,6 +1389,20 @@ do
             eq("短冷卻：照引擎的結果寫", last("SetDesaturation2") and last("SetDesaturation2")[2], 0)
             onDesat2(icon2, false)
             eq("短冷卻：曲線照毫秒數快取", #made, 1)
+            -- ShortCD 確認是 0 充能（旗標成立超過間隔）⇒ 原本那顆，準到零
+            do
+                local keep = cdInfo
+                cdInfo = { isActive = true, isOnGCD = false }
+                ns.ShortCD.state[1200] = { since = state.now - 5, idle = true }
+                onDesat2(icon2, false)
+                check("確認 0 充能 ⇒ 原本那顆（準到零）", used == D.DesatCurve())
+                -- 滿的時候施放（是間隔）⇒ 挪後的那顆
+                ns.ShortCD.state[1200] = { idle = false }
+                onDesat2(icon2, false)
+                check("間隔內 ⇒ 挪後的那顆", used == made[1])
+                ns.ShortCD.state[1200] = nil
+                cdInfo = keep
+            end
             local icdCurve = used
             env.GetSpellBaseCooldown = function() return 0, 0 end
             onDesat2(icon2, false)
