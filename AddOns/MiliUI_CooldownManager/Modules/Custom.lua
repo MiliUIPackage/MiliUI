@@ -288,6 +288,19 @@ local function ItemCount(itemID)
     return Plain(Try(C_Item and C_Item.GetItemCount, itemID, false, true))
 end
 
+-- 物品格右下角的數量文字（純函式）：
+--   count 不是數字（讀不到）⇒ ""；不是消耗品而且剛好 1 個 ⇒ ""（裝備、玩具不寫「1」）
+--   hideOver 為真而且 count > max ⇒ ""（數量太多時不顯示：三位數擠在小圖示上，而且多到不必盯）；max 不是數字當 99
+function CU.CountText(count, consumable, hideOver, max)
+    if type(count) ~= "number" then return "" end
+    if not consumable and count == 1 then return "" end
+    if hideOver then
+        if type(max) ~= "number" then max = 99 end
+        if count > max then return "" end
+    end
+    return tostring(count)
+end
+
 -- 自訂物品這一筆現在要顯示哪一件（Catalog.Info 的圖示／名字也問這裡）
 function CU.ResolveItem(e)
     local ids = CU.ItemIDs(e)
@@ -1072,11 +1085,9 @@ local function UpdateItem(rec, placing)
     local fs = CountFS(f)
     local consumable = Try(C_Item and C_Item.IsConsumableItem, itemID)
     if fs then
-        if type(count) == "number" and (Plain(consumable) or count ~= 1) then
-            fs:SetText(tostring(count))
-        else
-            fs:SetText("")
-        end
+        local SS = ns.SpellSetting
+        fs:SetText(CU.CountText(count, Plain(consumable), SS(rec.bar, rec.cooldownID, "hideCountOver") == true,
+            SS(rec.bar, rec.cooldownID, "countOverMax")))
     end
     local want = ns.SpellSetting(rec.bar, rec.cooldownID, "desaturate")
     local desat = (count == 0) or disabled or (onCD and want ~= false)

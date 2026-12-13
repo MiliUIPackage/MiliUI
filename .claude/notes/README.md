@@ -228,6 +228,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-miliui-snap-bars.md](project-miliui-snap-bars.md) | 套組各插件的框互相磁吸（MiliUISnap v4）：貼附跟隨／放手對齊／滑鼠淡出群組；vendor 以 ls 為準（八支）、key 是存檔內容別改名 |
 | [project-miliui-auraenhance.md](project-miliui-auraenhance.md) | 米利的光環美化 MiliUI_AuraEnhance —— 兩條遷移來源、字型存路徑還是 LSM 名稱、圖示樣式三代演進；**暴雪只在部分語系每幀 SetFontObject，新按鈕要自己套**、SetText 掛勾裡別每次 SetFont |
 | [project-miliui-chatbar-snap.md](project-miliui-chatbar-snap.md) | 快捷聊天列的磁吸與自適應寬度 —— 位置從 `SetUserPlaced` 收回自己存；吸附基準是內容底；設定頁整組重套害磁吸亂跳；戰鬥中錨點鏈連坐／im 樣式 editBox 連到通則 |
+| [project-miliui-chatbar-styles.md](project-miliui-chatbar-styles.md) | 快捷聊天列的按鈕樣式 —— 六款、存檔代號與顯示名分開、樣式只在脫戰排版切換、滑過用輪詢；未實機 |
 | [project-miliui-esc-menu-window-migration.md](project-miliui-esc-menu-window-migration.md) | 三支小插件改自製設定視窗（爆發藥水／嗜血音樂／快捷聊天列）的標準結構（AceLocale 宿主）；踩過的點；UNIT_AURA 只聽自己 |
 | [project-miliui-font-pack.md](project-miliui-font-pack.md) | 套組字型改用思源黑體：基底配置、`~/MiliUI-Fonts` 典藏庫、雅黑授權問題 |
 | [自製材質的命名與顯示規則](project-miliui-media-naming.md) | 登記名 `MiliUI <英文名>` 永遠不翻、中文顯示名 `米利UI: <譯名>`、下拉置頂；名冊與譯名只有一份在共用 vendor `Libs/MiliUIMedia`，六支有材質下拉的插件都接它 |
@@ -276,7 +277,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-tinyinspect-secret-guid.md](project-tinyinspect-secret-guid.md) | TinyInspect 秘密 GUID —— 讀不到就退回比對 unit token |
 
 <!-- notes-index:start -->
-## 全部筆記（自動產生，共 206 篇）
+## 全部筆記（自動產生，共 207 篇）
 
 由 `python3 .claude/scripts/notes-index.py` 從各篇 frontmatter 的 `description` 產生；`sync-notes.sh` 匯出後會自動重寫。上面的分組索引是人手整理的，這裡保證不漏篇。
 
@@ -428,6 +429,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-miliui-cdm-skyriding.md](project-miliui-cdm-skyriding.md) | 2026-10-06 Falcon（天空騎術條）併入 MCDM 成為 skyriding 面板、Falcon 已從套組刪除（本機還載著就主動停用＋提醒）；接力對象 2026-10-11 改預設核心技能；使用者拍板、驗收時修掉的兩個錯、發佈前欄位搬家的 cfg.rev 寫法；已上實機但 README 清單未逐項勾 |
 | [project-miliui-characternotes.md](project-miliui-characternotes.md) | MiliUI_CharacterNotes「米利的角色筆記」——從套組拆出的獨立插件；聊天連結分享；副本／首領筆記 2026-10-11 拔掉、2026-10-19 因玩家詢問整組撿回（git revert） |
 | [project-miliui-chatbar-snap.md](project-miliui-chatbar-snap.md) | MiliUI_ChatBar 的磁吸／自適應寬度／右鍵選單：位置從 SetUserPlaced 收回自己存、吸附基準是內容底、下面放不下就翻到上面；設定頁「整組重套」害磁吸亂跳的成因；戰鬥中 taint 的兩條教訓連到通則 |
+| [project-miliui-chatbar-styles.md](project-miliui-chatbar-styles.md) | MiliUI_ChatBar 的按鈕樣式（2026-12-13）：六款、Styles.lua 的三個入口、存檔代號與顯示名分開、樣式只在脫戰排版時切換、滑過用輪詢不聽離開事件；全部未實機 |
 | [project-miliui-cooldownmanager.md](project-miliui-cooldownmanager.md) | 自製冷卻管理器 MiliUI_CooldownManager（取代 Ayije_CDM；2026-09-30 一夜做完 A～H、已上線 1.5.x、大半功能上過實機）——拍板與授權、引擎契約、撞牆通則（增益旗標只有 SetUseAuraDisplayTime、到期只 Clear 不寫旗標、charges 旗標≠有充能、裝備欄 GCD 當真冷卻、掛勾參數是秘密值、收合框不當錨點、互斥停用要全帳號…）、各功能一句話索引、實機驗證從哪開始 |
 | [project-miliui-crusadingstrikes.md](project-miliui-crusadingstrikes.md) | MiliUI_CrusadingStrikes「德莫的征戰聖擊助手」——鏡射暴雪冷卻管理器「追蹤的量條」做普攻計時，掛在 Platynator 名條血條下方或 Ayije 聖能條旁；MiliUI_CooldownManager 載入時讓位（它自己有鏡射列）；12.1 下唯一走得通的那條路與六條死路、餵過秘密值的條不准再讀、兩支插件搶同一個框的 alpha 沒有對的寫法 |
 | [project-miliui-damagemeters.md](project-miliui-damagemeters.md) | 自製傷害統計 MiliUI_DamageMeters —— 走 C_DamageMeter 渲染器路線，架構決策、標題列按鈕看板與發佈、遷移鏈（DB v5）、踩過的點、除錯分頁、預覽模式 |

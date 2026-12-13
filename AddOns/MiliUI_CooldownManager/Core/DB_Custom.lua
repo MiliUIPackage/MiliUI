@@ -853,3 +853,52 @@ function DB.ClassSpecs()
     end
     return out
 end
+
+------------------------------------------------------------
+-- 不顯示的飾品（profile.hiddenItems：{ [itemID] = true }，跟著設定檔、所有角色共用；2026-12-13 使用者拍板）
+--
+-- 裝備欄的冷卻格（自訂飾品欄、代畫格、暴雪自己給框的那種）與飾品欄增益：那一格**現在裝的東西**在名單上就收掉
+-- （判準 Core/Catalog.lua 的 SlotListed／HideReason 的 "listed"，排法同「被動飾品不顯示」）。名單認物品不認格位。
+-- 寫入走 DB.TouchOverrides（排版的 memo 鍵），呼叫端自己叫引擎重排。
+------------------------------------------------------------
+local function ItemKey(itemID)
+    return (type(itemID) == "number" and itemID > 0 and itemID == math.floor(itemID)) and itemID or nil
+end
+
+function DB.IsItemHidden(itemID)
+    local p = ns.profile
+    local t = p and p.hiddenItems
+    return type(t) == "table" and ItemKey(itemID) ~= nil and t[itemID] == true
+end
+
+-- on 為真加進名單、否則拿掉；回傳有沒有變
+function DB.SetItemHidden(itemID, on)
+    local p = ns.profile
+    if not (p and ItemKey(itemID)) then return false end
+    local t = p.hiddenItems
+    on = on and true or false
+    if (type(t) == "table" and t[itemID] == true) == on then return false end
+    if on then
+        if type(t) ~= "table" then t = {}; p.hiddenItems = t end
+        t[itemID] = true
+    else
+        t[itemID] = nil
+        if next(t) == nil then p.hiddenItems = nil end
+    end
+    DB.TouchOverrides()
+    return true
+end
+
+-- 名單（物品 ID 由小到大；新表）
+function DB.HiddenItemList()
+    local out = {}
+    local p = ns.profile
+    local t = p and p.hiddenItems
+    if type(t) == "table" then
+        for id, v in pairs(t) do
+            if v == true and ItemKey(id) then out[#out + 1] = id end
+        end
+    end
+    table.sort(out)
+    return out
+end

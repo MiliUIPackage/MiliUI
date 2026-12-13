@@ -1960,7 +1960,7 @@ end
 --       沒裝東西 ⇒ nil（空格照舊畫空格圖，不屬於這條）；物品資料還沒載入（cached == false）⇒ "pending"；
 --       載入了（cached == true）而且沒有使用效果（useSpell == nil）⇒ "passive"；判不出來（cached 讀不到）⇒ nil
 --   ns.Catalog.HideReason(barKey, id)  → reason, watch
---       reason  這一格現在要不要收："noItem"｜"passive"｜nil
+--       reason  這一格現在要不要收："noItem"｜"passive"｜"noBuff"｜"listed"（在「不顯示的飾品」名單上）｜nil
 --       watch   要聽什麼才知道它會變："bag"（包包數量，BAG_UPDATE_DELAYED）｜"info"（物品資料還沒到，
 --               GET_ITEM_INFO_RECEIVED）｜nil（換裝走 PLAYER_EQUIPMENT_CHANGED，本來就會全部重排）
 --       設定照 barKey 那一條讀（逐法術覆寫 > 條層 > 主題；ns.SpellSetting 的 hideNoItem／hidePassiveTrinket）。
@@ -2020,6 +2020,21 @@ local function SlotPassive(slot)
     return st
 end
 
+-- 不顯示的飾品（DB.IsItemHidden 的名單，使用者 2026-12-13）：那一格現在裝的東西在名單上 ⇒ true。空格、讀不到 ⇒ false
+function C.SlotListed(slot)
+    local DB = ns.DB
+    if not (DB and DB.IsItemHidden) then return false end
+    local itemID = C.SlotItemID(slot)
+    return itemID ~= nil and DB.IsItemHidden(itemID) or false
+end
+
+-- 暴雪**自己給框**的裝備欄冷卻格（C.ProxySlotOf 成立的數字 id）裝的東西在名單上 ⇒ true。
+-- HideReason 對數字 id 只在代畫時由呼叫端問；暴雪給框的那一輪走這支（Core/Bars.lua 不放、不認領 ⇒ 停放）
+function C.EquipCellListed(id)
+    local slot = C.ProxySlotOf(id)
+    return slot ~= nil and C.SlotListed(slot)
+end
+
 function C.HideReason(barKey, id)
     local SS = ns.SpellSetting
     if id == nil or not SS then return nil end
@@ -2033,6 +2048,8 @@ function C.HideReason(barKey, id)
         if not e then return nil end
         kind, slot = e.kind, e.slot
     end
+    -- 名單上的飾品：不看「被動飾品不顯示」的開關，飾品欄冷卻格與飾品欄增益都收（換裝會全部重排，不必另外聽）
+    if (kind == "slot" or kind == "slotbuff") and C.SlotListed(slot) then return "listed", nil end
     if kind == "item" then
         if SS(barKey, id, "hideNoItem") ~= true then return nil end
         local CU = ns.Custom

@@ -870,7 +870,11 @@ function B.Occupancy(index)
             return ns.Catalog.ProxySlotOf(id) ~= nil and not Skipped(barKey, id)
         end
         local rec = ns.Viewers.frames[item]
-        if not (rec and ns.Viewers.AURA_KIND[rec.barKey]) then return true end
+        if not (rec and ns.Viewers.AURA_KIND[rec.barKey]) then
+            -- 不顯示的飾品：暴雪給框的裝備欄冷卻格裝著名單上的東西 ⇒ 不佔（固定格位也讓位；同 Relayout）
+            if ns.Catalog.EquipCellListed and ns.Catalog.EquipCellListed(id) then return false end
+            return true
+        end
         -- 不顯示（只給其他插件讀取）：不放上條 ⇒ 不佔（跟 Relayout 同一支判準）
         if ns.Catalog.HiddenOnly(barKey, id) then return false end
         if AuraPresent(item) then return true end
@@ -1297,6 +1301,10 @@ local function Relayout(key, level, index, gen, s)
                 mode = nil
                 hiddenOnly = hiddenOnly or {}
                 hiddenOnly[#hiddenOnly + 1] = id
+            elseif not aura and ns.Catalog.EquipCellListed(id) then
+                -- 不顯示的飾品（暴雪給框的裝備欄冷卻格）：不放、不認領 ⇒ 停放掃描收走；固定格位也讓位（Layout.HiddenSlot 的 "listed"）
+                mode = nil
+                hw.hnext = hw.hnext .. tostring(id) .. "=listed,"
             elseif aura then
                 -- 不在時照這一格生效的「增益不在時」（逐法術 ＞ 條層；收合／留空位／暗圖示）
                 local present = AuraPresent(item)

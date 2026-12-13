@@ -515,6 +515,64 @@ function A.Count(e, sp)
     end
 end
 
+-- 一支「有沒有這個技能」的 API 怎麼說：true／false，讀不到（API 不在、出錯、秘密值）回 nil
+local function Knows(fn, id)
+    if type(fn) ~= "function" then return nil end
+    return Secret.ToBool((SafeCall(fn, id)))
+end
+
+-- 問一個編號：回「有人說有」「有人明確說沒有」
+local function AskKnown(id, yes, no)
+    local book = type(C_SpellBook) == "table" and C_SpellBook or nil
+    local v = Knows(IsPlayerSpell, id)
+    if v then return true, no elseif v == false then no = true end
+    v = Knows(book and book.IsSpellKnown or IsSpellKnown, id)
+    if v then return true, no elseif v == false then no = true end
+    v = Knows(book and book.IsSpellInSpellBook, id)
+    if v then return true, no elseif v == false then no = true end
+    return yes, no
+end
+
+-- 這個角色沒學這個技能（換天賦、換專精之後還留在選單裡的那種）。`IsSpellUsable` 對沒學的技能照樣可能回「可用」，
+-- 選單上就亮著一顆按了沒反應的圖示。
+-- 寧可漏判也不誤灰：基礎編號與目前的覆蓋，任何一支 API 說有＝學了；用名稱查得到編號＝學了（會變成另一個技能的、
+-- 被天賦取代的，名稱還認得）；名稱讀不到＝不判斷。全部都沒人說有、而且至少一支明確說沒有，才算沒學。
+function A.Unlearned(id)
+    id = PlainNum(id)
+    if not id then return false end
+    local yes, no = AskKnown(id, false, false)
+    if yes then return false end
+    local cur = A.Current(id)
+    if cur and cur ~= id then
+        yes, no = AskKnown(cur, false, no)
+        if yes then return false end
+    end
+    if not no then return false end
+    if has(C_Spell, "GetSpellName") and has(C_Spell, "GetSpellIDForSpellIdentifier") then
+        local name = SafeCall(C_Spell.GetSpellName, id)
+        if name ~= nil then
+            name = Plain(name)
+            if not name or name == "" then return false end
+            local found = SafeCall(C_Spell.GetSpellIDForSpellIdentifier, name)
+            if found ~= nil then return false end      -- 查得到（或是秘密值）：當成學了
+        end
+    end
+    return true
+end
+
+-- 可以裝備的物品。`IsUsableItem` 只看「有沒有使用效果」，對只能裝備的武器、護甲、飾品回 false——
+-- 拿來換裝的彈出列會整排灰掉，可是點了明明會穿上
+local function Equippable(id)
+    local fn = has(C_Item, "IsEquippableItem") and C_Item.IsEquippableItem or IsEquippableItem
+    return Knows(fn, id) == true
+end
+
+local function ItemUsable(id)
+    local usable, noMana = SafeCall(C_Item.IsUsableItem, id)
+    if Secret.ToBool(usable) == false and Equippable(id) then return true, false end
+    return usable, noMana
+end
+
 function A.Usable(e, sp, it)
     local k = e.kind
     local usable, noMana
@@ -522,15 +580,17 @@ function A.Usable(e, sp, it)
         if A.IsToy(e) then
             if has(C_ToyBox, "IsToyUsable") then usable = SafeCall(C_ToyBox.IsToyUsable, e.id) end
         elseif has(C_Item, "IsUsableItem") then
-            usable, noMana = SafeCall(C_Item.IsUsableItem, e.id)
+            usable, noMana = ItemUsable(e.id)
         end
+    elseif k == "spell" and A.Unlearned(e.id) then
+        usable = false
     elseif k == "spell" or k == "macro" then
         sp = SP(e, sp)
         if sp and has(C_Spell, "IsSpellUsable") then
             usable, noMana = SafeCall(C_Spell.IsSpellUsable, sp)
         elseif k == "macro" then
             it = IT(e, it)
-            if it and has(C_Item, "IsUsableItem") then usable, noMana = SafeCall(C_Item.IsUsableItem, it) end
+            if it and has(C_Item, "IsUsableItem") then usable, noMana = ItemUsable(it) end
         end
     elseif k == "mount" then
         if e.id ~= A.RANDOM_MOUNT and has(C_MountJournal, "GetMountUsabilityByID") then

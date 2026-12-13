@@ -760,7 +760,10 @@ function DB.BuildDefaults()
                           -- 那一格裝的東西沒有使用效果）。收掉＝讓位（Core/Bars.lua 的 Relayout；固定格位的條留空格）。
                           -- hideNoItem 預設關；hidePassiveTrinket 預設開（使用者拍板：舊存檔沒有這欄 ＝ 合併預設值補成開，
                           -- 不套「舊存檔行為不變」）
-                          hideNoItem = false, hidePassiveTrinket = true },
+                          hideNoItem = false, hidePassiveTrinket = true,
+                          -- 數量太多時不顯示（自訂物品的數量文字，Modules/Custom.lua 的 CU.CountText）：數量 > countOverMax 就不寫。
+                          -- 預設關；舊存檔沒有這兩欄 ＝ 合併預設值補成關，行為不變、不遷移
+                          hideCountOver = false, countOverMax = 99 },
                 -- 預設樣式：觸發＝觸發、就緒＝快捷鍵閃光（2026-10-01 使用者指定；舊存檔不遷移）
                 glow  = {
                     proc  = { enabled = true,  type = "proc",  color = rgba(1, 0.85, 0, 1),
@@ -1539,6 +1542,9 @@ local SPELL_FALLBACK = {
     -- 沒有物品時隱藏（自訂物品）／被動飾品不顯示（飾品欄、代畫格）：nil 跟隨條／true／false（Core/Catalog.lua 的 HideReason）
     hideNoItem         = "icon.hideNoItem",
     hidePassiveTrinket = "icon.hidePassiveTrinket",
+    -- 數量太多時不顯示（自訂物品）：nil 跟隨條／true／false；門檻只有條層（逐法術只蓋開關）
+    hideCountOver      = "icon.hideCountOver",
+    countOverMax       = "icon.countOverMax",
     -- 文字（單一法術小窗的「文字」分頁，H）：條層路徑的扁平名，沒覆寫退回條層那一格。
     -- 引擎**不直接讀這幾個**，一律走 Core/Text.lua 的 Text.SpellText（逐法術 ⊕ 條層的合併，依世代快取；
     -- 長條的秒數另有自己的底：條層「長條」節的秒數字型／字級，見那支）。登記在這裡是讓 SpellSetting／
@@ -2026,7 +2032,7 @@ DB.OVERRIDE_GROUP = {
     showAuraTime = "icon", dimNoAura = "icon",
     chargeSwipe = "icon", chargeHideEdge = "icon", chargeHideTimer = "icon",
     -- 沒有物品時隱藏／被動飾品不顯示：條層的開關在「圖示」節 ⇒ 同一組（條頁「清除圖示覆寫」一起清，回到條層的值）
-    hideNoItem = "icon", hidePassiveTrinket = "icon",
+    hideNoItem = "icon", hidePassiveTrinket = "icon", hideCountOver = "icon",
     -- 以增益取代：決定格子放誰，不是外觀 ⇒ 自成一組（條頁「清除外觀覆寫」不會把它清掉；跟天賦條件同一個理由）
     replaceWith = "replace", replaceAuraStyle = "replace",
     procGlow = "glow", readyGlow = "glow", readyGlowMode = "glow", readyGlowUsable = "glow",

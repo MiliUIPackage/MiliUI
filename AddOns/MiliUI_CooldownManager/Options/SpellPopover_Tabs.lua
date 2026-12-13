@@ -966,3 +966,60 @@ end
 -- 不顯示（只給其他插件讀取；逐法術 hidden，判準 Catalog.CanHide）：一般分頁最上面一列勾選框＋下一列灰字。
 -- 勾了之後只跟畫面有關的停用（Pop.HIDE_VISUAL_TABS 那幾個分頁鈕、一般分頁的「增益不在時」），音效分頁照常。
 -- 掛在 Pop 上不當 local：Build 的 upvalue 貼著 Lua 5.1 的 60 上限（Build 只多叫一次 Pop.BuildHideRow，Pop 本來就抓著）
+
+------------------------------------------------------------
+-- 不顯示這件飾品（一般分頁；名單 ns.DB.SetItemHidden，判準 Core/Catalog.lua 的 SlotListed）
+--
+-- 裝備欄的冷卻格（自訂飾品欄、代畫格、暴雪給框的那種）與飾品欄增益才有（Pop.HidePassiveWhen）。勾的是**那一格現在裝的東西**
+-- （右邊灰字寫物品名）：名單認物品不認格位，換一件就照常顯示。空格沒東西可勾 ⇒ 停用。整份名單在條頁「圖示」節的按鈕。
+-- 掛在 Pop 上不當 local：Build 的 upvalue 貼著 Lua 5.1 的 60 上限
+------------------------------------------------------------
+local function TrinketSlot()
+    if not Pop.cur then return nil end
+    local id = Pop.cur.id
+    if type(id) == "number" then return ns.Catalog.ProxySlotOf(id) end
+    local e = ns.Catalog.CustomEntry(id)
+    if type(e) == "table" and (e.kind == "slot" or e.kind == "slotbuff") then return e.slot end
+    return nil
+end
+
+local function TrinketItem()
+    local slot = TrinketSlot()
+    return slot and ns.Catalog.SlotItemID(slot) or nil
+end
+
+function Pop.BuildTrinketRow(NoteRow)
+    local frame = Pop.Frame()
+    local prevTab = Pop.buildTab
+    Pop.buildTab = "general"
+    local when = function(kind, class) return Pop.HidePassiveWhen(kind, class) end
+    local tr = NewRow(L["Hide this item"], when)
+    local cb = W.CreateCheckButton(tr, nil, function(on)
+        local itemID = TrinketItem()
+        if not itemID then return end
+        ns.DB.SetItemHidden(itemID, on)
+        Changed("membership")
+    end)
+    cb:SetPoint("LEFT", tr, "LEFT", CTRL_X, 0)
+    local name = Note(tr)
+    name:SetPoint("LEFT", cb, "RIGHT", 8, 0)
+    name:SetPoint("RIGHT", tr, "RIGHT", 0, 0)
+    name:SetWordWrap(false)
+    frame.trinketCB, frame.trinketName = cb, name
+    NoteRow(L["This slot's icon doesn't show while this item is equipped. Other items in the slot show as usual. Manage the whole list under Hidden trinkets in the bar's Icon settings."], when)
+    Pop.buildTab = prevTab
+end
+
+function Pop.RefreshTrinketRow()
+    local frame = Pop.Frame()
+    if not (frame and frame.trinketCB and Pop.cur) then return end
+    local itemID = TrinketItem()
+    local cb, name = frame.trinketCB, frame.trinketName
+    cb:SetEnabled(itemID ~= nil)
+    cb:SetChecked(itemID ~= nil and ns.DB.IsItemHidden(itemID))
+    if itemID then
+        name:SetText(ns.HiddenItems.NameOf(itemID))
+    else
+        name:SetText(L["Nothing equipped in this slot"])
+    end
+end

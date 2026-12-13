@@ -719,7 +719,7 @@ end
 -- 被「沒有物品時隱藏／被動飾品不顯示」收掉的格怎麼排（Bars.Relayout 放格與 Bars.Occupancy 佔位判斷共用）
 --
 --   mode = Layout.HiddenSlot(reason, fixed)
---     reason  Catalog.HideReason 的結果（"noItem"／"passive"／"noBuff"；nil ＝ 照常顯示）
+--     reason  Catalog.HideReason 的結果（"noItem"／"passive"／"noBuff"／"listed"；nil ＝ 照常顯示）
 --     fixed   條的固定格位開著／被強制（光環格、飾品疊增益、可點擊）
 --   → nil      照常放
 --     "blank"  收掉、格子照留（固定格位：這一格空著，後面的不往前補；佔一格、算顆數）
@@ -728,8 +728,9 @@ end
 -- 固定格位留空格只為了「戰鬥中會變」的理由（noItem：藥水用完）——格子不動，保護框就不必在戰鬥中移。
 -- 被動飾品（"passive"）與沒有可追蹤增益的飾品（"noBuff"）跟著裝備走，飾品戰鬥中換不了 ⇒ 固定格位也讓位，
 -- 不留一格空的（使用者 2026-12-13 拍板）。武器欄戰鬥中換得了：那一輪保護框的寫入照舊由 ns.Write 排到脫戰。
+-- 「不顯示的飾品」名單上的（"listed"）同理：只在換裝、改名單時變，固定格位也讓位。
 ------------------------------------------------------------
-local EQUIP_REASON = { passive = true, noBuff = true }
+local EQUIP_REASON = { passive = true, noBuff = true, listed = true }
 function Layout.HiddenSlot(reason, fixed)
     if not reason then return nil end
     if fixed and not EQUIP_REASON[reason] then return "blank" end
