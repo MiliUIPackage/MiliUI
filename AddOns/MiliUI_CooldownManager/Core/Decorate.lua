@@ -777,6 +777,39 @@ function D.DesatCurve()
 end
 
 ------------------------------------------------------------
+-- 充能技能自帶的短冷卻（閃光術 0.5 秒：兩次施放之間的間隔，資料表 SpellCooldowns.RecoveryTime）
+--
+-- 還有充能時「不含 GCD 的技能冷卻」不是零，而是這一小段；它轉完沒有任何事件，求值當下寫進去的去飽和就停在那裡
+-- ⇒ 用掉一層圖示就灰掉、放別的技能（暴雪下一次刷新）才回彩色（2026-12-13 奧法閃光術回報；有 GCD 的充能技能
+-- 這一段被 GCD 蓋住，所以只有不佔 GCD 的才看得到）。
+-- 這段的長度是靜態資料（GetSpellBaseCooldown，明文毫秒）⇒ 這種技能的階梯往後挪：剩餘超過「短冷卻＋0.1 秒」才算
+-- 真的在冷卻（0 充能的那一段是回充剩餘，長得多）。代價：0 充能只剩最後半秒多時重算會提早回彩色，可以接受。
+-- 沒有短冷卻／讀不到／長得不像間隔（> ICD_MAX：天賦才給充能的技能，底下記的是沒充能時的冷卻）⇒ 原本那顆
+------------------------------------------------------------
+local ICD_MAX = 3000
+local icdCurves = {}
+function D.DesatCurveFor(id)
+    local base = D.DesatCurve()
+    if not base or type(id) ~= "number" or type(GetSpellBaseCooldown) ~= "function" then return base end
+    local ok, ms = pcall(GetSpellBaseCooldown, id)
+    if not ok or ns.IsSecret(ms) or type(ms) ~= "number" or ms <= 0 or ms > ICD_MAX then return base end
+    local c = icdCurves[ms]
+    if c ~= nil then return c or base end
+    icdCurves[ms] = false
+    local okC, nc = pcall(C_CurveUtil.CreateCurve)
+    if not okC or not nc then return base end
+    local step = Enum and Enum.LuaCurveType and Enum.LuaCurveType.Step
+    if step and nc.SetType then pcall(nc.SetType, nc, step) end
+    local added = pcall(function()
+        nc:AddPoint(0, 0)
+        nc:AddPoint(ms / 1000 + 0.1, 1)
+        nc:AddPoint(86400, 1)
+    end)
+    if added then icdCurves[ms] = nc end
+    return icdCurves[ms] or base
+end
+
+------------------------------------------------------------
 -- 增益持續中不顯示持續時間（主題／條 icon.showAuraTime、逐法術 showAuraTime；false ＝ 不顯示）
 --
 -- 暴雪的 RefreshSpellCooldownInfo 每次刷新：SetSwipeColor → SetDrawSwipe → SetUseAuraDisplayTime(旗標) →
@@ -889,9 +922,11 @@ local function ShouldArm(rec, id, chargePath, full)
 end
 
 -- 照 duration 物件算去飽和（引擎求值，秘密值也行）：剩餘 > 0 ⇒ 1、0 ⇒ 0。沒有 dur／曲線建不出來／求值失敗 ⇒ 不動
-local function EvalDesat(icon, dur)
+-- chargeID：充能技能的法術 ID ⇒ 自帶的短冷卻不算（D.DesatCurveFor）
+local function EvalDesat(icon, dur, chargeID)
     if not (dur and dur.EvaluateRemainingDuration and icon and icon.SetDesaturation) then return end
-    local curve = D.DesatCurve()
+    local curve
+    if chargeID then curve = D.DesatCurveFor(chargeID) else curve = D.DesatCurve() end
     if not curve then return end
     local ok, v = pcall(dur.EvaluateRemainingDuration, dur, curve)
     -- 秘密值連跟 nil 比都會拋錯：先問是不是秘密值
@@ -904,7 +939,7 @@ end
 -- 蓋掉的格的去飽和：rec.auraDur（FeedRealCooldown 記的「不含 GCD 的技能冷卻」物件）
 local function ApplyHiddenDesat(item, rec)
     if rec.style and rec.style.desaturate == false then return end
-    EvalDesat(item.Icon, rec.auraDur)
+    EvalDesat(item.Icon, rec.auraDur, rec.auraDurCharge)
 end
 
 ------------------------------------------------------------
@@ -939,7 +974,7 @@ D.ChargeDesatTarget = ChargeDesatTarget                            -- 測試用
 
 local function ChargeDesat(item, rec, id)
     if not (C_Spell and C_Spell.GetSpellCooldownDuration) then return end
-    EvalDesat(item.Icon, TryDur(C_Spell.GetSpellCooldownDuration, id, true))
+    EvalDesat(item.Icon, TryDur(C_Spell.GetSpellCooldownDuration, id, true), id)
 end
 
 local chargeArmed = false
@@ -1014,6 +1049,7 @@ local function FeedRealCooldown(item, rec, cd)
     else
         rec.auraDur = dur
     end
+    rec.auraDurCharge = charges and id or nil            -- 充能技能：短冷卻不算去飽和
     ApplyHiddenDesat(item, rec)
     if dur and ns.Glow and ns.Glow.ArmProbe and ShouldArm(rec, id, chargePath, full) then
         ns.Glow.ArmProbe(rec, dur)

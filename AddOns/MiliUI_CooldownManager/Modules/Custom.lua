@@ -311,8 +311,12 @@ end
 ------------------------------------------------------------
 -- 共用：階梯曲線（剩餘 > 0 ⇒ 1，剩 0 ⇒ 0）。本體在 Core/Decorate.lua（暴雪格「蓋掉增益那一段」也用同一顆）
 ------------------------------------------------------------
-local function DesatCurve()
-    return ns.Decorate and ns.Decorate.DesatCurve and ns.Decorate.DesatCurve() or nil
+-- chargeID：充能法術 ⇒ 自帶的短冷卻不算（閃光術的 0.5 秒，見 Decorate.DesatCurveFor）
+local function DesatCurve(chargeID)
+    local D = ns.Decorate
+    if not D then return nil end
+    if chargeID and D.DesatCurveFor then return D.DesatCurveFor(chargeID) end
+    return D.DesatCurve and D.DesatCurve() or nil
 end
 
 ------------------------------------------------------------
@@ -977,7 +981,7 @@ local function UpdateSpell(rec)
     elseif want == false or not dur then
         icon:SetDesaturation(0)
     else
-        local curve = DesatCurve()
+        local curve = DesatCurve(rec.isCharge and id or nil)
         local ok, v = false, nil
         if curve then ok, v = pcall(dur.EvaluateRemainingDuration, dur, curve) end
         -- 秘密值連跟 nil 比都會拋錯：先問是不是秘密值

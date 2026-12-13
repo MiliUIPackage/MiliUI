@@ -1368,6 +1368,41 @@ do
         onDesat2(icon2, true)
         eq("引擎說沒在冷卻 ⇒ 0", last("SetDesaturation2") and last("SetDesaturation2")[2], 0)
         curDur.EvaluateRemainingDuration = function() return 1 end
+        -- 自帶短冷卻的充能技能（閃光術 0.5 秒）：階梯往後挪到「短冷卻＋0.1 秒」，那半秒不算在冷卻
+        do
+            local oldCreate = env.C_CurveUtil.CreateCurve
+            local made = {}
+            env.C_CurveUtil.CreateCurve = function()
+                local c = { pts = {}, SetType = function() end }
+                c.AddPoint = function(self, x, y) self.pts[#self.pts + 1] = { x, y } end
+                made[#made + 1] = c
+                return c
+            end
+            local used
+            curDur.EvaluateRemainingDuration = function(_, curve) used = curve return 0 end
+            env.GetSpellBaseCooldown = function() return 500, 0 end
+            calls = {}
+            onDesat2(icon2, false)
+            eq("短冷卻：另建一顆曲線", #made, 1)
+            check("短冷卻：求值用的是那一顆", used ~= nil and used == made[1])
+            eq("短冷卻：階梯在 0.6 秒", used and used.pts[2] and used.pts[2][1], 0.6)
+            eq("短冷卻：照引擎的結果寫", last("SetDesaturation2") and last("SetDesaturation2")[2], 0)
+            onDesat2(icon2, false)
+            eq("短冷卻：曲線照毫秒數快取", #made, 1)
+            local icdCurve = used
+            env.GetSpellBaseCooldown = function() return 0, 0 end
+            onDesat2(icon2, false)
+            check("沒有短冷卻 ⇒ 原本那顆", used ~= icdCurve and used == D.DesatCurve())
+            env.GetSpellBaseCooldown = function() return 25000, 0 end
+            onDesat2(icon2, false)
+            check("太長不像間隔（天賦才給充能）⇒ 原本那顆", used == D.DesatCurve())
+            env.GetSpellBaseCooldown = function() return Secret() end
+            check("讀到秘密值不報錯", pcall(onDesat2, icon2, false))
+            check("讀到秘密值 ⇒ 原本那顆", used == D.DesatCurve())
+            env.GetSpellBaseCooldown = nil
+            env.C_CurveUtil.CreateCurve = oldCreate
+            curDur.EvaluateRemainingDuration = function() return 1 end
+        end
         -- 不碰的情況
         rec2.auraFlag = true
         eq("暴雪在倒光環時間 ⇒ 不重算", D.ChargeDesatTarget(rec2), nil)

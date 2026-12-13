@@ -32,3 +32,9 @@ RANGE／OVERLAY_GLOW）。
 MCDM 的實作在 `Core/Decorate.lua` 的 `ChargeDesatTarget`／`ChargeDesat`／`ChargeState`／`IsChargeSpell`，說明在 README《增益持續中不顯示持續時間（開關）》
 的「充能技能的去飽和」段；**修法本身未實機驗證**（《待實機驗證》的「充能技能的去飽和與分段資源條的分隔（2026-10-12）」）。
 見 [[project-miliui-cooldownmanager]]；同類「暴雪快取過期插件標不了髒」見 [[wow-cdm-equipslot-stale-cache]]。
+
+**2026-12-13 補：充能技能自帶的短冷卻。** 不佔 GCD 的充能技能兩次施放之間有自己的短冷卻（閃光術 212653 是 0.5 秒，
+wago `SpellCooldowns.RecoveryTime`；`GetSpellBaseCooldown(id)` 回這個毫秒數，靜態資料）。所以「有充能時 `GetSpellCooldownDuration(id, true)` 是零」
+**不成立**：那半秒有長度、`GetSpellCooldown` 也是 `isActive` 且不是 `isOnGCD`，轉完沒有事件 ⇒ 一次性求值的去飽和停在灰色，放別的技能才回來
+（NGA 奧法回報）。修法：這種技能的階梯曲線挪到「短冷卻＋0.1 秒」（`Decorate.DesatCurveFor`，> 3 秒不當間隔）；未實機。
+`ChargeState` 的 0 充能判斷在那半秒內同樣會誤判，沒動。
