@@ -257,7 +257,7 @@ Title-zhTW `|cffFF7F00[副本]|r 米利的首領時間軸`，指令 `/mbt`（別
   DBM 是把 `DBT_Bar_<n>` 的 parent（整組容器）透明度設 0＋逐條關滑鼠，`hooksecurefunc(DBT,"CreateBar")` 補做；
   BigWigs 聽 `BigWigs_BarCreated／BarEmphasized`（原始碼標已棄用）只藏會收的那幾種（`Classify` 與收記錄共用），LibCandyBar 重用條時自己把 alpha 設回 1。
   EXBoss 不代藏（露露是改它存檔＋包它函式，不跟）。
-- 沒做：EXBoss 直接開在 BunBar 上的外部計時。
+- **EXBoss 的獨立計時（2026-12-13 接上，未實機）**：副本通用機制（目前只有納羅拉克之巢 2825 一王到二王之間的強風 1252825，`Modules/Boss/Encounters/S12_0_S2/DenOfNalorakk/DungeonCommon.lua`）直接叫 `ExBoss.UI.BunBar:StartExternalTimer(timer)`／`StopExternalTimer(id)`，不進排程器、存放表是檔案 local ⇒ 輪詢讀不到（奇樂玩家回報「上山後來風的計時換成米利的就沒了」）。`Sources/EXBoss.lua` 在 BunBar／TimerBar 這兩個入口掛 `hooksecurefunc`（它自己的條關著入口照樣被叫），記錄 id 加 `ext:` 前綴、標 `rec.ext` 不參加輪詢的沒看到就移除；`displaySource="boss"` ⇒ 歸「地城首領」那一格。它設定頁的首領預覽（TemporaryBossPreview）也走這個入口，轉接器啟動中會跟著出現在我們的時間軸。
 - ⚠ 待實機：DBM 配對準不準（配不上就會暴雪一條＋DBM 一條）、EXBoss 欄位實戰是否明文、MRT 上百筆的每幀成本。
 
 ## 待實機驗證

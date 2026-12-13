@@ -18,6 +18,12 @@
 --   displaySource、trashMeta／trashRuntime／trashSpellData   小怪計時的記號（見 IsTrash）
 --
 -- 這次輪詢沒看到的記錄，連續 MISS_LIMIT 次沒看到才移除（它的表在重排時可能有一幀空窗）。
+--
+-- 獨立計時（副本通用機制，例：納羅拉克之巢一王到二王之間的強風）：它的模組直接叫
+-- ExBoss.UI.BunBar／TimerBar 的 StartExternalTimer(timer)／StopExternalTimer(id)，**不進排程器**，
+-- 存放的表又是它檔案裡的 local，輪詢讀不到 ⇒ 在這兩個入口掛事後掛勾（hooksecurefunc，不改它的行為）。
+-- 它自己的條關著時入口照樣會被叫（只是提早 return），所以我們照收。
+-- 這種記錄標 rec.ext：不參加輪詢的「沒看到就移除」，靠 Stop 掛勾與到期清掉。
 ------------------------------------------------------------
 local _, ns = ...
 
@@ -32,6 +38,7 @@ local KNOWN = { fixed = true, fixed_ai = true, blizzard = true, trash = true, pu
 
 local ticker
 local scratch = {}
+local hooked = {}     -- [BunBar／TimerBar 的表] = true：已掛過
 
 local function Scheduler()
     local ex = _G.ExBoss
@@ -100,7 +107,63 @@ local function ReadTimer(id, timer, now)
     rec.pollSeen = true
 end
 
+------------------------------------------------------------
+-- 獨立計時（不進排程器的那種）
+------------------------------------------------------------
+local function ExtID(v)
+    local id = S.PlainText(v) or S.PlainNumber(v)
+    if id ~= nil then return "ext:" .. tostring(id) end
+end
+
+local function ReadExternal(timer)
+    if type(timer) ~= "table" or S.IsSecret(timer) then return end
+    local id = ExtID(timer.id)
+    if not id then return end
+    local now = GetTime()
+    local duration = S.PlainNumber(timer.duration) or S.PlainNumber(timer.timerBarDuration)
+    local castTime = S.PlainNumber(timer.castTime) or (duration and now + duration)
+    if not castTime or castTime <= now then return end
+    wipe(scratch)
+    scratch.name = TextOrNil(timer.displayName) or TextOrNil(timer.baseDisplayName)
+    scratch.icon = IconOrNil(timer.iconFileID)
+    scratch.spell = S.PlainNumber(timer.spellID) or S.PlainNumber(timer.spellIdentifier)
+    scratch.count = SRC.TrailingCount(scratch.name)
+    scratch.trash = IsTrash(S.PlainText(timer.source), timer)
+    scratch.duration = duration
+    scratch.expires = castTime
+    local rec = SRC.Upsert(SOURCE, id, scratch)
+    rec.ext = true
+end
+
+local function OnExternalStart(_, timer)
+    if not ticker then return end
+    xpcall(SRC.Batch, ns.ReportError, ReadExternal, timer)
+end
+
+local function OnExternalStop(_, timerID)
+    if not ticker then return end
+    local id = ExtID(timerID)
+    if id then xpcall(SRC.Batch, ns.ReportError, SRC.Remove, SOURCE, id) end
+end
+
+-- 我們可能比 EXBoss 早載入 ⇒ 啟動時掛，沒掛到的每次輪詢再試（掛過就是一次查表）
+local function HookExternal()
+    local ex = _G.ExBoss
+    local ui = type(ex) == "table" and ex.UI
+    if type(ui) ~= "table" then return end
+    for _, name in ipairs({ "BunBar", "TimerBar" }) do
+        local bar = ui[name]
+        if type(bar) == "table" and not hooked[bar]
+            and type(bar.StartExternalTimer) == "function" and type(bar.StopExternalTimer) == "function" then
+            hooked[bar] = true
+            hooksecurefunc(bar, "StartExternalTimer", OnExternalStart)
+            hooksecurefunc(bar, "StopExternalTimer", OnExternalStop)
+        end
+    end
+end
+
 local function Poll()
+    HookExternal()
     local sch = Scheduler()
     if not sch then return end
     local ok, timers = pcall(GetTimers, sch)
@@ -118,7 +181,7 @@ local function Poll()
 
     -- 這次沒看到的：連續兩次才移除
     for _, rec in SRC.Iterate() do
-        if rec.source == SOURCE then
+        if rec.source == SOURCE and not rec.ext then
             if rec.pollSeen then
                 rec.pollSeen = nil
             else
@@ -133,6 +196,7 @@ SRC.Register(SOURCE, {
     Installed = function() return Scheduler() ~= nil end,
     Start = function()
         if ticker then ticker:Cancel() end
+        HookExternal()
         ticker = C_Timer.NewTicker(POLL, function()
             xpcall(SRC.Batch, ns.ReportError, Poll)
         end)
