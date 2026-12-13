@@ -811,12 +811,37 @@ function D.DesatCurveFor(id)
     return icdCurves[len] or base
 end
 
--- 「isActive 且不是 isOnGCD」是不是真的 0 充能（兩個旗標都是明文布林才問）：自帶短冷卻的充能技能那一小段不算。
--- → true／false；那一小段內判不出來 ⇒ false（當作還有充能，過完會重算）
-local function RealCooldown(id, active, gcd)
+-- 暴雪那一格「還有充能在手」：true／false；讀不到（不是暴雪 item、12.2 戰鬥中拒絕存取）⇒ nil
+-- wasSetFromCharges 是暴雪 secure 端算的「回充中而且 currentCharges > 0」（CacheCooldownValues 第一個判，不管有沒有在倒
+-- 光環；明文布林）。12.1.7 起檢視器自己聽 SPELL_UPDATE_CHARGES 重讀充能資料，這個旗標不再過期 ⇒ 暴雪格一律以它為準
+-- （幾層上限都準、短冷卻那一小段也準；EUI 同一招）。2026-12-13 讀 live 12.1.7.71423 原始碼
+local function ChargesInHand(item)
+    if type(item) ~= "table" then return nil end
+    local fn = item.HasVisualDataSource_Charges
+    if type(fn) == "function" then
+        local ok, v = pcall(fn, item)
+        if ok then
+            v = Plain(v)
+            if type(v) == "boolean" then return v end
+        end
+    end
+    local v = Plain(rawget(item, "wasSetFromCharges"))
+    if type(v) == "boolean" then return v end
+    return nil
+end
+D.ChargesInHand = ChargesInHand                                    -- 測試用
+
+-- 「isActive 且不是 isOnGCD」是不是真的在冷卻（充能技能＝0 充能；兩個旗標都是明文布林才問）。
+-- 自帶短冷卻的充能技能（閃光術）兩次施放之間那一小段旗標也成立、但還有充能：
+--   * 有暴雪 item：問它還有沒有充能在手（ChargesInHand）
+--   * 讀不到：退回 ns.ShortCD 的推斷（那一小段內判不出來 ⇒ false，當作還有充能，過完會重算）
+local function RealCooldown(id, active, gcd, item)
+    if not (active and not gcd) then return false end
+    local hand = ChargesInHand(item)
+    if hand ~= nil then return not hand end
     local SC = ns.ShortCD
     if SC then return SC.Real(id, active, gcd) == true end
-    return (active and not gcd) and true or false
+    return true
 end
 
 ------------------------------------------------------------
@@ -902,12 +927,12 @@ D.HideTarget = HideTarget                                           -- 測試用
 -- （GetSpellCharges 的 isActive，明文；Glow.ReadFull 同一招）。旗標讀不到才退回比充能數；連數都讀不到 ⇒
 -- 走回充那條、當作在跑（暴雪有充能時也是這樣畫）。以前只比充能數：戰鬥中一律秘密 ⇒ 0 充能也走回充那條
 -- （只畫邊緣、去飽和沒有物件可算），2026-10-12 玩家回報「兩層充能的審判用完不去飽和」的其中一條路
-local function ChargeState(id)
+local function ChargeState(id, item)
     local cd = C_Spell and C_Spell.GetSpellCooldown and TryDur(C_Spell.GetSpellCooldown, id)
     local active, gcd
     if type(cd) == "table" then active, gcd = Plain(cd.isActive), GCDOf(cd) end
     -- 0 充能：暴雪畫技能冷卻（轉圈）。自帶短冷卻的充能技能（閃光術）那一小段旗標也成立 ⇒ 過 RealCooldown
-    if active == true and gcd == false and RealCooldown(id, active, gcd) then return false, false end
+    if active == true and gcd == false and RealCooldown(id, active, gcd, item) then return false, false end
     local info = C_Spell and C_Spell.GetSpellCharges and TryDur(C_Spell.GetSpellCharges, id)
     if type(info) ~= "table" then return true, false end
     local flags = type(active) == "boolean" and type(gcd) == "boolean"
@@ -948,65 +973,48 @@ local function EvalDesat(icon, dur, chargeID)
 end
 
 -- 蓋掉的格的去飽和：rec.auraDur（FeedRealCooldown 記的「不含 GCD 的技能冷卻」物件）
+-- 充能技能還有充能在手（rec.auraInHand，暴雪那一格說的）⇒ 一律不灰：那時「不含 GCD 的技能冷卻」可能是兩次施放之間的
+-- 短冷卻（閃光術 0.5 秒），照它算會灰掉、轉完又沒有事件來還原
 local function ApplyHiddenDesat(item, rec)
     if rec.style and rec.style.desaturate == false then return end
+    if rec.auraInHand then
+        local icon = item.Icon
+        if icon and icon.SetDesaturation then
+            desatGuard = true
+            pcall(icon.SetDesaturation, icon, 0)
+            desatGuard = false
+        end
+        return
+    end
     EvalDesat(item.Icon, rec.auraDur, rec.auraDurCharge)
 end
 
 ------------------------------------------------------------
--- 充能技能：暴雪的充能快取過期時，去飽和改由引擎判
+-- 充能技能的去飽和：一般的格照暴雪的，不重算
 --
--- Blizzard_CooldownViewer 只在 RefreshData（這一格自己的 SPELL_UPDATE_COOLDOWN）才重讀 GetSpellCharges 存進
--- cachedSpellChargeInfo；別的技能的 GCD 走輕量路徑 RefreshCooldownOnly，拿的是舊快取；而且檢視器根本不聽
--- SPELL_UPDATE_CHARGES。最後一層用掉時事件若早於充能數更新，快取就卡在「還有 1 層在回充」⇒ 之後每次 GCD
--- 都重寫 SetDesaturated(false)（回充不去飽和），整段冷卻圖示都是彩色的、下一次 RefreshData 才醒
---（2026-10-12 懲戒騎兩層充能的審判／憤怒之鎚回報，「有時候」＝看事件順序）。
--- 快取在暴雪的欄位上：不能寫、也不能替它 RefreshData（污染）⇒ 去飽和自己照引擎的物件算：
--- 「不含 GCD 的技能冷卻」有充能時是零、0 充能才有長度，正好等於暴雪對沒在倒光環時間的格的規則
---（cooldownDesaturated ＝ isOnActualCooldown）。範圍：
---   * 只做充能技能（非充能的格沒有快取可過期，照暴雪的）
---   * 暴雪正在倒光環時間的格不碰（倒自身增益時暴雪規定不去飽和，單位我們判不出來）；蓋掉增益那一段的格
---     走 ApplyHiddenDesat（同一顆物件）
---   * 時機：SetDesaturated 後掛勾（暴雪每次刷新寫的那一次，傳進來的值不看）＋ SPELL_UPDATE_CHARGES 延一幀
---     （用掉一層／回滿一層當場對一次，不等下一次 GCD）
+-- 2026-10-12～12-13 這裡有一段「SetDesaturated 後掛勾照引擎的『不含 GCD 的技能冷卻』重算」，為的是繞過暴雪的充能快取
+-- 過期（當時檢視器不聽 SPELL_UPDATE_CHARGES）。兩件事讓它該拿掉：
+--   * 12.1.7 暴雪自己聽 SPELL_UPDATE_CHARGES 重讀充能資料（OnSpellUpdateChargesEvent → RefreshSpellChargeInfo →
+--     有變就 RefreshCooldownOnly），繞路的理由沒了
+--   * 重算本身不準：不佔 GCD 的充能技能兩次施放之間有短冷卻（閃光術 0.5 秒），還有充能時那顆物件不是零 ⇒
+--     用掉一層就灰（2026-12-13 奧法回報）。暴雪 secure 端讀得到真實充能數，它的結果才是準的
+-- 留下來的只有「蓋掉增益那一段」的格（暴雪增益期間一律不去飽和，要我們自己算）：SPELL_UPDATE_CHARGES 延一幀照現況
+-- 重餵一次（D.SyncAuraHide：轉圈／邊緣、去飽和一起），不等暴雪下一次刷新
 ------------------------------------------------------------
--- 這一格要不要走充能的重算 → spellID；不要 ⇒ nil
-local function ChargeDesatTarget(rec)
-    if not rec or rec.custom or rec.auraHidden or rec.auraFlag == true then return nil end
-    local st = rec.style
-    if not (st and rec.claimKey) or rec.parked or st.desaturate == false then return nil end
-    local aura = ns.Viewers.AURA_KIND
-    if aura and aura[rec.barKey] then return nil end
-    local id, charges = HideTarget(rec)
-    if not (id and charges) then return nil end
-    return id
-end
-D.ChargeDesatTarget = ChargeDesatTarget                            -- 測試用
-
-local function ChargeDesat(item, rec, id)
-    if not (C_Spell and C_Spell.GetSpellCooldownDuration) then return end
-    EvalDesat(item.Icon, TryDur(C_Spell.GetSpellCooldownDuration, id, true), id)
-end
-
 local chargeArmed = false
-local function RefreshChargeDesat()
+local function RefreshHiddenCharge()
     chargeArmed = false
     if ns.released then return end
     for item, rec in pairs(ns.Viewers.frames) do
-        local id = ChargeDesatTarget(rec)
-        if id then
-            ChargeDesat(item, rec, id)
-        elseif rec.auraHidden and not rec.custom then
-            ApplyHiddenDesat(item, rec)
-        end
+        if rec.auraHidden and not rec.custom and rec.style and D.SyncAuraHide then D.SyncAuraHide(item, rec) end
     end
 end
-D.RefreshChargeDesat = RefreshChargeDesat                          -- 測試用
+D.RefreshHiddenCharge = RefreshHiddenCharge                        -- 測試用
 
 local function OnChargesChanged()
     if chargeArmed or ns.released then return end
     chargeArmed = true
-    ns.Defer(RefreshChargeDesat)
+    ns.Defer(RefreshHiddenCharge)
 end
 D.OnChargesChanged = OnChargesChanged                              -- 測試用
 
@@ -1015,14 +1023,11 @@ if ns.Events and ns.Events.Register then
 end
 
 -- 短冷卻那一小段過完（ns.ShortCD.OnSettle）：那段時間內照「判不出來」畫的東西照現況重來一次——
--- 去飽和（RefreshChargeDesat）、蓋掉增益那一段的格（轉圈／邊緣，D.SyncAuraHide）、冷卻狀態與隱藏 GCD（D.RefreshCooldownAll）。
--- 沒有事件會替我們做：間隔轉完引擎不發任何事件
+-- 蓋掉增益那一段的格（轉圈／邊緣、去飽和，D.SyncAuraHide）、冷卻狀態與隱藏 GCD（D.RefreshCooldownAll）。
+-- 沒有事件會替我們做：間隔轉完引擎不發任何事件。暴雪那一格讀得到時用不到 ShortCD（不會有這個通知）；這是讀不到時的退路
 local function OnShortSettle()
     if ns.released then return end
-    RefreshChargeDesat()
-    for item, rec in pairs(ns.Viewers.frames) do
-        if rec.auraHidden and not rec.custom and rec.style and D.SyncAuraHide then D.SyncAuraHide(item, rec) end
-    end
+    RefreshHiddenCharge()
     if D.RefreshCooldownAll then D.RefreshCooldownAll() end
 end
 D.OnShortSettle = OnShortSettle                                    -- 測試用
@@ -1033,7 +1038,7 @@ local function FeedRealCooldown(item, rec, cd)
     local id, charges = HideTarget(rec)
     if not id then return end
     local chargePath, full = false, false
-    if charges then chargePath, full = ChargeState(id) end
+    if charges then chargePath, full = ChargeState(id, item) end
     local dur, edgeOnly
     -- show：畫在 Cooldown 上的。技能冷卻那條要含 GCD（暴雪正常路徑也畫 GCD；「隱藏 GCD 轉圈」由
     -- AfterCooldown 的 ApplyGCDAlpha 另外管）——曾經只餵 ignoreGCD 的，目標身上一直掛著減益的格
@@ -1074,7 +1079,12 @@ local function FeedRealCooldown(item, rec, cd)
     else
         rec.auraDur = dur
     end
-    rec.auraDurCharge = charges and id or nil            -- 充能技能：短冷卻不算去飽和
+    -- 充能技能的短冷卻不算去飽和：暴雪那一格讀得到就照它（在手 ⇒ 不灰；不在手 ⇒ 照物件算、準到零）；
+    -- 讀不到才交給 DesatCurveFor（ns.ShortCD 的推斷）
+    local hand = nil
+    if charges then hand = ChargesInHand(item) end
+    rec.auraInHand = hand == true or nil
+    rec.auraDurCharge = (charges and hand == nil) and id or nil
     ApplyHiddenDesat(item, rec)
     if dur and ns.Glow and ns.Glow.ArmProbe and ShouldArm(rec, id, chargePath, full) then
         ns.Glow.ArmProbe(rec, dur)
@@ -1260,7 +1270,7 @@ function D.ChargeDebugLines()
                     rec.style and tostring(c and c.hideTimer or false) or "（沒有 rec.style）", tostring(rec.ring and true or false))
                 local cd = item.Cooldown
                 local path, full
-                if charges then path, full = ChargeState(id) end
+                if charges then path, full = ChargeState(id, item) end
                 out[#out + 1] = ("    暴雪：充能來源=%s 光環來源=%s 冷卻來源=%s 光環時間=%s｜我們：增益旗標=%s 蓋增益=%s 餵回充=%s 判回充=%s 還有充能=%s 滿=%s"):format(
                     tostring(SetFromCharges(item)), DS(rawget(item, "wasSetFromAura")), DS(rawget(item, "wasSetFromCooldown")),
                     DS(DRead(cd, "GetUseAuraDisplayTime")),
@@ -1323,7 +1333,7 @@ local function ResolveAuraFlag(rec)
     local hide = on and rec.style ~= nil and rec.style.hideAuraTime == true and HideTarget(rec) ~= nil
     rec.auraHidden = hide and true or false
     rec.auraTime = on and not hide
-    if not hide then rec.auraDur = nil end
+    if not hide then rec.auraDur, rec.auraInHand = nil, nil end
 end
 
 -- 旗標換成 plain（明文布林、或 nil ＝ 秘密／讀不到）之後的連帶：音效、蓋增益判斷、生效發光、效果不在時變暗
@@ -1584,7 +1594,7 @@ function D.CooldownState(item, rec)
             if ok and type(cd) == "table" then
                 local active, gcd = Plain(cd.isActive), GCDOf(cd)
                 if type(active) == "boolean" and type(gcd) == "boolean" then
-                    return "plain", RealCooldown(id, active, gcd)       -- 充能技能的短冷卻不算（ns.ShortCD）
+                    return "plain", RealCooldown(id, active, gcd, item)  -- 充能技能的短冷卻不算（見 RealCooldown）
                 end
             end
         end
@@ -1814,13 +1824,9 @@ local function OnSetDesaturated(icon, desaturated)
         ApplyHiddenDesat(item, rec)
         return
     end
-    -- 法術類：只有充能技能要重算（暴雪的充能快取過期，見 ChargeDesatTarget）；其餘不碰傳進來的值
+    -- 法術類：照暴雪的（充能技能也是，見「充能技能的去飽和」那一節）
     local info = ns.Catalog.Info(rec.cooldownID)
-    if not (info and type(info.equipSlot) == "number") then
-        local id = ChargeDesatTarget(rec)
-        if id then ChargeDesat(item, rec, id) end
-        return
-    end
+    if not (info and type(info.equipSlot) == "number") then return end
     -- 暴雪剛把它設成去飽和：重判一次，只是 GCD 的話還原。
     -- ⚠ 傳進來的值戰鬥中是秘密布林，**不能拿來比較**（比了就拋錯）；讀不到就當作「可能是去飽和」照樣重判
     if not ns.IsSecret(desaturated) and desaturated == false then return end

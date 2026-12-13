@@ -111,6 +111,13 @@ function D.SaveCharge(lines)
     sv.diag.chargeAt = Stamp()
 end
 
+function D.SaveShortCD(lines)
+    local sv = _G.MiliUI_CooldownManager_DB
+    if type(sv) ~= "table" or type(sv.diag) ~= "table" then return end
+    sv.diag.shortcd = lines
+    sv.diag.shortcdAt = Stamp()
+end
+
 function D.SaveCS(lines)
     local sv = _G.MiliUI_CooldownManager_DB
     if type(sv) ~= "table" or type(sv.diag) ~= "table" then return end

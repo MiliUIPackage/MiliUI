@@ -82,7 +82,7 @@
 | `Modules/Timers.lua` | 內建冷卻計時：暴雪不公開的內建冷卻（目前只有薩滿的自然守護者）收觸發訊號自己計時，畫成一格自訂格（`kind = "timer"`），見「內建冷卻（kind = "timer"）」 |
 | `Modules/EchoWindow.lua` | 事件視窗：施放後 N 秒才發生的效果畫在那個技能格上（目前只有鮮血的沸點），見「事件視窗（沸點）」 |
 | `Modules/ProcDeck.lua`、`Modules/ProcDeckRows.lua`、`Options/ProcDeck.lua` | 觸發牌堆：增強薩四個「洗好的一疊牌」型觸發，疊在冷卻格上或排成資源條下方的列（面板 `procdeck`，2026-10-16），見「觸發牌堆」 |
-| `Api.lua` | slash（含 `/mcdm debug`、`/mcdm aura`、`/mcdm glow`、`/mcdm charge`、`/mcdm cs`、`/mcdm echo`、`/mcdm timer`、`/mcdm deck`、`/mcdm release`、`/mcdm perf`、`/mcdm px`）、插件選單、公開 API `MiliUI_CooldownManager`（見「公開 API」） |
+| `Api.lua` | slash（含 `/mcdm debug`、`/mcdm aura`、`/mcdm glow`、`/mcdm charge`、`/mcdm shortcd`、`/mcdm cs`、`/mcdm echo`、`/mcdm timer`、`/mcdm deck`、`/mcdm release`、`/mcdm perf`、`/mcdm px`）、插件選單、公開 API `MiliUI_CooldownManager`（見「公開 API」） |
 | `Tests/` | 離線測試，不進 TOC：`DB_test.lua`、`Layout_test.lua`、`Catalog_test.lua`、`EditMode_test.lua`、`Settings_test.lua`（設定介面的寫入路徑與匯出匯入）、`AuraFlow_test.lua`（只有光環格的條的引擎補位：成立條件六項、forced 新定義、flow 參數與每列的像素預算（照暴雪的換列判準模擬）、group 參數表、簽章與池化、戰鬥中延後、補踢、Relayout 交給 PlaceFlow）、`Custom_test.lua`（自訂項目的新增／刪除挪 id／清單排序（光環格照 order 排；含長條類的條）、依條的 kind 取框（圖示框／長條框／光環持有框各一顆、搬條換框）、長條框的形狀、清條的兩條路、光環長條的 initializeFrame、EndFlush 不收長條、光環格的 Masque（獨立占位框、探針的錨點與 regions、讀回形狀與皮外框進簽章、烘遮罩與外框、外框讀不到退米利邊、讀不到形狀退方形、疊層照冷卻格的皮）、`SPELL_UPDATE_USABLE` 只重算顏色、事件動態註冊的集合）、`Keybinds_test.lua`（按鍵縮寫、動作條格 → 綁定指令；按鍵鏡射：綁定指令參數 → 格號全表、格號登記／撤銷／整張重建、按下／放開的狀態機、2 秒保險、載具與寵物對戰、快捷列插件的按鈕（掃 LibStub、PostClick、OnButtonCreated、後載入的函式庫）、閃光跟著 Masque 皮的遮罩）、`Resources_test.lua`（條件規則求值、資源清單依專精、法力縮寫、面板的 DB 與顯示條件（含自訂格子的面板與「核心 → 自訂格子 → 輔助」的預設錨定）、施法條的時間文字／截字／刻度查表、自訂格子的清單／規劃／容器高度／顯示時機／閘門算式、補齊的職業資源與 AuraBar 的幾何與簽章、列的順序（`ApplyOrder`／`MergeOrder`）、血量列與門檻曲線的點、施法條的暴雪材質、光環／生命事件依列註冊的集合）、`Clickable_test.lua`（可點擊群組：動作判定、簽章去重、收鈕、戰鬥中不建鈕）、`Sound_test.lua`（音效的節流、讀取畫面靜音、「消失又出現」合併抵消、AddAuraSound 對帳（含層數增加：暴雪增益 item 的法術展開、節流進簽章）、充能滿音效的三態轉變與監看表、音效覆寫的讀寫與分組、自訂語音的路徑正規化／增刪改排序／刪除時清掉各設定檔的引用）、`Masque_test.lua`（圖示外觀：設定值的繼承、沒裝 Masque 退回米利、登入快照與重載判斷、交格子／重套皮／戰鬥中補做；皮的形狀與公開 API 的貼圖查詢；發光跟著形狀：沒裝不問形狀、米利模式／方形皮照舊、圓形／六角形皮 × 四種樣式、換皮停乾淨、池化閃光框換回暴雪貼圖、API 讀不到退方形）、`CooldownState_test.lua`（冷卻狀態效果：模式×狀態 → 兩個 alpha、預覽格的 alpha、「真的在冷卻」的判斷順序、ApplyItemAlpha 的明文／秘密／判不出來／編輯模式、自訂框的 ApplyState；法術索引的建表、事件參數分類、同一幀合併、精準重算只跑命中的格；冷卻事件的單一處理器與消費者派送、沒事做不排批次、GCD 開始的精準分類、`cdWork` 的維護）、`Presets_test.lua`（常用預設：過濾、自訂項目的形狀與陣營換主 ID、表的健全性）、`EchoWindow_test.lua`（沸點的狀態機：觸發、重複事件、發光排下一段、接續與結束）、`Timers_test.lua`（內建冷卻：秒數 × 自然和諧 × 專精、觸發去重與重新起算、存檔讀回的過期／重開機檢查、事件與到期的一輪 stub）、`ProcDeck_test.lua`（觸發牌堆：定義表、超幾何機率與顯示格式、翻牌與觸發視窗、跨疊歸屬與漂移、存檔讀回、設定解析、氣漩武器的花層偵測）、`StackGate_test.lua`（層數門檻：閘的算式、外擴量、門檻與換色清單的清洗、設定組合與簽章、假框餵秘密 sentinel 原樣轉交、讀層數的順序與退路、生效狀態只在該看時看、沒設定的格掛勾立刻走、停放與重新放格、長條換色的疊層與暴雪條透明／還原、無損刷新後重調、跟生效發光互斥、預覽走層數樣式）、`Assist_test.lua`（戰鬥輔助：預設值與面板登記、下一招圖示的顯示條件、該不該輪詢、API 回傳的清洗、要亮的格、輪詢與醒目標示的流程（假 ticker／API／索引／Glow）、Glow 的第四種發光、就緒時一直亮的明文／秘密分支、無損刷新掛勾的無事路徑、圖示尺寸）、`Extras_test.lua`（小項：自訂法術的距離／可用上色、自訂圖示的判讀與暴雪 item 的貼圖掛勾、跟著游標的資格／排開／OnUpdate 開關、語音播報要念的字與觸發、長條火花的預設與簽章、增益持續時間換色的三態×條層開關、兩段顏色、`SetUseAuraDisplayTime` 後掛勾與換色、增益持續中不顯示持續時間的三態×條層開關、蓋掉的順序（餵物件／探針／去飽和／充能三種狀態／裝備欄與秘密旗標不蓋）、設定切換）、`Visibility_test.lua`（條的顯示條件：`Vis.Evaluate` 的時機 OR／限制優先與淡出、有敵對目標／飛行騎乘時隱藏／在房屋裡隱藏／休息中隱藏／載具中隱藏的成立與組合（載具中隱藏跟騎乘時隱藏的差別）、五個判斷的秘密值與 API 不在、快照形狀、事件只在客戶端認得時註冊、`PLAYER_UPDATE_RESTING`、寵物對戰全藏（快照的四種回傳、條與每個面板 0、編輯模式不套、三個事件））、`Overflow_test.lua`（格數上限＋溢出：成立條件、截斷位置、接收條順序、兩條溢到同一條、自訂項目與占位計數、佔位判斷（含逐法術占位）、Receivers／Pairs）、`Skyriding_test.lua`（天空騎術：預設值與面板登記、顯示判斷（秘密值／讀不到／德比賽跑／地面上充能全滿／專用動作條／舊插件還載著）、四列照 order 的版面、order 清洗與上下移、活力／重新振作格數、活力底層與文字來源、旋轉急衝秒數與圖示設定、發佈前的欄位搬家（`SR.Upgrade`：每個舊欄位的對應、圖示一律關、冪等）、速度換算／地區最高速度／平滑／換色狀態、旋轉急衝的顯示時機、接力的錨定決定與 Bars 的實際錨點（資源條正常／關掉／收合／沒錨定）、接力不參與排開、獨立擺放照常排開、hideCdm 對條與面板 alpha 的影響）、`Import_test.lua`（從 `Ayije_CDM` 匯入：四條檢視器的位置換算、尺寸與文字、淡出、發光、資源條與條件規則、施法條、自訂群組與跨專精 pending、光環格、覆寫、報告、取名；夾具是使用者存檔去掉角色名的縮小版），用 `lua AddOns/MiliUI_CooldownManager/Tests/<名字>` 直接跑（`check-all.sh` 與 CI 也會全部跑一遍） |
 
 套組裡哪些插件認得本插件、透過哪支 API：見「套組接線」。
@@ -1107,26 +1107,27 @@ texcoord、補外框圖，尺寸照套皮當下的 item），item 尺寸變了�
   （2026-10-12 以前回充那條把物件設成 nil，充能數戰鬥中是秘密值 ⇒ 0 充能也被當回充、永遠不去飽和）。「還有充能／0 充能」改看
   `GetSpellCooldown` 的明文旗標（`isActive` 且不是 `isOnGCD` ＝ 0 充能），不讀 `currentCharges`；滿不滿看 `GetSpellCharges.isActive`。
   ⚠ 這是全功能最可能實機翻車的一段（`EvaluateRemainingDuration` 是求值當下的值，冷卻轉好那一刻靠暴雪的刷新再算一次）。
-- **充能技能的去飽和——暴雪的充能快取過期（2026-10-12）**：Blizzard_CooldownViewer 只在 `RefreshData`（這一格自己的
-  `SPELL_UPDATE_COOLDOWN`）重讀 `GetSpellCharges` 存進 `cachedSpellChargeInfo`；別的技能的 GCD 走輕量路徑 `RefreshCooldownOnly`，拿的是舊快取；
-  而且檢視器根本不聽 `SPELL_UPDATE_CHARGES`。最後一層用掉時事件若早於充能數更新，快取就卡在「還有 1 層在回充」⇒ 之後每次 GCD 都重寫
-  `SetDesaturated(false)`（回充不去飽和），整段冷卻圖示都是彩色的（懲戒騎兩層充能的審判／憤怒之鎚回報，「有時候」＝看事件順序）。
-  快取在暴雪的欄位上，不能寫、也不能替它 RefreshData（污染）⇒ `SetDesaturated` 後掛勾對**充能技能、暴雪沒在倒光環時間**的格照引擎的
-  「不含 GCD 的技能冷卻」重算（`Decorate.ChargeDesatTarget`／`ChargeDesat`，正好等於暴雪對這種格的規則 `cooldownDesaturated ＝ isOnActualCooldown`），
-  `SPELL_UPDATE_CHARGES` 延一幀整批對一次（蓋掉增益那一段的格走 `ApplyHiddenDesat`）。非充能技能照暴雪的（沒有快取可過期）；
-  倒光環時間的格不碰（倒自身增益時暴雪規定不去飽和，單位我們判不出來）。充能數字、轉圈／邊緣仍是暴雪的快取（數字可能顯示舊值到下一次 RefreshData）。
-- **充能技能自帶的短冷卻（2026-12-13，`ns.ShortCD`，Core/SpellIndex.lua）**：不佔 GCD 的充能技能兩次施放之間有一小段自己的冷卻
-  （閃光術 0.5 秒，`SpellCooldowns.RecoveryTime`；`GetSpellBaseCooldown` 回這個毫秒數，靜態明文）。這一小段內還有充能，但
-  「不含 GCD 的技能冷卻」有長度、`GetSpellCooldown` 也是 `isActive` 且不是 `isOnGCD`——跟 0 充能一模一樣，轉完又沒有事件 ⇒
-  用掉一層就灰、放別的技能才回彩色（奧法回報）。`ShortCD.Real(id, active, gcd)` 把這兩種分開：
+- **充能技能的去飽和：一般的格照暴雪的（2026-12-13 改）**：2026-10-12 曾為了繞過暴雪的充能快取過期（當時檢視器不聽
+  `SPELL_UPDATE_CHARGES`），在 `SetDesaturated` 後掛勾照引擎的「不含 GCD 的技能冷卻」重算充能技能的去飽和。**已拿掉**：
+  (1) 12.1.7（live 71423 原始碼）暴雪自己聽 `SPELL_UPDATE_CHARGES`，每一格 `OnSpellUpdateChargesEvent` → 重讀充能資料、有變就
+  `RefreshCooldownOnly`；(2) 那個重算不準——不佔 GCD 的充能技能兩次施放之間有自己的短冷卻（閃光術 0.5 秒，
+  `SpellCooldowns.RecoveryTime`；`GetSpellBaseCooldown` 回這個毫秒數），還有充能時那顆物件不是零、`GetSpellCooldown` 也是
+  `isActive` 且不是 `isOnGCD`，轉完又沒有事件 ⇒ 用掉一層就灰、放別的技能才回彩色（奧法回報）。
+- **「還有充能在手」以暴雪那一格為準（`Decorate.ChargesInHand`）**：暴雪 item 的 `HasVisualDataSource_Charges()`／`wasSetFromCharges`
+  是 secure 端算的「回充中而且 `currentCharges > 0`」（`CacheCooldownValues` 第一個判，倒光環時照算；明文布林），幾層上限、
+  短冷卻那一小段都準（EUI 的去飽和同一招）。用它的地方：蓋掉增益那一段的格（`ChargeState` 畫轉圈還是邊緣；
+  在手 ⇒ `rec.auraInHand` 一律不灰、不在手 ⇒ 照物件算準到零）、冷卻狀態（`D.CooldownState`）。判法 `RealCooldown(id, active, gcd, item)`：
+  旗標成立時，暴雪說在手 ⇒ 不是真冷卻；說沒有 ⇒ 是；**讀不到**（不是暴雪 item、12.2 戰鬥中拒絕存取）才退回 `ns.ShortCD`。
+  `SPELL_UPDATE_CHARGES` 延一幀把蓋掉增益的格重餵一次（`D.SyncAuraHide`）。
+- **自訂法術沒有暴雪格 ⇒ `ns.ShortCD` 的推斷（Core/SpellIndex.lua）**：`ShortCD.Real(id, active, gcd)`——
   脫戰直接看明文充能數；戰鬥中看「施放前回充有沒有在跑」（`GetSpellCharges.isActive`，明文；每次判斷與 `SPELL_UPDATE_CHARGES` 取樣，
-  只認上一幀以前記的）——滿的 ⇒ 還有剩 ⇒ 是間隔；在回充而且上限 2 層 ⇒ 0 充能；上限 3 層以上判不出來（nil）。旗標成立超過
+  只認上一幀以前記的）：滿的 ⇒ 還有剩 ⇒ 是間隔；在回充而且上限 2 層 ⇒ 0 充能；上限 3 層以上判不出來（nil）。旗標成立超過
   「短冷卻＋0.1 秒」一律是 0 充能；到期有計時器再判一次並通知（`OnSettle`），`UNIT_SPELLCAST_SUCCEEDED` 把這一小段重新起算。
-  消費者：去飽和（`Decorate.DesatCurveFor`：確認 0 充能用原本的階梯、準到零；其餘用挪到「短冷卻＋0.1 秒」的階梯）、
-  `ChargeState`（蓋掉增益那一段的格畫轉圈還是邊緣）、冷卻狀態（`D.CooldownState`／`CU.CooldownState`）、自訂法術的「用掉了收就緒發光」。
-  到期通知：`Decorate.OnShortSettle`（去飽和、重餵蓋掉的格、冷卻狀態全掃）與 Custom 的全標。> 3 秒的不當間隔（天賦才給充能的技能
-  底下記的是沒充能時的冷卻）。剩下不準的只有「上限 3 層以上、施放前在回充」的那 0.6 秒（當作還有充能，到期更正）。
-  沒接的：Core/Glow.lua 暴雪格的「用掉了」判斷（只走非充能路徑）、CustomBars 的冷卻列（條本身就是那顆 0.5 秒的物件）。
+  消費者：自訂法術的去飽和（`Decorate.DesatCurveFor`：確認 0 充能用原本的階梯、其餘用挪到「短冷卻＋0.1 秒」的階梯）、
+  `CU.CooldownState`、「用掉了收就緒發光」；到期通知 Custom 全標。> 3 秒的不當間隔（天賦才給充能的技能底下記的是沒充能時的冷卻）。
+  **已知不準（只剩自訂法術）**：上限 3 層以上、施放前在回充的那 0.6 秒；以及「充能資料與冷卻旗標同一幀更新」這個假設沒有實機量過。
+  量法：`/mcdm shortcd` 開始錄 → 放幾次 → 再打一次（事件當下＋之後三幀，每招一行：冷卻旗標、回充旗標、層數讀不讀得到、
+  暴雪那一格說的、ShortCD 自己記的；只讀不寫）。沒接的：Core/Glow.lua 暴雪格的「用掉了」判斷（只走非充能路徑）、CustomBars 的冷卻列。
 - **設定切換**：簽章多了 `showAuraTime`，改了就重新裝飾；`Decorate.Apply` 末尾 `SyncAuraHide` 照暴雪最後一次的旗標重判：
   增益中改成不顯示 ⇒ 當場蓋（`/reload` 時增益還在也一樣：掛上時先問 getter）；改回顯示 ⇒ 不做事，等暴雪下一次刷新餵回增益
   （不另加計時器；這之前數字照原色，不會黃字倒冷卻）。
@@ -4450,9 +4451,11 @@ ns.SpellSetting(barKey, cooldownID, key[, specID]) -- 例：ns.SpellSetting("ess
 496. 同一招還有 1 層在回充：圖示不去飽和、只畫邊緣（跟暴雪原生一樣）；0 充能畫轉圈（戰鬥中也是，充能數是秘密值時改看旗標）。
      「冷卻中去飽和」關掉的格：用完充能也不灰。增益條（以增益取代）那一格不受影響。
 496b. 奧法（閃光術兩層，2026-12-13）：滿的時候用掉一層，圖示保持彩色、只畫回充邊緣，完全不閃灰；緊接著用第二層，當場變灰、
-     整段灰到回到 1 層那一刻才恢復（最後半秒放別的技能也不會提早變彩色）。戰鬥中與脫戰都試；GCD 中放閃光術也試。
+     整段灰到回到 1 層那一刻才恢復。戰鬥中與脫戰都試；GCD 中放閃光術也試。有 GCD 的充能技能（秘法寶珠）照舊。
+     **回歸**（拿掉了十月的重算）：懲戒騎兩層審判／憤怒之鎚連打十幾輪，不再出現「用完還是彩色」（495）。
      核心技能格開「增益持續中不顯示持續時間」的充能格、開「冷卻狀態」效果的格：用掉一層的那半秒不畫轉圈、不變暗。
-     自訂法術的閃光術同樣。有 GCD 的充能技能（秘法寶珠）照舊。
+496c. 自訂法術的閃光術：同 496b。`/mcdm shortcd` 開始錄 → 從滿的連放兩次、等回一層再放一次 → 再打一次，把除錯分頁全文貼回來
+     （看充能資料與冷卻旗標是不是同一幀、暴雪格的旗標晚幾幀）。
 497. 奧法：秘法齊射 25 格的列，資源條寬設 200／201／跟核心技能同寬各試一次：24 條分隔每條都是 1px、一樣粗，中間沒有特別粗的那條；
      格距 0 時每條邊也一樣粗；格距 2 以上頭一格不比別格明顯寬。氣旋武器／聖能等點數型與旋風斬／橫掃攻擊的層數列照舊。
      格距設 1／2／3：分隔是「1px 黑邊＋透出世界＋1px 黑邊」，跟上面秘法充能（點數型）同設定時一模一樣、不再是實心黑；

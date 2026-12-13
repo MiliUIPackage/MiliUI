@@ -42,3 +42,13 @@ wago `SpellCooldowns.RecoveryTime`；`GetSpellBaseCooldown(id)` 回這個毫秒�
 短冷卻＋0.1 秒 ⇒ 0 充能；到期用計時器重判並通知消費者重畫（間隔轉完沒有事件）。> 3 秒的 base cooldown 不當間隔。
 凡是拿「`isActive` 且不是 `isOnGCD`」當「真的在冷卻／0 充能」的地方都要過它（去飽和、ChargeState、冷卻狀態）。
 使用者要求：CDM 的判斷越準越好，不接受「提早半秒變色」這種代價（2026-12-13）。
+
+**2026-12-13 重讀暴雪原始碼（live 12.1.7.71423）：本篇開頭「檢視器不聽 SPELL_UPDATE_CHARGES」已過時。** `CooldownViewerCooldownMixin` 現在註冊
+`SPELL_UPDATE_CHARGES`，每一格 `OnSpellUpdateChargesEvent` → `RefreshSpellChargeInfo()`（重讀快取），有變就 `RefreshCooldownOnly()`。
+⇒ 暴雪格的 `wasSetFromCharges`／`HasVisualDataSource_Charges()`（明文布林；secure 端算的「回充中且 currentCharges > 0」，`CacheCooldownValues`
+第一個判、不管有沒有在倒光環）現在是可靠的「還有充能在手」訊號，3 層以上也準。EUI 的去飽和就是靠它（它沒有另外處理短冷卻，因為這個旗標本來就涵蓋）。
+
+**MCDM 現況（2026-12-13 第三版，未實機）：** 十月的「SetDesaturated 後掛勾重算充能技能去飽和」（`ChargeDesatTarget`／`ChargeDesat`）已拿掉，
+一般暴雪格照暴雪的。蓋掉增益的格與冷卻狀態用 `Decorate.ChargesInHand(item)`（暴雪旗標）判，讀不到才退回 `ns.ShortCD`；自訂法術沒有暴雪格，
+只能用 `ns.ShortCD`（殘留：上限 ≥3 的 0.6 秒、跨幀假設）。量測指令 `/mcdm shortcd`（開始錄／再打一次停，輸出在除錯分頁）。
+若懲戒「用完還是彩色」的回報回來 ⇒ 暴雪的修正不完整，再考慮加回保險。

@@ -312,7 +312,14 @@ local function SCSettle(id)
 end
 SC.Settle = SCSettle                                -- 測試用
 
+local SCReal
 function SC.Real(id, active, gcd)
+    local v = SCReal(id, active, gcd)
+    if SC.tracing then SC.TraceLine(("    判斷 id=%s active=%s gcd=%s → %s"):format(tostring(id), tostring(active), tostring(gcd), tostring(v))) end
+    return v
+end
+
+SCReal = function(id, active, gcd)
     if type(active) ~= "boolean" or type(gcd) ~= "boolean" then return nil end
     local a = active and not gcd
     local len = SC.Length(id)
@@ -390,4 +397,121 @@ end
 if ns.Events and ns.Events.Register then
     ns.Events.Register("SPELL_UPDATE_CHARGES", "shortcd", SC.OnCharges)
     ns.Events.Register("UNIT_SPELLCAST_SUCCEEDED", "shortcd", SC.OnCast, "player")
+end
+
+------------------------------------------------------------
+-- /mcdm shortcd：量「施放那一刻各個訊號的先後順序」（開發用字串，不進語系檔）
+--
+-- 打一次開始錄、再打一次停下來看。錄的時候每個相關事件（SPELL_UPDATE_COOLDOWN／SPELL_UPDATE_CHARGES／
+-- UNIT_SPELLCAST_SUCCEEDED）當下、以及之後連續三幀，對每個「有短冷卻的充能法術」各記一行現況：
+-- 冷卻旗標、回充旗標、充能數讀不讀得到、暴雪那一格說的「充能在手」、ShortCD 自己記的狀態。**只讀不寫**（不叫 SC.Real，
+-- 免得量測改變被量的東西）；消費者叫 SC.Real 的結果另外記「判斷」行。
+-- 要回答的問題：(1) 充能資料與冷卻旗標是不是同一幀更新；(2) 暴雪旗標在施放當下準不準、晚幾幀；(3) 上限 3 層以上判不判得出來
+------------------------------------------------------------
+local TRACE_MAX = 600
+local traceIDs = {}
+local traceFrames = 0
+
+local function TShow(v)
+    if v == nil then return "nil" end
+    if ns.IsSecret(v) then return "秘密" end
+    return tostring(v)
+end
+
+function SC.TraceLine(text)
+    local t = SC.tracing
+    if not t then return end
+    if #t >= TRACE_MAX then return end
+    t[#t + 1] = text
+    if #t == TRACE_MAX then t[#t + 1] = "（滿了，後面不記）" end
+end
+
+local function TraceBlizz(id)
+    local SIx, D = ns.SpellIndex, ns.Decorate
+    if not (SIx and SIx.Lookup and D and D.ChargesInHand) then return "—" end
+    local list = SIx.Lookup(id)
+    for i = 1, #list do
+        local e = list[i]
+        if e.rec and not e.rec.custom and type(e.owner) == "table" then
+            local v = D.ChargesInHand(e.owner)
+            if v == nil then return "讀不到" end
+            return v and "在手" or "沒有"
+        end
+    end
+    return "—"
+end
+
+local function TraceSnap(tag)
+    if not SC.tracing then return end
+    for id in pairs(scState) do traceIDs[id] = true end
+    local any = false
+    for id in pairs(traceIDs) do
+        any = true
+        local okC, cd = pcall(C_Spell.GetSpellCooldown, id)
+        local okI, info = pcall(C_Spell.GetSpellCharges, id)
+        cd = okC and type(cd) == "table" and cd or {}
+        info = okI and type(info) == "table" and info or {}
+        local st = scState[id] or {}
+        SC.TraceLine(("%.3f %s｜id=%d 冷卻 active=%s gcd=%s｜回充=%s 層數=%s/%s｜暴雪格=%s｜ShortCD since=%s guess=%s idle=%s prev=%s"):format(
+            GetTime(), tag, id, TShow(cd.isActive), TShow(cd.isOnGCD), TShow(info.isActive), TShow(info.currentCharges),
+            TShow(info.maxCharges), TraceBlizz(id), st.since and ("%.3f"):format(st.since) or "nil", tostring(st.guess),
+            tostring(st.idle), tostring(st.prev)))
+    end
+    if not any then SC.TraceLine(("%.3f %s｜（還沒看到有短冷卻的充能法術）"):format(GetTime(), tag)) end
+end
+
+local function TraceFollow()
+    if not SC.tracing or traceFrames <= 0 then traceFrames = 0 return end
+    TraceSnap("  下一幀")
+    traceFrames = traceFrames - 1
+    if traceFrames > 0 then C_Timer.After(0, TraceFollow) end
+end
+
+local function TraceEvent(tag)
+    TraceSnap(tag)
+    local was = traceFrames
+    traceFrames = 3
+    if was <= 0 and C_Timer and C_Timer.After then C_Timer.After(0, TraceFollow) end
+end
+
+-- → true 開始錄｜false 停了（SC.TraceLines() 拿結果）
+function SC.TraceToggle()
+    local E = ns.Events
+    if SC.tracing then
+        SC.traceDone = SC.tracing
+        SC.tracing = nil
+        if E and E.Unregister then
+            E.Unregister("SPELL_UPDATE_COOLDOWN", "shortcd_trace")
+            E.Unregister("SPELL_UPDATE_CHARGES", "shortcd_trace")
+            E.Unregister("UNIT_SPELLCAST_SUCCEEDED", "shortcd_trace")
+        end
+        return false
+    end
+    SC.tracing = {}
+    for id in pairs(traceIDs) do traceIDs[id] = nil end
+    traceFrames = 0
+    SC.TraceLine(("[米利冷卻 shortcd] 開始 %.3f"):format(GetTime()))
+    TraceSnap("起點")
+    if E and E.Register then
+        E.Register("SPELL_UPDATE_COOLDOWN", "shortcd_trace", function(spellID)
+            TraceEvent("SPELL_UPDATE_COOLDOWN(" .. TShow(spellID) .. ")")
+        end)
+        E.Register("SPELL_UPDATE_CHARGES", "shortcd_trace", function() TraceEvent("SPELL_UPDATE_CHARGES") end)
+        E.Register("UNIT_SPELLCAST_SUCCEEDED", "shortcd_trace", function(_, a2, a3)
+            local id = a3
+            if type(a2) == "number" then id = a2 end
+            id = SCPlain(id)
+            -- 施放的是有短冷卻的充能法術 ⇒ 收進要記的清單（自訂法術還沒問過 ShortCD 時也看得到）
+            if type(id) == "number" and SC.Length(id) then
+                local ok, info = pcall(C_Spell.GetSpellCharges, id)
+                if ok and type(info) == "table" then traceIDs[id] = true end
+            end
+            TraceEvent("UNIT_SPELLCAST_SUCCEEDED(" .. TShow(id) .. ")")
+        end, "player")
+    end
+    return true
+end
+
+function SC.TraceLines()
+    return SC.tracing or SC.traceDone or { "[米利冷卻 shortcd] 還沒錄過：打 /mcdm shortcd 開始" }
 end

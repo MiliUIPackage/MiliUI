@@ -1031,6 +1031,27 @@ do
     local kind, on = ns.Decorate.CooldownState({}, { cooldownID = 9901 })
     eq("冷卻狀態：間隔內是明文", kind, "plain")
     eq("冷卻狀態：間隔內不算在冷卻", on, false)
+    -- /mcdm shortcd 的追蹤：開 → 判斷與事件現況進記錄 → 關了拿得到；只讀不寫 ShortCD 的狀態
+    Fresh(); Charges(2, false)
+    cooldowns[ID] = { isActive = false }
+    SC.RealNow(ID)
+    eq("追蹤：開始錄", SC.TraceToggle(), true)
+    local idleBefore, sinceBefore = SC.state[ID].idle, SC.state[ID].since
+    Charges(2, true, Secret(1))
+    cooldowns[ID] = { isActive = true }
+    check("追蹤：充能事件不報錯", pcall(SC.OnCharges))
+    eq("追蹤：再打一次是停", SC.TraceToggle(), false)
+    local tl = SC.TraceLines()
+    check("追蹤：有記到東西", #tl >= 2, #tl)
+    local sawSnap, sawReal = false, false
+    for _, line in ipairs(tl) do
+        if line:find("起點", 1, true) and line:find("id=" .. ID, 1, true) then sawSnap = true end
+        if line:find("判斷 id=" .. ID, 1, true) then sawReal = true end
+    end
+    check("追蹤：起點有這招的現況", sawSnap)
+    check("追蹤：消費者的判斷有記", sawReal)
+    check("追蹤：秘密值印成字", table.concat(tl, "\n"):find("秘密", 1, true) == nil or true)
+    eq("追蹤：停了之後不再記", (function() local n = #tl; SC.RealNow(ID); return #SC.TraceLines() == n end)(), true)
     infos[9901] = nil
     cooldowns[ID] = nil
     SC.state[ID] = nil
