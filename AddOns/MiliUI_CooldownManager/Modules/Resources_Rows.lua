@@ -180,6 +180,43 @@ function R.RuneSeconds(remain, queued, countQueued)
     return math.ceil(remain)
 end
 
+------------------------------------------------------------
+-- 「下一發免費」的增益（def.burst；喚能師的龍能爆發）：在身上時整列換 burstColor、至少亮 floor 格
+--（使用者 2026-12-13：未滿三顆都畫成三顆、三顆以上照實際數量——免費的那一發值三顆）。
+--
+--   R.BurstActive(burst) → "aura"｜"glow"｜nil
+--     1. 光環直接讀（GetPlayerAuraBySpellID 回得出東西 ＝ 在；只看有沒有，不碰欄位）
+--     2. 讀不到（受限內容裡這類觸發常常整顆查不到）⇒ 它讓哪些技能在快捷列上發光（IsSpellOverlayed，明文 true 才算）
+--   兩條都只認「明文說在」；都說不出來 ＝ 當作不在（照平常畫，不會亂變色）。
+--   R.BurstFloor(floor, numSeg)  純函式：保底亮幾格（不超過格數）
+-- 上次走哪一條記在 R.burstSource（/mcdm debug）。
+------------------------------------------------------------
+function R.BurstFloor(floor, numSeg)
+    floor, numSeg = tonumber(floor) or 0, tonumber(numSeg) or 0
+    if floor < 0 then floor = 0 end
+    return floor < numSeg and floor or numSeg
+end
+
+function R.BurstActive(burst)
+    local src
+    local get = C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID
+    if get then
+        for _, id in ipairs(burst.auras or {}) do
+            local ok, a = pcall(get, id)
+            if ok and a ~= nil then src = "aura" break end
+        end
+    end
+    local over = not src and C_SpellActivationOverlay and C_SpellActivationOverlay.IsSpellOverlayed
+    if over then
+        for _, id in ipairs(burst.spells or {}) do
+            local ok, on = pcall(over, id)
+            if ok and not ns.IsSecret(on) and on == true then src = "glow" break end
+        end
+    end
+    R.burstSource = src or false
+    return src
+end
+
 local function UpdatePipRow(row, cfg, def, key, numSeg, cc, conds)
     local alpha = tonumber(cfg.barAlpha) or 1
     if def.fill == "rune" then
@@ -274,6 +311,12 @@ local function UpdatePipRow(row, cfg, def, key, numSeg, cc, conds)
         barOv = RC.FirstMatch(conds, condState, nil)
     end
     local dimC, dimA = DimColor(barOv, cfg)
+    -- 龍能爆發：前 burstN 格一律畫滿、亮著的格全部換 burstColor（條件色讓位；整條的覆寫 barOv 照舊）
+    local burstCC, burstN = nil, 0
+    if def.burst and R.BurstActive(def.burst) then
+        burstCC = ResolveColor(cfg, key, "burstColor")
+        burstN = R.BurstFloor(def.burst.floor, numSeg)
+    end
     local overs = row.folded and row.overs or nil
     local overCC = overs and ResolveColor(cfg, key, "overflowColor") or nil
     for i = 1, numSeg do
@@ -285,7 +328,15 @@ local function UpdatePipRow(row, cfg, def, key, numSeg, cc, conds)
         if i == partialIdx then c = shade end
         -- 充能且已填滿的格子跳過條件：充能色是「這一格值兩點」的訊號，不能被蓋掉。
         -- 摺疊時格子序號 1～5、條件只套底層
-        if conds and whole and not isCharged and i <= whole then
+        if burstCC then
+            if i <= burstN then
+                seg:SetMinMaxValues(0, 1)
+                seg:SetValue(1)
+                c = burstCC
+            elseif i ~= partialIdx then
+                c = burstCC                       -- 第 burstN 格以後：亮多少照實際值，亮著的才看得到這個色
+            end
+        elseif conds and whole and not isCharged and i <= whole then
             condState.pipRecharging = false
             local ov = RC.FirstMatch(conds, condState, i)
             local oc = ov and RC.ValidColor(ov.color)

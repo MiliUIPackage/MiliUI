@@ -231,7 +231,9 @@ local RESOURCE_COLORS = {
     Chi             = { color = { r = 0.71, g = 1,    b = 0.92 } },
     SoulShards      = { color = { r = 0.58, g = 0.51, b = 0.79 } },
     ArcaneCharges   = { color = { r = 0.25, g = 0.35, b = 0.98 } },
-    Essence         = { color = { r = 0.28, g = 0.73, b = 0.92 } },
+    -- burstColor：龍能爆發在身上時整列換這個色（Modules/Resources_Rows.lua 的 R.BurstActive）
+    Essence         = { color      = { r = 0.28, g = 0.73, b = 0.92 },
+                        burstColor = { r = 1,    g = 1,    b = 1    } },
     Runes           = { color = { r = 0.77, g = 0.12, b = 0.23 } },
     -- 氣漩武器：overflowColor 是摺成 5 格（maelstromFold）時上層（第 6～10 層）的顏色，跟主色的藍分得開
     MaelstromWeapon = { color         = { r = 0.2,  g = 0.65, b = 1    },

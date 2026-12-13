@@ -155,7 +155,11 @@ local RESOURCES = {
     SoulShards      = { name = PowerName("SOUL_SHARDS", "Soul Shards"), mode = "pip", power = PT.SoulShards,
                         fractionalSpec = 267 },
     ArcaneCharges   = { name = PowerName("ARCANE_CHARGES", "Arcane Charges"), mode = "pip", power = PT.ArcaneCharges },
-    Essence         = { name = PowerName("POWER_TYPE_ESSENCE", "Essence"),       mode = "pip", power = PT.Essence, fill = "essence" },
+    -- burst：龍能爆發（下一個消耗龍能的技能免費）在身上時整列換 burstColor、至少亮 floor 格（見 R.BurstActive）。
+    --   auras 三個專精各一個增益；spells 是它讓快捷列發光的技能（光環讀不到時的後援）：
+    --   裂解、葬火、精華迸發、翡翠花、回音
+    Essence         = { name = PowerName("POWER_TYPE_ESSENCE", "Essence"),       mode = "pip", power = PT.Essence, fill = "essence",
+                        burst = { auras = { 359618, 369299, 392268 }, spells = { 356995, 357211, 395160, 355913, 364343 }, floor = 3 } },
     Runes           = { name = PowerName("RUNES", "Runes"),           mode = "pip", power = PT.Runes, fill = "rune" },
     -- 光環／技能次數型（資料來源都是暴雪開放的查詢）
     MaelstromWeapon = { name = L["Maelstrom Weapon"], mode = "pip", aura = 344179, max = 10, passive = 187880, foldable = true },

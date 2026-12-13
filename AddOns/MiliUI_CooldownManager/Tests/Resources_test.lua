@@ -1760,6 +1760,32 @@ do
     eq("精華：兩者都沒有 ⇒ 不畫", R.EssenceFrac(nil, nil, 1), nil)
     eq("精華：速度 0 ⇒ 不畫", R.EssenceFrac(0, 0, 1), nil)
     eq("精華：秒數是負的 ⇒ 不畫", R.EssenceFrac(nil, 0.2, -1), nil)
+
+    -- 龍能爆發：整列換色、保底亮三格
+    local burst = R.RESOURCES.Essence.burst
+    check("龍能爆發：精華列帶 burst", type(burst) == "table" and burst.floor == 3)
+    eq("保底格數：3", R.BurstFloor(3, 6), 3)
+    eq("保底格數：不超過格數", R.BurstFloor(3, 2), 2)
+    eq("保底格數：壞值 ⇒ 0", R.BurstFloor(nil, 5), 0)
+    eq("龍能爆發：沒有 ⇒ 不在", R.BurstActive(burst), nil)
+    eq("龍能爆發：不在時記 false（/mcdm debug）", R.burstSource, false)
+    auras[369299] = { applications = 1 }
+    eq("龍能爆發：光環讀到（任一專精的那一顆）", R.BurstActive(burst), "aura")
+    auras[369299] = nil
+    local glowing = {}
+    env.C_SpellActivationOverlay = { IsSpellOverlayed = function(id) return glowing[id] end }
+    eq("龍能爆發：光環讀不到、技能也沒發光 ⇒ 不在", R.BurstActive(burst), nil)
+    glowing[357211] = true
+    eq("龍能爆發：光環讀不到、技能發光 ⇒ 在", R.BurstActive(burst), "glow")
+    glowing[357211] = "x"
+    eq("龍能爆發：發光回的不是 true ⇒ 不在", R.BurstActive(burst), nil)
+    env.C_SpellActivationOverlay = nil
+    local bc = R.ResolveColor(nil, "Essence", "burstColor")
+    check("龍能爆發：預設白色", bc.r == 1 and bc.g == 1 and bc.b == 1)
+    local own = { r = 1, g = 0, b = 0 }
+    eq("龍能爆發：玩家調過的顏色優先", R.ResolveColor({ colors = { Essence = { burstColor = own } } }, "Essence", "burstColor"), own)
+    check("龍能爆發：喚能師不是光環驅動的職業也要聽 UNIT_AURA", R.WantedEvents({ "Essence" }, "EVOKER").UNIT_AURA == true)
+    check("沒有 burst 的列照舊不聽", R.WantedEvents({ "HolyPower" }, "PALADIN").UNIT_AURA == nil)
     -- 2 顆 ＋ 0.5 ⇒ 第 3 格（min 2、max 3）填一半、第 1～2 格滿
     check("精華：值 ＝ 顆數 ＋ 進度", frac(2, 3, 2.5) == 0.5 and frac(1, 2, 2.5) == 1 and frac(3, 4, 2.5) == 0)
 

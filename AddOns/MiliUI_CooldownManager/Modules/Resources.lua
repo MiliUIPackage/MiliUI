@@ -1929,6 +1929,7 @@ function R.WantedEvents(keys, class, out)
                 or (key == "ComboPoints" and class == "DRUID")) then
                 out.UNIT_AURA = true
             end
+            if def.burst then out.UNIT_AURA = true end          -- 龍能爆發上身／消失要重畫
             if def.health or def.stagger then
                 out.UNIT_HEALTH, out.UNIT_MAXHEALTH = true, true
             end
@@ -2100,6 +2101,11 @@ local function RegisterEvents()
     if CLASS == "DEATHKNIGHT" then evFrame:RegisterEvent("RUNE_POWER_UPDATE") end
     if CLASS == "DRUID" then evFrame:RegisterEvent("PLAYER_DEAD") end       -- 鐵鬃的每層倒數清空
     if CLASS == "ROGUE" then evFrame:RegisterUnitEvent("UNIT_POWER_POINT_CHARGE", "player") end
+    -- 龍能爆發的後援訊號（R.BurstActive）：技能在快捷列上發光／熄掉；走 OnEvent 結尾的只重畫值
+    if CLASS == "EVOKER" then
+        evFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW")
+        evFrame:RegisterEvent("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE")
+    end
     -- 永恆版：連擊點綁在目標身上（targetBound）——換目標、點數轉到新目標都沒有能量事件 ⇒ 照暴雪 Camelot 版連擊點條聽這兩個
     if ns.IS_FOREVER and (CLASS == "ROGUE" or CLASS == "DRUID") then
         evFrame:RegisterEvent("PLAYER_TARGET_CHANGED")
@@ -2206,6 +2212,10 @@ function R.DebugLines()
         out[#out + 1] = ("    精華回充：狀態碼 %s  上次顆數 %s  起算 %s 秒前  記住的速度 %s  ticker %s")
             :format(tostring(es.code), tostring(es.last), es.since and ("%.1f"):format(GetTime() - es.since) or "—",
                     tostring(es.rate), rechargeTicker and "開" or "停")
+    end
+    if R.burstSource ~= nil then
+        out[#out + 1] = ("    龍能爆發：%s"):format(R.burstSource == "aura" and "在（光環讀到）"
+            or R.burstSource == "glow" and "在（技能發光）" or "不在／讀不到")
     end
     for i = 1, shownCount do
         local row = rows[i]
