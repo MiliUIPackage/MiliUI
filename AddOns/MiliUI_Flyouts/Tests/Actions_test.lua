@@ -9,6 +9,7 @@ local check, eq = T.check, T.eq
 local SECRET = Env.SECRET
 
 local env = Env.WoW()
+env._G = env     -- Secret.lua 讀的是 _G.issecretvalue：指回這個環境，秘密值才判得出來
 local cursor, actions = nil, {}
 local macros = {
     [1] = { "Heal", 1, "/cast Flash Heal" },
@@ -205,5 +206,66 @@ env.GetBindingKey = function(cmd)
 end
 local keys = B.HostKeys("MultiBarBottomLeftButton3")
 eq("HostKeys 正規化去重", table.concat(keys, " "), "SHIFT-3 F BUTTON4")
+
+------------------------------------------------------------
+-- 可用性：沒學的技能、可以裝備的物品（1.8.2 對照）
+------------------------------------------------------------
+do
+    local spell = function(id) return { kind = "spell", id = id } end
+    local item = function(id) return { kind = "item", id = id } end
+    env.C_Spell.IsSpellUsable = function() return true, false end
+    eq("沒有任何「有沒有學」的 API：照 IsSpellUsable", (A.Usable(spell(133))), true)
+    check("沒有 API 不算沒學", A.Unlearned(133) == false)
+
+    local player, book, names = { [133] = true }, { [133] = true }, { Fireball = 133 }
+    env.IsPlayerSpell = function(id) return player[id] == true end
+    env.C_SpellBook = {
+        IsSpellKnown = function(id) return book[id] == true end,
+        IsSpellInSpellBook = function(id) return book[id] == true end,
+    }
+    env.C_Spell.GetSpellIDForSpellIdentifier = function(name) return names[name] end
+    eq("學了的技能照常", (A.Usable(spell(133))), true)
+    -- 118：三支都說沒有、名稱也查不到編號
+    eq("沒學的技能不可用（IsSpellUsable 說可用也一樣）", (A.Usable(spell(118))), false)
+    check("Unlearned", A.Unlearned(118) == true)
+    book[118] = true
+    eq("只有法術書說有＝學了", (A.Usable(spell(118))), true)
+    book[118] = nil
+    names.Polymorph = 28272
+    eq("名稱查得到別的編號（被取代、會變身）＝學了", (A.Usable(spell(118))), true)
+    names.Polymorph = nil
+    env.C_Spell.GetOverrideSpell = function(id) if id == 118 then return 28272 end return id end
+    player[28272] = true
+    eq("目前的覆蓋有學＝學了", (A.Usable(spell(118))), true)
+    player[28272] = nil
+    eq("覆蓋也沒學＝沒學", (A.Usable(spell(118))), false)
+    env.C_Spell.GetOverrideSpell = nil
+    env.IsPlayerSpell = function() return SECRET end
+    env.C_SpellBook.IsSpellKnown = function() return SECRET end
+    env.C_SpellBook.IsSpellInSpellBook = function() return SECRET end
+    eq("全部讀不到（秘密值）＝不判斷", (A.Usable(spell(118))), true)
+    env.IsPlayerSpell = function(id) return player[id] == true end
+    local realName = env.C_Spell.GetSpellName
+    env.C_Spell.GetSpellName = function() return SECRET end
+    eq("名稱是秘密值＝不判斷", (A.Usable(spell(118))), true)
+    env.C_Spell.GetSpellName = realName
+    eq("巨集不看有沒有學", (A.Usable({ kind = "macro", id = " ", text = "/cast [@focus] Polymorph" })), true)
+
+    local usable, equip = { [6948] = true }, { [19019] = true }
+    env.C_Item.IsUsableItem = function(id) return usable[id] == true, false end
+    eq("有使用效果的物品", (A.Usable(item(6948))), true)
+    eq("不能用也不能裝備的物品", (A.Usable(item(2589))), false)
+    eq("沒有 IsEquippableItem：照 IsUsableItem", (A.Usable(item(19019))), false)
+    env.C_Item.IsEquippableItem = function(id) return equip[id] == true end
+    eq("只能裝備的物品算可用", (A.Usable(item(19019))), true)
+    eq("不能裝備的照舊不可用", (A.Usable(item(2589))), false)
+    env.C_Item.IsEquippableItem = function() return SECRET end
+    eq("能不能裝備讀不到：照 IsUsableItem", (A.Usable(item(19019))), false)
+    env.C_Item.IsEquippableItem = nil
+    env.IsEquippableItem = function(id) return equip[id] == true end
+    eq("舊的全域 IsEquippableItem 也認", (A.Usable(item(19019))), true)
+    env.C_Item.IsUsableItem = function() return SECRET, SECRET end
+    eq("可用性是秘密值：不改", (A.Usable(item(19019))), nil)
+end
 
 T.done()

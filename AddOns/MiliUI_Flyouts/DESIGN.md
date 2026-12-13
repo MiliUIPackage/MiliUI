@@ -179,6 +179,7 @@ A.BaseSpell / Same / IsToy / SpellOf / ItemOf；A.MacroIndex(e) → index, uniqu
 A.Current(spellID)（目前的覆蓋）；A.Gone(e)（套裝被刪或改名）；A.BagsReady()（行囊 0 格＝背包還沒載入）
 A.EachMacro(fn(i, name, icon, body))；A.MacroSlots() → 一般幾支, 角色幾支, 一般上限, 角色上限；A.InvalidateMacros()
 A.Icon(e, sp?) / Name / Count；A.Cooldown(e, sp?, it?)；A.Charges；A.Usable；A.InRange；A.Have（背包沒載入回 nil）；A.Rank
+   A.Usable：沒學的技能（A.Unlearned：基礎與目前的覆蓋每支 API 都說沒有、名稱也查不到編號）算不可用；只能裝備的物品算可用（決策 L-1、L-2）
 A.Tooltip(tip, e)（存取器只認回傳 true；false／nil 退下一種畫法、記診斷、提示框接回擁有者）；A.Pickup(e) → bool（失敗記診斷）
 A.Attributes(e) → 施放屬性表；A.ATTRS；A.RANDOM_MOUNT；A.MOUNT_TYPE（"mfmount"）；A.SummonMount(btn)（entry 的 rawget 欄位）
 ```
@@ -667,6 +668,7 @@ lead 規則（片段 `ident` 與插件側 `Layout.LeadOf` **同一套**，測試
 - 回歸：`Review7_test`（彈出列搬出設定檔的審查，DECISIONS K 節）、`Review1_test`、`Review2_test`、`Review3_test`、`Review4_test`（每段對應一筆，修之前紅；含引擎假設不成立時的退路、拿掉與放回、成功回饋、追蹤模式；
   Review4＝1.3.0 對照的三個問題與法師編號；Review5＝1.4／1.5 對照的 bug 批，DECISIONS H 節；Review6＝1.4／1.5 對照的行為批，
   DECISIONS I 節——設定頁的分節與自動收起的勾選框在 `OptionsSmoke_test`）。
+  1.8.2 對照的兩項可用性判斷（DECISIONS L 節）在 `Actions_test` 最後一段。
 - 自動收起：`AutoClose_test`（harness 的單位監看：`W:UnitWatchTick()` 推進一拍、`W.watch`／`W.watchRegs` 看登記、`W.mouse[框]` 放滑鼠）。
 
 ```lua
