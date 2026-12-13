@@ -301,4 +301,53 @@ do
     eq("G-3：沒有錯誤", #ns.errors, 0, ns.errors[1])
 end
 
+------------------------------------------------------------
+-- L-4（1.8.2 對照）：彈出列拿掉後編號補位，同一顆按鈕換一組零件來疊——原生冷卻／名稱不能被前一組放回來，
+-- 沒有彈出列的按鈕要還原
+------------------------------------------------------------
+do
+    local function Region()
+        local c = { alpha = 1, bling = false }
+        function c:SetAlpha(a) self.alpha = a end
+        function c:GetDrawBling() return self.bling end
+        function c:SetDrawBling(v) self.bling = v end
+        return c
+    end
+    local x, y = {}, {}
+    local g, ns, W, root, p = World(function(g)
+        g.bar[61] = { "spell", 100 }
+        g.bar[62] = { "spell", 200 }
+        for i, t in ipairs({ x, y }) do
+            local b = g.buttons["MultiBarBottomLeftButton" .. i]
+            t.cd, t.charge, t.name = Region(), Region(), Region()
+            b.cooldown, b.chargeCooldown, b.Name = t.cd, t.charge, t.name
+        end
+    end)
+    g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
+    g.F[2] = ns.Model.New({ kind = "spell", id = 200 }, { kind = "spell", id = 118 })
+    g.F[1].name, g.F[2].name = "One", "Two"
+    ns.Layout.All("t"); g.RunTimers()
+    g.Use(g.F[1]).last = { kind = "spell", id = 133 }
+    g.Use(g.F[2]).last = { kind = "spell", id = 118 }
+    p.showLast = true
+    ns.HostOverlay.PaintAll()
+    local P1, P2 = ns.HostOverlay.Parts[1], ns.HostOverlay.Parts[2]
+    local X, Y = "MultiBarBottomLeftButton1", "MultiBarBottomLeftButton2"
+    check("L-4：前提：兩顆各自疊著", P1.host == X and P2.host == Y and x.cd.alpha == 0 and y.cd.alpha == 0 and y.name.alpha == 0)
+    -- 第一個不再用：第二個補成 1 號（Parts 照編號），它的按鈕 Y 上原本是 2 號那組零件在疊
+    local second = g.F[2]
+    ns.Layout.Delete(g.F[1]); ns.Layout.All("t"); g.RunTimers()
+    check("L-4：補位後 1 號掛在 Y", g.F[1] == second and P1.host == Y and P2.host == nil)
+    eq("L-4：Y 的原生冷卻還是藏著", y.cd.alpha, 0)
+    eq("L-4：Y 的充能冷卻也是", y.charge.alpha, 0)
+    eq("L-4：Y 的原生名稱也是", y.name.alpha, 0)
+    eq("L-4：X 沒有彈出列了：原生冷卻還原", x.cd.alpha, 1)
+    eq("L-4：X 的名稱還原", x.name.alpha, 1)
+    -- 最後一個也拿掉：Y 還原
+    ns.Layout.Delete(g.F[1]); ns.Layout.All("t"); g.RunTimers()
+    eq("L-4：全部拿掉，Y 的冷卻還原", y.cd.alpha, 1)
+    eq("L-4：Y 的名稱還原", y.name.alpha, 1)
+    eq("L-4：沒有錯誤", #ns.errors, 0, ns.errors[1])
+end
+
 T.done()
