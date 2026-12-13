@@ -1414,11 +1414,16 @@ do
                 return c
             end
             env.GetSpellBaseCooldown = function() return 500, 0 end
+            local keepInfo = cdInfo
+            cdInfo = { isActive = false, isOnGCD = false }          -- 沒在冷卻：ShortCD 不會說「0 充能」
             local used = D.DesatCurveFor(1200)
+            cdInfo = keepInfo
             eq("短冷卻：另建一顆曲線", #made, 1)
             check("短冷卻：回的是那一顆", used ~= nil and used == made[1])
             eq("短冷卻：階梯在 0.6 秒", used and used.pts[2] and used.pts[2][1], 0.6)
+            cdInfo = { isActive = false, isOnGCD = false }
             D.DesatCurveFor(1200)
+            cdInfo = keepInfo
             eq("短冷卻：曲線照長度快取", #made, 1)
             -- ShortCD 確認是 0 充能（旗標成立超過間隔）⇒ 原本那顆，準到零
             do

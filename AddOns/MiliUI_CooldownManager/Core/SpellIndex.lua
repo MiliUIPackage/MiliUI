@@ -261,7 +261,7 @@ end
 --   3. 旗標剛成立（這一小段內）：
 --        施放前回充沒在跑（滿的）          ⇒ 用掉一層還有剩 ⇒ 是間隔
 --        施放前在回充、上限 2 層           ⇒ 原本剩 1 層 ⇒ 現在 0 充能
---        其餘（上限 3 層以上、第一次看到） ⇒ 判不出來（nil）
+--        其餘（上限 3 層以上、第一次看到） ⇒ 看 isOnGCD 欄位在不在（SCFieldGuess，實機歸納）；再讀不到才是 nil
 --   4. 旗標成立超過「短冷卻＋PAD」⇒ 間隔早就過了 ⇒ 0 充能
 --   「施放前」只認上一幀以前記的（SCIdle）：施放那一幀充能資料可能比冷卻旗標早更新
 --   間隔一結束就再施放（計時器還沒對到）：UNIT_SPELLCAST_SUCCEEDED 把這一小段重新起算（那時一定在回充 ⇒ 照 3 重判）
@@ -312,6 +312,22 @@ local function SCSettle(id)
 end
 SC.Settle = SCSettle                                -- 測試用
 
+-- 判不出來時的最後一招：GetSpellCooldown 的 isOnGCD **有沒有這個欄位**。
+-- 實機 2026-12-13（/mcdm shortcd；奧法閃光術脫戰、武僧翻滾 3 層戰鬥中）：還有充能、在兩次施放的間隔裡 ⇒ 欄位不在（nil）；
+-- 0 充能 ⇒ 明文 false。推定：冷卻來自充能類別（回充）時引擎才填這個欄位，技能自己的冷卻不填（惡魔暴君真冷卻中也是 nil）。
+-- 只看過兩招、文件沒寫 ⇒ **只在其他判法都答不出來時用**，到期的計時器照樣會再判一次
+-- → true 0 充能｜false 是間隔｜nil 讀不到
+local function SCFieldGuess(id)
+    if not (C_Spell and C_Spell.GetSpellCooldown) then return nil end
+    local ok, cd = pcall(C_Spell.GetSpellCooldown, id)
+    if not ok or type(cd) ~= "table" then return nil end
+    local v = cd.isOnGCD
+    if ns.IsSecret(v) then return nil end
+    if v == nil then return false end
+    if v == false then return true end
+    return nil
+end
+
 local SCReal
 function SC.Real(id, active, gcd)
     local v = SCReal(id, active, gcd)
@@ -349,7 +365,7 @@ SCReal = function(id, active, gcd)
         if st.idleAt == now then before = st.prev end
         if before == false then st.guess = false
         elseif before == true and max == 2 then st.guess = true
-        else st.guess = nil end
+        else st.guess = SCFieldGuess(id) end
         SCIdle(st, true, now)                                       -- 從現在起一定在回充
         if C_Timer and C_Timer.After then
             C_Timer.After(len + SC.PAD, function() SCSettle(id) end)

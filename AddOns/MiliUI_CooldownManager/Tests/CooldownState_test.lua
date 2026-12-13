@@ -959,6 +959,7 @@ do
     Fresh(); Charges(3, true)
     SC.Real(ID, false, false)
     now = 200
+    cooldowns[ID] = nil                             -- 旗標表讀不到 ⇒ 連欄位那一招也沒有
     eq("上限 3、回充中施放 ⇒ nil", SC.Real(ID, true, false), nil)
     now = 200.6
     eq("超過間隔旗標還成立 ⇒ true", SC.Real(ID, true, false), true)
@@ -989,6 +990,28 @@ do
     SC.RealNow(ID)
     now = 352
     eq("下一次（跨幀記的回充中）⇒ 0 充能", SC.Real(ID, true, false), true)
+    cooldowns[ID] = nil
+
+    -- 上限 3 層、施放前在回充：靠 isOnGCD 欄位在不在分（實機：間隔裡欄位不在、0 充能是明文 false）
+    Fresh(); Charges(3, true)
+    now = 360
+    cooldowns[ID] = { isActive = false }
+    SC.RealNow(ID)
+    now = 361
+    cooldowns[ID] = { isActive = true }                             -- 欄位不在 ⇒ 是間隔
+    eq("上限 3、欄位不在 ⇒ 間隔", SC.Real(ID, true, false), false)
+    now = 362
+    cooldowns[ID] = { isActive = false }
+    SC.RealNow(ID)
+    now = 363
+    cooldowns[ID] = { isActive = true, isOnGCD = false }            -- 明文 false ⇒ 0 充能
+    eq("上限 3、欄位是 false ⇒ 0 充能", SC.Real(ID, true, false), true)
+    now = 364
+    cooldowns[ID] = { isActive = false }
+    SC.RealNow(ID)
+    now = 365
+    cooldowns[ID] = { isActive = true, isOnGCD = Secret(false) }    -- 秘密 ⇒ 判不出來
+    eq("上限 3、欄位是秘密 ⇒ nil", SC.Real(ID, true, false), nil)
     cooldowns[ID] = nil
 
     -- 第一次看到就在冷卻：判不出來 → 過了間隔才算

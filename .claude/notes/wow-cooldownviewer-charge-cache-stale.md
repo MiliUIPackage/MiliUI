@@ -58,3 +58,8 @@ wago `SpellCooldowns.RecoveryTime`；`GetSpellBaseCooldown(id)` 回這個毫秒�
 暴雪格的 `wasSetFromCharges` 也已經是新的）→ `SPELL_UPDATE_COOLDOWN(spellID)`。⇒ 充能資料與冷卻旗標不會跨幀；要「施放前的狀態」
 在 `UNIT_SPELLCAST_SUCCEEDED` 當下讀就是。另：短冷卻那半秒 `isOnGCD` 是 nil、0 充能時是 false（只看過這一招，別當判準——惡魔暴君真冷卻中也是 nil）。
 戰鬥中（層數秘密）還沒錄。
+
+**2026-12-13 實機第二份（武僧翻滾 109132、3 層、戰鬥中，層數秘密）：** 事件順序與脫戰相同（同一幀 SUCCEEDED 舊值 → CHARGES 新值 → COOLDOWN）。
+暴雪格的 `wasSetFromCharges` 戰鬥中讀得到、3 層也準（前兩次「在手」、第三次用完「沒有」）。`GetSpellCooldown().isOnGCD`：還有充能、在短冷卻裡
+⇒ **欄位不在（nil）**；0 充能 ⇒ **明文 false**（閃光術、翻滾兩招一致）。推定：冷卻來自充能類別（回充）時引擎才填這個欄位。
+MCDM 的 `ns.ShortCD` 把它當「其他判法都答不出來」時的最後一招（`SCFieldGuess`），不當主判準。
