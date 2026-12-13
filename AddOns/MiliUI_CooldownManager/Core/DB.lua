@@ -377,10 +377,10 @@ ResourcesDefaults = function()
         -- 龍能（2026-12-11 使用者指定）：層數照聖能（≥5／≥3）、顏色照氣旋武器（≥10 那段／≥9 那段）；
         -- 舊設定檔由 MIGRATIONS[16] 補（Atomic 表不會自己合併進去）
         -- 「下一發免費」的增益在身上時這一列怎麼變（Modules/Resources_Rows.lua 的 R.BurstCfg；目前只有龍能的龍能爆發）：
-        --   [資源key] = { enabled（預設關）, floor（至少亮 def.burst.floor 格，預設關）, overrides = 跟條件規則同一個形狀 }
+        --   [資源key] = { floor（至少亮 def.burst.floor 格，預設關）, overrides = 跟條件規則同一個形狀 }；沒有總開關
         -- Atomic：玩家把條色取消勾選（overrides.color = nil）不會被補回來。預設只勾條色、白色（使用者 2026-12-13 指定）
         burst         = Atomic({
-            Essence = { enabled = false, floor = false, overrides = { color = rgba(1, 1, 1, 1) } },
+            Essence = { floor = false, overrides = { color = rgba(1, 1, 1, 1) } },
         }),
         conditions    = Atomic({
             HolyPower = {
