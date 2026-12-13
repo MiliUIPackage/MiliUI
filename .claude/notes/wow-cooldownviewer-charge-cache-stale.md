@@ -63,3 +63,6 @@ wago `SpellCooldowns.RecoveryTime`；`GetSpellBaseCooldown(id)` 回這個毫秒�
 暴雪格的 `wasSetFromCharges` 戰鬥中讀得到、3 層也準（前兩次「在手」、第三次用完「沒有」）。`GetSpellCooldown().isOnGCD`：還有充能、在短冷卻裡
 ⇒ **欄位不在（nil）**；0 充能 ⇒ **明文 false**（閃光術、翻滾兩招一致）。推定：冷卻來自充能類別（回充）時引擎才填這個欄位。
 MCDM 的 `ns.ShortCD` 把它當「其他判法都答不出來」時的最後一招（`SCFieldGuess`），不當主判準。
+
+**2026-12-13 實機第三份（自訂的翻滾、3 層、戰鬥中）：** `ns.ShortCD` 的推斷三次施放全對、每筆都跟暴雪格旗標一致（滿的施放 ⇒ 間隔；
+回充中再施放 ⇒ 間隔，靠 isOnGCD 欄位不在；用完 ⇒ 0 充能，欄位 false）；到期計時器有清狀態。isOnGCD 欄位的規律第三次成立。
