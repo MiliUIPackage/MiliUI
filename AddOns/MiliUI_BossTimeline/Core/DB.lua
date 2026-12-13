@@ -41,14 +41,26 @@ local function BuildDefaults()
             -- ⚠ 2026-12-04 曾短暫有 dbm／bigwigs／exboss／mrt 四個鍵（全域勾選），之後又有過 external[場景][來源] 的勾選表；
             --   舊存檔殘留的都不讀、不遷移
             sources = { blizzard = true, mine = true, other = true },
-            -- 外部來源（Timeline/Sources.lua）：每個場景一次只用一個，DBM／BigWigs／EXBoss 自己的計時或 MRT 統計的預測
-            --   值：auto（照 Sources.AUTO_ORDER 挑第一個有安裝的）／none／dbm／bigwigs／exboss／mrt（trash 沒有 mrt），認不得的當 auto
+            -- 外部來源（Timeline/Sources.lua）：每個場景可以多選，DBM／BigWigs／EXBoss 自己的計時或 MRT 統計的預測
+            --   sourceOn[格][來源]   勾了沒＝願意用，對應插件有安裝才生效（MRT 是預測，預設不勾；trash 沒有 mrt）
+            --   sourceOrder[格]      玩家排的順序（不含 MRT，它永遠最後）：同一個技能合併時採用前面那個的時間。
+            --                        讀的時候一律過 Sources.Order（缺項、重複、認不得的都會整理掉）
             --   raid     團隊副本，以及五人副本以外的所有地方（野外、探究、事件）
             --   dungeon  五人副本的首領
             --   trash    五人副本的小怪計時
-            sourcePick = { raid = "auto", dungeon = "auto", trash = "auto" },
+            -- ⚠ v2 以前是 sourcePick[格] ＝ auto／none／單一來源（一格一個下拉），見 MigrateV3
+            sourceOn = {
+                raid    = { bigwigs = true, dbm = true, exboss = true, mrt = false },
+                dungeon = { bigwigs = true, dbm = true, exboss = true, mrt = false },
+                trash   = { bigwigs = true, dbm = true, exboss = true },
+            },
+            sourceOrder = {
+                raid    = { "bigwigs", "dbm", "exboss" },
+                dungeon = { "exboss", "bigwigs", "dbm" },
+                trash   = { "exboss", "dbm", "bigwigs" },
+            },
             -- 藏 DBM／BigWigs 原本的計時條（一個開關管兩家）：時間軸啟用、那個插件有裝、
-            -- 而且目前場景至少有一格解析出外部來源（不必是它自己）才藏，見 Sources.HideWanted
+            -- 而且目前場景至少有一格用到外部來源（不必是它自己）才藏，見 Sources.HideWanted
             -- ⚠ 2026-12-05 以前是 hideNative = { dbm, bigwigs }：舊存檔殘留的不讀、不遷移
             hideNativeBars = true,
             -- 外部來源的列改顯示遊戲的法術名稱（有明文法術 ID 且查得到才換；計數接在後面「法術名 (N)」）
@@ -185,7 +197,9 @@ function DB.Init()
     MergeDefaults(db, BuildDefaults())
     -- 遷移要在 MergeDefaults 之後：新存檔的 schemaVersion 由預設值補成目前版本，不會誤跑；
     -- 舊存檔的 schemaVersion 是舊值（MergeDefaults 只補 nil）
-    if (db.schemaVersion or 1) < 2 then DB.MigrateV2(db) end
+    local from = db.schemaVersion or 1
+    if from < 2 then DB.MigrateV2(db) end
+    if from < 3 then DB.MigrateV3(db) end
     db.schemaVersion = ns.DB_VERSION
     ns.db = db
     return db
@@ -249,6 +263,29 @@ function DB.MigrateV2(db)
     -- 保險：下個版本可刪（連同這一行）。條目是複本，之後改設定檔不會動到備份
     db.plansV1Backup = db.plansV1Backup or old
     db.plans = nil
+end
+
+------------------------------------------------------------
+-- v2 → v3：外部來源從一格一個下拉（display.sourcePick[格]）改成每格多選＋順序（sourceOn／sourceOrder）
+--
+-- 跑在 MergeDefaults 之後，sourceOn 已經是預設值（三個即時來源全勾、MRT 不勾）：
+--   auto（或認不得的）  維持預設＝全勾（跟以前「挑第一個有安裝的」比，多裝的那幾家現在會一起顯示並合併）
+--   none               全部不勾
+--   指定某一個          只勾它（以前「沒安裝就往下退」的行為不留：玩家明確只選了它）
+-- 順序不動（預設就是以前自動時的順序）。冪等：sourcePick 搬完就清掉，沒有就什麼都不做。
+------------------------------------------------------------
+function DB.MigrateV3(db)
+    local d = db.display
+    if type(d) ~= "table" then return end
+    local old = d.sourcePick
+    d.sourcePick = nil
+    if type(old) ~= "table" or type(d.sourceOn) ~= "table" then return end
+    for cell, on in pairs(d.sourceOn) do
+        local v = old[cell]
+        if type(on) == "table" and (v == "none" or (type(v) == "string" and on[v] ~= nil)) then
+            for src in pairs(on) do on[src] = (src == v) end
+        end
+    end
 end
 
 -- 登出與 /reload 時（PLAYER_LOGOUT，存檔寫進檔案之前）記下時間，下次登入 /mbt check 印得出「上次寫入」。

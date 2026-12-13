@@ -65,8 +65,7 @@ local function Report()
     local SRC = ns.Sources
     print("  " .. L["Where you are: %s"]:format(SRC.SceneLabel()))
     for _, cell in ipairs(SRC.SceneCells()) do
-        print("  " .. L["%s — setting: %s. %s"]:format(SRC.CellLabel(cell),
-            SRC.PickLabel(SRC.Pick(cell)), SRC.Describe(cell)))
+        print("  " .. SRC.CellLabel(cell) .. " — " .. SRC.Describe(cell))
     end
     SRC.Evaluate(ns.Screen.Filter)
     local total, merged = {}, {}
