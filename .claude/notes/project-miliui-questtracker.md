@@ -77,7 +77,7 @@ NAMESPACE = `MiliUIQuest`，`ns.DB_VERSION = 2`。自動接任務的時序問題
 代價：摺著期間暴雪版面變了標題列不會跟，展開一次才更新——刻意的。
 否決的兩條：只走 alpha＋擋滑鼠板（摺著時那塊區域點不到地面、起不了滑鼠轉視角）；`SetScale(0.001)`（沒依據）。
 
-## 部分摺疊：保留事件進度（2026-12-14，**未實機**）
+## 部分摺疊：保留事件進度（2026-12-14；實機：地城摺起來留首領進度 OK、出探究／時光地城會展開 OK）
 
 `visibility.keepScenario`（「保留事件進度」，預設開）：摺著的時候**場景與 UI widget 兩個模組留在原位、照暴雪原樣畫**，
 其餘模組（戰役、任務、成就……）各自 `SetParent` 到 `tuckParent`（`MiliUIQuestTrackerTucked`）。使用者要的是
@@ -105,9 +105,9 @@ NAMESPACE = `MiliUIQuest`，`ns.DB_VERSION = 2`。自動接任務的時序問題
 
 同一批：自動摺疊第九條 `visibility.delve`「探究中」（預設開，`instanceType == "scenario"` **且** `C_PartyInfo.IsPartyWalkIn`；
 `dungeon` 管不到 scenario；PEW 與 Init 後 1 秒補問一次、聽 `WALK_IN_DATA_UPDATE`）。⚠ 第一版只看 IsPartyWalkIn，
-實機「出探究／時光地城後一直摺著」——它出本後還是 true，見 [[wow-delve-detection]]。**DB v4**：`raid`／`dungeon` 預設改開，舊存檔一律改 true（使用者指定要遷移）。永恆版不列「探究中」。
+實機「出探究／時光地城後一直摺著」——它出本後還是 true，見 [[wow-delve-detection]]。加副本類型閘後使用者實機確認出本正常展開（2026-12-14）。**DB v4**：`raid`／`dungeon` 預設改開，舊存檔一律改 true（使用者指定要遷移）。永恆版不列「探究中」。
 
-待實機：時光地城／一般地城／探究／戶外事件各看一次部分摺疊；偷看展開後模組全部回家、位置對；鑰石中面板開與關；
+待實機：戶外事件的部分摺疊、區段底線修正後是否消失；偷看展開後模組全部回家、位置對；鑰石中面板開與關；
 戰鬥中受保護路徑（編輯模式錨快捷列）；背景開著時的高度；登入就在探究裡。
 
 ## 位置接管（`Modules/Position.lua`）：正確模型
