@@ -69,6 +69,18 @@ function Options.MakeCtx()
     }
 end
 
+------------------------------------------------------------
+-- 要重載才生效的設定：改了就直接問要不要現在重載（取消＝留著設定，下次重載才生效）
+------------------------------------------------------------
+local reloadPopup
+function Options.AskReload()
+    local panel = Options.panel
+    if not panel then return end
+    reloadPopup = reloadPopup or W.CreateConfirmPopup(panel, 320,
+        L["This takes effect after reloading the UI. Reload now?"], function() ReloadUI() end)
+    reloadPopup:Show()
+end
+
 function Options.Open(tabId)
     win.Open(tabId)
 end

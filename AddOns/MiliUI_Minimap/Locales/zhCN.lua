@@ -17,8 +17,9 @@ L["About"] = "关于"
 L["Settings"] = "设置"
 
 L["Skin the minimap"] = "美化小地图"
-L["Turning this off hands the minimap back to the game, but only after a /reload — see the note in the code for why there is no live restore."] =
-    "关掉之后小地图交还给游戏原本的样子，但**要 /reload 才会生效**：把接管过的东西一项一项还原，只要有一项没还干净，症状都是“小地图坏掉了”，所以干脆只走重载这条路。"
+L["Turning this off hands the minimap back to the game. Switching it takes effect after reloading the UI."] =
+    "关掉之后小地图交还给游戏原本的样子，切换后要重新载入界面才会生效。"
+L["This takes effect after reloading the UI. Reload now?"] = "要重新载入界面才会生效，现在重新载入吗？"
 
 -- 形状与尺寸
 L["Shape and size"] = "形状与尺寸"

@@ -188,6 +188,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [feedback-skin-copy-ellesmereui.md](feedback-skin-copy-ellesmereui.md) | MiliUI_Skin 的範圍／掛點／不碰清單照成熟同類實作（本機 tmp 的 EllesmereUI），樣式套我們的；契約照舊、lint 白名單只開就位確認；功能放 MiliUI/Enhance |
 | [feedback-probe-addon-place-directly.md](feedback-probe-addon-place-directly.md) | 暫時的探針插件直接放進本體 `Interface/AddOns`（worktree 寫不進去就暫存區寫好再 `cp -R`），`_` 開頭不進版控；輸出要有可全選複製的視窗 |
 | [feedback-options-toggle-description.md](feedback-options-toggle-description.md) | 設定介面的控件說明一律下一列 `type="text"` 灰色小字，不用接在勾選框右邊的 hint；實作細節／推銷別支插件的句子不放；灰字夾在兩列間或重複出現時改標籤後「?」hover |
+| [feedback-reload-setting-popup.md](feedback-reload-setting-popup.md) | 要重載才生效的設定：改的當下直接彈窗問要不要重載（改回原值不問）；說明不寫實作理由、介面字串不寫 `**` |
 | [feedback-zh-countdown-wording.md](feedback-zh-countdown-wording.md) | 中文「倒數」不縮成「倒」：先倒數、才倒數冷卻；寫語系字串時就照這樣 |
 | [feedback-emphasis-note-yellow.md](feedback-emphasis-note-yellow.md) | 「黃字說明」＝共用層 `W.fontEmphasis`（1, 0.82, 0）；整列寬、放在底部灰字說明正上方 |
 | [project-miliui-hud-skin.md](project-miliui-hud-skin.md) | **HUD 皮的正式定義**：黑透明底＋1px 職業色邊（P.Pixel）＋白字＋直角；提示皮不透明亮一階；三套皮的二選一判準與數值表 |
@@ -279,7 +280,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-tinyinspect-secret-guid.md](project-tinyinspect-secret-guid.md) | TinyInspect 秘密 GUID —— 讀不到就退回比對 unit token |
 
 <!-- notes-index:start -->
-## 全部筆記（自動產生，共 209 篇）
+## 全部筆記（自動產生，共 210 篇）
 
 由 `python3 .claude/scripts/notes-index.py` 從各篇 frontmatter 的 `description` 產生；`sync-notes.sh` 匯出後會自動重寫。上面的分組索引是人手整理的，這裡保證不漏篇。
 
@@ -504,6 +505,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [feedback-plan-opus-verify-workflow.md](feedback-plan-opus-verify-workflow.md) | 較大的功能走「我寫 plan → Opus 子代理在 worktree 實作 → 我驗收 → commit 並 merge 進 master」，push 另外等使用者說 |
 | [feedback-preview-shares-real-paint-code.md](feedback-preview-shares-real-paint-code.md) | 設定頁的預覽／樣本要用畫面上那個元件的同一批函式（零件、版面、繪製），呼叫順序與疊層也要一模一樣，不另寫一份——使用者要拿預覽順便檢查樣式與上色有沒有錯 |
 | [feedback-probe-addon-place-directly.md](feedback-probe-addon-place-directly.md) | 給使用者的暫時探針／測試插件要直接放進遊戲本體的 Interface/AddOns，不要叫使用者自己複製 |
+| [feedback-reload-setting-popup.md](feedback-reload-setting-popup.md) | 要重載才生效的設定，改了就直接彈窗問要不要重載；設定頁說明只講玩家要知道的，不寫實作理由 |
 | [feedback-skin-copy-ellesmereui.md](feedback-skin-copy-ellesmereui.md) | MiliUI_Skin 新視窗的做法照抄 EllesmereUI（範圍／掛點／不碰清單／時機），外觀套我們的樣式；契約照舊，lint 白名單只開給就位確認 |
 | [feedback-texture-size-256.md](feedback-texture-size-256.md) | 插件貼圖預設 256 寬就好（使用者嫌 250KB 太大）；先量畫面上實際顯示多大，再用 PSNR 比 1 倍／2 倍顯示決定要不要更大 |
 | [feedback-uf-offline-preview.md](feedback-uf-offline-preview.md) | 動 MUF 樣式／版面一律先跑離線出圖（實際 Styles.Build／BodyBounds 算的對照圖＋照錨定擺的整個畫面）、給使用者看再交件；流程照技能 miliui-uf-style-workflow |
