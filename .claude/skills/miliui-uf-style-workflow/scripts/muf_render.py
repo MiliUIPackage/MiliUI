@@ -414,8 +414,10 @@ def aura_row(d, P, a, name="debuffs", ghost=False, canvas=None):
 
 CAST_COL = {"player": (240, 190, 60), "pet": (240, 190, 60), "party": (240, 190, 60)}   # 施法中的填充（出圖用的假色）
 ICON_COL = {"raidtarget": (250, 210, 60), "leader": (230, 160, 40), "status": (90, 200, 120), "pvp": (220, 60, 60),
-            "role": (90, 150, 240), "inspect": (200, 200, 210), "happiness": (120, 220, 120)}
-ICON_TAG = {"raidtarget": "R", "leader": "L", "status": "S", "pvp": "P", "role": "r", "inspect": "I", "happiness": "h"}
+            "role": (90, 150, 240), "inspect": (200, 200, 210), "happiness": (120, 220, 120),
+            "readycheck": (80, 230, 80)}
+ICON_TAG = {"raidtarget": "R", "leader": "L", "status": "S", "pvp": "P", "role": "r", "inspect": "I", "happiness": "h",
+            "readycheck": "RC"}
 
 
 def frame(canvas, ox, oy, r, case="none", castbar=False, casting=False):
@@ -952,7 +954,8 @@ def frame(canvas, ox, oy, r, case="none", castbar=False, casting=False):
                 continue
             X1, Y1 = P(e["x"], e["y"]); X2, Y2 = P(e["x"] + e["w"], e["y"] - e.get("h", e["w"]))
             col = ICON_COL.get(name, (255, 255, 255))
-            if e.get("enabled", True) is False:
+            # 就位確認只在確認的那十幾秒出現、蓋在框正中間：一律畫虛線框，不遮住底下的版面
+            if e.get("enabled", True) is False or name == "readycheck":
                 dashed_rect(d, X1, Y1, X2, Y2, col + (230,))
             else:
                 d.rectangle([X1, Y1, X2 - 1, Y2 - 1], fill=col + (235,), outline=(0, 0, 0, 255))

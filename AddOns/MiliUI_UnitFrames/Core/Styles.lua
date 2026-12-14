@@ -223,6 +223,8 @@ local PRESERVE = {
 
     -- 寵物快樂度表情（永恆版才有這個元件）：開關與「什麼時候顯示」是行為不是版面
     { "elements", "icons", "happiness", "enabled" }, { "elements", "icons", "happiness", "showWhen" },
+    -- 就位確認（只有隊伍框有這個元件）：開關是行為；位置與大小由樣式給（Core/Styles/Assemble.lua 的 PlaceReadyCheck）
+    { "elements", "icons", "readycheck", "enabled" },
 }
 Styles.PRESERVE = PRESERVE
 

@@ -1408,7 +1408,11 @@ local function UnitPartyDefaults()
                       raidtarget = { enabled = true, x = 76, y = 8,  w = 16, h = 16, level = ICON_LEVEL },
                       leader     = { enabled = true, x = 5,  y = 8,  w = 10, h = 10, level = ICON_LEVEL },
                       -- 職責圖示跟名字同一條中線：(36 − 14) / 2 = 11
-                      role       = { enabled = true, x = 3,  y = -11, w = 14, h = 14, level = ICON_LEVEL } },
+                      role       = { enabled = true, x = 3,  y = -11, w = 14, h = 14, level = ICON_LEVEL },
+                      -- 就位確認（只有隊伍框有這個鍵）：血條正中間 20 見方，x ＝ (168 − 20) / 2 ＝ 74、y ＝ −(36 − 20) / 2 ＝ −8。
+                      -- 套用樣式時照那款的血條重算（Core/Styles/Assemble.lua 的 PlaceReadyCheck，經典算出來要等於這一份）。
+                      -- 新鍵由 MergeDefaults 補、預設開，不必遷移
+                      readycheck = { enabled = true, x = 74, y = -8, w = 20, h = 20, level = ICON_LEVEL } },
         },
     }
 end

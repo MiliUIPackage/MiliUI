@@ -1426,6 +1426,8 @@ local function IconSpecs(els)
         { key = "group",      label = L["Group number"] },
         -- 只有隊伍框的預設值有 role 鍵。標籤用暴雪的全域字串（「職責」），十二個語系都是官方用語
         { key = "role",       label = _G.ROLE or "Role" },
+        -- 只有隊伍框的預設值有 readycheck 鍵。標籤同上，用暴雪的全域字串（「就位確認」）
+        { key = "readycheck", label = _G.READY_CHECK or "Ready Check" },
         -- 永恆版的寵物框才有（預設值本身就只在永恆版建）；forever 這道閘是擋「從永恆版匯入的設定檔」
         { key = "happiness",  label = L["Pet happiness"], forever = true },
     }
@@ -1435,6 +1437,8 @@ local function IconSpecs(els)
             tinsert(list, { type = "toggle", sub = "icons", sub2 = d.key, key = "enabled", label = L["Show"] })
             if d.key == "group" then
                 tinsert(list, { type = "text", label = L["Shows the raid group number. Hidden outside a raid, or when the unit isn't in your raid."] })
+            elseif d.key == "readycheck" then
+                tinsert(list, { type = "text", label = L["Shows each member's answer during a ready check and keeps the result up for 10 seconds after it ends. Anyone who never answered is marked not ready."] })
             elseif d.key == "happiness" then
                 tinsert(list, { type = "text", label = L["Shows your hunter pet's mood. An unhappy pet deals less damage."] })
                 tinsert(list, { type = "dropdown", sub = "icons", sub2 = d.key, key = "showWhen", label = L["Show when"], items = {

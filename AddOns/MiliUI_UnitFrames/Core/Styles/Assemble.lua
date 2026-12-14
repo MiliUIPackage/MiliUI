@@ -1230,7 +1230,40 @@ function Styles.Build(unitKey, styleId, choices)
     u.frame.x = Styles.StylePosX(unitKey, styleId) or u.frame.x
     -- 隊伍框的重要減益／減傷：樣式沒自己擺的，照這款的減益列與框大小擺（放最後：上面的施法條排法會搬減益列）
     if unitKey == "party" and not Styles.OWN_AURA_ROWS[styleId] then Styles.PlaceAuraRows(u) end
+    -- 就位確認圖示（只有隊伍框有這個鍵）：每款都照同一條規則擺，見 PlaceReadyCheck
+    Styles.PlaceReadyCheck(u)
     return u
+end
+
+------------------------------------------------------------
+-- 就位確認圖示擺哪裡（只有隊伍框有這個鍵；三十來款樣式都比它早寫，收尾統一算，不各擺各的）
+--
+-- 有頭像 ⇒ 頭像正中間（暴雪舊的隊伍框就是蓋在頭像上）；沒有頭像 ⇒ 整個框正中間。
+-- 不對準血條：一半以上的款式血條只有 5～12 高，對準它的話圖示上半截全壓在名字那一行。
+-- 邊長 ＝ 對準的那一塊的短邊 − 4，夾在 14..20：14 以下勾勾就認不出來，寧可凸出一點。
+-- 座標取整數（半像素的小圖會糊）。經典（頭像 ＝ 整個框 168 × 36）算出來是 20 見方、(74, −8)，
+-- 要跟 Core/DB.lua 的隊伍預設值一模一樣（Styles.Build 的經典＝預設值，判定與測試都靠這個）。
+------------------------------------------------------------
+local RC_MIN, RC_MAX, RC_PAD = 14, 20, 4
+
+function Styles.PlaceReadyCheck(u)
+    local els = u and u.elements
+    local icons = type(els) == "table" and els.icons
+    local rc = type(icons) == "table" and icons.readycheck
+    if type(rc) ~= "table" then return end
+    local p, fr = els.portrait, u.frame
+    local x, y, w, h
+    if type(p) == "table" and p.enabled ~= false and tonumber(p.w) and tonumber(p.h) then
+        x, y, w, h = tonumber(p.x) or 0, tonumber(p.y) or 0, tonumber(p.w), tonumber(p.h)
+    elseif type(fr) == "table" and tonumber(fr.w) and tonumber(fr.h) then
+        x, y, w, h = 0, 0, tonumber(fr.w), tonumber(fr.h)
+    else
+        return
+    end
+    local s = math.max(RC_MIN, math.min(RC_MAX, math.floor(math.min(w, h) - RC_PAD)))
+    rc.x = math.floor(x + (w - s) / 2 + 0.5)
+    rc.y = math.floor(y - (h - s) / 2 + 0.5)
+    rc.w, rc.h = s, s
 end
 
 ------------------------------------------------------------

@@ -1,5 +1,5 @@
 ------------------------------------------------------------
--- 小圖示：團隊標記 / 狀態（戰鬥/休息）/ 隊長 / PvP / 小隊編號 / 職責（隊伍框）/ 寵物快樂度（永恆版）
+-- 小圖示：團隊標記 / 狀態（戰鬥/休息）/ 隊長 / PvP / 小隊編號 / 職責（隊伍框）/ 就位確認（隊伍框）/ 寵物快樂度（永恆版）
 -- 團隊標記 index 可能是秘密值 → SetRaidTargetIconTexture 吃秘密值（C 端）
 ------------------------------------------------------------
 local _, ns = ...
@@ -65,6 +65,33 @@ local ROLE_ATLAS = {
 }
 
 ------------------------------------------------------------
+-- 就位確認（只有隊伍框的預設值有這組鍵；隊伍裡的自己那格也是隊伍框、畫 player）
+--
+-- 照暴雪團隊框（CompactUnitFrame_UpdateReadyCheck／_FinishReadyCheck）的流程：
+--   READY_CHECK、READY_CHECK_CONFIRM ⇒ 每一格重讀自己單位的 GetReadyCheckStatus
+--   READY_CHECK_FINISHED ⇒ 還在等的人改畫「沒準備好」，結果停 RC_STAY 秒再一起收掉；
+--                          停留期間不重讀（確認結束後 API 已經沒有狀態可讀，重讀就等於提早收掉）
+-- 圖用暴雪團隊框同一組 atlas（READY_CHECK_*_TEXTURE_RAID），這版遊戲沒有就退舊的 RaidFrame 貼圖。
+--
+-- ⚠ 三個事件都**不讀 arg1**：12.1 的 READY_CHECK／READY_CHECK_CONFIRM 會帶秘密的單位／名字
+--   （notes 的 wow-121-unit-api-secrets，Cell 實測過），拿來比對就是硬錯。每一格只問自己的單位，
+--   arg1 本來就沒有資訊。事件走 ns.Events.Register（全域事件延一幀才處理），不在暴雪的派送流程裡同步跑。
+-- ⚠ GetReadyCheckStatus 沒有進暴雪的 API 文件（沒標秘密），仍一律先 Desecret：讀不到就當沒有狀態、不畫。
+------------------------------------------------------------
+local READY_ATLAS = {
+    ready    = "UI-LFG-ReadyMark-Raid",
+    notready = "UI-LFG-DeclineMark-Raid",
+    waiting  = "UI-LFG-PendingMark-Raid",
+}
+local READY_TEXTURE = {
+    ready    = "Interface\\RaidFrame\\ReadyCheck-Ready",
+    notready = "Interface\\RaidFrame\\ReadyCheck-NotReady",
+    waiting  = "Interface\\RaidFrame\\ReadyCheck-Waiting",
+}
+-- 確認結束後結果停多久（暴雪團隊框是 CUF_READY_CHECK_DECAY_TIME 11 秒、就位確認視窗 DEFAULT_READY_CHECK_STAY_TIME 10 秒）
+local RC_STAY = 10
+
+------------------------------------------------------------
 -- 小隊編號小框（只有玩家／目標的預設值有這組鍵）
 --
 -- 字樣用暴雪的 GROUP 全域字串（zhTW「小隊」），跟團隊面板、原生玩家框
@@ -94,6 +121,31 @@ end
 
 local function StopRestAnim(holder)
     if holder and holder.restAnim then holder.restAnim:Stop() end
+end
+
+-- 就位確認結束後的停留計時器：非 nil ＝ 確認已經結束、每一格停在最後的結果，等計時器一起收
+local rcStayTimer
+
+local function ReadyStatus(unit)
+    local s = unit and GetReadyCheckStatus and ns.Desecret(GetReadyCheckStatus(unit), nil)
+    return s and READY_ATLAS[s] and s or nil
+end
+
+-- status nil ＝ 收掉。holder.rcStatus 記著畫的是哪一種（結束時要知道誰還在等）
+local function PaintReady(holder, status)
+    holder.rcStatus = status
+    if not status then
+        holder:Hide()
+        return
+    end
+    local atlas = READY_ATLAS[status]
+    if AtlasInfo(atlas) then
+        holder.tex:SetAtlas(atlas)
+    else
+        holder.tex:SetTexture(READY_TEXTURE[status])
+        holder.tex:SetTexCoord(0, 1, 0, 1)
+    end
+    holder:Show()
 end
 
 local function EnsureRestAnim(holder)
@@ -235,6 +287,7 @@ local function Build(uf, edb)
     SetupIcon(uf, "leader", edb.leader, "Interface\\GroupFrame\\UI-Group-LeaderIcon")
     SetupIcon(uf, "pvp", edb.pvp, nil)
     SetupIcon(uf, "role", edb.role, nil)
+    SetupIcon(uf, "readycheck", edb.readycheck, nil)
     SetupGroup(uf, edb.group)
     -- 快樂度：預設值每個設定檔都帶著（匯入匯出不分版本），但只有永恆版的寵物框真的建
     SetupIcon(uf, "happiness", edb.happiness, nil, ns.IS_FOREVER and uf.unitKey == "pet")
@@ -326,6 +379,19 @@ local function Update(uf, edb, bucket)
         end
     end
 
+    -- 就位確認：預覽吃假資料（每格不同，見 Options/Preview.lua），真實框問暴雪。
+    -- 結束後的停留期間不重讀，重畫留著的結果（重建元件時 SetupIcon 會先藏起來）
+    local rc = uf.iconTextures.readycheck
+    if rc and not rc.disabled and edb.readycheck and edb.readycheck.enabled then
+        if preview then
+            PaintReady(rc, uf.cache.previewReadyCheck)
+        elseif rcStayTimer then
+            PaintReady(rc, rc.rcStatus)
+        else
+            PaintReady(rc, ReadyStatus(uf.baseUnit or unit))
+        end
+    end
+
     -- 小隊編號：換小隊只發 GROUP_ROSTER_UPDATE，那個事件推 reaction 桶，所以不必另掛事件。
     -- 取值與秘密值處理見 Core/Cache.lua 的 RaidGroup；秘密的小隊號照樣餵得進 format／SetText。
     local gp = uf.iconTextures.group
@@ -360,7 +426,7 @@ ns.RegisterElement{
     name = "icons",
     order = 70,
     -- reaction：隊長圖示與小隊編號吃 GROUP_ROSTER_UPDATE、PvP 圖示吃 UNIT_FACTION，
-    -- 都在 reaction 桶。其餘（團標／戰鬥休息）自己掛事件
+    -- 都在 reaction 桶。其餘（團標／戰鬥休息／就位確認）自己掛事件
     -- info：寵物快樂度（永恆版）
     buckets = { "reaction", "info" },
     build = Build,
@@ -391,4 +457,42 @@ end)
 ns.Events.Register("PLAYER_UPDATE_RESTING", "icons_rest", function()
     UpdateIconsOnly(ns.frames.player)
     UpdateIconsOnly(ns.frames.partyplayer)
+end)
+
+-- 就位確認（流程與「不讀 arg1」的理由見檔頭 READY_ATLAS 那一段）。
+-- 藏著的框也照畫：holder 跟著框一起藏，框之後顯示出來就是對的狀態，不必等下一次事件
+local function EachReadyHolder(fn)
+    for _, uf in pairs(ns.frames) do
+        local h = uf.iconTextures and uf.iconTextures.readycheck
+        if h and not h.disabled then fn(uf, h) end
+    end
+end
+
+-- 問 baseUnit：載具切換會把 uf.unit 換成載具，就位確認是問人（暴雪團隊框問的也是 frame.unit 不是 displayedUnit）
+local function RepaintReady(uf, h)
+    PaintReady(h, ReadyStatus(uf.baseUnit or uf.unit))
+end
+
+ns.Events.Register("READY_CHECK", "icons_readycheck", function()
+    -- 上一次的結果還停在畫面上時又開一次：停留作廢，從頭讀
+    if rcStayTimer then
+        rcStayTimer:Cancel()
+        rcStayTimer = nil
+    end
+    EachReadyHolder(RepaintReady)
+end)
+ns.Events.Register("READY_CHECK_CONFIRM", "icons_readycheck2", function()
+    if rcStayTimer then return end              -- 已經結束：結果定案，不再改
+    EachReadyHolder(RepaintReady)
+end)
+ns.Events.Register("READY_CHECK_FINISHED", "icons_readycheck3", function()
+    if rcStayTimer then rcStayTimer:Cancel() end
+    -- 到最後都沒回應的人＝沒準備好（暴雪團隊框同一條規則）
+    EachReadyHolder(function(_, h)
+        if h.rcStatus == "waiting" then PaintReady(h, "notready") end
+    end)
+    rcStayTimer = C_Timer.NewTimer(RC_STAY, function()
+        rcStayTimer = nil
+        EachReadyHolder(RepaintReady)
+    end)
 end)
