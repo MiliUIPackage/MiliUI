@@ -56,12 +56,14 @@ boot:SetScript("OnEvent", function(self)
     self:UnregisterEvent("PLAYER_LOGIN")
 
     ns.DB.Init()
+    -- 這一場有沒有接管小地圖。開關要重載才生效，設定頁拿這個判斷「勾完要不要問重載」
+    ns.runningEnabled = ns.DB.Get().enabled and true or false
     -- 自訂職業色插件（Cell 那類）多半比我們晚載入，這時再解一次強調色
     ns.Style.RefreshAccent()
 
     if not ns.DB.Get().enabled then
         -- 停用狀態下**什麼都不做** —— 對別的小地圖插件零干擾。
-        -- 重新啟用需要 /reload，設定頁的開關會講。
+        -- 重新啟用需要重載：設定頁勾回來時會直接問（Options.AskReload）。
         return
     end
 

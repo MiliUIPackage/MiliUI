@@ -19,7 +19,7 @@ local CONTROLS = {
     --   刻意做成這樣而不是「即時關掉再還原」：把小地圖交還給暴雪需要復原
     --   reparent、遮罩、隱藏的按鈕與 cluster 的 alpha，其中任何一項還原得不完整，
     --   症狀都是「小地圖壞掉了」而玩家會怪到別的插件頭上。乾淨的做法只有重載。
-    { type = "text",     label = L["Turning this off hands the minimap back to the game, but only after a /reload — see the note in the code for why there is no live restore."] },
+    { type = "text",     label = L["Turning this off hands the minimap back to the game. Switching it takes effect after reloading the UI."] },
 
     { type = "header",   label = L["Shape and size"] },
     { type = "dropdown", key = "shape", label = L["Shape"], items = Specs.SHAPES },
@@ -68,13 +68,26 @@ local CONTROLS = {
     { type = "header",   label = L["Reset"] },
     { type = "button",   label = L["All settings"], text = L["Restore defaults"], color = "red",
       confirm = L["Restore every MiliUI Minimap setting to its default?"],
-      onClick = function() ns.DB.ResetAll() end },
+      onClick = function()
+          ns.DB.ResetAll()
+          -- 預設是開著的：從停用狀態還原預設值，等於把美化打開 —— 一樣要重載
+          if (ns.DB.Get().enabled and true or false) ~= ns.runningEnabled then ns.Options.AskReload() end
+      end },
 }
 
 local function Init()
     if tab then return end
     tab, scroll = ns.Options.MakeFormTab(L["Minimap"])
     local ctx = ns.Options.MakeCtx()
+    -- 「美化小地圖」要重載才生效（見上面 CONTROLS 的註解）：勾完跟這一場實際跑的不一樣，
+    -- 就直接問要不要現在重載；勾回原樣＝什麼都不用做，不問。
+    local set = ctx.set
+    ctx.set = function(spec, v)
+        set(spec, v)
+        if spec.key == "enabled" and (v and true or false) ~= ns.runningEnabled then
+            ns.Options.AskReload()
+        end
+    end
     local _
     _, refreshers = ns.Options.BuildScrollBody(scroll, CONTROLS, ctx)
 end
