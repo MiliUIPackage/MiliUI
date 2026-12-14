@@ -151,7 +151,8 @@ MinimapCluster
 
 ### 名單是自己畫的可互動列表（`Panel/Tip.lua`），密語走聊天超連結
 
-第一版是 `GameTooltipTemplate` 換皮，人名只能看不能點；現在是一個面板＋一池 Button 列，人名列**左鍵密語／右鍵邀請**，最底下「公會名冊／好友清單」按鈕（`Tip.AddButton`）。
+第一版是 `GameTooltipTemplate` 換皮，人名只能看不能點；現在是一個面板＋一池 Button 列，最底下「公會名冊／好友清單」按鈕（`Tip.AddButton`）。
+**2026-12-14 起：點名字＝密語（連結只包名字、row.link 在 Show 時縮到名字寬）；點名字旁邊或右鍵＝W.Menu「邀請／詳情」**（Bar.lua 的 MemberMenu，錨在那一列；邀請照舊 OnClick 直接 `C_PartyInfo.InviteUnit(full)`、只掛手機 App 的不列；詳情是 isInfo 子選單：BattleTag／角色／等級／職業／階級／區域或動態／狀態／註記／幹部註記，標籤優先用暴雪全域字串）。選單開著時名單不刷新、名單收掉時選單一起收（CloseList）。整寬空白連結那套拆了。未實機。
 ⚠ 開面板第一版綁中鍵，回饋不直覺。⚠⚠ 那顆按鈕**不能呼叫 ToggleGuildFrame/ToggleFriendsFrame**（12.1 封鎖），是兩顆掛 UIParent 的 secure 鈕做點擊轉發
 （[[wow-121-other-api-changes]]）。字級走 `db.tipFontSize`。邀請完名單留著、密語與開面板才收。
 **提示框／名單走不透明底**：它是臨時跳出來讓人讀字的，多半蓋在任務追蹤框上，0.8 的底會兩層字疊在一起。判準：**底色承載「讓字讀得出來」的就不能透。**
@@ -167,12 +168,12 @@ MinimapCluster
 - ⚠ `SetPassThroughButtons` 戰鬥中對任何框都封（[[wow-hasrestrictions-mouse-apis]]）⇒ 列池不能懶建：`Tip.Reserve(上限＋LIST_CHROME_ROWS)` 由 Bar 在 Init／ConfigChanged 叫，
   戰鬥外長滿；戰鬥中被迫新建的列先不穿透、出戰鬥補。`LIST_CHROME_ROWS = 11` 是人名以外的列數，改版面要跟著改。
 - 亮塊：連結字框是另一個滑鼠焦點（[[wow-hyperlink-region-steals-hover]]），Sink 的 `OnHyperlinkEnter/Leave` 用 `region:GetParent().row` 補。
-- 右鍵選單只剩「邀請」：選單項目是插件的 OnClick，放密語又會髒。
+- 選單裡沒有密語：選單項目是插件的 OnClick，放密語又會髒。
 
-**「跟著游標活著」的關閉機制在 `Panel/Bar.lua` 的 Hover 段**，名單與收納袋共用：滑入格子停 **0.5 秒**才開（`OPEN_DELAY`，2026-10-03，路過時不擋下方；已有面板開著時格子間移動仍立即切換；收納袋那格例外，點了才開）、
+**「跟著游標活著」的關閉機制在 `Panel/Bar.lua` 的 Hover 段**，名單與收納袋共用：**三格都是點了才開、再點收**（2026-12-14；之前是滑入停 0.5 秒開，被嫌擋東西），右鍵三格同一份選單（`ns.Buttons.ShowMenu`：米利UI設定〔有裝本體才有〕／整理插件按鈕／小地圖設定）、
 游標在格子或面板上就留著、離開兩者超過 0.35 秒才關（`GRACE`）。⚠ 不能掛格子的 OnLeave 立刻關（游標跨縫那一瞬間兩邊都不在）；
 用 OnUpdate 輪詢而不是事件（面板的 OnLeave 在游標移到子列上時也會觸發）。格子上開著選單（`W.Menu.IsOpenFor`）也算「還在」。
-格子本身任一鍵都是密語／邀請選單；**不綁開面板**——塞 secure 子框會讓整條社交列變保護框。
+格子**不綁開面板**——塞 secure 子框會讓整條社交列變保護框。（以前格子任一鍵是邀請選單，2026-12-14 拿掉。）
 
 ## 已修的坑（別再寫回去）
 

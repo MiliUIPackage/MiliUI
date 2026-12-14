@@ -95,7 +95,8 @@ end
 ------------------------------------------------------------
 -- 公會名單
 --
--- 回傳一個陣列，每筆 { name, level, class, zone, rank, status, mobile }。
+-- 回傳一個陣列，每筆 { name, full, level, class, zone, rank, status, mobile, note, officerNote }。
+-- note／officerNote 給名單選單的「詳情」：本來就在同一次 GetGuildRosterInfo 的回傳裡，不多問一次。
 -- 排序：先依區域分組（同一張地圖的人排在一起 —— 玩家看這張表多半是在找
 -- 「誰在附近／誰在打同一個東西」），區域內依名字。沒有區域的排最後。
 ------------------------------------------------------------
@@ -109,7 +110,7 @@ function D.GuildRoster()
 
     local total = PlainNumber(GetNumGuildMembers()) or 0
     for i = 1, total do
-        local name, rank, _, level, _, zone, _, _, online, status, classFile,
+        local name, rank, _, level, _, zone, note, officerNote, online, status, classFile,
               _, _, isMobile = GetGuildRosterInfo(i)
         name = PlainText(name)
         if name == "" then name = nil end
@@ -122,11 +123,15 @@ function D.GuildRoster()
                     full   = name,
                     level  = (PlainNumber(level) or 0) > 0 and PlainNumber(level) or nil,
                     class  = PlainText(classFile),
-                    canInvite = true,
+                    -- 只掛在手機 App 上的人邀不進隊伍
+                    canInvite = online and true or false,
                     zone   = (isMobile and not online) and REMOTE_CHAT or (PlainText(zone) or ""),
                     rank   = PlainText(rank),
                     status = PlainNumber(status) or 0,
                     mobile = isMobile and true or false,
+                    note   = PlainText(note),
+                    -- 沒有權限看幹部註記的人拿到的是空字串，詳情那邊空的就不列
+                    officerNote = PlainText(officerNote),
                 }
             end
         end
@@ -216,6 +221,7 @@ function D.FriendsRoster()
                 -- 對方在別的角色上、或人不在 WoW 裡時，這是唯一還打得到的路。
                 bnetName = PlainText(acct.accountName),
                 bnetID   = acct.bnetAccountID,
+                note  = PlainText(acct.note),
                 level = level,
                 class = classFile,
                 -- WoW 的人顯示所在區域；其他遊戲的顯示「他在玩什麼」
@@ -255,6 +261,7 @@ function D.FriendsRoster()
                     --   **不要**猜一個 token 去查表 —— 猜錯是靜默的錯色。
                     class = nil,
                     zone  = PlainText(info.area) or "",
+                    note  = PlainText(info.notes),
                 }
             end
         end

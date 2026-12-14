@@ -15,8 +15,10 @@
 --   W.SetMenuFont(token, size)     -- 選用；不叫就用 Env 的預設字型與 12
 --
 -- items 是一個陣列，每一筆：
---   { text, onClick, value, isActive, isTitle, isSeparator, submenu, keepOpen, tooltip }
+--   { text, onClick, value, isActive, isTitle, isSeparator, isInfo, submenu, keepOpen, tooltip }
 --   value    右側的「目前值」讀數（灰色）—— 不用展開子選單就知道現在選什麼
+--   isInfo   唯讀的一列「標籤 ── 值」（詳情卡那種）：不吃滑鼠、滑過不亮，
+--            標籤是後設資訊所以退成灰、值才是內容所以用一般字色（跟上面 value 反過來）
 --   isActive 左槽打勾 ＋ 強調色
 --   keepOpen 點下去不關閉（開關型項目用；配 keepAnchor 原地重畫）
 --   tooltip  選用，function(tt)：滑過這一列時在它右邊開 GameTooltip，宿主往 tt 裡
@@ -24,6 +26,10 @@
 --
 -- 版面與互動的設計規則寫在 .claude/skills/miliui-menu-design。
 -- 最多兩層（主選單 ＋ 一層子選單）：三層以上在遊戲裡沒人點得動。
+--
+-- 選單一律畫在開它的那個框**之上**：平常在 FULLSCREEN_DIALOG，來源站得比那更高
+-- （例如 TOOLTIP 層的名單面板，名單列上開的選單）就整組搬到來源那一層、疊在它上面 ——
+-- 不然整張選單被自己的來源蓋住。見 Raise。
 ------------------------------------------------------------
 local _, ns = ...
 
@@ -287,7 +293,7 @@ local function Layout(panel, items, onDismiss)
         row:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -px, y)
         row.rule:SetHeight(px)
         row.submenu = item.submenu
-        row.enabled = not (item.isTitle or item.isSeparator)
+        row.enabled = not (item.isTitle or item.isSeparator or item.isInfo)
         -- 列是池化的：沒給就要清掉，不然會沿用上一次畫在這一格的提示
         row.tooltip = row.enabled and item.tooltip or nil
 
@@ -326,9 +332,15 @@ local function Layout(panel, items, onDismiss)
         else
             row:SetHeight(ITEM_H)
             StyleFont(row.text)
-            row:EnableMouse(true)
+            row:EnableMouse(not item.isInfo)
             row.text:SetText(item.text or "")
-            if item.isActive then
+            -- 列是池化的：值的顏色每次都重下（isInfo 會把它調亮）
+            row.value:SetTextColor(0.58, 0.58, 0.58)
+            if item.isInfo then
+                -- 唯讀資料列：標籤退成灰、值才是內容（見檔頭 isInfo）
+                row.text:SetTextColor(0.58, 0.58, 0.58)
+                row.value:SetTextColor(0.86, 0.86, 0.86)
+            elseif item.isActive then
                 row.check:SetVertexColor(W.Accent())
                 row.check:Show()
                 row.text:SetTextColor(W.Accent())
@@ -345,7 +357,7 @@ local function Layout(panel, items, onDismiss)
             end
             local fn, keepOpen = item.onClick, item.keepOpen
             row:SetScript("OnClick", function()
-                if item.submenu then return end
+                if item.submenu or item.isInfo then return end
                 if fn then fn() end
                 if not keepOpen and onDismiss then onDismiss() end
             end)
@@ -366,6 +378,8 @@ local function Layout(panel, items, onDismiss)
     return width
 end
 
+local _catcherLevel     -- 點擊攔截器建立時的層級（Raise 搬上去之後要能搬回來）
+
 local function EnsureCatcher()
     if _catcher then return _catcher end
     -- 點選單外面關掉。用一個全螢幕的透明按鈕，不是 OnUpdate 追滑鼠。
@@ -375,7 +389,32 @@ local function EnsureCatcher()
     _catcher:RegisterForClicks("AnyUp")
     _catcher:SetScript("OnClick", function() Menu.Hide() end)
     _catcher:Hide()
+    _catcherLevel = _catcher:GetFrameLevel()
     return _catcher
+end
+
+-- 選單畫在來源之上（見檔頭）。攔截器、主選單、子選單一起搬，相對層級照舊：
+-- 攔截器在來源上面一點（點名單其他地方＝點選單外面，先關選單），選單再上面。
+-- 12.1.7：GetFrameStrata 對帶秘密面向的框回秘密字串 —— 那種當成一般來源，照預設層。
+local STRATA_RANK = {
+    BACKGROUND = 1, LOW = 2, MEDIUM = 3, HIGH = 4,
+    DIALOG = 5, FULLSCREEN = 6, FULLSCREEN_DIALOG = 7, TOOLTIP = 8,
+}
+local function Raise(anchorBtn)
+    local strata, level = "FULLSCREEN_DIALOG", _catcherLevel
+    local s = anchorBtn and anchorBtn.GetFrameStrata and anchorBtn:GetFrameStrata()
+    if s and not (issecretvalue and issecretvalue(s))
+        and (STRATA_RANK[s] or 0) > STRATA_RANK.FULLSCREEN_DIALOG then
+        strata, level = s, anchorBtn:GetFrameLevel() + 5
+    end
+    _catcher:SetFrameStrata(strata)
+    _catcher:SetFrameLevel(level)
+    _main:SetFrameStrata(strata)
+    _main:SetFrameLevel(level + 5)
+    if _sub then
+        _sub:SetFrameStrata(strata)
+        _sub:SetFrameLevel(level + 15)
+    end
 end
 
 function Menu.Hide()
@@ -405,7 +444,13 @@ end
 function Menu.ShowSub(items, parentRow)
     if not _sub then
         _sub = MakePanel()
-        _sub:SetFrameLevel(_main and (_main:GetFrameLevel() + 10) or 20)
+    end
+    -- 跟著主選單的層（Raise 可能把它搬到 TOOLTIP 了）
+    if _main then
+        _sub:SetFrameStrata(_main:GetFrameStrata())
+        _sub:SetFrameLevel(_main:GetFrameLevel() + 10)
+    else
+        _sub:SetFrameLevel(20)
     end
     Layout(_sub, items, Menu.Hide)
     _sub:Show()
@@ -443,7 +488,9 @@ function Menu.Show(items, anchorBtn, keepAnchor)
         _main:SetFrameLevel(EnsureCatcher():GetFrameLevel() + 5)
         SetupEscape(_main)
     end
-    EnsureCatcher():Show()
+    EnsureCatcher()
+    if not keepAnchor then Raise(anchorBtn) end
+    _catcher:Show()
 
     -- 重畫若是從**子選單裡**點出來的（keepOpen 的單選／開關），子選單要跟著留在原地：
     -- 收掉的話玩家看不到自己剛勾的那一格，體感是「按了沒反應」。

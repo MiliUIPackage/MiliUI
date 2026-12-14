@@ -59,9 +59,9 @@ end
 -- 離開兩者才關。** 這是「滑鼠可以移上去點」的前提 —— 第一版的名單是 GameTooltip，
 -- 游標一離開格子就消失，人名再怎麼排得漂亮都只能看不能點。
 --
--- 「打開」有兩種：名單是滑過去停一下就開，收納袋是**點了才開**（`clickOnly`，
--- 2026-12-14 使用者要求：袋子比名單大一圈，路過就展開會擋到地圖下方的東西）。
--- 關閉的規則兩邊一樣，都走這一段。
+-- 三格都是**點了才開**、再點一下收；右鍵三格同一份選單（2026-12-14 使用者要求：
+-- 先是收納袋 —— 比名單大一圈，路過就展開會擋到地圖下方的東西；同一天公會／好友也改成點）。
+-- 關閉的規則三格一樣，都走這一段。
 --
 -- ⚠ 關閉不能掛在格子的 OnLeave 上立刻做。游標從格子移到面板要跨過中間那幾 px 的縫，
 --   那一瞬間兩邊都不在 —— 立刻關等於永遠移不進面板。所以離開只是**開始計時**，
@@ -72,7 +72,7 @@ end
 -- 在游標移到它自己的子列上時也會觸發。只在面板開著時跑，每幀兩次 IsMouseOver，
 -- 關掉就停，不是常駐成本。
 --
--- 格子上開著選單（右鍵設定、左鍵密語選單）也算「還在」：選單是從格子長出來的，
+-- 格子上開著右鍵選單也算「還在」：選單是從格子長出來的，
 -- 游標在選單上時把面板收掉會連帶把選單的錨點藏掉。
 --
 -- 同一個理由要再往下推一層：**面板自己也會長出東西。** 收納袋裡那些第三方按鈕
@@ -82,7 +82,6 @@ end
 ------------------------------------------------------------
 local Hover = {}
 local GRACE = 0.35
-local OPEN_DELAY = 0.5   -- 滑入格子後停多久才開面板（見 BuildSlot 的 OnEnter）
 
 local watcher = CreateFrame("Frame")
 watcher:Hide()
@@ -132,11 +131,6 @@ function Hover.IsOpenFor(slot)
     return hoverOwner == slot and hoverFrame ~= nil and hoverFrame:IsShown()
 end
 
--- 目前開著的那一個是哪一格開的（沒開就 nil）
-function Hover.Owner()
-    if hoverFrame ~= nil and hoverFrame:IsShown() then return hoverOwner end
-end
-
 watcher:SetScript("OnUpdate", function(_, elapsed)
     -- 被 ESC 或別的路徑關掉了（收納袋在 UISpecialFrames 裡）：跟著收工
     if not hoverFrame or not hoverFrame:IsShown() then StopHover(); return end
@@ -151,27 +145,100 @@ watcher:SetScript("OnUpdate", function(_, elapsed)
 end)
 
 ------------------------------------------------------------
--- 名單列上的兩個動作
+-- 名單上一個人：點名字＝密語，點名字旁邊（或右鍵）＝「邀請／詳情」選單
 --
---   左鍵  密語 —— **不在這裡**。名字是聊天超連結，由暴雪開密語（Panel/Tip.lua 檔頭），
---         這支的 Lua 一行都不能碰輸入框；左鍵被名字上的連結框接走，到不了 MemberAction。
---   右鍵  邀請組隊（邀不到的人 —— 沒角色名、跨版本 —— 什麼都不做）
+--   密語 —— **不在這裡**。名字是聊天超連結，由暴雪開密語（Panel/Tip.lua 檔頭），
+--         這支的 Lua 一行都不能碰輸入框；所以選單裡也沒有密語。
+--   邀請 —— 選單項目的 OnClick 直接 C_PartyInfo.InviteUnit（跟以前格子選單裡的邀請同一種寫法）：
+--         邀請不碰聊天狀態，從插件的 Lua 叫是乾淨的。邀不到的人（手機 App、沒角色名、
+--         跨版本）不列這一項。
+--   詳情 —— 子選單，一列一個「標籤 ── 值」（W.Menu 的 isInfo 列：唯讀、滑過不亮）。
 --
--- 開完整面板（公會名冊／好友清單）是名單最底下的一顆按鈕，不綁在任何一鍵上 ——
--- 第一版綁中鍵，使用者的回饋是不直覺。
+-- 開完整面板（公會名冊／好友清單）是名單最底下的一顆按鈕，不綁在任何一鍵上。
 -- ⚠ 那顆按鈕是 **secure 點擊轉發**（Panel/Tip.lua 的 Openers 段），這裡沒有
 --   ToggleGuildFrame / ToggleFriendsFrame 的呼叫，也**不要加回來** —— 12.1 從插件
 --   Lua 直接開會被封鎖（「介面功能因插件而失效」，實測）。
 --
--- ⚠ 邀請的目標名字**必須是明文**（見 wow-121-chat-reply-secret-taint）。
---   Data.lua 已經把每個 name 過了 PlainText，撈不出明文的那幾筆在那邊就被丟掉了。
+-- ⚠ 邀請的目標名字**必須是明文**、帶伺服器（見 wow-121-chat-reply-secret-taint）。
+--   Data.lua 已經把每個 name 過了 PlainText，full 是「角色-伺服器」。
 --
--- 邀請完名單**留著**：連拉幾個人進隊是常態，每邀一個就關一次等於要重新滑過去三次。
--- 密語與開面板則把名單收掉 —— 那兩個動作的下一步都不在名單上了（兩條路都走 Tip.afterOpen）。
+-- 邀請完名單**留著**：連拉幾個人進隊是常態。密語與開面板則把名單收掉 ——
+-- 那兩個動作的下一步都不在名單上了（兩條路都走 Tip.afterOpen）。
 ------------------------------------------------------------
-local function MemberAction(entry, button)
-    if button ~= "RightButton" then return end
-    if entry.canInvite then C_PartyInfo.InviteUnit(entry.full or entry.name) end
+local menuRow     -- 選單開在名單的哪一列（名單的存活判定、刷新、收掉時都要看）
+
+local function RowMenuOpen()
+    return menuRow ~= nil and W.Menu.IsOpenFor(menuRow)
+end
+
+-- 詳情的標籤優先用暴雪自己的字（官方譯名），拿不到才用我們的語系
+local function BlizzLabel(global, key)
+    local v = _G[global]
+    if type(v) == "string" and v ~= "" then return v end
+    return ns.L[key]
+end
+
+-- 備註太長就截掉：戰網好友備註最長 127 字，會把選單撐成半個螢幕寬（公會註記本來就只有 31 字）
+local NOTE_MAX = 32
+local function Clip(text)
+    if not text or text == "" then return nil end
+    local n, i = 0, 1
+    while i <= #text do
+        n = n + 1
+        if n > NOTE_MAX then return text:sub(1, i - 1) .. "…" end
+        local c = text:byte(i)
+        i = i + ((c >= 0xF0 and 4) or (c >= 0xE0 and 3) or (c >= 0xC0 and 2) or 1)
+    end
+    return text
+end
+
+local function DetailItems(entry)
+    local items = {}
+    local function Add(label, value)
+        if value and value ~= "" then
+            items[#items + 1] = { text = label, value = value, isInfo = true }
+        end
+    end
+    if entry.bnet then Add(ns.L["BattleTag"], entry.tag) end
+    Add(ns.L["Character"], entry.full)
+    Add(BlizzLabel("LEVEL", "Level"), entry.level and tostring(entry.level))
+    local names = _G.LOCALIZED_CLASS_NAMES_MALE
+    local className = entry.class and names and names[entry.class]
+    if className then
+        Add(BlizzLabel("CLASS", "Class"), string.format("|c%s%s|r", S.ClassHex(entry.class), className))
+    end
+    Add(BlizzLabel("RANK", "Rank"), entry.rank)
+    Add(entry.inWoW == false and ns.L["Activity"] or BlizzLabel("ZONE", "Zone"), entry.zone)
+    Add(ns.L["Status"], D.StatusTag(entry))
+    Add(ns.L["Note"], Clip(entry.note))
+    Add(ns.L["Officer note"], Clip(entry.officerNote))
+    return items
+end
+
+local function MemberMenu(entry, _, row)
+    local items = {
+        { text = entry.name, isTitle = true },
+    }
+    if entry.canInvite and entry.name and entry.name ~= "" then
+        local target = entry.full or entry.name
+        items[#items + 1] = {
+            text = ns.L["Invite"],
+            onClick = function() C_PartyInfo.InviteUnit(target) end,
+        }
+    end
+    local details = DetailItems(entry)
+    if #details > 0 then
+        items[#items + 1] = { text = ns.L["Details"], submenu = details }
+    end
+    menuRow = row
+    W.Menu.Show(items, row)
+end
+
+-- 名單收掉：開在名單上的選單一起收（錨點要不見了）
+local function CloseList()
+    if RowMenuOpen() then W.Menu.Hide() end
+    menuRow = nil
+    ns.Tip.Close()
 end
 
 -- secure 鈕點下去（面板已經在 secure 環境裡開了）、名字連結點下去（暴雪開了密語）
@@ -226,20 +293,11 @@ SOURCES.guild = {
                     tip:AddLine(ns.L["...and %d more"]:format(#roster - cap), S.TEXT_DIM[1], S.TEXT_DIM[2], S.TEXT_DIM[3])
                     break
                 end
-                ns.Tip.AddMember(entry, zone, showZone, MemberAction)
+                ns.Tip.AddMember(entry, zone, showZone, MemberMenu)
             end
         end
-        ns.Tip.AddHint(ns.L["Left-click: whisper"], ns.L["Right-click: invite"])
+        ns.Tip.AddHint(ns.L["Click a name: whisper"], ns.L["Click beside a name or right-click: invite / details"])
         ns.Tip.AddButton(ns.L["Guild roster"], "guild")
-    end,
-
-    -- 格子本身：任一鍵＝邀請選單。名單現在自己就點得動（上面兩個動作），
-    -- 選單留著當備援 —— 名單有列數上限，超過的人只能從選單邀；密語則只有名單上的
-    -- 名字（超過上限的人去開完整面板）。
-    -- 開公會面板只走名單底部那顆 secure 鈕，格子上不另外綁（理由見 MemberAction 上方）。
-    click = function(_, slot)
-        Hover.Close()
-        Bar.ShowMemberMenu("guild", slot)
     end,
 }
 
@@ -267,7 +325,7 @@ SOURCES.friends = {
                 ns.Tip.AddSection(ns.L["Favorites"])
                 for _, entry in ipairs(favorites) do
                     if shown >= cap then break end
-                    ns.Tip.AddMember(entry, zone, showZone, MemberAction)
+                    ns.Tip.AddMember(entry, zone, showZone, MemberMenu)
                     shown = shown + 1
                 end
             end
@@ -282,19 +340,13 @@ SOURCES.friends = {
                         tip:AddLine(ns.L["...and %d more"]:format(total - shown), S.TEXT_DIM[1], S.TEXT_DIM[2], S.TEXT_DIM[3])
                         break
                     end
-                    ns.Tip.AddMember(entry, zone, showZone, MemberAction)
+                    ns.Tip.AddMember(entry, zone, showZone, MemberMenu)
                     shown = shown + 1
                 end
             end
         end
-        ns.Tip.AddHint(ns.L["Left-click: whisper"], ns.L["Right-click: invite"])
+        ns.Tip.AddHint(ns.L["Click a name: whisper"], ns.L["Click beside a name or right-click: invite / details"])
         ns.Tip.AddButton(ns.L["Friends list"], "friends")
-    end,
-
-    -- 同公會那格：任一鍵開選單（理由見上面）
-    click = function(_, slot)
-        Hover.Close()
-        Bar.ShowMemberMenu("friends", slot)
     end,
 }
 
@@ -306,9 +358,6 @@ SOURCES.friends = {
 ------------------------------------------------------------
 SOURCES.bag = {
     icon = true,
-
-    -- 點了才開，滑過只亮圖示（見 Hover 段的檔頭）。BuildSlot 的 OnEnter 認這個旗標
-    clickOnly = true,
 
     -- 點下去開袋子，不彈提示 —— 袋子本身就是「這格裡有什麼」的答案，
     -- 再彈一張寫著「收納袋 12 顆」的提示只是在說明一件已經看得到的事。
@@ -337,78 +386,7 @@ SOURCES.bag = {
         tip:Show()
         Hover.Start(slot, tip, ns.Tip.Close)
     end,
-
-    -- 左鍵：袋子開著就收、收著就開。
-    -- 右鍵：設定選單 —— 先把袋子收掉，選單從同一格往下長，疊在袋子上會蓋住圖示。
-    click = function(btnName, slot)
-        if btnName == "RightButton" then
-            Hover.Close()
-            ns.Buttons.ShowMenu(slot)
-        elseif btnName == "LeftButton" then
-            if Hover.IsOpenFor(slot) then
-                Hover.Close()
-            else
-                SOURCES.bag.popup(slot)
-            end
-        end
-    end,
 }
-
-------------------------------------------------------------
--- 右鍵選單：邀請
---
--- 選單裡**沒有密語**：選單項目是插件的 OnClick，從那裡開聊天輸入框會污染聊天狀態
---（Panel/Tip.lua 檔頭）。密語一律點名單上的名字，那是聊天超連結、由暴雪開。
---
--- ⚠ 邀請的目標名字**必須是明文**。Data.lua 已經把每個 name 過了 PlainText，
---   所以這裡拿到的都是明文；撈不出明文的那幾筆在那邊就被丟掉了。
-------------------------------------------------------------
-local MENU_CAP = 30
-
-local function InviteItems(list)
-    local items = {}
-    local n = 0
-    for _, entry in ipairs(list) do
-        if n >= MENU_CAP then break end
-        -- ⚠ 兩道過濾，缺一個就會在選單裡看到空白列：
-        --   ① 沒有名字的（戰網好友卡在選角畫面時 characterName 是空字串）
-        --   ② 邀不到的人（沒角色名、或在經典服那種跨版本的帳號）
-        local skip = (not entry.name) or entry.name == "" or not entry.canInvite
-        if not skip then
-        n = n + 1
-        local hex = S.ClassHex(entry.class)
-        -- 邀請一律用「角色名-伺服器」
-        local target = entry.full or entry.name
-        items[#items + 1] = {
-            text = string.format("|c%s%s|r", hex, entry.name),
-            onClick = function() C_PartyInfo.InviteUnit(target) end,
-        }
-        end
-    end
-    if #items == 0 then
-        items[1] = { text = ns.L["Nobody else online."], isTitle = true }
-    end
-    return items
-end
-
-function Bar.ShowMemberMenu(kind, slot)
-    local list
-    if kind == "guild" then
-        list = D.GuildRoster()
-    else
-        local fav, others = D.FriendsRoster()
-        list = fav
-        for _, e in ipairs(others) do list[#list + 1] = e end
-    end
-
-    local items = {
-        { text = kind == "guild" and ns.L["Guild"] or ns.L["Friends"], isTitle = true },
-        { text = ns.L["Invite"],  submenu = InviteItems(list) },
-        { isSeparator = true },
-        { text = ns.L["Settings"], onClick = function() ns.Options.Open() end },
-    }
-    W.Menu.Show(items, slot)
-end
 
 ------------------------------------------------------------
 -- 一格
@@ -454,9 +432,11 @@ local function BuildSlot(index)
             left and "BOTTOMLEFT" or "BOTTOMRIGHT", 0, -4)
         ns.Safe(src.tooltip, tip)
         tip:Show()
-        Hover.Start(self, tip, ns.Tip.Close)
+        -- 第四個參數：名單列上開著「邀請／詳情」選單時，游標在選單上也算還在名單上
+        Hover.Start(self, tip, CloseList, RowMenuOpen)
     end
 
+    -- 滑過只亮起來，不開任何東西：三格都是點了才開（見 Hover 段的檔頭）
     btn:SetScript("OnEnter", function(self)
         self.hl:Show()
         -- 收納袋那格的圖示跟著亮起來。狀態只換明暗、色相不動
@@ -464,41 +444,27 @@ local function BuildSlot(index)
         if self.dots and self.sourceKey == "bag" then
             ns.Buttons.TintIcon(self, 1)
         end
-        if self.openTimer then self.openTimer:Cancel(); self.openTimer = nil end
-        -- 收納袋那格滑過不開，只等點擊（OnClick → SOURCES.bag.click）
-        local src = SOURCES[self.sourceKey]
-        if src and src.clickOnly then return end
-        -- （拖著插件按鈕經過這裡時不會進來：拖曳中整個畫面蓋著收納袋的遮罩，見 Map/Buttons.lua）
-        -- 停留 OPEN_DELAY 秒才開：游標只是路過（往下移去點別的插件）時，
-        -- 面板會擋住底下的東西。已經有面板開著（在格子間換來換去）就直接切換 ——
-        -- ⚠ 但**點開的袋子不算**：袋子往下開、跟隔壁格只隔一條縫，游標從袋子那格
-        --   斜著往下移進袋子時會擦過隔壁格，立即切換就變成袋子被名單換掉。
-        --   點開的東西照一般的停留延遲走，擦過去不會觸發。
-        local owner = Hover.Owner()
-        local ownerSrc = owner and SOURCES[owner.sourceKey]
-        if owner and not (ownerSrc and ownerSrc.clickOnly) then
-            self:OpenPopup()
-            return
-        end
-        self.openTimer = C_Timer.NewTimer(OPEN_DELAY, function()
-            self.openTimer = nil
-            if self:IsVisible() and self:IsMouseOver() then
-                ns.Safe(self.OpenPopup, self)
-            end
-        end)
     end)
 
     -- ⚠ 這裡**不關**名單／袋子，也不把格子變暗：游標可能正要移到面板上。
     --   關閉由 Hover 的計時器決定，格子的亮塊留到面板真的關掉那一刻（SlotIdle）。
     btn:SetScript("OnLeave", function(self)
-        if self.openTimer then self.openTimer:Cancel(); self.openTimer = nil end
         if Hover.IsOpenFor(self) then return end
         SlotIdle(self)
     end)
 
+    -- 左鍵：開著就收、收著就開（開別格的會先把原本那個收掉，見 Hover.Start）。
+    -- 右鍵：三格同一份選單（米利UI設定〔有裝本體才有〕／整理插件按鈕／小地圖設定）。
+    --   先把開著的東西收掉：選單從同一格往下長，疊在名單或袋子上會被蓋住。
     btn:SetScript("OnClick", function(self, mouseBtn)
-        local src = SOURCES[self.sourceKey]
-        if src and src.click then ns.Safe(src.click, mouseBtn, self) end
+        if mouseBtn == "RightButton" then
+            Hover.Close()
+            ns.Buttons.ShowMenu(self)
+        elseif Hover.IsOpenFor(self) then
+            Hover.Close()
+        else
+            ns.Safe(self.OpenPopup, self)
+        end
     end)
 
     slots[index] = btn
@@ -570,6 +536,8 @@ function Bar.Update()
     --   名單晚一秒更新，人眼看不出來。
     local now = GetTime()
     if now - lastTipRefresh < 1 then return end
+    -- 名單列上開著選單時不重畫：列會換人、選單的錨點底下就換了一個人
+    if RowMenuOpen() then return end
     for _, btn in ipairs(slots) do
         if ns.Tip.IsOwnedBy(btn) then
             lastTipRefresh = now
