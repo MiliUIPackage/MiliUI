@@ -15,7 +15,7 @@ end
 
 local CONTROLS = {
     { type = "toggle",   key = "infoBar", label = L["Show the social bar"] },
-    { type = "text",     label = L["A single strip under the map, split into three slots. Click a slot to open its list or the addon-button bag, right-click for settings. In a list, click a name to whisper, or click beside it to invite or see details; the button at the bottom opens the full panel."] },
+    { type = "text",     label = L["A single strip under the map, split into three slots. Click a slot to open its list or the addon-button bag, right-click for settings. In a list, left-click a player to whisper, right-click to invite or see details; the button at the bottom opens the full panel."] },
 
     { type = "header",   label = L["Contents"] },
     { type = "dropdown", key = "infoSlot1", label = L["Slot 1"], items = Specs.INFO_SOURCES },

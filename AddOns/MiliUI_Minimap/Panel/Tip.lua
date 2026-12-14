@@ -7,7 +7,7 @@
 -- 得先離開名單、再從格子的選單裡找一次同一個名字。
 --
 -- 所以改成自己畫：一個面板、一池列。每一列是一顆 Button，人名列可以點
--- （點名字密語；點名字旁邊或右鍵開「邀請／詳情」選單，選單內容在 Panel/Bar.lua），
+-- （整列左鍵密語；整列右鍵開「邀請／詳情」選單，選單內容在 Panel/Bar.lua），
 -- 最底下一列是「開完整面板」的按鈕，標題與說明列只是不吃滑鼠的文字。
 --
 -- ⚠⚠ **密語不能從插件的 Lua 開聊天輸入框。** 12.1 起密語對象可能是秘密名字，而插件從
@@ -20,9 +20,9 @@
 --   所以：面板掛在 Panel/LinkSink.xml 那顆 ChatFrameTemplate 底下、一路
 --   SetHyperlinkPropagateToParent(true)；每一列的字放在列上一個**子框**（row.link）
 --   ——左鍵點到連結由暴雪開密語；右鍵穿透（SetPassThroughButtons）給列本身的 OnClick
---   開選單（暴雪的連結處理器右鍵是它的玩家選單，不要）。
---   連結**只包名字**，row.link 也只蓋到名字那麼寬（Show 時量）：名字旁邊的空白、區域欄
---   點下去落在列本身 —— 那裡是選單（2026-12-14 使用者：點人名旁邊才出選單，看要邀請還是詳情）。
+--   開選單（暴雪的連結處理器右鍵是它的玩家選單，不要）。列的整寬另鋪一串空白的連結，
+--   讓點在名字與區域之間的空隙也算數 —— **整列左鍵都是密語**（2026-12-14 使用者：
+--   不需要點人名，整列都是；曾經試過「只有名字是連結、旁邊開選單」，被退回）。
 --   ⚠ 連結字框是引擎另一個滑鼠焦點：游標停在連結上時 row.link 收到的是 OnLeave，
 --   亮塊要靠 Sink 的 OnHyperlinkEnter/Leave 補（wow-hyperlink-region-steals-hover）。
 --   ⚠ 聊天樣式 im 時 ChooseBoxForSend 會讀 preferredChatFrame.editBox，Sink 沒有這個欄位
@@ -161,6 +161,14 @@ local function EnsureRow(i)
     row.center:SetWordWrap(false)
     S.SetFont(row.center, FontSize(), "")
 
+    -- 整寬的空白連結：讓名字與區域之間的空隙也點得到（Show 時依面板寬度鋪）。
+    -- 字級＝列高，一行的字框就是整列的高度；空白沒有墨水，字級多大都看不見。
+    row.hit = link:CreateFontString(nil, "ARTWORK")
+    row.hit:SetPoint("LEFT", row, "LEFT", 1, 0)
+    row.hit:SetJustifyH("LEFT")
+    row.hit:SetWordWrap(false)
+    S.SetFont(row.hit, RowHeight(), "")
+
     row:SetScript("OnEnter", function(self)
         if self.onClick then self.hl:Show() end
     end)
@@ -182,9 +190,7 @@ local function NextRow()
     row.entry = nil
     row.hyperlink = nil
     row.link:EnableMouse(false)
-    -- 人名列在 Show 時把 link 縮到名字那麼寬；池化的列先恢復成整列
-    row.link:ClearAllPoints()
-    row.link:SetAllPoints(row)
+    row.hit:SetText("")
     row.hl:Hide()
     row.fill:Hide()
     row:EnableMouse(false)
@@ -329,15 +335,19 @@ local function Build()
         end
         for i = used + 1, #rows do rows[i]:Hide() end
 
-        -- 人名列：吃滑鼠的 link 只蓋到名字那麼寬（連結只包名字，見檔頭）。
-        -- 蓋整列的話，名字旁邊點下去被 link 吃掉、到不了列本身的選單。
+        -- 人名列整寬鋪一串空白的連結（寬度現在才知道）。空白沒有墨水，只算點擊區；
+        -- 一個空白的寬度用同一個 FontString 量，字級跟列一樣。
+        local innerW = width + PAD_X * 2
         for i = 1, used do
             local row = rows[i]
             if row.hyperlink then
-                row.link:ClearAllPoints()
-                row.link:SetPoint("TOPLEFT", row, "TOPLEFT")
-                row.link:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT")
-                row.link:SetWidth(PAD_X + math.ceil(row.left:GetStringWidth() or 0))
+                local hit = row.hit
+                hit:SetText("x x")
+                local spaced = hit:GetStringWidth() or 0
+                hit:SetText("xx")
+                local adv = spaced - (hit:GetStringWidth() or 0)
+                local n = (adv > 0) and math.ceil(innerW / adv) or 1
+                hit:SetFormattedText("|H%s|h%s|h", row.hyperlink, string.rep(" ", n))
             end
         end
 
@@ -426,8 +436,9 @@ end
 -- 職業色在這裡承載的是「這是誰、哪個職業」，不是狀態，符合
 -- miliui-color-states 的「顏色只承載身分」那條。
 --
--- onClick(entry, button, row)：點名字以外的地方（左鍵）或任何地方（右鍵）時叫；
--- row 是那一列（宿主拿來當選單的錨點）。給了才吃滑鼠；沒給的列就只是文字。
+-- onClick(entry, button, row)：button 是 "LeftButton" / "RightButton"；row 是那一列
+-- （宿主拿來當選單的錨點）。人名列的左鍵被整列的密語連結接走，實際只會收到右鍵。
+-- 給了才吃滑鼠；沒給的列（不會有這種情況，但留著）就只是文字。
 ------------------------------------------------------------
 local ZONE_SAME = { 0.35, 0.85, 0.35 }
 local ZONE_OTHER = { 0.6, 0.6, 0.6 }
@@ -448,7 +459,7 @@ end
 function Tip.AddMember(entry, currentZone, showZone, onClick)
     local row
     local link = WhisperLink(entry)
-    -- 只有名字（左欄）包連結：點名字密語，名字以外落在列本身開選單（見檔頭）
+    -- 名字與區域都包進同一個連結：字本身就是點擊區，整寬的空白連結在 Show 時補
     local function Linked(text)
         if link and text and text ~= "" then return "|H" .. link .. "|h" .. text .. "|h" end
         return text
@@ -461,7 +472,7 @@ function Tip.AddMember(entry, currentZone, showZone, onClick)
     if entry.inWoW == false then
         local left = Linked("|cff888888" .. entry.name .. "|r")
         if entry.zone ~= "" then
-            row = panel:AddDoubleLine(left, entry.zone, 1, 1, 1, 0.45, 0.45, 0.45)
+            row = panel:AddDoubleLine(left, Linked(entry.zone), 1, 1, 1, 0.45, 0.45, 0.45)
         else
             row = panel:AddLine(left, 1, 1, 1)
         end
@@ -488,7 +499,7 @@ function Tip.AddMember(entry, currentZone, showZone, onClick)
             row = panel:AddLine(Linked(left), 1, 1, 1)
         else
             local zc = (entry.zone == currentZone) and ZONE_SAME or ZONE_OTHER
-            row = panel:AddDoubleLine(Linked(left), entry.zone, 1, 1, 1, zc[1], zc[2], zc[3])
+            row = panel:AddDoubleLine(Linked(left), Linked(entry.zone), 1, 1, 1, zc[1], zc[2], zc[3])
         end
     end
 
@@ -689,6 +700,7 @@ local function Restyle()
         S.SetFont(row.left, size, "")
         S.SetFont(row.right, size, "")
         S.SetFont(row.center, size, "")
+        S.SetFont(row.hit, RowHeight(), "")
     end
     -- 列高變了 → secure 鈕的尺寸也要跟；面板開著的話下一次 Show 會重擺，
     -- 關著的話它本來就藏著。這裡只要確保沒有一顆還顯示著。

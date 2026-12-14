@@ -145,9 +145,9 @@ watcher:SetScript("OnUpdate", function(_, elapsed)
 end)
 
 ------------------------------------------------------------
--- 名單上一個人：點名字＝密語，點名字旁邊（或右鍵）＝「邀請／詳情」選單
+-- 名單上一個人：整列左鍵＝密語，整列右鍵＝「邀請／詳情」選單
 --
---   密語 —— **不在這裡**。名字是聊天超連結，由暴雪開密語（Panel/Tip.lua 檔頭），
+--   密語 —— **不在這裡**。整列是聊天超連結，由暴雪開密語（Panel/Tip.lua 檔頭），
 --         這支的 Lua 一行都不能碰輸入框；所以選單裡也沒有密語。
 --   邀請 —— 選單項目的 OnClick 直接 C_PartyInfo.InviteUnit（跟以前格子選單裡的邀請同一種寫法）：
 --         邀請不碰聊天狀態，從插件的 Lua 叫是乾淨的。邀不到的人（手機 App、沒角色名、
@@ -215,7 +215,8 @@ local function DetailItems(entry)
     return items
 end
 
-local function MemberMenu(entry, _, row)
+local function MemberMenu(entry, button, row)
+    if button ~= "RightButton" then return end
     local items = {
         { text = entry.name, isTitle = true },
     }
@@ -296,7 +297,7 @@ SOURCES.guild = {
                 ns.Tip.AddMember(entry, zone, showZone, MemberMenu)
             end
         end
-        ns.Tip.AddHint(ns.L["Click a name: whisper"], ns.L["Click beside a name or right-click: invite / details"])
+        ns.Tip.AddHint(ns.L["Left-click: whisper"], ns.L["Right-click: invite / details"])
         ns.Tip.AddButton(ns.L["Guild roster"], "guild")
     end,
 }
@@ -345,7 +346,7 @@ SOURCES.friends = {
                 end
             end
         end
-        ns.Tip.AddHint(ns.L["Click a name: whisper"], ns.L["Click beside a name or right-click: invite / details"])
+        ns.Tip.AddHint(ns.L["Left-click: whisper"], ns.L["Right-click: invite / details"])
         ns.Tip.AddButton(ns.L["Friends list"], "friends")
     end,
 }
