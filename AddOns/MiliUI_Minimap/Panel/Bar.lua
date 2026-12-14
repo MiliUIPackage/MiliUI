@@ -314,10 +314,12 @@ SOURCES.bag = {
     -- 再彈一張寫著「收納袋 12 顆」的提示只是在說明一件已經看得到的事。
     -- ⚠ 提示與袋子從同一格的下緣往下長 ＝ 完全重疊，而提示在 TOOLTIP 層、
     --   袋子在 HIGH 層 —— 兩個都開的話提示的不透明底會整片蓋在圖示上。
-    --   所以是二選一：袋子裡有東西就開袋子，空的才用提示說「0 顆」。
+    --   所以是二選一：有收到任何按鈕就開袋子，一顆都沒收到才用提示說「0 顆」。
+    -- 「任何按鈕」包含釘出去的：全部釘出去之後袋子是空的，但它仍然是把按鈕拖回來
+    -- 的地方（拖曳只在袋子開著時能用，見 Map/Buttons.lua 的拖曳段）。
     popup = function(slot)
         local inBag, pinned = ns.Buttons.Counts()
-        if inBag > 0 then
+        if inBag > 0 or pinned > 0 then
             ns.Buttons.Open(slot)
             -- 第四個參數：袋子裡的按鈕開出來的選單也算「游標還在袋子上」
             Hover.Start(slot, ns.buttonBag, ns.Buttons.Close, ns.Buttons.MouseInPopup)
@@ -466,6 +468,9 @@ local function BuildSlot(index)
         -- 收納袋那格滑過不開，只等點擊（OnClick → SOURCES.bag.click）
         local src = SOURCES[self.sourceKey]
         if src and src.clickOnly then return end
+        -- 拖著按鈕經過公會／好友格（常駐排在地圖上方時拖曳路線會經過這裡）：開名單會先把
+        -- 收納袋收掉，拖到一半東西就沒了
+        if ns.Buttons.IsDragging() then return end
         -- 停留 OPEN_DELAY 秒才開：游標只是路過（往下移去點別的插件）時，
         -- 面板會擋住底下的東西。已經有面板開著（在格子間換來換去）就直接切換 ——
         -- ⚠ 但**點開的袋子不算**：袋子往下開、跟隔壁格只隔一條縫，游標從袋子那格
@@ -479,7 +484,9 @@ local function BuildSlot(index)
         end
         self.openTimer = C_Timer.NewTimer(OPEN_DELAY, function()
             self.openTimer = nil
-            if self:IsVisible() and self:IsMouseOver() then ns.Safe(self.OpenPopup, self) end
+            if self:IsVisible() and self:IsMouseOver() and not ns.Buttons.IsDragging() then
+                ns.Safe(self.OpenPopup, self)
+            end
         end)
     end)
 

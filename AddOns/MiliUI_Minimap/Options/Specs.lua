@@ -40,13 +40,6 @@ Specs.INFO_SOURCES = {
     { text = L["Nothing"],      value = "none" },
 }
 
-Specs.PIN_SIDES = {
-    { text = L["Top"],    value = "top" },
-    { text = L["Bottom"], value = "bottom" },
-    { text = L["Left"],   value = "left" },
-    { text = L["Right"],  value = "right" },
-}
-
 function Specs.Fonts()
     return ns.Style.FontItems()
 end
