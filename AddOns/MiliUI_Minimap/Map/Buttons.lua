@@ -980,9 +980,15 @@ end
 -- 所以這裡**不碰按鈕的任何腳本**：袋子開著的期間每幀看一次左鍵有沒有按著、
 -- 按下那一刻游標底下是哪顆收進來的按鈕，按著移動超過門檻才算開始拖。
 --
--- 點擊不受影響：沒拖遠就放開＝普通的點擊，照常交給那個插件。拖遠了才放開時
--- 游標已經不在原本那顆上，暴雪不送 OnClick（按下與放開要在同一顆上）。
--- 拖回原位放開會被當成點一下 —— 那個「沒有移動」的拖曳本來就等於什麼都沒做。
+-- 點擊：沒拖遠就放開＝普通的點擊，照常交給那個插件。
+-- ⚠⚠ **拖過之後的放開不能變成點擊**（2026-12-14 實機：每次放開都先跳出那顆的左鍵選單）。
+--   原本以為「放開時游標不在原本那顆上，暴雪就不送 OnClick」，實機不成立。可能的原因：
+--   這裡是 OnUpdate 輪詢，看到「已經放開」就當場 MoveTo 重排，把剛拖的那顆搬到
+--   游標正下方 —— 若暴雪的放開事件在那之後才派送，按下與放開就都落在同一顆上。
+--   不管是哪一種，解法一樣：開始拖的那一刻把那顆 **Disable**（不是 Button 的框改關滑鼠），
+--   放開 0.1 秒後才還原 —— 停用的按鈕不會被點，放開事件早晚都吃不到。見 SuppressClick。
+--
+-- 沒動過任何順序的拖曳（拖回原位放開）也不會觸發點擊，跟其他拖曳一樣。
 --
 -- 成本：只在袋子開著時跑，每幀一次 IsMouseButtonDown；拖曳中多一次 SetPoint。
 -- ⚠ 戰鬥中不能拖：放下之後要 reparent，戰鬥中會被靜默封鎖（見檔頭）。
@@ -993,6 +999,54 @@ local ghost, marker             -- 跟著游標的替身、「插在這裡」的
 local wasDown = false
 local watch = CreateFrame("Frame")
 watch:Hide()
+
+------------------------------------------------------------
+-- 讓「拖曳結束的那一下放開」不會變成點擊（理由見上方段落）
+--
+-- 只還原我們自己關掉的：本來就被插件停用的按鈕不碰，還原時也不會把它打開。
+-- 還原延 0.1 秒：放開事件的派送時機在 OnUpdate 前或後都有可能，留一點餘裕。
+-- 被 secure 連坐的按鈕在戰鬥中不能 Enable —— 那種等出戰鬥再還原。
+------------------------------------------------------------
+local RESTORE_DELAY = 0.1
+local suppressed = {}           -- [frame] = { enable = bool, mouse = bool }
+local restorer = CreateFrame("Frame")
+
+local function FlushRestore()
+    for btn, r in pairs(suppressed) do
+        if drag.active and btn == drag.btn then
+            -- 上一次放開排的還原，碰上同一顆又被拖起來了：這次的放開還沒到，先別打開
+            -- （這次的 DragEnd 會再排一次）
+        elseif InCombatLockdown() and btn:IsProtected() then
+            restorer:RegisterEvent("PLAYER_REGEN_ENABLED")
+        else
+            suppressed[btn] = nil
+            if r.enable then btn:Enable() end
+            if r.mouse then btn:EnableMouse(true) end
+        end
+    end
+end
+restorer:SetScript("OnEvent", function(self)
+    self:UnregisterEvent("PLAYER_REGEN_ENABLED")
+    ns.Safe(FlushRestore)
+end)
+
+local function SuppressClick(btn)
+    if suppressed[btn] then return end      -- 上一次的還原還沒到（連續快拖），維持關著
+    local r = {}
+    if btn.IsEnabled and btn.Disable and btn:IsEnabled() then
+        r.enable = true
+        btn:Disable()
+    elseif btn.IsMouseEnabled and btn:IsMouseEnabled() then
+        -- 不是 Button（LibDBIcon 舊版有 Frame 型的）：沒有 OnClick，但可能是 OnMouseUp 在做事
+        r.mouse = true
+        btn:EnableMouse(false)
+    end
+    suppressed[btn] = r
+end
+
+local function RestoreClickSoon()
+    C_Timer.After(RESTORE_DELAY, function() ns.Safe(FlushRestore) end)
+end
 
 -- 游標底下是哪一顆收進來的按鈕（往上走幾層父框：有些按鈕吃滑鼠的是圖示所在的子框）
 -- ⚠ 走到之後還要確認游標**真的在那顆按鈕的矩形裡**：有些插件把自己的選單掛在小地圖鈕
@@ -1122,6 +1176,8 @@ local function DragBegin(btn)
     if issecretvalue and issecretvalue(a) then a = 1 end
     drag.alpha = a
     btn:SetAlpha(0.3)
+    -- 從這一刻起這顆不能被點：等一下的放開才不會變成點擊
+    SuppressClick(btn)
     -- 那顆按鈕自己的提示（滑過時插件開的）會一路蓋在拖曳路線上
     if GameTooltip:IsOwned(btn) then GameTooltip:Hide() end
 
@@ -1160,6 +1216,8 @@ local function DragEnd(drop)
     ghost:Hide()
     marker:Hide()
     if btn then btn:SetAlpha(drag.alpha or 1) end
+    -- 不論放下、取消，都排一次還原（DragBegin 關掉的點擊）
+    RestoreClickSoon()
     RefreshZone()
     if not (drop and btn and toPinned ~= nil and k) or InCombatLockdown() then return end
     -- 同一個容器裡往後搬：原本的位置空出來，插入點要往前遞補一格
