@@ -70,6 +70,7 @@ Enhance\DebugMode.lua
 Enhance\RaiderIO_UnitMenu.lua
 Enhance\DiGua_LoginMessage.lua
 Enhance\KeystoneLoot_GearStats.lua
+Enhance\KeystoneLoot_SpecSwitcher.lua
 
 Fix\DeprecatedGlobals.lua
 Fix\TooltipTaintFix.lua

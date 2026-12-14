@@ -699,7 +699,8 @@ end
 
 _G.KeystoneLootAPI = API;
 
--- fix from MiliUI: 把私有命名空間露給 MiliUI/Enhance/KeystoneLoot_GearStats.lua（裝備屬性計算）。
--- 它要用 Upgrade:BuildItemLink 與軌道資料組出「指定軌道／階級」的物品連結，公開 API 沒有這條路。
--- 這行被上游更新洗掉不會報錯，只是「裝備屬性計算」按鈕不再出現。
+-- fix from MiliUI: 把私有命名空間露給 MiliUI/Enhance/KeystoneLoot_GearStats.lua（裝備屬性計算）
+-- 與 KeystoneLoot_SpecSwitcher.lua（專精快速切換）。前者要用 Upgrade:BuildItemLink 與軌道資料組出
+-- 「指定軌道／階級」的物品連結，後者要讀寫篩選的 DB 模組，公開 API 都沒有這條路。
+-- 這行被上游更新洗掉不會報錯，只是「裝備屬性計算」按鈕與專精切換列不再出現。
 _G.KeystoneLootNS = KeystoneLoot;
