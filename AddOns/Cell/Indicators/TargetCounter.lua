@@ -8,16 +8,13 @@ local I = Cell.iFuncs
 local UnitGUID = UnitGUID
 local UnitCanAttack = UnitCanAttack
 local UnitIsOtherPlayersPet = UnitIsOtherPlayersPet
+local UnitThreatSituation = UnitThreatSituation
 
 -------------------------------------------------
 -- events
 -------------------------------------------------
 local nameplates = {
     -- nameplateUnitId = true,
-}
-
-local nameplateTargets = {
-    -- nameplateUnitId = targetGUID,
 }
 
 local counter = {
@@ -32,7 +29,6 @@ end)
 
 function eventFrame:NAME_PLATE_UNIT_REMOVED(unit)
     nameplates[unit] = nil
-    nameplateTargets[unit] = nil
 end
 
 function eventFrame:NAME_PLATE_UNIT_ADDED(unit)
@@ -50,6 +46,41 @@ local function SetCount(b, count)
     b.indicators.targetCounter:SetCount(count)
 end
 
+-- fix from MiliUI: 12.1 -- inside instances every enemy NPC is identity-restricted, and a
+-- compound token is secret as soon as one link is, so UnitGUID("nameplateNtarget") comes back
+-- secret for every nameplate there. The old loop skipped secrets, i.e. the counter read 0 in
+-- every dungeon and raid -- exactly where it is wanted.
+-- Fallback when the GUID is secret: a mob's target is the group member it is attacking, the one
+-- whose threat status on it is 2 or 3 ("tanking"; at most one member per mob).
+-- UnitThreatSituation(member, mob) stays readable there (nameplate threat colouring relies on
+-- the same call); still gated -- a secret status just isn't counted (fail closed).
+-- Mobs not yet in combat have no target to count either way. PvP / open world keep the exact
+-- GUID path: players and non-restricted units answer UnitGUID in the clear.
+local tanking = {
+    -- friendGUID = unit, members tanking at least one mob, rebuilt per tick on demand
+}
+
+local function CollectTanking()
+    wipe(tanking)
+    for guid, unit in pairs(Cell.vars.guids) do
+        -- no mob = the highest status over all threat tables: a cheap pre-filter, so the
+        -- per-nameplate loop below only walks the few members anything is attacking
+        local status = UnitThreatSituation(unit)
+        if F.IsValueNonSecret(status) and status and status >= 2 then
+            tanking[guid] = unit
+        end
+    end
+end
+
+local function ThreatTarget(nameplate)
+    for guid, unit in pairs(tanking) do
+        local status = UnitThreatSituation(unit, nameplate)
+        if F.IsValueNonSecret(status) and status and status >= 2 then
+            return guid
+        end
+    end
+end
+
 local ticker
 local function StartTicker()
     if ticker then ticker:Cancel() end
@@ -60,23 +91,19 @@ local function StartTicker()
         end
 
         -- check & calculate
+        local tankingCollected
         for unit in pairs(nameplates) do
             local target = UnitGUID(unit.."target")
 
-            -- Midnight 12.0.0+: UnitGUID for nameplate targets may return secret strings
             if not F.IsValueNonSecret(target) then
-                nameplateTargets[unit] = nil
-            elseif not target then -- no target
-                nameplateTargets[unit] = nil
-            elseif not Cell.vars.guids[target] then -- target doesn't exists in player's group
-                nameplateTargets[unit] = nil
-                counter[target] = nil
-            else
-                nameplateTargets[unit] = target
+                if not tankingCollected then
+                    CollectTanking()
+                    tankingCollected = true
+                end
+                target = ThreatTarget(unit)
             end
 
-            target = nameplateTargets[unit]
-            if target and Cell.vars.guids[target] then -- valid target exists
+            if target and Cell.vars.guids[target] then -- valid target exists in player's group
                 if not counter[target] then counter[target] = {} end -- init
                 counter[target][unit] = true
             end
@@ -135,7 +162,6 @@ function I.EnableTargetCounter(enabled)
         counterEnabled = false
     end
     eventFrame:PLAYER_ENTERING_WORLD() -- check now
-    -- texplore(nameplateTargets)
 end
 
 function I.UpdateTargetCounterFilters(filters, noUpdate)
