@@ -32,6 +32,8 @@ local CHIP_BOX   = 10
 
 local bar, bg
 local chips = {}
+-- 上一次 Layout 有沒有量到內容的下緣（部分摺疊時決定背景要不要畫）
+local measuredContent = false
 
 local RememberTrackerRect, FoldedAnchor
 
@@ -315,6 +317,8 @@ local function LowestContentBottom()
 
     T.EachTracker(function(tracker)
         if not (tracker.IsShown and tracker:IsShown()) then return end
+        -- 部分摺疊收進隱藏容器的模組 IsShown 還是真的（只是父層藏著），不算
+        if T.IsTucked(tracker) then return end
         if T.SharesWidgetPool(tracker) then
             consider(tracker)
             return
@@ -350,7 +354,8 @@ local function SnapshotKey()
 end
 
 function RememberTrackerRect(otf)
-    if not ns.db or T.IsHidden() or not otf:IsVisible() then return end
+    -- 部分摺疊時追蹤器還在暴雪的版面裡，量得到真的位置
+    if not ns.db or T.IsTrackerAway() or not otf:IsVisible() then return end
     local l, r, t = otf:GetLeft(), otf:GetRight(), otf:GetTop()
     if not (l and r and t) then return end
     local s, us = otf:GetEffectiveScale() or 1, UIParent:GetEffectiveScale() or 1
@@ -406,7 +411,8 @@ function Chrome.Layout()
     -- 玩家選擇留著暴雪那條的話就往上疊一層，不要互相蓋住。
     local barTop = a.hideBlizzardHeader and 0 or BAR_H
     bar:ClearAllPoints()
-    local snap = T.IsHidden() and FoldedAnchor(otf)
+    -- 只有整份摺疊才抽離版面；部分摺疊（場景那一段留著）照常跟追蹤器
+    local snap = T.IsTrackerAway() and FoldedAnchor(otf)
     if snap then
         -- 摺著：追蹤器已經被抽離暴雪的版面，它解出來的位置不能信（理由在 RememberTrackerRect）
         bar:SetPoint("TOPLEFT",  UIParent, "TOPRIGHT", snap.l + P.Scale(PAD_LEFT),  snap.t + P.Scale(barTop))
@@ -458,6 +464,9 @@ function Chrome.Layout()
         topAnchor == bar and 0 or P.Scale(PAD_RIGHT), P.Scale(topOfs))
 
     local lowest = LowestContentBottom()
+    -- 部分摺疊時留下來的那段可能是空的（例如場景還在、但暴雪沒東西可畫），
+    -- 那時候不能拿上一次的高度把背景畫出來
+    measuredContent = lowest ~= nil
     local topY = (topPoint == "BOTTOM") and ScreenBottom(topAnchor) or ScreenTop(topAnchor)
     if lowest and topY then
         -- 螢幕像素 → 背景自己的座標系
@@ -610,7 +619,10 @@ function Chrome.UpdateVisibility()
     local folded = ns.Visibility and ns.Visibility.IsFolded()
 
     bar:SetShown(BarCfg().enabled and content)
-    bg:SetShown(Cfg().background and content and not folded and T.IsVisible())
+    -- 摺著的時候只有部分摺疊、而且留下來的那段真的有東西，才墊背景
+    local bgWanted = Cfg().background and content and T.IsVisible()
+    if folded then bgWanted = bgWanted and T.IsPartial() and measuredContent end
+    bg:SetShown(bgWanted and true or false)
 end
 
 ------------------------------------------------------------
@@ -802,5 +814,10 @@ end)
 
 ns.RegisterCallback("FoldChanged", "chrome", function()
     -- 整個重排而不是只換樣式：摺與不摺，標題列錨的對象不一樣（見 RememberTrackerRect）
+    Chrome.Layout()
+end)
+
+ns.RegisterCallback("TrackerKeepChanged", "chrome", function()
+    -- 整份摺疊 ↔ 部分摺疊：標題列錨的對象跟背景要不要畫都跟著換
     Chrome.Layout()
 end)

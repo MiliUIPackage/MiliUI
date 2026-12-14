@@ -345,6 +345,19 @@ end
 --                  提示、照樣點得到。所以同時放一塊擋滑鼠的板子上去。
 --
 -- 兩條路都走過之後，PLAYER_REGEN_ENABLED 再收斂一次到 parent 路線。
+--
+-- ── 部分摺疊：場景那一段留著（2026-12-14） ──────────────────────
+-- 「保留事件進度」開著、而且這一刻有場景／事件內容時，摺疊不藏整個追蹤器，只把
+-- **場景與 UI widget 以下**的模組各自收進一個隱藏框（tuckParent）。成立的根據在暴雪的排版
+-- （ObjectiveTrackerContainerMixin:Update）：
+--   * 模組順序寫死在 ObjectiveTrackerManager:Init —— 場景第一、UI widget 第二，
+--     其餘（戰役、任務、成就……）都在它們下面
+--   * 第一個模組錨在容器本身，之後每一個錨在**上一個模組**的 BOTTOM
+--   ⇒ 收走下面的模組，上面兩段的位置一點都不會動，畫的仍然是暴雪自己
+-- 模組的 parent 暴雪只在 SetContainer（登入初始化）寫一次；收的時候照樣只換 parent、
+-- 不寫任何欄位、不呼叫模組的方法（規矩 1／2）。上面兩段一根手指都不碰（規矩 3）——
+-- 連它們的 parent 也不換：第一個模組錨的是「parent」而不是具名的容器，換了就飛。
+-- 戰鬥中動不了 parent 的那條路跟整份摺疊同一套：alpha 0 ＋ 擋滑鼠的板子，只蓋被收的那幾段。
 ------------------------------------------------------------
 -- 隱藏容器跟 UIParent 等大：追蹤器的錨點如果是相對「父層」而不是具名 UIParent，
 -- 換父層就會連位置一起跑掉（我們的標題列與背景是錨在追蹤器上的，跟著一起飛）。
@@ -360,6 +373,27 @@ mouseBlocker:Hide()
 
 local wantHidden = false
 
+-- 部分摺疊（見上面）。keepTopFn 由 Modules/Visibility.lua 提供：這一刻要不要留場景那一段。
+-- keepTop 是上一次 Reconcile 實際採用的結果；T.IsPartial／報告讀它，不要另外再算一次
+local keepTopFn
+local keepTop = false
+local faded = T.Flags()          -- 戰鬥中走 alpha 那條路藏起來的模組
+local hookedModule = T.Flags()   -- 已經掛過 SetParent hook 的模組
+
+-- 部分摺疊收模組用的隱藏框。⚠ 不能跟整份摺疊共用 hiddenParent：上面兩段都沒內容時，
+-- 被收的模組會變成「第一個模組」，暴雪排它時是 SetPoint("TOP", 0, -padding) —— 沒給
+-- relativeTo，錨的是**當下的 parent**。parent 是 UIParent 大小的 hiddenParent 的話，
+-- 放回追蹤器之後錨點還指著螢幕頂端，要等暴雪下一輪排版才回得來。
+-- 這個框跟追蹤器一樣大（SetAllPoints），錨在它身上跟錨在追蹤器身上解出來的位置相同
+local tuckParent = CreateFrame("Frame", "MiliUIQuestTrackerTucked", UIParent)
+tuckParent:Hide()
+local tuckParentAnchored = false
+
+-- 擋滑鼠的第二塊板子：部分摺疊又只能走 alpha 的時候，蓋在被收的那幾段上
+local tuckBlocker = CreateFrame("Frame", nil, UIParent)
+tuckBlocker:EnableMouse(true)
+tuckBlocker:Hide()
+
 -- 現在能不能動追蹤器的父層／錨點。
 --
 -- 編輯模式把它錨到快捷列時它會變成受保護框，那時候戰鬥中的 SetParent／SetPoint
@@ -372,22 +406,74 @@ function T.CanReposition()
     return not otf:IsProtected()
 end
 
-local function CanTouchParent(otf)
+local function CanTouchParent(frame)
     if not InCombatLockdown() then return true end
-    return not otf:IsProtected()
+    return not frame:IsProtected()
 end
 
-local function Reconcile()
-    local otf = T.OTF()
-    if not otf then return end
+function T.SetKeepTopProvider(fn) keepTopFn = fn end
 
+local function WantKeepTop()
+    if not wantHidden or not keepTopFn then return false end
+    local ok, v = pcall(keepTopFn)
+    return ok and v == true
+end
+
+-- 場景／事件那一段現在有沒有東西。暴雪模組的 hasContents 只讀；另外問一次明值的
+-- C_Scenario.IsInScenario —— 整份摺著的時候追蹤器不在畫面上，模組的旗標不見得是新的，
+-- 進副本那一刻單看它會卡在「沒東西」而一直整份摺著
+local TOP_MODULES = { "ScenarioObjectiveTracker", "UIWidgetObjectiveTracker" }
+
+function T.HasTopContent()
+    for _, name in ipairs(TOP_MODULES) do
+        local module = _G[name]
+        if module and module.hasContents == true then return true end
+    end
+    if C_Scenario and C_Scenario.IsInScenario then
+        local ok, v = pcall(C_Scenario.IsInScenario)
+        if ok and not ns.Secret.IsSecret(v) and v == true then return true end
+    end
+    return false
+end
+
+-- 會被收的模組：暴雪排版清單裡、場景與 UI widget 以外的。照 otf.modules 的順序走
+-- （暴雪排版時已經依 uiOrder 排好），擋滑鼠的板子要知道最上面／最下面是哪一個
+local function EachTuckable(otf, fn)
+    local modules = otf.modules
+    if type(modules) == "table" and #modules > 0 then
+        for _, module in ipairs(modules) do
+            if module and not T.SharesWidgetPool(module) then fn(module) end
+        end
+        return
+    end
+    for _, name in ipairs(NAMED_TRACKERS) do
+        local module = _G[name]
+        if module and not T.SharesWidgetPool(module) then fn(module) end
+    end
+end
+
+local Reconcile
+
+-- 模組的 parent 暴雪只在 SetContainer 寫（登入初始化、ObjectiveTrackerManager 換容器）。
+-- 收著的時候被它拿回去就下一幀再收一次；hook 裡不當場 SetParent，理由同追蹤器本身那支
+local function HookModuleParent(module)
+    if hookedModule[module] then return end
+    hookedModule[module] = true
+    hooksecurefunc(module, "SetParent", function(_, parent)
+        if parent == tuckParent or not (wantHidden and keepTop) then return end
+        T.Defer("reconcileParent", Reconcile)
+    end)
+end
+
+-- 整份追蹤器：hide ＝ 整份摺疊
+local function ReconcileTracker(otf, hide)
     -- 問實際狀態，不要另外記一個旗標：戰鬥中那條路根本沒動到 parent，
     -- 記旗標就會出現「以為換過了、其實沒有」的組合
     local parentedAway = (otf:GetParent() == hiddenParent)
 
     if CanTouchParent(otf) then
-        if parentedAway ~= wantHidden then
-            otf:SetParent(wantHidden and hiddenParent or UIParent)
+        if parentedAway ~= hide then
+            otf:SetParent(hide and hiddenParent or UIParent)
         end
         -- alpha 只是戰鬥中的備援，換完 parent 一律歸位，
         -- 否則上一輪留下的 0 會讓展開之後整個追蹤器還是看不見
@@ -403,8 +489,8 @@ local function Reconcile()
         return
     end
 
-    otf:SetAlpha(wantHidden and 0 or 1)
-    if wantHidden then
+    otf:SetAlpha(hide and 0 or 1)
+    if hide then
         -- alpha 0 的框滑鼠還在：滑過去照樣跳工具提示、照樣點得到。
         -- 蓋一塊自己的板子把滑鼠吃掉（不是暴雪的框，零風險）
         mouseBlocker:ClearAllPoints()
@@ -416,6 +502,76 @@ local function Reconcile()
         mouseBlocker:Hide()
     end
 end
+
+-- 場景以下的模組：tuck ＝ 部分摺疊。兩條路跟整份摺疊一模一樣，只是對象換成各個模組
+local function ReconcileModules(otf, tuck)
+    if tuck and not tuckParentAnchored then
+        tuckParent:SetAllPoints(otf)
+        tuckParentAnchored = true
+    end
+    local first, last
+    EachTuckable(otf, function(module)
+        local away = (module:GetParent() == tuckParent)
+        if not tuck and not away and not faded[module] then return end
+        if tuck then HookModuleParent(module) end
+
+        if CanTouchParent(module) then
+            if away ~= tuck then
+                -- 回家回到暴雪記的容器（只讀它的欄位）；還沒初始化的退回追蹤器本身
+                module:SetParent(tuck and tuckParent or (module.parentContainer or otf))
+            end
+            if faded[module] then
+                module:SetAlpha(1)
+                faded[module] = nil
+            end
+            return
+        end
+
+        -- 戰鬥中動不了 parent：已經收進隱藏容器的救不回來，等脫戰（同整份摺疊）
+        if away then return end
+        if tuck then
+            module:SetAlpha(0)
+            faded[module] = true
+            if module:IsShown() then
+                first = first or module
+                last = module
+            end
+        elseif faded[module] then
+            module:SetAlpha(1)
+            faded[module] = nil
+        end
+    end)
+
+    if first then
+        -- 錨在模組框上（不是區塊），暴雪重排時板子跟著走
+        tuckBlocker:ClearAllPoints()
+        tuckBlocker:SetPoint("TOP", first, "TOP")
+        tuckBlocker:SetPoint("BOTTOM", last, "BOTTOM")
+        tuckBlocker:SetPoint("LEFT", otf, "LEFT")
+        tuckBlocker:SetPoint("RIGHT", otf, "RIGHT")
+        tuckBlocker:SetFrameStrata(otf:GetFrameStrata() or "MEDIUM")
+        tuckBlocker:SetFrameLevel((otf:GetFrameLevel() or 0) + 50)
+        tuckBlocker:Show()
+    else
+        tuckBlocker:Hide()
+    end
+end
+
+function Reconcile()
+    local otf = T.OTF()
+    if not otf then return end
+
+    local keep = WantKeepTop()
+    local changed = (keep ~= keepTop)
+    keepTop = keep
+
+    -- 先模組、後追蹤器：部分 → 整份時模組先回家再整份一起藏，
+    -- 之後展開才不會有模組還留在隱藏容器裡
+    ReconcileModules(otf, wantHidden and keepTop)
+    ReconcileTracker(otf, wantHidden and not keepTop)
+
+    if changed then ns.Fire("TrackerKeepChanged", keepTop) end
+end
 T.Reconcile = Reconcile
 
 function T.SetHidden(hide)
@@ -426,7 +582,22 @@ function T.SetHidden(hide)
     ns.Fire("TrackerHiddenChanged", hide)
 end
 
+-- 摺疊的意圖（標題列箭頭、鑰石面板讀這個）。部分摺疊也算摺著
 function T.IsHidden() return wantHidden end
+-- 場景那一段留著、其餘收走
+function T.IsPartial() return wantHidden and keepTop end
+-- 整個追蹤器被抽離版面：它解出來的位置不能信，標題列要改錨存檔座標（Modules/Chrome.lua）
+function T.IsTrackerAway() return wantHidden and not keepTop end
+-- 這個模組現在是不是被部分摺疊收著（量背景高度時要跳過）
+function T.IsTucked(module)
+    return module:GetParent() == tuckParent or faded[module] == true
+end
+
+-- 場景內容會在摺著的時候出現／消失（進副本、事件開始或結束），摺疊條件本身沒變，
+-- 所以要另外有人叫一次。合併到下一幀，同一幀的事件與排版只算一次
+function T.RefreshKeep()
+    if wantHidden then T.Defer("reconcileKeep", Reconcile) end
+end
 
 ------------------------------------------------------------
 -- 追蹤器的 parent 不是我們一個人的
@@ -453,11 +624,21 @@ do
     local otf = T.OTF()
     if otf then
         hooksecurefunc(otf, "SetParent", function(_, parent)
-            if not wantHidden or parent == hiddenParent then return end
+            -- 部分摺疊時追蹤器本來就留在暴雪的版面裡，被拿回去是正常的
+            if not (wantHidden and not keepTop) or parent == hiddenParent then return end
             reclaimCount = reclaimCount + 1
             reclaimLast = GetTime()
             T.Defer("reconcileParent", Reconcile)
         end)
+    end
+
+    -- 場景／UI widget 模組每排一次版就重判一次要不要留它們（摺著的時候才有事做）。
+    -- hook 是在容器排版途中進來的，只排下一幀，不在裡面做事
+    for _, name in ipairs(TOP_MODULES) do
+        local module = _G[name]
+        if module and module.Update then
+            hooksecurefunc(module, "Update", function() T.RefreshKeep() end)
+        end
     end
 end
 
@@ -465,12 +646,24 @@ end
 -- reclaim 是暴雪在我們摺著的時候把 parent 拿回去的次數
 function T.DiagState()
     local otf = T.OTF()
+    -- 部分摺疊收了幾段（parent 收走／戰鬥中只淡出）
+    local tucked, fadedN = 0, 0
+    if otf then
+        EachTuckable(otf, function(module)
+            if module:GetParent() == tuckParent then tucked = tucked + 1 end
+            if faded[module] then fadedN = fadedN + 1 end
+        end)
+    end
     return {
         wantHidden   = wantHidden,
         parentedAway = (otf and otf:GetParent() == hiddenParent) or false,
         blockerShown = mouseBlocker:IsShown(),
         reclaimCount = reclaimCount,
         reclaimLast  = reclaimLast,
+        keepTop      = keepTop,
+        tucked       = tucked,
+        faded        = fadedN,
+        tuckBlocker  = tuckBlocker:IsShown(),
     }
 end
 
@@ -479,7 +672,8 @@ end
 function T.IsVisible()
     local otf = T.OTF()
     if not otf then return false end
-    if wantHidden then return false end
+    -- 部分摺疊時追蹤器還在畫面上（只剩場景那一段）
+    if wantHidden and not keepTop then return false end
     if not otf:IsShown() then return false end
     if otf:GetAlpha() <= 0 then return false end
     return true

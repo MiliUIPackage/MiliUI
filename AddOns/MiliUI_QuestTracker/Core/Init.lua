@@ -21,7 +21,8 @@ ns.IS_FOREVER = (WOW_PROJECT_CAMELOT ~= nil and WOW_PROJECT_ID == WOW_PROJECT_CA
 
 ns.ADDON_NAME = ADDON
 ns.VERSION    = C_AddOns.GetAddOnMetadata(ADDON, "Version") or "dev"
-ns.DB_VERSION = 3   -- 2：visibility.mythicPlus 預設改開；3：appearance.progressColor 預設改關（見 DB.lua 的 Migrate）
+ns.DB_VERSION = 4   -- 2：visibility.mythicPlus 預設改開；3：appearance.progressColor 預設改關；
+                    -- 4：visibility.raid／dungeon 預設改開（見 DB.lua 的 Migrate）
 
 -- player token 不受 12.1 身分限制，讀職業是安全的
 ns.playerClass = select(2, UnitClass("player"))

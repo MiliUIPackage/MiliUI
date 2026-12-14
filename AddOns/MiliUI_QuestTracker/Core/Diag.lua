@@ -452,6 +452,9 @@ local function SecOurs(add, ctx)
         tostring(T.CanReposition()))
     -- 暴雪在我們摺著的時候把 parent 拿回去的次數（編輯模式套用版面就會），見 Core/Tracker.lua
     add("parentReclaimed=%d last=%s", st.reclaimCount or 0, Ago(st.reclaimLast))
+    -- 部分摺疊（保留事件進度）：場景以下收了幾段、戰鬥中只淡出幾段
+    add("partial keepTop=%s tucked=%d faded=%d tuckBlocker=%s",
+        tostring(st.keepTop), st.tucked or 0, st.faded or 0, tostring(st.tuckBlocker))
     -- 自動摺疊的現況：「開關/成立」，對得出是哪一條把清單收起來的（Modules/Visibility.lua）
     if ns.Visibility and ns.Visibility.DiagLines then
         for _, line in ipairs(ns.Visibility.DiagLines()) do add("%s", line) end
