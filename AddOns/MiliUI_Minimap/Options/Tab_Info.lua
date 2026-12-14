@@ -15,7 +15,7 @@ end
 
 local CONTROLS = {
     { type = "toggle",   key = "infoBar", label = L["Show the social bar"] },
-    { type = "text",     label = L["A single strip under the map, split into three slots. Hover a slot for its list; the list stays open while the cursor is on it. Left-click a name to whisper, right-click to invite; the button at the bottom opens the full panel. The addon-button bag opens when you click it."] },
+    { type = "text",     label = L["A single strip under the map, split into three slots. Click a slot to open its list or the addon-button bag, right-click for settings. In a list, click a name to whisper, or click beside it to invite or see details; the button at the bottom opens the full panel."] },
 
     { type = "header",   label = L["Contents"] },
     { type = "dropdown", key = "infoSlot1", label = L["Slot 1"], items = Specs.INFO_SOURCES },
@@ -37,12 +37,12 @@ local CONTROLS = {
     { type = "toggle",   key = "infoAccentNumbers", label = L["Numbers use your class colour"] },
     { type = "text",     label = L["Labels stay white either way. Colour carries \"what this is\"; the number is the part that changes, so it gets the accent."] },
 
-    { type = "header",   label = L["Hover list"] },
+    { type = "header",   label = L["Name list"] },
     { type = "toggle",   key = "tipShowZone", label = L["Show each player's zone"] },
     { type = "text",     label = L["People in your current zone are marked green."] },
     { type = "slider",   key = "tipFontSize", label = L["Font size"], min = 8, max = 18, step = 1 },
     { type = "slider",   key = "tipMaxRows", label = L["Maximum rows"], min = 5, max = 60, step = 5 },
-    { type = "text",     label = L["The list is read live when you hover, so nothing is tracked in the background. Past about thirty rows you are searching rather than glancing — that is what the guild panel is for."] },
+    { type = "text",     label = L["The list is read when you open it; nothing is tracked in the background."] },
 }
 
 local function Init()

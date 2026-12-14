@@ -14,7 +14,6 @@ L["MiliUI Minimap"] = "米利的小地圖"
 L["Minimap"] = "小地圖"
 L["Social bar"] = "社交列"
 L["About"] = "關於"
-L["Settings"] = "設定"
 
 L["Skin the minimap"] = "美化小地圖"
 L["Turning this off hands the minimap back to the game. Switching it takes effect after reloading the UI."] =
@@ -126,12 +125,11 @@ L["Labels stay white either way. Colour carries \"what this is\"; the number is 
     "標籤兩種情況下都是白字。顏色負責「這是什麼」，會變動的是數字，所以強調色給數字。"
 
 -- 提示
-L["Hover list"] = "滑過去的名單"
+L["Name list"] = "名單"
 L["Show each player's zone"] = "顯示每個人所在的區域"
 L["People in your current zone are marked green."] = "跟你在同一個區域的人會標成綠色。"
 L["Maximum rows"] = "最多列出幾筆"
-L["The list is read live when you hover, so nothing is tracked in the background. Past about thirty rows you are searching rather than glancing — that is what the guild panel is for."] =
-    "名單是滑過去的那一刻才即時讀的，背景完全不做事。超過三十筆之後那張表已經不是「掃一眼」而是「找人」，那是公會面板的工作。"
+L["The list is read when you open it; nothing is tracked in the background."] = "名單在打開的時候才讀取，背景不做事。"
 L["No Guild"] = "無公會"
 L["Nobody else online."] = "目前沒有其他人在線。"
 L["Favorites"] = "我的最愛"
@@ -139,11 +137,22 @@ L["...and %d more"] = "……還有 %d 人"
 L["Mobile"] = "手機"
 L["Whisper"] = "密語"
 L["Invite"] = "邀請"
+L["Click a name: whisper"] = "點人名：密語"
+L["Click beside a name or right-click: invite / details"] = "點人名旁邊或右鍵：邀請／詳情"
+L["Details"] = "詳情"
+L["BattleTag"] = "BattleTag"
+L["Character"] = "角色"
+L["Level"] = "等級"
+L["Class"] = "職業"
+L["Rank"] = "階級"
+L["Zone"] = "區域"
+L["Activity"] = "動態"
+L["Status"] = "狀態"
+L["Note"] = "註記"
+L["Officer note"] = "幹部註記"
 L["Left-click: whisper / invite"] = "左鍵：密語／邀請"
 L["Right-click: guild roster"] = "右鍵：公會名冊"
 L["Right-click: friends list"] = "右鍵：好友清單"
-L["Left-click: whisper"] = "左鍵：密語"
-L["Right-click: invite"] = "右鍵：邀請組隊"
 L["Guild roster"] = "公會名冊"
 L["Friends list"] = "好友清單"
 
@@ -227,5 +236,5 @@ L["Third-party minimap buttons are moved into a bag that opens from the grid slo
     "第三方插件的小地圖按鈕會被搬進一個收納袋，從社交列那格九宮格打開。關掉這個選項只是把收納袋藏起來，已經收進來的按鈕要 /reload 才會回到地圖上。"
 L["A single strip under the map, split into three slots. Left-click a slot for its whisper / invite menu, right-click to open the full panel, hover for the list."] =
     "地圖下方一條橫條，切成三格。左鍵開該格的密語／邀請選單，右鍵開完整面板，滑鼠移過去看名單。"
-L["A single strip under the map, split into three slots. Hover a slot for its list; the list stays open while the cursor is on it. Left-click a name to whisper, right-click to invite; the button at the bottom opens the full panel. The addon-button bag opens when you click it."] =
-    "地圖下方一條橫條，切成三格。滑鼠移過去看名單，游標移到名單上它會留著：左鍵人名密語、右鍵邀請組隊，最底下的按鈕開完整面板。插件按鈕收納袋則是點一下才打開。"
+L["A single strip under the map, split into three slots. Click a slot to open its list or the addon-button bag, right-click for settings. In a list, click a name to whisper, or click beside it to invite or see details; the button at the bottom opens the full panel."] =
+    "地圖下方一條橫條，切成三格。點一下打開名單或插件按鈕收納袋，右鍵開設定選單。名單裡點人名密語，點人名旁邊可以邀請或看詳情；最底下的按鈕開完整面板。"

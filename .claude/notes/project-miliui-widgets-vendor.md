@@ -87,6 +87,7 @@ BloodlustMusic）補在各自 `Locales/enUS.lua` 就好（其他語系退回 enU
   `MakeDragHandle` 走 `HookScript`，宿主同一框的 `SetScript("OnMouseUp")` 要排在它前面（[[wow-setscript-clobbers-hookscript]]）；
   放開落在把手外的自檢靠 `IsMouseButtonDown` 輪詢（clamp 住時收不到 OnMouseUp）。通則：**雙用途控件一定要給第二個訊號**（分頁鈕兼把手＝隱形把手）。
 - **`W.Menu.Show(items, anchorBtn, keepAnchor)`**（ContextMenu）：「有哪些項目」留在宿主；設計規則見 `miliui-menu-design` 技能。
+  2026-12-14：選單一律畫在來源**之上**（來源 strata 高於 FULLSCREEN_DIALOG ⇒ 攔截器／主選單／子選單整組搬到來源那層、level 疊在來源上，`Raise`）；新增 `isInfo` 唯讀列（不吃滑鼠、標籤灰、值亮，詳情卡用）。
   2026-09-22 起支援項目 `tooltip`、子選單裡的開關按下去原地重畫不收掉。
 - **`W.CreateColorPicker`** 對暴雪 `ColorPickerFrame` 的兩個事實（同一控件修兩次，10-07／10-11）：
   ① 按確定**一律**呼叫 `opacityFunc`，沒開透明度時不重設滑桿 ⇒ `GetColorAlpha()` 回的是上一個選色器（可能是別支插件）留下的值，
