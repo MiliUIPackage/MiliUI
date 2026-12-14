@@ -69,7 +69,7 @@ MinimapCluster
   - **拖曳只在收納袋開著時能用**（開袋＝進入整理）：袋內排順序、拖到常駐排那一條＝固定、拖回袋子＝收回、常駐排內也能排。
     ⚠ **不用按鈕的 OnDragStart**：LibDBIcon 的 `Refresh`／`Unlock` 會把它自己的 OnDragStart SetScript 回去，那支會把按鈕沿圓周 SetPoint 到 Minimap 上、從格子裡拔出來
     （Collect 一直用 `RegisterForDrag()` 清掉就是為了這個）。改成袋子開著時 OnUpdate 每幀看 `IsMouseButtonDown`、按下那刻用 GetMouseFoci 認是哪顆收進來的按鈕、
-    移動超過門檻才開始拖；按鈕的腳本一個都不碰。⚠ **「拖遠了放開暴雪就不送 OnClick」實機不成立**（2026-12-14：每次放開都跳出那顆的左鍵選單；推測是輪詢看到放開就當場重排、把那顆搬到游標底下，之後放開事件才派送）⇒ 開始拖時 `Disable()` 那顆（非 Button 改 EnableMouse(false)），放開 0.1 秒後才還原，secure 連坐的等出戰鬥。替身掛 UIParent TOOLTIP、指示線 SetParent 到目標容器（單位跟著容器的縮放）。
+    移動超過門檻才開始拖；按鈕的腳本一個都不碰。⚠ **「拖遠了放開暴雪就不送 OnClick」實機不成立**（2026-12-14：每次放開都跳出那顆的左鍵選單；推測是輪詢看到放開就當場重排、把那顆搬到游標底下，之後放開事件才派送）⇒ 開始拖時 `Disable()` 那顆（非 Button 改 EnableMouse(false)），放開 0.1 秒後才還原，secure 連坐的等出戰鬥。⚠ 這只擋得住走 OnClick 的（第三方）；套組自己的鈕在 OnMouseUp 判點擊、停用擋不住，而且重排後滑到游標底下的別顆自己的鈕也會收到那下放開 ⇒ 修在共用層 MiliUIMinimapButton 的 `M.IsClick`（2026-12-14，未實機）。替身掛 UIParent TOOLTIP、指示線 SetParent 到目標容器（單位跟著容器的縮放）。
   - 順序存 `db.btnOrder`（frame 名字陣列，**兩個容器共用一張**，各自照名字在表裡的先後排；沒進表的照 A-Z 接後面；今天沒載入的名字**掛在原本前一個在場名字後面**重建，不丟到最後）。`Buttons.Apply` 每次都 `SortCollected`（還原設定會清空表）。`Buttons.MoveTo(name, toPinned, slot)`，slot＝目的地**顯示中**按鈕裡插在第幾顆前面（不算正在搬的那顆）。設定頁有「恢復字母順序」。
   - 放置區 `zone`：跟常駐排同起點、拉滿那一邊全長、厚一列；**袋子開著就一直顯示**（沒釘東西時寫「拖到這裡：固定顯示」，是拖曳唯一看得到的入口；有釘東西且沒在拖時透明）。
     袋子開著時「游標還在整理範圍」＝格子／袋子／常駐排／zone／**地圖與社交列**（常駐排在上左右時要穿過整張地圖；放開在那排空白處也不能讓袋子 0.35 秒就收）。
