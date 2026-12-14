@@ -103,8 +103,9 @@ NAMESPACE = `MiliUIQuest`，`ns.DB_VERSION = 2`。自動接任務的時序問題
   不能改用 `header:IsVisible()`：整份摺疊時會判成不畫，展開後暴雪不一定重排、沒人畫回來。以後再加掛在 otf 上的東西要照這條。
 - `/mquest debug`：「ours」段多一行 `partial keepTop= tucked= faded= tuckBlocker=`，Visibility 段多 `delve=… keepScenario=…(topContent= partial=)`。
 
-同一批：自動摺疊第九條 `visibility.delve`「探究中」（預設開，`C_PartyInfo.IsPartyWalkIn`；探究的 instanceType 是 `scenario`，
-`dungeon` 管不到；PEW 與 Init 後 1 秒補問一次）。**DB v4**：`raid`／`dungeon` 預設改開，舊存檔一律改 true（使用者指定要遷移）。永恆版不列「探究中」。
+同一批：自動摺疊第九條 `visibility.delve`「探究中」（預設開，`instanceType == "scenario"` **且** `C_PartyInfo.IsPartyWalkIn`；
+`dungeon` 管不到 scenario；PEW 與 Init 後 1 秒補問一次、聽 `WALK_IN_DATA_UPDATE`）。⚠ 第一版只看 IsPartyWalkIn，
+實機「出探究／時光地城後一直摺著」——它出本後還是 true，見 [[wow-delve-detection]]。**DB v4**：`raid`／`dungeon` 預設改開，舊存檔一律改 true（使用者指定要遷移）。永恆版不列「探究中」。
 
 待實機：時光地城／一般地城／探究／戶外事件各看一次部分摺疊；偷看展開後模組全部回家、位置對；鑰石中面板開與關；
 戰鬥中受保護路徑（編輯模式錨快捷列）；背景開著時的高度；登入就在探究裡。
