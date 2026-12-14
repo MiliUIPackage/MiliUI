@@ -10,6 +10,7 @@ local UnitCanAttack = UnitCanAttack
 local UnitIsOtherPlayersPet = UnitIsOtherPlayersPet
 local UnitThreatSituation = UnitThreatSituation
 local UnitAffectingCombat = UnitAffectingCombat
+local UnitExists = UnitExists
 
 -------------------------------------------------
 -- events
@@ -37,9 +38,20 @@ function eventFrame:NAME_PLATE_UNIT_ADDED(unit)
     nameplates[unit] = true
 end
 
+-- fix from MiliUI: 12.x rewrote Blizzard's nameplates and the frame no longer carries
+-- namePlateUnitToken (the token now sits in a Blizzard-internal field), so this scan handed
+-- nil to NAME_PLATE_UNIT_ADDED for every plate and added nothing. Every enable, filter change
+-- and loading screen wipes the list first, so the mobs already on screen stayed invisible to
+-- the counter until their plate left and came back. Walk the documented unit tokens instead --
+-- no frame field to drift.
+local NAMEPLATE_TOKENS = {}
+for i = 1, 40 do NAMEPLATE_TOKENS[i] = "nameplate" .. i end
+
 local function ScanNameplates()
-    for _, nameplate in pairs(C_NamePlate.GetNamePlates()) do
-        eventFrame:NAME_PLATE_UNIT_ADDED(nameplate.namePlateUnitToken)
+    for _, unit in ipairs(NAMEPLATE_TOKENS) do
+        if UnitExists(unit) then
+            eventFrame:NAME_PLATE_UNIT_ADDED(unit)
+        end
     end
 end
 
