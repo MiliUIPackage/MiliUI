@@ -542,8 +542,9 @@ end
 -- ⚠ 這句話**必須跟著 pinSide 走**，不能寫死。原本的說法是「留在地圖上」，
 --   而釘住的按鈕從來就不是留在原地不動 —— 它們被排進常駐排，那排在哪一邊
 --   是設定出來的。位置講錯的文案比沒有文案更糟：玩家勾完會去錯的地方找按鈕。
---   bottom 還要再分一次，因為常駐排有社交列時是接在它下面，沒有才貼地圖底緣
---   （見 Buttons.Layout 裡那段錨點）。
+-- ⚠ 方位一律拿**小地圖**當參照物，不要寫「社交列下方」：那是我們內部的名字，
+--   玩家多半沒聽過（2026-12-14 使用者指出）。常駐排在社交列下面時也還是在
+--   小地圖的下方，講「小地圖下方」不會讓人找錯地方。
 ------------------------------------------------------------
 function Buttons.PinLabel()
     local db = ns.DB.Get()
@@ -554,8 +555,6 @@ function Buttons.PinLabel()
         return ns.L["Pin buttons left of the minimap"]
     elseif side == "right" then
         return ns.L["Pin buttons right of the minimap"]
-    elseif db.infoBar then
-        return ns.L["Pin buttons below the social bar"]
     end
     return ns.L["Pin buttons below the minimap"]
 end
@@ -587,7 +586,7 @@ function Buttons.IsOpen()
     return bag and bag:IsShown() or false
 end
 
--- 開（已經開著就只是重新定位）。社交列滑過那一格時走這支；
+-- 開（已經開著就只是重新定位）。社交列點那一格時走這支；
 -- 「游標離開就關」的判定在 Panel/Bar.lua 的 Hover 段，不在這裡。
 function Buttons.Open(anchor)
     if not bag then return end
@@ -780,7 +779,7 @@ local function Build()
     bag = CreateFrame("Frame", "MiliUIMinimapButtonBag", UIParent, "BackdropTemplate")
     bag:SetFrameStrata("HIGH")
     bag:SetClampedToScreen(true)
-    -- 吃滑鼠：袋子是滑過去就開、游標停在上面操作的面板，點到圖示之間的縫
+    -- 吃滑鼠：袋子是點開之後游標停在上面操作的面板，點到圖示之間的縫
     -- 不該穿到世界去（會變成點地面／取消選取）。
     bag:EnableMouse(true)
     bag:Hide()

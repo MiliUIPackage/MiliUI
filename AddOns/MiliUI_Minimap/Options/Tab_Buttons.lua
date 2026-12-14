@@ -150,7 +150,7 @@ local function Init()
     -- 下半：釘選清單（自己捲）
     ------------------------------------------------------------
     -- 標題就是這一頁在做的事，而且**跟著常駐排的位置改字**
-    -- （ns.Buttons.PinLabel：「釘選按鈕到社交列下方／到小地圖上方…」）。
+    -- （ns.Buttons.PinLabel：「釘選按鈕到小地圖下方／上方…」）。
     listTitle = W.CreateSectionTitle(tab, ns.Buttons.PinLabel(), ns.Options.CONTENT_W)
     listTitle:SetPoint("TOPLEFT", form, "BOTTOMLEFT", 0, -4)
 

@@ -185,7 +185,6 @@ L["Right"] = "右侧"
 L["Pinned buttons sit in a single row that is always visible. \"Top\" continues the row from the bag button, so they read as one strip. The row deliberately does not wrap — if it runs past the map's edge, you have pinned too many."] =
     "钉住的按钮会排成永远看得见的一排。选“上方”会接在收纳袋按钮右边，连成同一条。这排刻意不折行——超出地图边界就是在告诉你钉太多了。"
 -- 钉选的说法跟着“常驻排位置”走（Map/Buttons.lua 的 Buttons.PinLabel）
-L["Pin buttons below the social bar"] = "钉选按钮到社交栏下方"
 L["Pin buttons below the minimap"] = "钉选按钮到小地图下方"
 L["Pin buttons above the minimap"] = "钉选按钮到小地图上方"
 L["Pin buttons left of the minimap"] = "钉选按钮到小地图左侧"
@@ -224,5 +223,5 @@ L["Third-party minimap buttons are moved into a bag that opens from the grid slo
     "第三方插件的小地图按钮会被搬进一个收纳袋，从社交栏那格九宫格打开。关掉这个选项只是把收纳袋藏起来，已经收进来的按钮要 /reload 才会回到地图上。"
 L["A single strip under the map, split into three slots. Left-click a slot for its whisper / invite menu, right-click to open the full panel, hover for the list."] =
     "地图下方一条横条，切成三格。左键开该格的密语／邀请菜单，右键开完整面板，鼠标滑过去看名单。"
-L["A single strip under the map, split into three slots. Hover a slot for its list; the list stays open while the cursor is on it. Left-click a name to whisper, right-click to invite; the button at the bottom opens the full panel. The addon-button bag opens on hover too."] =
-    "地图下方一条横条，切成三格。鼠标滑过去看名单，光标移到名单上它会留着：左键人名密语、右键邀请组队，最底下的按钮开完整面板。插件按钮收纳袋也是滑过去就开。"
+L["A single strip under the map, split into three slots. Hover a slot for its list; the list stays open while the cursor is on it. Left-click a name to whisper, right-click to invite; the button at the bottom opens the full panel. The addon-button bag opens when you click it."] =
+    "地图下方一条横条，切成三格。鼠标滑过去看名单，光标移到名单上它会留着：左键人名密语、右键邀请组队，最底下的按钮开完整面板。插件按钮收纳袋则是点一下才打开。"
