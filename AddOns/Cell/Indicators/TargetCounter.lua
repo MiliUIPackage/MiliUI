@@ -9,6 +9,7 @@ local UnitGUID = UnitGUID
 local UnitCanAttack = UnitCanAttack
 local UnitIsOtherPlayersPet = UnitIsOtherPlayersPet
 local UnitThreatSituation = UnitThreatSituation
+local UnitAffectingCombat = UnitAffectingCombat
 
 -------------------------------------------------
 -- events
@@ -17,8 +18,8 @@ local nameplates = {
     -- nameplateUnitId = true,
 }
 
-local counter = {
-    -- friendGUID = {enemyGUID=true, ...},
+local counts = {
+    -- friendGUID = number of enemy nameplates targeting it, rebuilt every tick
 }
 
 local eventFrame = CreateFrame("Frame")
@@ -40,10 +41,6 @@ local function ScanNameplates()
     for _, nameplate in pairs(C_NamePlate.GetNamePlates()) do
         eventFrame:NAME_PLATE_UNIT_ADDED(nameplate.namePlateUnitToken)
     end
-end
-
-local function SetCount(b, count)
-    b.indicators.targetCounter:SetCount(count)
 end
 
 -- fix from MiliUI: 12.1 -- inside instances every enemy NPC is identity-restricted, and a
@@ -81,14 +78,29 @@ local function ThreatTarget(nameplate)
     end
 end
 
+-- fix from MiliUI: each button reads its own unit and compares against what it already shows
+-- (SetCount returns early when nothing changed). The old per-GUID push rewrote every button
+-- 4x a second -- Show/Hide + SetText -- and on top of that F.HandleUnitButton compared every
+-- spotlight frame against every member with UnitIsUnit.
+-- Why not remember the last count per GUID and push only the changes: a button that changed
+-- hands (roster shuffle, a spotlight retargeted) would keep its previous owner's number until
+-- the new owner's count happened to change. Comparing at the button cannot go stale.
+-- A secret GUID (spotlight on a restricted unit) is never a group member: 0, never a key.
+local function UpdateButton(b)
+    local unit = b.states and b.states.unit
+    local guid = unit and UnitGUID(unit)
+    local n = 0
+    if F.IsValueNonSecret(guid) and guid then
+        n = counts[guid] or 0
+    end
+    b.indicators.targetCounter:SetCount(n)
+end
+
 local ticker
 local function StartTicker()
     if ticker then ticker:Cancel() end
     ticker = C_Timer.NewTicker(0.25, function()
-        -- reset
-        for _, ct in pairs(counter) do
-            wipe(ct)
-        end
+        wipe(counts)
 
         -- check & calculate
         local tankingCollected
@@ -96,23 +108,31 @@ local function StartTicker()
             local target = UnitGUID(unit.."target")
 
             if not F.IsValueNonSecret(target) then
-                if not tankingCollected then
-                    CollectTanking()
-                    tankingCollected = true
+                -- fix from MiliUI: a mob out of combat has no threat table, so it cannot be
+                -- tanked by anyone -- skip it before walking the members. Unpulled packs in
+                -- nameplate range are most of the plates on a raid trash pull, and each used to
+                -- walk the whole tanking list for nothing. Only on this path: the GUID path
+                -- above still counts an enemy player who targets someone before combat (PvP).
+                -- A secret answer falls through to the walk (the old behaviour).
+                local inCombat = UnitAffectingCombat(unit)
+                if F.IsValueNonSecret(inCombat) and not inCombat then
+                    target = nil
+                else
+                    if not tankingCollected then
+                        CollectTanking()
+                        tankingCollected = true
+                    end
+                    target = ThreatTarget(unit)
                 end
-                target = ThreatTarget(unit)
             end
 
             if target and Cell.vars.guids[target] then -- valid target exists in player's group
-                if not counter[target] then counter[target] = {} end -- init
-                counter[target][unit] = true
+                counts[target] = (counts[target] or 0) + 1
             end
         end
 
         -- update indicator
-        for guid in pairs(Cell.vars.guids) do
-            F.HandleUnitButton("guid", guid, SetCount, counter[guid] and F.Getn(counter[guid]) or 0)
-        end
+        F.IterateAllUnitButtons(UpdateButton, true)
     end)
 end
 
@@ -125,7 +145,7 @@ local counterEnabled, zoneFilters = false, {}
 function eventFrame:PLAYER_ENTERING_WORLD()
     -- reset
     wipe(nameplates)
-    wipe(counter)
+    wipe(counts)
     F.IterateAllUnitButtons(function(b)
         b.indicators.targetCounter:SetCount(0)
     end, true)
@@ -232,6 +252,11 @@ function I.CreateTargetCounter(parent)
     end
 
     function targetCounter:SetCount(n)
+        -- fix from MiliUI: the ticker hands every button its count 4x a second; skip the
+        -- Show/Hide + SetText when that is what it already shows. The IsShown half re-shows a
+        -- counter something else hid (layout reload) even though the number did not change.
+        if n == targetCounter.count and targetCounter:IsShown() == (n ~= 0) then return end
+        targetCounter.count = n
         if n == 0 then
             targetCounter:Hide()
         else
