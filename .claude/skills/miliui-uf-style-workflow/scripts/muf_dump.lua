@@ -220,7 +220,7 @@ for spec in styles:gmatch("[^,]+") do
             end
             if type(e.icons) == "table" then
                 rec.icons = {}
-                for _, k in ipairs({ "raidtarget", "leader", "status", "pvp", "role", "happiness" }) do
+                for _, k in ipairs({ "raidtarget", "leader", "status", "pvp", "role", "readycheck", "happiness" }) do
                     if type(e.icons[k]) == "table" then rec.icons[k] = e.icons[k] end
                 end
             end

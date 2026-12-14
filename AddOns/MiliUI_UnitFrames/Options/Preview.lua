@@ -139,11 +139,12 @@ local FAKE_BASE = {
 --
 -- 這幾格的血量**固定不動**（previewFixed）：Tick 的掉血補血循環會讓「死亡」那格復活、
 -- 「滿血」那格掉血，四種狀態就對不上了。
+-- 就位確認（readyCheck）同理：三種圖各放一格，最後一格不放（留一格乾淨的框對樣式）
 ------------------------------------------------------------
 local PARTY_SLOTS = {
-    { classFile = "WARRIOR", role = "TANK",    hp = 100, powertype = 1, maxmp = 100 },   -- 怒氣
-    { classFile = "PRIEST",  role = "HEALER",  hp = 82 },
-    { classFile = "MAGE",    role = "DAMAGER", hp = 45 },
+    { classFile = "WARRIOR", role = "TANK",    hp = 100, powertype = 1, maxmp = 100, readyCheck = "ready" },   -- 怒氣
+    { classFile = "PRIEST",  role = "HEALER",  hp = 82, readyCheck = "waiting" },
+    { classFile = "MAGE",    role = "DAMAGER", hp = 45, readyCheck = "notready" },
     { classFile = "DRUID",   role = "DAMAGER", hp = 0 },
 }
 -- 自己那格（frame.includeSelf）：用玩家本人的名字與職業、滿血（使用者要對的是「自己排在哪一格」，
@@ -157,7 +158,7 @@ PARTY_SLOTS.self = function()
     end
     local name = UnitName("player")
     if IsSecret(name) or type(name) ~= "string" then name = nil end
-    return { classFile = ns.playerClass, role = role, hp = 100, name = name }
+    return { classFile = ns.playerClass, role = role, hp = 100, name = name, readyCheck = "ready" }
 end
 local SLOT_OVERRIDES = { party = PARTY_SLOTS }
 
@@ -199,6 +200,7 @@ local function ApplySlot(cache, slot)
     cache.class = name
     cache.race = ""
     cache.previewRole = slot.role
+    cache.previewReadyCheck = slot.readyCheck
     cache.previewFixed = true
     local hp = slot.hp
     cache.previewHP = hp
