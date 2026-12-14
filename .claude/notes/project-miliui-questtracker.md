@@ -1,6 +1,6 @@
 ---
 name: project-miliui-questtracker
-description: 米利的任務追蹤器 MiliUI_QuestTracker —— 掛勾暴雪 ObjectiveTracker 的獨立插件；六條 taint 規矩、摺疊走 IsProtected 分流（摺著時標題列改錨存檔座標）、**位置接管的正確模型（右側容器列管＋編輯模式指紋，10-12 三連修）**、內建 M+ 計時面板、/mquest debug 三段判定、目標行字級同池、待驗證清單
+description: 米利的任務追蹤器 MiliUI_QuestTracker —— 掛勾暴雪 ObjectiveTracker 的獨立插件；六條 taint 規矩、摺疊走 IsProtected 分流（摺著時標題列改錨存檔座標）、**位置接管的正確模型（右側容器列管＋編輯模式指紋，10-12 三連修）**、內建 M+ 計時面板、部分摺疊（保留事件進度：場景以下的模組收進 tuckParent）、/mquest debug 三段判定、目標行字級同池、待驗證清單
 metadata: 
   node_type: memory
   type: project
@@ -76,6 +76,34 @@ NAMESPACE = `MiliUIQuest`，`ns.DB_VERSION = 2`。自動接任務的時序問題
 `EditModeUtil:GetRightContainerAnchor()` 推。`FoldChanged` 改成整個 `Chrome.Layout()`。
 代價：摺著期間暴雪版面變了標題列不會跟，展開一次才更新——刻意的。
 否決的兩條：只走 alpha＋擋滑鼠板（摺著時那塊區域點不到地面、起不了滑鼠轉視角）；`SetScale(0.001)`（沒依據）。
+
+## 部分摺疊：保留事件進度（2026-12-14，**未實機**）
+
+`visibility.keepScenario`（「保留事件進度」，預設開）：摺著的時候**場景與 UI widget 兩個模組留在原位、照暴雪原樣畫**，
+其餘模組（戰役、任務、成就……）各自 `SetParent` 到 `tuckParent`（`MiliUIQuestTrackerTucked`）。使用者要的是
+「地城首領、探究、戶外事件的進度不跟著摺」，而且明確選了**用官方原本的、不自己畫**（自己畫首領面板的方案被否決）。
+
+- 成立的根據（`Blizzard_ObjectiveTrackerManager.lua`／`...Container.lua`）：`ObjectiveTrackerManager:Init` 寫死順序
+  Scenario → UIWidget → 其餘；容器 Update 裡**第一個有內容的模組** `SetPoint("TOP", 0, -topModulePadding)`（錨 parent），
+  其餘錨上一個模組的 BOTTOM ⇒ 收下面的，上面兩段不動。模組 parent 暴雪只在 `SetContainer` 寫。
+- ⚠ **`tuckParent` 不能沿用整份摺疊的 `hiddenParent`**：上面兩段都沒內容時被收的模組會變成「第一個」，錨的是**當下的 parent**；
+  parent 是 UIParent 大小的隱藏容器，放回去之後錨點指著螢幕頂端，要等暴雪下一輪排版。`tuckParent` 是 `SetAllPoints(otf)` 的隱藏框，解出來一樣。
+- 頂部兩個模組連 parent 都不換（規矩 3，而且第一個模組錨 parent，換了就飛）。
+- 判斷在 `Visibility.lua` 的 `KeepScenario()`：選項開 且 **非（鑰石中且計時面板開）** 且 `T.HasTopContent()`
+  （模組 `hasContents` 或 `C_Scenario.IsInScenario` 明值——整份摺著時模組旗標可能是舊的）。計時面板關著的人在鑰石中留暴雪的鑰石區塊。
+- 重判觸發：兩個頂部模組的 `Update` hook（只 `T.RefreshKeep` 排下一幀）、`SCENARIO_UPDATE`／`SCENARIO_COMPLETED`、每次 `V.Evaluate`（摺疊沒變也叫）。
+  keep 翻轉時 `Reconcile` 發 `TrackerKeepChanged` → `Chrome.Layout`。
+- `Reconcile` 先模組後追蹤器（部分→整份時模組先回家）。查詢分三支：`T.IsHidden`（摺疊意圖，箭頭／鑰石面板）、
+  `T.IsPartial`、`T.IsTrackerAway`（整份才抽離版面 ⇒ 只有這時標題列改錨存檔座標、`RememberTrackerRect` 才停記）。
+  背景量高度跳過 `T.IsTucked` 的模組（被收的 IsShown 仍是真），部分摺疊而留下那段量不到東西就不畫背景。
+- 戰鬥中模組 `IsProtected()` ⇒ alpha 0 ＋ `tuckBlocker`（錨在第一／最後一個淡出的模組上）；已收進 tuckParent 的戰鬥中放不回來，等脫戰。
+- `/mquest debug`：「ours」段多一行 `partial keepTop= tucked= faded= tuckBlocker=`，Visibility 段多 `delve=… keepScenario=…(topContent= partial=)`。
+
+同一批：自動摺疊第九條 `visibility.delve`「探究中」（預設開，`C_PartyInfo.IsPartyWalkIn`；探究的 instanceType 是 `scenario`，
+`dungeon` 管不到；PEW 與 Init 後 1 秒補問一次）。**DB v4**：`raid`／`dungeon` 預設改開，舊存檔一律改 true（使用者指定要遷移）。永恆版不列「探究中」。
+
+待實機：時光地城／一般地城／探究／戶外事件各看一次部分摺疊；偷看展開後模組全部回家、位置對；鑰石中面板開與關；
+戰鬥中受保護路徑（編輯模式錨快捷列）；背景開著時的高度；登入就在探究裡。
 
 ## 位置接管（`Modules/Position.lua`）：正確模型
 

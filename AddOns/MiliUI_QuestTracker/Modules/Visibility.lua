@@ -9,6 +9,9 @@
 -- 自動摺疊期間手動展開叫做「偷看」：這一趟保持展開，但**下一次**自動條件重新
 -- 成立時再摺一次。沒有這層的話只有兩種都不好的行為——手動展開被下一幀的自動
 -- 條件立刻摺回去（按鈕像壞的），或是偷看一次就永久關掉自動摺疊。
+--
+-- 摺著的時候要不要把場景那一段留著（visibility.keepScenario，「保留事件進度」）
+-- 也在這裡判，怎麼留是 Core/Tracker.lua 的事（部分摺疊）。
 ------------------------------------------------------------
 local _, ns = ...
 
@@ -40,6 +43,17 @@ local function InVehicle()
     return v == true
 end
 
+-- 探究：C_PartyInfo.IsPartyWalkIn（MiliUI_QoL 的探究標記鈕同一個判斷）。
+-- ⚠ 不要用 C_DelvesUI.HasActiveDelve(mapID)：在探究裡重新登入時它會失準。
+-- 探究的副本類型是 "scenario" 不是 "party"，「地城副本中」管不到它，所以另開一條。
+-- 明文 true 才算
+local function InDelve()
+    if not (C_PartyInfo and C_PartyInfo.IsPartyWalkIn) then return false end
+    local ok, v = pcall(C_PartyInfo.IsPartyWalkIn)
+    if not ok or ns.Secret.IsSecret(v) then return false end
+    return v == true
+end
+
 local function ComputeAuto()
     local v = ns.db and ns.db.visibility
     if not v then return false end
@@ -50,6 +64,7 @@ local function ComputeAuto()
     if v.raid and instanceType == "raid" then return true end
     if v.raidBoss and instanceType == "raid" and inEncounter then return true end
     if v.dungeon and instanceType == "party" then return true end
+    if v.delve and InDelve() then return true end
     if v.vehicle and InVehicle() then return true end
     if v.mythicPlus then
         -- 面板模組用副本資訊判斷（打完鑰石到出副本之前都算），跟面板同一個口徑；
@@ -61,6 +76,19 @@ local function ComputeAuto()
         end
     end
     return false
+end
+
+-- 摺著的時候場景那一段要不要留著（Core/Tracker.lua 的部分摺疊會問這支）。
+-- 鑰石中而且計時面板開著時照樣整份摺：面板已經有首領清單，暴雪的鑰石區塊再留一份就重複了。
+-- 面板關著的人則留暴雪自己的鑰石區塊
+local function KeepScenario()
+    local v = ns.db and ns.db.visibility
+    if not (v and v.keepScenario) then return false end
+    local mp = ns.db.mythicPlus
+    if mp and mp.enabled and ns.MythicPlus and ns.MythicPlus.IsInChallenge() then
+        return false
+    end
+    return T.HasTopContent()
 end
 
 function V.IsFolded() return folded end
@@ -85,6 +113,9 @@ function V.DiagLines()
         ("vehicle=%s (UnitHasVehicleUI=%s UnitInVehicle=%s) combat=%s"):format(
             f(v.vehicle, InVehicle()), Probe(UnitHasVehicleUI), Probe(UnitInVehicle),
             f(v.combat, InCombatLockdown())),
+        ("delve=%s keepScenario=%s (topContent=%s partial=%s)"):format(
+            f(v.delve, InDelve()), f(v.keepScenario, KeepScenario()),
+            tostring(T.HasTopContent()), tostring(T.IsPartial())),
     }
 end
 
@@ -97,7 +128,11 @@ function V.Evaluate()
     autoActive = auto
 
     local want = ns.db.folded or (auto and not peeking)
-    if want == folded then return end
+    if want == folded then
+        -- 摺疊沒變，但場景內容／「保留事件進度」可能變了（進出事件、改設定）
+        T.RefreshKeep()
+        return
+    end
     folded = want
     T.SetHidden(folded)
     ns.Fire("FoldChanged", folded)
@@ -121,6 +156,7 @@ end
 ------------------------------------------------------------
 ns.RegisterCallback("Init", "visibility", function()
     RefreshInstanceType()
+    T.SetKeepTopProvider(KeepScenario)
 
     local evt = CreateFrame("Frame")
     for _, e in ipairs({
@@ -128,6 +164,8 @@ ns.RegisterCallback("Init", "visibility", function()
         "ENCOUNTER_START", "ENCOUNTER_END",
         "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
         "CHALLENGE_MODE_START", "CHALLENGE_MODE_COMPLETED", "CHALLENGE_MODE_RESET",
+        -- 場景開始／換階段／結束：探究判斷與「保留事件進度」都要重看一次
+        "SCENARIO_UPDATE", "SCENARIO_COMPLETED",
         -- 載具 UI 的換上／換下。UNIT_ENTERED_VEHICLE 在轉場「開始」就送出，那一刻
         -- UnitHasVehicleUI 不保證已經是終值，所以快捷列換好的這個再問一次
         "UPDATE_VEHICLE_ACTIONBAR",
@@ -146,6 +184,8 @@ ns.RegisterCallback("Init", "visibility", function()
             -- 之後整趟都摺著。換場景一律清乾淨
             inEncounter = false
             RefreshInstanceType()
+            -- 過圖那一刻 IsPartyWalkIn 不保證已經是終值（探究裡重登尤其），晚一點再問一次
+            T.Defer("walkInFold", V.Evaluate, 1)
         elseif event == "ZONE_CHANGED_NEW_AREA" then
             RefreshInstanceType()
         elseif event == "UNIT_ENTERED_VEHICLE" or event == "UNIT_EXITED_VEHICLE" then
@@ -161,6 +201,8 @@ ns.RegisterCallback("Init", "visibility", function()
         folded = false          -- 逼 Evaluate 看到狀態有變，真的去執行隱藏
         V.Evaluate()
     end
+    -- 在探究裡登入／重載：同上，PLAYER_ENTERING_WORLD 那條補問輪不到我們，這裡自己排一次
+    T.Defer("walkInFold", V.Evaluate, 1)
 end)
 
 ns.RegisterCallback("Apply", "visibility", function()

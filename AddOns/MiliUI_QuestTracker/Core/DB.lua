@@ -104,11 +104,15 @@ local function BuildDefaults()
         -- 自動摺疊條件。全部是「暫時摺疊」，離開該情境就自己展開，
         -- 不會蓋掉玩家手動摺疊的狀態
         visibility = {
-            raidBoss   = true,   -- 團本首領戰中（預設唯一開著的）
-            raid       = false,  -- 整趟團本副本
+            raidBoss   = true,   -- 團本首領戰中
+            -- 整趟團本副本／地城副本中：2026-12-14 從預設關改成預設開 ⇒ 配 DB_VERSION 4 的遷移（見 Migrate）
+            raid       = true,
             arena      = false,
             battleground = false,
-            dungeon    = false,
+            dungeon    = true,
+            -- 探究（C_PartyInfo.IsPartyWalkIn，見 Modules/Visibility.lua）。探究的副本類型是
+            -- "scenario"，dungeon 管不到它。2026-12-14 新增、預設開，nil-merge 補上即可，不用遷移
+            delve      = true,
             combat     = false,
             -- M+：預設開。鑰石中清單摺起來，原位讓給下面那塊計時面板。
             -- ⚠ 從 false 改成 true 是改預設值 ⇒ 配 DB_VERSION 2 的遷移（見 Migrate）
@@ -116,6 +120,11 @@ local function BuildDefaults()
             -- 坐載具（有載具快捷列的那種，見 Modules/Visibility.lua）。2026-10-13 新增、預設關，
             -- nil-merge 補成 false 即可，不用遷移
             vehicle    = false,
+
+            -- 「保留事件進度」：摺著的時候場景／UI widget 那一段（地城首領、探究、戶外事件）
+            -- 不跟著摺，照暴雪原本的樣子留在原位，只收它下面的模組（Core/Tracker.lua 的部分摺疊）。
+            -- 鑰石中而且計時面板開著時照樣整份摺。2026-12-14 新增、預設開，nil-merge 補上即可
+            keepScenario = true,
         },
 
         -- 傳奇鑰石計時面板（Modules/MythicPlus.lua）：鑰石中清單摺起來的位置放它。
@@ -280,6 +289,17 @@ local function Migrate(db)
     if from < 3 then
         if type(db.appearance) == "table" then
             db.appearance.progressColor = false
+        end
+    end
+
+    -- v4（2026-12-14）：「整趟團隊副本」「地城副本中」從預設關改成預設開 —— 同時上線的
+    -- 「保留事件進度」讓地城裡摺起來也看得到首領進度，摺清單就不再有代價。
+    -- 舊存檔的 false 分不出是 nil-merge 補的還是玩家自己關的，一律跟新預設走（同 v2）；
+    -- 之後主動關的（版本已是 4）不會再碰
+    if from < 4 then
+        if type(db.visibility) == "table" then
+            db.visibility.raid = true
+            db.visibility.dungeon = true
         end
     end
 end
