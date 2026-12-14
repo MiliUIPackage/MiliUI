@@ -43,15 +43,24 @@ local function InVehicle()
     return v == true
 end
 
--- 探究：C_PartyInfo.IsPartyWalkIn（MiliUI_QoL 的探究標記鈕同一個判斷）。
+-- walk-in 隊伍：C_PartyInfo.IsPartyWalkIn（MiliUI_QoL 的探究標記鈕同一個判斷）。
 -- ⚠ 不要用 C_DelvesUI.HasActiveDelve(mapID)：在探究裡重新登入時它會失準。
--- 探究的副本類型是 "scenario" 不是 "party"，「地城副本中」管不到它，所以另開一條。
 -- 明文 true 才算
-local function InDelve()
+local function WalkIn()
     if not (C_PartyInfo and C_PartyInfo.IsPartyWalkIn) then return false end
     local ok, v = pcall(C_PartyInfo.IsPartyWalkIn)
     if not ok or ns.Secret.IsSecret(v) then return false end
     return v == true
+end
+
+-- 探究 ＝ 副本類型是 "scenario"（探究回報的是 scenario、難度 208，不是 party——所以
+-- 「地城副本中」管不到它，另開一條）**而且**是 walk-in 隊伍。
+-- ⚠ 只看 IsPartyWalkIn 會出本後一直摺著（2026-12-14 實機回報：進探究／時光地城，出來還是摺著）。
+--   離開探究那一刻它還回 true（Plumber 為此強制延後 0.5 秒、MiliUI_DamageMeters 延 1 秒），
+--   隊伍還在的話可能更久。副本類型在 PLAYER_ENTERING_WORLD 當下就換回 "none"，
+--   拿它當閘就不必賭那支什麼時候才變回 false
+local function InDelve()
+    return instanceType == "scenario" and WalkIn()
 end
 
 local function ComputeAuto()
@@ -113,8 +122,8 @@ function V.DiagLines()
         ("vehicle=%s (UnitHasVehicleUI=%s UnitInVehicle=%s) combat=%s"):format(
             f(v.vehicle, InVehicle()), Probe(UnitHasVehicleUI), Probe(UnitInVehicle),
             f(v.combat, InCombatLockdown())),
-        ("delve=%s keepScenario=%s (topContent=%s partial=%s)"):format(
-            f(v.delve, InDelve()), f(v.keepScenario, KeepScenario()),
+        ("delve=%s (walkIn=%s) keepScenario=%s (topContent=%s partial=%s)"):format(
+            f(v.delve, InDelve()), tostring(WalkIn()), f(v.keepScenario, KeepScenario()),
             tostring(T.HasTopContent()), tostring(T.IsPartial())),
     }
 end
@@ -171,6 +180,10 @@ ns.RegisterCallback("Init", "visibility", function()
         "UPDATE_VEHICLE_ACTIONBAR",
     }) do
         evt:RegisterEvent(e)
+    end
+    -- walk-in 隊伍狀態變了（進出探究）。舊版本沒有這個事件，對不存在的事件 RegisterEvent 會拋錯
+    if C_EventUtils and C_EventUtils.IsEventValid and C_EventUtils.IsEventValid("WALK_IN_DATA_UPDATE") then
+        evt:RegisterEvent("WALK_IN_DATA_UPDATE")
     end
     evt:RegisterUnitEvent("UNIT_ENTERED_VEHICLE", "player")
     evt:RegisterUnitEvent("UNIT_EXITED_VEHICLE", "player")

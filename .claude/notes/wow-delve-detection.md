@@ -14,6 +14,11 @@ metadata:
 ⚠ **不要用 `C_DelvesUI.HasActiveDelve(mapID)`**：在探究裡重新登入時會失準。
 Plumber 的 `API.lua` 就是為了這個換掉的，舊寫法還註解在原地當警告。
 
+⚠ **IsPartyWalkIn 出本後還會是 true**（Plumber 強制延 0.5 秒、MDM 延 1 秒；2026-12-14 MiliUI_QuestTracker
+「探究中」自動摺疊只看它 ⇒ 使用者回報出探究／時光地城後清單一直摺著）。要當「人在探究裡」的條件就加副本類型閘：
+`select(2, GetInstanceInfo()) == "scenario"`（探究回報 scenario、難度 208），PEW 當下就換回 "none"，不必賭它何時變 false。
+另有事件 `WALK_IN_DATA_UPDATE`（註冊前先 `C_EventUtils.IsEventValid`）。
+
 **探究等級**（畫面上「探究：第N賽季」那條軌道，3 ＝ 寶藏獵人）
 → 那是一條 **major faction 聲望軌道**：
 
