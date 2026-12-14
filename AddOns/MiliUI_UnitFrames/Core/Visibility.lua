@@ -302,7 +302,7 @@ end
 -- 藏起來的框收不到滑鼠。做法是在單位框**底下**墊一顆透明的 secure 按鈕：
 -- 同位置、同 strata、level 0。
 --   * 框顯示時單位框蓋在它上面，點擊照舊由單位框接（右鍵選單、點擊施法都不受影響）
---   * 框被閘框藏起來時滑鼠落到墊底按鈕上 ⇒ 左鍵選取自己
+--   * 框被閘框藏起來時滑鼠落到墊底按鈕上 ⇒ 左鍵選取自己、右鍵開自己的選單
 --
 -- ⚠⚠ 墊底按鈕**不跟著顯示條件切換**。它是 secure 框，戰鬥中不能 Show/Hide，
 --   而條件在戰鬥中會變（兩層閘框就是為了這個）。一直墊著就不必知道「現在藏著沒」，
@@ -332,6 +332,8 @@ local function CreateCatcher(uf)
     c:SetAttribute("unit", uf.baseUnit)
     c:SetAttribute("toggleForVehicle", true)     -- 跟單位框一致：載具中點下去選的是載具
     c:SetAttribute("*type1", "target")
+    -- 右鍵選單跟單位框同一套（代理鈕要有全域名字才吃得到 /click）
+    ns.AttachUnitMenu(c, ns.GLOBAL_NAMES[uf.frameKey] .. "CatcherMenuProxy", true)
     c:EnableMouse(true)
     c:Hide()
     uf.visCatcher = c

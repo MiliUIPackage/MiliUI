@@ -1814,6 +1814,33 @@ function ns.ShowRealFrame(uf)
     end
 end
 
+------------------------------------------------------------
+-- 把一顆 secure 單位按鈕的右鍵接到安全選單（隱藏代理鈕 ＋ 巨集 /click，理由見 ns.SpawnUnitFrame
+-- 裡那段說明）。單位框與「隱藏時仍可點擊」的墊底按鈕（Core/Visibility.lua）共用這一支——
+-- 墊底按鈕原本只接左鍵，框藏著時右鍵沒反應（切換 PvP、重置副本都在那份選單裡）。
+-- 只能在脫戰呼叫（建 secure 框、寫屬性）。
+------------------------------------------------------------
+function ns.AttachUnitMenu(frame, proxyName, vehicleSwap)
+    local proxy = CreateFrame("Button", proxyName, frame, "SecureActionButtonTemplate")
+    proxy:SetSize(1, 1)
+    proxy:SetAlpha(0)
+    proxy:EnableMouse(false)                  -- 只吃 /click，不吃真滑鼠
+    proxy:RegisterForClicks("AnyUp")
+    -- secure 解析是按「按鈕後綴」查 type（RightButton→type2），裸 type 不保證備援，
+    -- 每個後綴都設
+    proxy:SetAttribute("type", "togglemenu")
+    for i = 1, 5 do proxy:SetAttribute("type" .. i, "togglemenu") end
+    proxy:SetAttribute("useparent-unit", true)     -- 單位跟著父框，載具切換也跟
+    -- 跟父框一致：右鍵選單在載具上開的是載具的
+    if vehicleSwap then proxy:SetAttribute("toggleForVehicle", true) end
+    -- 不管「按鍵按下時施放」CVar 設哪邊都在放開那一下執行（/click 送的是放開邊緣）
+    proxy:SetAttribute("useOnKeyDown", false)
+    frame:SetAttribute("*type2", "macro")
+    frame:SetAttribute("*macrotext2", "/click " .. proxyName)
+    InstallMenuClassifierFix()                 -- 只裝一次，第一個框生成時順便
+    return proxy
+end
+
 -- unit 是**框鍵**（ns.FRAME_KEYS 裡的一個）；一般框就是 token，隊伍裡的自己那格是 partyplayer／partyplayertarget
 function ns.SpawnUnitFrame(unit)
     if ns.frames[unit] then return ns.frames[unit] end
@@ -1872,24 +1899,7 @@ function ns.SpawnUnitFrame(unit)
     --   兩條路都通，這裡維持巨集：macrotext 建框時寫死一次就結束，不像 clickbutton
     --   那樣每次重套點擊施法都要重鋪（而且戰鬥中鋪不了會退回被閘住的直接動作），
     --   也少那兩道引擎檢查。Cell 走的是 clickbutton 那條，見它的 ClickCastings.lua。
-    local proxyName = ns.GLOBAL_NAMES[unit] .. "MenuProxy"
-    local proxy = CreateFrame("Button", proxyName, uf, "SecureActionButtonTemplate")
-    proxy:SetSize(1, 1)
-    proxy:SetAlpha(0)
-    proxy:EnableMouse(false)                  -- 只吃 /click，不吃真滑鼠
-    proxy:RegisterForClicks("AnyUp")
-    -- secure 解析是按「按鈕後綴」查 type（RightButton→type2），裸 type 不保證備援，
-    -- 每個後綴都設
-    proxy:SetAttribute("type", "togglemenu")
-    for i = 1, 5 do proxy:SetAttribute("type" .. i, "togglemenu") end
-    proxy:SetAttribute("useparent-unit", true)     -- 單位跟著父框，載具切換也跟
-    -- 跟 uf 一致（見上面 vehicleSwap）：右鍵選單在載具上開的是載具的
-    if vehicleSwap then proxy:SetAttribute("toggleForVehicle", true) end
-    -- 不管「按鍵按下時施放」CVar 設哪邊都在放開那一下執行（/click 送的是放開邊緣）
-    proxy:SetAttribute("useOnKeyDown", false)
-    uf:SetAttribute("*type2", "macro")
-    uf:SetAttribute("*macrotext2", "/click " .. proxyName)
-    InstallMenuClassifierFix()                 -- 只裝一次，第一個框生成時順便
+    ns.AttachUnitMenu(uf, ns.GLOBAL_NAMES[unit] .. "MenuProxy", vehicleSwap)
     uf:SetAttribute("unit", token)
     -- Ping：uf 本體不掛 mixin 也不設 ping-receiver，接收器全是模板原樣的子框，見 ns.ArmPingReceiver
     ns.ArmPingReceiver(uf, uf, unitKey == "player" and "player-resource" or "unit")
