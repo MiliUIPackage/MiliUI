@@ -266,6 +266,13 @@ BugGrabber 本 session 相關錯誤；被動記錄 SCENARIO_*／WORLD_STATE_TIME
 `STAGE_BG_PAD = 3`／`BULLET_LEFT = 5` 是從截圖量的、`OBJECTIVES_INSET = 3`。
 靜態位置使用者已在一般地城（evergreen）驗收；三個左緣各差約 2 的階梯是接受的，不要為了切齊去改。
 
+**widget 接手的階段框也要置中（2026-12-14，未實機）**：詛咒狂湧／探究這類階段用 UI widget 畫標頭（計時框＋進度條，
+`StageBlock.WidgetContainer` 底下），NormalBG 被藏、`T.StageArt` 回 nil，原本就不對齊 ⇒ 標頭靠左貼齊、右邊空一截
+（實機截圖：盤蛇守望攻城第一階段左空 5、右空 30；下一階段換回一般底圖就是正的——**不是一時的 bug，是兩種階段框**）。
+做法 `T.StageWidget`＋Skin 的 `AlignStageWidget`：只挪 **WidgetContainer 本身**的錨點（XML 固定子框、錨點只有 XML 的 TOPLEFT 0,0、
+Lua 不重設；寬度是 ResizeLayoutFrame 照標頭算的），置中在標題底線上、垂直不動；目標行平移同樣的量。
+池子的 widget 不碰；容器 `HookScript("OnSizeChanged")` 只排 `T.Defer("stageArt")`。寬度是秘密值或還沒解出來就等下一輪。
+
 ## 跟別的插件的關係
 
 - **Leatrix Plus**（已不在套組）：`LeaPlusLC` 是檔案內 local，只能讀 `_G.LeaPlusDB`（登入當下的值），玩家自己裝回來才會存在；2026-12-07 起偵測到就**讓路**（使用者選的：它開著接／交的哪一項，我們那一項不動手，`CanTurnIn`／`CanAccept` 裡的 `Yield()`；玩家在遊戲中改它的開關要 /reload 才跟上），設定頁與聊天視窗說明，

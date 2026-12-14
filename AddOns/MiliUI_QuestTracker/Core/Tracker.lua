@@ -228,6 +228,20 @@ function T.StageArt()
     return block, bg, tracker.Header
 end
 
+-- widget 接手的階段框（探究、詛咒狂湧這類計時標頭）：StageBlock 自己的 WidgetContainer。
+-- 它跟 NormalBG 一樣是 XML 寫死的固定子框（不是池子來的），錨點只有 XML 那一個
+-- （TOPLEFT 0,0），暴雪的 Lua 不重設它；寬度是 ResizeLayoutFrame 照裡面的標頭算的。
+-- 池子借來的 widget 掛在它底下 —— 那些照舊不碰（規矩 3）：只讀容器自己的寬、只挪容器自己的錨點。
+-- NormalBG 還顯示著 ＝ 不是 widget 接手的那種，交給 T.StageArt
+function T.StageWidget()
+    local tracker = _G.ScenarioObjectiveTracker
+    local block = tracker and tracker.StageBlock
+    local container = block and block.WidgetContainer
+    if not container or not tracker.Header or not block:IsShown() or not container:IsShown() then return end
+    if block.NormalBG and block.NormalBG:IsShown() then return end
+    return block, container, tracker.Header
+end
+
 -- 場景目標行的水平位置要挪這一個：目標行是一條接一條錨下去的（AddObjective／AddProgressBar
 -- 都錨在上一個 region 的 BOTTOMLEFT），第一條錨在 ObjectivesBlock.HeaderText 上。
 -- 行本身每次排版都會被重新錨定，挪它就是每一輪跳一下；HeaderText 的 TOPLEFT 暴雪只在

@@ -785,10 +785,43 @@ local function NudgeObjectives(dx)
     if anchor then T.NudgeRegion(anchor, dx, 0, "TOPLEFT") end
 end
 
-local function AlignStageArt()
+-- widget 接手的階段框（探究、詛咒狂湧的計時標頭）：整個 widget 容器置中在標題底線上。
+-- 暴雪把容器錨在區塊左緣，標頭比底線窄，於是左邊貼齊、右邊留一截（2026-12-14 實機截圖：
+-- 盤蛇守望攻城的計時框左空 5、右空 30）。垂直不動——容器本來就跟底線隔著一段。
+-- 目標行跟著平移同樣的量，維持暴雪原本「圓點在框線內一點」的相對位置
+local hookedStageWidget = false
+local AlignStageArt   -- 下面兩支互相叫：容器尺寸變了要回頭整套重對
+
+local function AlignStageWidget()
+    local block, container, header = T.StageWidget()
+    if not block then return false end
+    if not hookedStageWidget then
+        hookedStageWidget = true
+        -- 標頭的 widget 可能比場景排版晚到（UPDATE_UI_WIDGET 自己重排容器），寬度變了再對一次。
+        -- 這支在暴雪的排版途中觸發，只排下一幀
+        container:HookScript("OnSizeChanged", function() T.Defer("stageArt", AlignStageArt) end)
+    end
+    local Safe = ns.Secret.SafeValue
+    local headerLeft, headerWidth = Safe(header:GetLeft()), Safe(header:GetWidth())
+    local blockLeft, width = Safe(block:GetLeft()), Safe(container:GetWidth())
+    local baseX = T.RegionBase(container)
+    if not (headerLeft and headerWidth and blockLeft and width and baseX) or width <= 0 then
+        return true   -- 是 widget 那種，只是 rect 還沒解出來（或秘密值）：等下一輪，不要把目標行歸位
+    end
+    local lineCenter = headerLeft + (HeaderLineInset(header) + headerWidth) / 2
+    local dx = (lineCenter - width / 2 - blockLeft) - baseX
+    T.NudgeRegion(container, dx, 0)
+    NudgeObjectives(math.max(0, dx))
+    return true
+end
+
+function AlignStageArt()
     local block, bg, header = T.StageArt()
-    -- widget 接手階段框的場景（探究之類）沒有框可以對，目標行歸位
-    if not block then NudgeObjectives(0) return end
+    if not block then
+        -- widget 接手的那種對容器；兩種都不是（沒有階段框）目標行歸位
+        if not AlignStageWidget() then NudgeObjectives(0) end
+        return
+    end
     local Safe = ns.Secret.SafeValue
     local headerLeft, headerWidth = Safe(header:GetLeft()), Safe(header:GetWidth())
     local blockLeft, bgWidth = Safe(block:GetLeft()), Safe(bg:GetWidth())
