@@ -55,9 +55,13 @@ end
 ------------------------------------------------------------
 -- 跟著游標活著的彈出物
 --
--- 名單與收納袋都是同一種東西：**滑過格子就開、游標在格子或面板上就留著、
+-- 名單與收納袋都是同一種東西：**格子打開它、游標在格子或面板上就留著、
 -- 離開兩者才關。** 這是「滑鼠可以移上去點」的前提 —— 第一版的名單是 GameTooltip，
 -- 游標一離開格子就消失，人名再怎麼排得漂亮都只能看不能點。
+--
+-- 「打開」有兩種：名單是滑過去停一下就開，收納袋是**點了才開**（`clickOnly`，
+-- 2026-12-14 使用者要求：袋子比名單大一圈，路過就展開會擋到地圖下方的東西）。
+-- 關閉的規則兩邊一樣，都走這一段。
 --
 -- ⚠ 關閉不能掛在格子的 OnLeave 上立刻做。游標從格子移到面板要跨過中間那幾 px 的縫，
 --   那一瞬間兩邊都不在 —— 立刻關等於永遠移不進面板。所以離開只是**開始計時**，
@@ -126,6 +130,11 @@ end
 
 function Hover.IsOpenFor(slot)
     return hoverOwner == slot and hoverFrame ~= nil and hoverFrame:IsShown()
+end
+
+-- 目前開著的那一個是哪一格開的（沒開就 nil）
+function Hover.Owner()
+    if hoverFrame ~= nil and hoverFrame:IsShown() then return hoverOwner end
 end
 
 watcher:SetScript("OnUpdate", function(_, elapsed)
@@ -298,7 +307,10 @@ SOURCES.friends = {
 SOURCES.bag = {
     icon = true,
 
-    -- 滑過去就開袋子，不彈提示 —— 袋子本身就是「這格裡有什麼」的答案，
+    -- 點了才開，滑過只亮圖示（見 Hover 段的檔頭）。BuildSlot 的 OnEnter 認這個旗標
+    clickOnly = true,
+
+    -- 點下去開袋子，不彈提示 —— 袋子本身就是「這格裡有什麼」的答案，
     -- 再彈一張寫著「收納袋 12 顆」的提示只是在說明一件已經看得到的事。
     -- ⚠ 提示與袋子從同一格的下緣往下長 ＝ 完全重疊，而提示在 TOOLTIP 層、
     --   袋子在 HIGH 層 —— 兩個都開的話提示的不透明底會整片蓋在圖示上。
@@ -324,7 +336,7 @@ SOURCES.bag = {
         Hover.Start(slot, tip, ns.Tip.Close)
     end,
 
-    -- 左鍵：袋子開著就收、收著就開（滑過已經會開，這只是給「想先收起來」的人）。
+    -- 左鍵：袋子開著就收、收著就開。
     -- 右鍵：設定選單 —— 先把袋子收掉，選單從同一格往下長，疊在袋子上會蓋住圖示。
     click = function(btnName, slot)
         if btnName == "RightButton" then
@@ -450,10 +462,18 @@ local function BuildSlot(index)
         if self.dots and self.sourceKey == "bag" then
             ns.Buttons.TintIcon(self, 1)
         end
-        -- 停留 OPEN_DELAY 秒才開：游標只是路過（往下移去點別的插件）時，
-        -- 面板會擋住底下的東西。已經有面板開著（在格子間換來換去）就直接切換
         if self.openTimer then self.openTimer:Cancel(); self.openTimer = nil end
-        if Hover.IsOpen() then
+        -- 收納袋那格滑過不開，只等點擊（OnClick → SOURCES.bag.click）
+        local src = SOURCES[self.sourceKey]
+        if src and src.clickOnly then return end
+        -- 停留 OPEN_DELAY 秒才開：游標只是路過（往下移去點別的插件）時，
+        -- 面板會擋住底下的東西。已經有面板開著（在格子間換來換去）就直接切換 ——
+        -- ⚠ 但**點開的袋子不算**：袋子往下開、跟隔壁格只隔一條縫，游標從袋子那格
+        --   斜著往下移進袋子時會擦過隔壁格，立即切換就變成袋子被名單換掉。
+        --   點開的東西照一般的停留延遲走，擦過去不會觸發。
+        local owner = Hover.Owner()
+        local ownerSrc = owner and SOURCES[owner.sourceKey]
+        if owner and not (ownerSrc and ownerSrc.clickOnly) then
             self:OpenPopup()
             return
         end

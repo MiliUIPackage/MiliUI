@@ -15,7 +15,7 @@ end
 
 local CONTROLS = {
     { type = "toggle",   key = "infoBar", label = L["Show the social bar"] },
-    { type = "text",     label = L["A single strip under the map, split into three slots. Hover a slot for its list; the list stays open while the cursor is on it. Left-click a name to whisper, right-click to invite; the button at the bottom opens the full panel. The addon-button bag opens on hover too."] },
+    { type = "text",     label = L["A single strip under the map, split into three slots. Hover a slot for its list; the list stays open while the cursor is on it. Left-click a name to whisper, right-click to invite; the button at the bottom opens the full panel. The addon-button bag opens when you click it."] },
 
     { type = "header",   label = L["Contents"] },
     { type = "dropdown", key = "infoSlot1", label = L["Slot 1"], items = Specs.INFO_SOURCES },
