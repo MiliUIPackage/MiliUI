@@ -90,3 +90,4 @@ Fix\Blizzard_LFGListRoleCountWidth.lua
 Fix\YUI_AuctionHelper_LoadOnDemand.lua
 Fix\Chattynator_HistoryLeadingSpace.lua
 Fix\Postal_MailMixinGlobals.lua
+Fix\Blizzard_BNWhisperLockdown.lua

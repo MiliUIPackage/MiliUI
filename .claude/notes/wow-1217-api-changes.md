@@ -1,11 +1,11 @@
 ---
 name: wow-1217-api-changes
-description: "12.1.7（120107，2026-12-01 上線）對插件有影響的 API 變動與套組受影響清單：Forever 程式碼合回 Mainline、單位提示行開始標 UnitLevel／UnitType（玩家專精行＝UnitType）、GUID spawnID 混淆、TOC [Game] 整行跳過（Plumber 中招）、74 個 FrameXML 全域改 mixin（Mail/ProfessionsBook/GameTime/ComboFrame 等，MiliUI_Skin 與 Postal 斷）、GetFrameStrata 新秘密 aspect、LossOfControl 秘密、DamageMeter specIconID 變秘密、Edit Mode 新系統與 enum 位移；2026-11-08 掃完"
+description: "12.1.7（120107，2026-12-01 上線）對插件有影響的 API 變動與套組受影響清單：Forever 程式碼合回 Mainline、單位提示行開始標 UnitLevel／UnitType（玩家專精行＝UnitType）、GUID spawnID 混淆、TOC [Game] 整行跳過（Plumber 中招）、74 個 FrameXML 全域改 mixin（Mail/ProfessionsBook/GameTime/ComboFrame 等，MiliUI_Skin 與 Postal 斷）、GetFrameStrata 新秘密 aspect、LossOfControl 秘密、DamageMeter specIconID 變秘密、Edit Mode 新系統與 enum 位移；暴雪 bug：聊天封鎖中戰網密語 BNIsSelf 收到秘密值（MiliUI/Fix 迴避，12.2 已修）；2026-11-08 掃完"
 metadata:
   node_type: memory
   type: project
   originSessionId: 2d80987c-c4e3-424a-89fb-cfa83a4ad3f9
-  modified: 2026-12-06T10:40:59.285Z
+  modified: 2026-12-15T00:00:00.000Z
 ---
 
 12.1.7「世界之核的回響」2026-11-08 時仍在 PTR（最新 PTR build 70668 於 10-29；Gethe／Ketho 的 `12.1.7` tag 是 build 70740），
@@ -92,6 +92,15 @@ CVar 新：`showSwingTimer`、`spellBookHideFlyouts`、`ShowAllSpellRanks`、`di
 - 已修：Plumber TOC `[Game]` 拆兩行、MRT `lootListKey`（各有 `.claude/patches/` 重套腳本＋check_forks 守門）、兩處 strata 查表加 `issecretvalue` 守衛。
 - 沒修（影響小）：Plumber `LegionRemix_Core.lua:1324` 的 `C_PaperDollInfo.CanCursorCanGoInSlot`（軍臨天下 Remix 專用）；MRT BossWatcher 的 spawnID。
 其餘命中都是註解或經典版分支（`ToggleTalentFrame`、`OpacitySliderFrame`、`WOW_PROJECT_*_CLASSIC` 在正式服本來就沒有）。
+
+**暴雪自己的 bug：聊天封鎖中收到戰網密語報 `AccountUtil.lua:81: Usage: BNIsSelf(presenceID)`（2026-12-15）**：
+12.1.7 新的「名稱遮蔽」讓聊天框算寄件人名字時走 `GetWhisperDisplayName → BNet_GetAccountNameForDisplay → BNIsSelf(bnSenderID)`；
+`CHAT_MSG_BN_WHISPER(_INFORM)` 是 `SecretInChatMessagingLockdown`、bnSenderID 沒標 NeverSecret ⇒ 首領戰／整趟鑰石／PvP 對戰中是秘密值，
+而 `BNIsSelf` 是沒進 API 文件的舊式全域、**未污染的暴雪程式也傳不進去**。辨認法：`Usage:` 格式＝函式本身不收秘密值；
+污染造成的是 "Secret values are only allowed during untainted execution"。處理器中斷在名字那行 ⇒ 回覆對象與密語音效那一則本來就沒了。
+12.2 PTR（71371）改用新的 `C_BattleNet.IsSelf`（AllowedWhenUntainted）。套組的迴避在 `MiliUI/Fix/Blizzard_BNWhisperLockdown.lua`：
+封鎖期間把 CHAT_FRAMES 上這兩個事件退訂、解除後只訂回自己退掉的；有 `C_BattleNet.IsSelf` 就整支不做事（未實機）。
+同一路徑上右鍵／左鍵點戰網名字的連結會先在 `ItemRefHandlersShared.lua` 自己的 `BNIsSelf`／`BNIsFriend` 炸，行號不是 81。
 
 **比對法**照 [[wow-1215-api-changes]]，但 partial clone 別用 `git cat-file --batch` 逐 blob 抓（600 秒跑不完），
 `git worktree add --detach ../wus-old 12.1.5` 一次 checkout 再 grep；hook 核對要把 `function Obj:method` 正規化後用 comm，
