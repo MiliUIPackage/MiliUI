@@ -33,7 +33,7 @@ local function BuildControls()
         { type = "header", label = L["While folded"] },
         { type = "toggle", key = "keepScenario", label = L["Keep event progress"] },
         { type = "text",   label = L["Dungeon bosses, delves and outdoor events stay right where Blizzard draws them instead of folding with the list — only quests, campaigns, achievements and the like fold away. During a Mythic+ run with the timer panel on, the whole list still folds."] },
-        { type = "text",   label = L["Unfolding by hand during an automatic fold only lasts for that fight — the next one folds it again."] },
+        { type = "text",   label = L["Clicking the title bar during an automatic fold only peeks: opening it and folding it again are never saved. Once the situation ends the list goes back to how you had it, and the next time it starts the list folds again."] },
         { type = "text",   label = L["One limitation worth knowing: if Edit Mode has the tracker anchored to an action bar, the game marks it protected and refuses to let addons re-parent it mid-combat. It still fades out, but a fold that landed before the fight cannot be opened again until combat ends."] },
     }
 end

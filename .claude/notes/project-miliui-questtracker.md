@@ -54,8 +54,7 @@ NAMESPACE = `MiliUIQuest`，`ns.DB_VERSION = 2`。自動接任務的時序問題
 **暴雪原生的收合（`Header:SetCollapsed`）不能拿來做自動摺疊** —— 那要跑它整串收合程式碼。
 所以「自動縮起」是我們自己藏，配一條自畫的標題列當把手（`Modules/Chrome.lua`）。
 自動摺疊的條件在 `Modules/Visibility.lua`（`visibility.*`，2026-10-13 第八個是 `vehicle`：只認 `UnitHasVehicleUI`、
-乘客座不算、進出載具事件 0.3s 後再評估一次）。手動摺疊 `db.folded` 點標題列就寫入，誤點一次永久摺著——這個 UX 沒處理；
-救急指令 `/mquest fold`。
+乘客座不算、進出載具事件 0.3s 後再評估一次）。手動摺疊 `db.folded` 只在**沒有自動條件**時點標題列才寫入；**自動摺疊期間的點擊只切換偷看、不寫存檔**（2026-12-14 實機：進探究自動摺、偷看打開再關上，出來一直摺著——舊寫法把「偷看完摺回去」記成手動摺疊）。`want = (db.folded or auto) and not peeking`，自動條件任一方向翻轉都結束偷看。救急指令 `/mquest fold`。
 
 ⚠ **parent 不是我們一個人的。** 暴雪有三處直接寫它、都不看現在掛在誰底下：
 `ManagedFrameContainerMixin:UpdateFrame`（`SetParent(RightManagedFrameContainer)`）、`EditModeSystemMixin:ApplySystemAnchor`

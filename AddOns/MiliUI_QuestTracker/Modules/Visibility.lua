@@ -10,6 +10,11 @@
 -- 成立時再摺一次。沒有這層的話只有兩種都不好的行為——手動展開被下一幀的自動
 -- 條件立刻摺回去（按鈕像壞的），或是偷看一次就永久關掉自動摺疊。
 --
+-- ⚠ 自動摺疊期間的點擊**一律只動偷看、不寫存檔**：展開＝開始偷看、再摺起來＝偷看結束。
+--   2026-12-14 實機回報：進探究自動摺起、偷看打開再關上，出來之後清單一直摺著——
+--   舊寫法把「偷看完順手摺回去」記成了手動摺疊。手動摺疊的存檔只在沒有自動條件時才改，
+--   進情境前是什麼，出情境就回到什麼。
+--
 -- 摺著的時候要不要把場景那一段留著（visibility.keepScenario，「保留事件進度」）
 -- 也在這裡判，怎麼留是 Core/Tracker.lua 的事（部分摺疊）。
 ------------------------------------------------------------
@@ -132,11 +137,13 @@ function V.Evaluate()
     if not ns.db then return end
     local auto = ComputeAuto()
 
-    -- 自動條件從「不成立」翻成「成立」＝新的一次自動摺疊，上一趟的偷看到此為止
-    if auto and not autoActive then peeking = false end
+    -- 自動條件翻轉就結束偷看：「不成立→成立」是新的一次自動摺疊；「成立→不成立」
+    -- 是情境結束，偷看只在自動摺疊期間有意義，留著會蓋掉玩家原本的手動摺疊
+    if auto ~= autoActive then peeking = false end
     autoActive = auto
 
-    local want = ns.db.folded or (auto and not peeking)
+    -- 偷看蓋過一切（包括進情境前就手動摺著的）：這一趟要看就給看
+    local want = (ns.db.folded or auto) and not peeking
     if want == folded then
         -- 摺疊沒變，但場景內容／「保留事件進度」可能變了（進出事件、改設定）
         T.RefreshKeep()
@@ -149,10 +156,12 @@ end
 
 function V.ToggleManualFold()
     if not ns.db then return end
-    if folded then
+    if autoActive then
+        -- 自動摺疊期間：只切換偷看，存檔不動（見檔頭）。摺著＝開始偷看，展開中＝偷看結束
+        peeking = folded
+    elseif folded then
         ns.db.folded = false
-        -- 自動條件還成立的話，這次展開只算偷看，不要把它記成永久偏好
-        if autoActive then peeking = true end
+        peeking = false
     else
         ns.db.folded = true
         peeking = false

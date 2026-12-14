@@ -98,7 +98,7 @@ L["Only vehicles that replace your action bar count — sitting on someone's pas
 L["While folded"] = "折叠期间"
 L["Keep event progress"] = "保留事件进度"
 L["Dungeon bosses, delves and outdoor events stay right where Blizzard draws them instead of folding with the list — only quests, campaigns, achievements and the like fold away. During a Mythic+ run with the timer panel on, the whole list still folds."] = "地下城首领、地下堡、野外事件的进度那一段不跟着折，照暴雪原本的样子留在原位；折起来的只有任务、战役、成就这些。史诗钥石中有计时面板时照样整份折起来。"
-L["Unfolding by hand during an automatic fold only lasts for that fight — the next one folds it again."] = "自动折叠期间手动展开只算「看这一趟」，下一次条件成立时会再折起来。"
+L["Clicking the title bar during an automatic fold only peeks: opening it and folding it again are never saved. Once the situation ends the list goes back to how you had it, and the next time it starts the list folds again."] = "自动折叠期间点标题栏只算「偷看」：打开、再折起来都不会存档。离开该情境后列表回到原本的样子，下一次条件成立时会再折起来。"
 L["One limitation worth knowing: if Edit Mode has the tracker anchored to an action bar, the game marks it protected and refuses to let addons re-parent it mid-combat. It still fades out, but a fold that landed before the fight cannot be opened again until combat ends."] = "有一个限制要先知道：如果你在编辑模式里把追踪器锚在动作条上，游戏会把它标记为受保护框体，战斗中不允许插件更换它的父框体。淡出照样有效，但如果是在开打之前就已经折起来的，要等脱离战斗才展得开。"
 
 -- 自动化
