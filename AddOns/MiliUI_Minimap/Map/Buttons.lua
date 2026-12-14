@@ -1005,14 +1005,17 @@ end
 --    目標是「游標在第幾格」不是「插在哪條縫」：預覽裡那一格永遠就在游標底下，
 --    所以不會在兩格之間來回跳，放開時游標底下也一定是剛拖的那顆。
 --
--- ② **拖曳中滑鼠是我們的。**
---    開始拖的那一刻鋪一張蓋滿畫面、吃滑鼠的透明遮罩（shield）。放開落在遮罩上 ——
---    底下的按鈕（拖的那顆、被擠開的別顆、社交列的格子）收不到放開、也收不到滑過。
---    「上面有一張吃滑鼠的框，底下就點不到」是暴雪 UI 最基本的規則：不必停用誰、
---    不必知道每顆按鈕自己怎麼判點擊、也不必替社交列的格子另外加「拖曳中別開」。
---    ⚠ 遮罩要等**那一下放開派送出去之後**才收。這裡靠 OnUpdate 輪詢，看到鍵已放開時，
---      放開事件可能還沒派送（同一幀稍後或下一幀）—— 當下就收，那一下就會落到底下那顆
---      （正好是剛拖的那顆）變成一次點擊。所以看到放開的**下一幀**才收尾。
+-- ② **拖曳中，拖的那顆點不下去；其他東西不理滑鼠。**
+--    ⚠⚠ 暴雪把一次按住綁在**按下的那個框**上：放開一定回到它，上面蓋什麼都一樣。
+--      （2026-12-14 實機：第二版鋪了全螢幕吃滑鼠的遮罩想接住放開，BugSack、MDT、MCDM、MUF
+--      放開照樣打開。）而原則①讓它放開時正好就在游標底下 —— 不擋就是一次點擊。
+--    ⇒ 開始拖的那一刻把它「抬起來」（Lift）：Button 停用（OnClick 不送 —— 第一版實機驗過）
+--      ＋關掉它的滑鼠點擊（有些插件在 OnMouseUp 開選單，停用的 Button 照樣收得到 OnMouseUp）；
+--      收尾才放回去（Land）。只碰「這一顆、這一次拖曳」，不必知道每顆按鈕自己怎麼判點擊。
+--    遮罩（shield）管的是另一件事：拖的路上游標掃過的別顆按鈕不跳提示、社交列的格子不開名單。
+--    ⚠ 收尾要等**那一下放開派送出去之後**。這裡靠 OnUpdate 輪詢，看到鍵已放開時放開事件可能
+--      還沒派送（第一版實機：輪詢當場重排完，那一下才送到）—— 當下就放回去，它就被點到。
+--      所以看到放開的**下一幀**才收尾。
 --
 -- ── 為什麼自己偵測拖曳、不用按鈕的 OnDragStart ─────────────────
 --
@@ -1024,17 +1027,17 @@ end
 -- 按下那一刻游標底下是哪顆收進來的按鈕，按著移動超過門檻才算開始拖。
 -- 沒拖遠就放開＝普通的點擊，照常交給那個插件（那時候還沒有遮罩）。
 --
--- ── 第一版的樣子（2026-12-14 上午，別走回去） ─────────────────
--- 原處留一顆變淡的、跟著游標的替身、縫裡畫一條插入線，**放開才重排**。實機兩個毛病：
---   * 放開的瞬間整片重排（原處的洞補起來、後面的往前遞補、跨列），游標底下換成了別顆 ——
---     使用者：「放開之後不是我剛剛拖曳的按鈕，好混亂」。
---   * 放開事件落在重排後游標底下的那顆上：第三方的跳出左鍵選單；套組自己的（當時在
---     OnMouseUp 判點擊）連被擠過去的別顆都會被當成點了。當時補的是「拖的那顆停用 0.1 秒」
---     與共用層的「按下記錄＋過期時間」—— 兩條原則立起來之後全部用不到，已拆掉。
+-- ── 走過的路（2026-12-14，別走回去） ─────────────────
+-- 第一版：原處留一顆變淡的、跟著游標的替身、縫裡畫一條插入線，**放開才重排** ——
+--   放開的瞬間整片遞補、游標底下換成了別顆（使用者：「放開之後不是我剛剛拖曳的按鈕，好混亂」）；
+--   放開也被當成點擊，補了「停用 0.1 秒」的計時器、共用層的「按下記錄＋過期時間」。
+-- 第二版：原則①＋「遮罩接住放開」，拆掉停用 —— 但放開根本不會落到遮罩上（見原則②），全部都會打開。
+-- 現在：原則①＋抬起來的那顆在**收尾那一刻**放回去（不是計時器），共用層的點擊走暴雪 OnClick。
 --
 -- 成本：只在袋子開著時跑，每幀一次 IsMouseButtonDown；拖曳中游標換格子的那一幀才重排。
 -- ⚠ 戰鬥中排不了版（reparent 會被靜默封鎖，見檔頭）：不開始拖；拖到一半進戰鬥就沒有目標
---   （放開什麼都不變），出戰鬥再照存檔排回來。遮罩是我們自己的框，戰鬥中照樣收得掉。
+--   （放開什麼都不變），出戰鬥再照存檔排回來。遮罩是我們自己的框，戰鬥中照樣收得掉；
+--   抬起來的那顆若是受保護的框，等出戰鬥才放回去。
 ------------------------------------------------------------
 local DRAG_START = 8            -- 按著移動超過這麼多（游標座標）才算開始拖；再小會把手抖當成拖
 local ghost, shield             -- 跟著游標的替身、拖曳中的遮罩（Build 裡建）
@@ -1092,6 +1095,50 @@ end
 local function CellAt(along, step, gap)
     return math.floor((along - PAD + gap / 2) / step)
 end
+
+-- 抬起來／放回去（原則②）。只記、只還原我們自己改掉的：本來就被插件停用的按鈕不碰。
+-- 受保護的框（收進來的偶爾有 secure 的）戰鬥中改不了 —— 那種等出戰鬥再放回去。
+local lifted = {}               -- [frame] = { enable = bool, click = bool, mouse = bool }：我們改掉了哪幾樣
+local landing = CreateFrame("Frame")
+
+local function Lift(btn)
+    if lifted[btn] then return end
+    local r = {}
+    if btn.IsEnabled and btn.Disable and btn:IsEnabled() then
+        r.enable = true
+        btn:Disable()
+    end
+    if btn.SetMouseClickEnabled and btn.IsMouseClickEnabled then
+        if btn:IsMouseClickEnabled() then
+            r.click = true
+            btn:SetMouseClickEnabled(false)
+        end
+    elseif btn:IsMouseEnabled() then
+        r.mouse = true
+        btn:EnableMouse(false)
+    end
+    lifted[btn] = r
+end
+
+local function Land(btn)
+    local r = lifted[btn]
+    if not r then return end
+    if InCombatLockdown() and btn:IsProtected() then
+        landing:RegisterEvent("PLAYER_REGEN_ENABLED")
+        return
+    end
+    lifted[btn] = nil
+    if r.enable then btn:Enable() end
+    if r.click then btn:SetMouseClickEnabled(true) end
+    if r.mouse then btn:EnableMouse(true) end
+end
+
+landing:SetScript("OnEvent", function(self)
+    self:UnregisterEvent("PLAYER_REGEN_ENABLED")
+    for btn in pairs(lifted) do
+        if btn ~= drag.btn then ns.Safe(Land, btn) end
+    end
+end)
 
 local function Clamp(v, lo, hi)
     if v < lo then return lo elseif v > hi then return hi end
@@ -1164,6 +1211,7 @@ local function Begin(btn)
     if issecretvalue and issecretvalue(a) then a = 1 end
     drag.alpha = a
     btn:SetAlpha(0.3)
+    Lift(btn)                   -- 這一次按住的放開會回到它：從現在起它點不下去（原則②）
     if GameTooltip:IsOwned(btn) then GameTooltip:Hide() end
     shield:Show()
 
@@ -1180,7 +1228,7 @@ local function Begin(btn)
     Follow()
 end
 
--- 收尾：放開已經派送完（落在遮罩上）才叫，見 Tick
+-- 收尾：放開已經派送完才叫，見 Tick
 local function Finish()
     local btn, toPinned, k = drag.btn, drag.toPinned, drag.k
     local home = toPinned == drag.fromPinned and k == drag.fromK
@@ -1188,6 +1236,7 @@ local function Finish()
     shield:Hide()
     ghost:Hide()
     btn:SetAlpha(drag.alpha or 1)
+    Land(btn)                   -- 那一下放開已經派送完（被停用的它吃掉了），放回去
     if not bag:IsShown() then watch:Hide() end
     local name = btn:GetName()
     if InCombatLockdown() then
@@ -1213,7 +1262,7 @@ local function Tick()
         elseif drag.up then
             Finish()
         else
-            drag.up = true      -- 放開事件這一幀可能還沒派送：遮罩再留一幀接住它
+            drag.up = true      -- 放開事件這一幀可能還沒派送：拖的那顆再停用一幀，等它送完
         end
     elseif down then
         if not wasDown then
@@ -1383,7 +1432,8 @@ local function Build()
     zone.text:SetTextColor(unpack(S.TEXT_DIM))
     zone.text:SetText(ns.L["Drag here to keep it shown"])
 
-    -- 拖曳中的遮罩（拖曳段原則②）：蓋滿畫面、吃滑鼠、什麼都不畫。
+    -- 拖曳中的遮罩（拖曳段原則②）：蓋滿畫面、吃滑鼠、什麼都不畫 —— 拖的路上別的東西不理滑鼠。
+    -- （接不住那一下放開：放開綁在按下的那顆上，擋點擊的是 Lift）
     -- ⚠ 只錨 UIParent、底下不掛任何別人的框：錨在受保護的框上會被連坐成保護框，
     --   戰鬥中就收不掉了 —— 一張收不掉的全螢幕吃滑鼠框等於整個介面點不動。
     shield = CreateFrame("Frame", nil, UIParent)

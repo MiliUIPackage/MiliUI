@@ -96,6 +96,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [wow-playermodel-race-sample-textures.md](wow-playermodel-race-sample-textures.md) | 秀某種族某體型的範例模型：ChrModel 的 displayID 是白色剪影、`SetCustomRace` 已移除 ⇒ 挑同種族 NPC 的 displayID（wago.tools 三張表的篩法） |
 | [wow-child-frame-steals-mouse-focus.md](wow-child-frame-steals-mouse-focus.md) | 覆蓋在父框上的子按鈕會搶走滑鼠焦點 —— 症狀是「滑鼠移動快會卡住、慢慢移動正常」 |
 | [wow-hyperlink-region-steals-hover.md](wow-hyperlink-region-steals-hover.md) | 超連結區搶走滑鼠焦點：游標停在超連結字框上時 frame 收到 OnLeave 不是 OnEnter；提示改從 sink 的 OnHyperlinkEnter 顯示 |
+| [wow-mouse-release-bound-to-pressed-frame.md](wow-mouse-release-bound-to-pressed-frame.md) | 放開綁在按下的那個框：上面蓋吃滑鼠的遮罩也接不住；停用的 Button 不送 OnClick 但照樣收 OnMouseUp；輪詢看到放開時事件可能還沒派送 |
 | [wow-fontstring-font-before-settext.md](wow-fontstring-font-before-settext.md) | FontString 沒給字型就 `SetText` 是硬錯，而且會中斷整支初始化 —— 症狀是「整個模組沒生效」 |
 | [wow-countdown-fontstring-alpha-overwritten.md](wow-countdown-fontstring-alpha-overwritten.md) | 用 `SetAlpha(0)` 藏 Cooldown 倒數字：之後的 `SetTextColor`／`SetCountdownFormatter` 會蓋回 1、戰鬥中 `GetAlpha` 讀回秘密 ⇒ alpha 最後寫、藏的時候每次寫 |
 | [wow-createanimation-texturecoord-type-name.md](wow-createanimation-texturecoord-type-name.md) | 貼圖座標捲動動畫的 `CreateAnimation` 型別名是 `"TextureCoord"`，給 `"TextureCoordTranslation"` 不報錯但 `SetOffset` 是 nil |
@@ -278,7 +279,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-tinyinspect-secret-guid.md](project-tinyinspect-secret-guid.md) | TinyInspect 秘密 GUID —— 讀不到就退回比對 unit token |
 
 <!-- notes-index:start -->
-## 全部筆記（自動產生，共 208 篇）
+## 全部筆記（自動產生，共 209 篇）
 
 由 `python3 .claude/scripts/notes-index.py` 從各篇 frontmatter 的 `description` 產生；`sync-notes.sh` 匯出後會自動重寫。上面的分組索引是人手整理的，這裡保證不漏篇。
 
@@ -365,6 +366,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [wow-luac-global-scan.md](wow-luac-global-scan.md) | luac -p 只驗語法抓不到未宣告的全域；用 luac -l 掃 _ENV 讀取才找得出「該是 local 卻寫成全域」 |
 | [wow-macroframe-select-taint.md](wow-macroframe-select-taint.md) | 插件呼叫 MacroFrame:SelectMacro/SaveMacro 或改巨集格欄數，會讓快捷列上的巨集施法被擋、一路髒到 /reload |
 | [wow-masktexture-texcoord-flip.md](wow-masktexture-texcoord-flip.md) | MaskTexture 用 SetTexCoord 翻轉（左右或上下）完全沒有作用——要翻就預先存一張翻好的圖；一張貼圖掛兩張遮罩是可以的 |
+| [wow-mouse-release-bound-to-pressed-frame.md](wow-mouse-release-bound-to-pressed-frame.md) | 按下之後的放開綁在按下的那個框上（上面蓋吃滑鼠的框也接不住）；停用的 Button 不送 OnClick 但照樣收 OnMouseUp；輪詢看到放開時事件可能還沒派送 |
 | [wow-mplus-enemy-forces-fields.md](wow-mplus-enemy-forces-fields.md) | M+ 敵軍進度的 criteria 欄位語意是反直覺的——quantity 已經是百分比、quantityString 才是絕對數量（還帶假的 % 號） |
 | [wow-new-file-needs-client-restart.md](wow-new-file-needs-client-restart.md) | TOC 新增的 .lua 檔、新放的媒體檔，/reload 不會載入，要整個重開遊戲；改既有 TOC 的標題／分類等欄位 /reload 就會重讀；交件時要提醒使用者 |
 | [wow-overlay-castbar-hosts.md](wow-overlay-castbar-hosts.md) | 暴雪的替身施法條 OverlayPlayerCastingBarFrame 有五個宿主——只有覆蓋快捷列是「代班玩家施法條」，專精／天賦／專業視窗裡的是視窗自己的進度條；藏暴雪施法條時只能在宿主是 OverrideActionBar 時解它 |

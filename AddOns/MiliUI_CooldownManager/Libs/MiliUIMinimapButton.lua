@@ -25,6 +25,8 @@
 -- 跟 MiliUI_Minimap 收納袋的契約（Map/Buttons.lua）：按鈕有全域名（當設定鍵）、是 Button、寬 ≥ 18、
 -- 圖示在 `.icon`；另外標 `btn.miliuiMinimapButton = true` 讓它不用猜。被收進袋子之後父層不是
 -- Minimap：那時候**不拖、也不重新定位**（SetPoint 回小地圖邊緣等於把它從袋子裡拽出來，格子留一個洞）。
+-- 袋子裡拖曳時，袋子會把正在拖的那顆停用（＋關掉滑鼠點擊）到那一下放開派送完：點擊走 OnClick，
+-- 停用就不會來 —— 所以**點擊不能改回在 OnMouseUp 判**（停用的 Button 照樣收得到 OnMouseUp）。
 --
 -- 順手登記一筆 LibDataBroker 的 launcher（RegisterBroker）：按鈕本身照舊手刻，但資訊列類的顯示器、
 -- 主設定視窗右緣的圖示欄、別的整合包的啟動器清單都是列 LDB 物件，登記了它們才看得到我們。
