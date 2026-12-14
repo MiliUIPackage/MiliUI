@@ -152,7 +152,7 @@ MinimapCluster
 ### 名單是自己畫的可互動列表（`Panel/Tip.lua`），密語走聊天超連結
 
 第一版是 `GameTooltipTemplate` 換皮，人名只能看不能點；現在是一個面板＋一池 Button 列，最底下「公會名冊／好友清單」按鈕（`Tip.AddButton`）。
-**2026-12-14 起：點名字＝密語（連結只包名字、row.link 在 Show 時縮到名字寬）；點名字旁邊或右鍵＝W.Menu「邀請／詳情」**（Bar.lua 的 MemberMenu，錨在那一列；邀請照舊 OnClick 直接 `C_PartyInfo.InviteUnit(full)`、只掛手機 App 的不列；詳情是 isInfo 子選單：BattleTag／角色／等級／職業／階級／區域或動態／狀態／註記／幹部註記，標籤優先用暴雪全域字串）。選單開著時名單不刷新、名單收掉時選單一起收（CloseList）。整寬空白連結那套拆了。未實機。
+**2026-12-14 起：整列左鍵＝密語（整寬空白連結照舊）、整列右鍵＝W.Menu「邀請／詳情」**（使用者定案；試過「只有名字是連結、旁邊開選單」被退回）（Bar.lua 的 MemberMenu，錨在那一列；邀請照舊 OnClick 直接 `C_PartyInfo.InviteUnit(full)`、只掛手機 App 的不列；詳情是 isInfo 子選單：BattleTag／角色／等級／職業／階級／區域或動態／狀態／註記／幹部註記，標籤優先用暴雪全域字串）。選單開著時名單不刷新、名單收掉時選單一起收（CloseList）。未實機。
 ⚠ 開面板第一版綁中鍵，回饋不直覺。⚠⚠ 那顆按鈕**不能呼叫 ToggleGuildFrame/ToggleFriendsFrame**（12.1 封鎖），是兩顆掛 UIParent 的 secure 鈕做點擊轉發
 （[[wow-121-other-api-changes]]）。字級走 `db.tipFontSize`。邀請完名單留著、密語與開面板才收。
 **提示框／名單走不透明底**：它是臨時跳出來讓人讀字的，多半蓋在任務追蹤框上，0.8 的底會兩層字疊在一起。判準：**底色承載「讓字讀得出來」的就不能透。**

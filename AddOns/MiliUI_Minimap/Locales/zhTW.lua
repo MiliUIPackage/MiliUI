@@ -137,8 +137,8 @@ L["...and %d more"] = "……還有 %d 人"
 L["Mobile"] = "手機"
 L["Whisper"] = "密語"
 L["Invite"] = "邀請"
-L["Click a name: whisper"] = "點人名：密語"
-L["Click beside a name or right-click: invite / details"] = "點人名旁邊或右鍵：邀請／詳情"
+L["Left-click: whisper"] = "左鍵：密語"
+L["Right-click: invite / details"] = "右鍵：邀請／詳情"
 L["Details"] = "詳情"
 L["BattleTag"] = "BattleTag"
 L["Character"] = "角色"
@@ -236,5 +236,5 @@ L["Third-party minimap buttons are moved into a bag that opens from the grid slo
     "第三方插件的小地圖按鈕會被搬進一個收納袋，從社交列那格九宮格打開。關掉這個選項只是把收納袋藏起來，已經收進來的按鈕要 /reload 才會回到地圖上。"
 L["A single strip under the map, split into three slots. Left-click a slot for its whisper / invite menu, right-click to open the full panel, hover for the list."] =
     "地圖下方一條橫條，切成三格。左鍵開該格的密語／邀請選單，右鍵開完整面板，滑鼠移過去看名單。"
-L["A single strip under the map, split into three slots. Click a slot to open its list or the addon-button bag, right-click for settings. In a list, click a name to whisper, or click beside it to invite or see details; the button at the bottom opens the full panel."] =
-    "地圖下方一條橫條，切成三格。點一下打開名單或插件按鈕收納袋，右鍵開設定選單。名單裡點人名密語，點人名旁邊可以邀請或看詳情；最底下的按鈕開完整面板。"
+L["A single strip under the map, split into three slots. Click a slot to open its list or the addon-button bag, right-click for settings. In a list, left-click a player to whisper, right-click to invite or see details; the button at the bottom opens the full panel."] =
+    "地圖下方一條橫條，切成三格。點一下打開名單或插件按鈕收納袋，右鍵開設定選單。名單裡左鍵點玩家密語，右鍵可以邀請或看詳情；最底下的按鈕開完整面板。"
