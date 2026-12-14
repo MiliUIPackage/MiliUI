@@ -25,8 +25,6 @@
 -- 跟 MiliUI_Minimap 收納袋的契約（Map/Buttons.lua）：按鈕有全域名（當設定鍵）、是 Button、寬 ≥ 18、
 -- 圖示在 `.icon`；另外標 `btn.miliuiMinimapButton = true` 讓它不用猜。被收進袋子之後父層不是
 -- Minimap：那時候**不拖、也不重新定位**（SetPoint 回小地圖邊緣等於把它從袋子裡拽出來，格子留一個洞）。
--- 袋子裡拖曳排序時，袋子會把正在拖的那顆 **Disable** 到放開後一下下：停用的按鈕不算點擊
--- （這支自己判點擊，所以要自己守這一條，見 Build 裡「點擊」那段）。
 --
 -- 順手登記一筆 LibDataBroker 的 launcher（RegisterBroker）：按鈕本身照舊手刻，但資訊列類的顯示器、
 -- 主設定視窗右緣的圖示欄、別的整合包的啟動器清單都是列 LDB 物件，登記了它們才看得到我們。
@@ -46,7 +44,6 @@ M.SIZE = 31
 M.RADIUS_PAD = 5          -- 圈外多少
 M.DRAG_THRESHOLD = 12     -- 位移超過幾 px 才算拖曳（GetCursorPosition 的單位）
 M.DRAG_DELAY = 0.12       -- 按住幾秒之後才算拖曳
-M.UP_GRACE = 0.2          -- 按下那一顆看到鍵已放開之後，OnMouseUp 最晚還會晚到這麼久（見 IsClick）
 M.DEFAULT_ANGLE = 215
 
 local BORDER = "Interface\\Minimap\\MiniMap-TrackingBorder"
@@ -71,18 +68,6 @@ end
 function M.IsDrag(dx, dy, held)
     local moved = abs(dx) > M.DRAG_THRESHOLD or abs(dy) > M.DRAG_THRESHOLD
     return moved and held >= M.DRAG_DELAY
-end
-
--- 這一下 OnMouseUp 算不算「點了這一顆」（暴雪 OnClick 的規矩，見 Build 裡「點擊」那段）
---   pressed       這一顆收到 OnMouseDown 時是哪個鍵（nil＝根本不是在這顆按下的）
---   button        OnMouseUp 的鍵
---   sinceRelease  這一顆自己看到鍵放開到現在幾秒（nil＝還沒看到）
---   enabled       按鈕有沒有被停用
---   over          游標還在不在按鈕上
-function M.IsClick(pressed, button, sinceRelease, enabled, over)
-    if not enabled or not over then return false end
-    if pressed == nil or pressed ~= button then return false end
-    return sinceRelease == nil or sinceRelease <= M.UP_GRACE
 end
 
 ------------------------------------------------------------
@@ -155,9 +140,13 @@ local function Build(self)
     btn:SetFrameStrata("MEDIUM")
     btn:SetFrameLevel(8)
     btn:SetSize(M.SIZE, M.SIZE)
+    -- 點擊走暴雪的 OnClick：「停用的不算」「在別處按下、拖過來放上來的不算」「按下後移出去才放開的
+    -- 不算」暴雪都判好了。⚠ 不要改成在 OnMouseUp 自己判 —— OnMouseUp 只是「有個鍵在我身上放開」，
+    -- 上面三種都會進來（2026-12-14 收納袋拖曳排序時，被擠到游標底下的冷卻管理器、記事本跳出視窗）。
     -- 不用 RegisterForDrag：WoW 只要按下時滑鼠微移就判定成拖曳、把 OnClick 吃掉，
-    -- 快速點／觸控板常「點了沒反應」。改成自己量距離＋最短按住時間，點擊統一在 OnMouseUp 判斷
-    btn:RegisterForClicks()
+    -- 快速點／觸控板常「點了沒反應」。拖曳改成自己量距離＋最短按住時間（OnMouseDown 掛 OnUpdate）；
+    -- 拖完放開時游標若還在按鈕上，OnClick 照樣會來 —— 由 dragging 擋掉。
+    btn:RegisterForClicks("AnyUp")
 
     local icon = btn:CreateTexture(nil, "BACKGROUND")
     btn.icon = icon                       -- 收納袋照 .icon 找圖
@@ -182,35 +171,20 @@ local function Build(self)
     border:SetPoint("TOPLEFT")
     btn.border = border
 
-    -- ── 點擊：自己判，所以暴雪 OnClick 的規矩要自己守 ──
-    -- RegisterForClicks() 清空之後，「點一下」只剩 OnMouseUp 這個訊號；但 OnMouseUp 的意思只是
-    -- 「有一顆滑鼠鍵在我身上放開了」，不是「我被點了」。暴雪的 OnClick 另外還要：
-    --   ① 按鈕沒被停用 —— 停用的 Button 照樣收得到 OnMouseDown／OnMouseUp，只有 OnClick 不送
-    --   ② 按下也是在這一顆、同一個鍵 —— 在別處按下、拖過來放在這顆上，這顆一樣收到 OnMouseUp
-    --   ③ 放開時游標還在這一顆上
-    -- 2026-12-14 實機：少了這三條，小地圖收納袋拖曳排序時，袋子已經把拖的那顆停用了，放開照樣
-    -- 跳出我們的視窗（別家插件走 OnClick 的就不會）；別顆放到我們的按鈕上也會被當成點了它。
-    -- 判定在 M.IsClick。按下的記錄要會過期（②）：按下後游標移出、在外面放開時，這顆收不到
-    -- OnMouseUp，記錄不清掉的話，下次別顆拖過來放上來就對上了 —— 所以按著的期間一律掛 OnUpdate
-    -- 自己看鍵放開了沒，記下時間；OnMouseUp 晚到 UP_GRACE 秒以內才認。
     btn:SetScript("OnMouseDown", function(b, button)
         Log(self, "minimap DOWN button=%s", tostring(button))
         b.dragging = false
-        b.pressed, b.releasedAt = button, nil
-        -- 沿小地圖邊緣拖：只有左鍵、只有還掛在小地圖上的時候（收進袋子的由袋子管）
-        local ring = button == "LeftButton" and self:OnMinimap()
+        if button ~= "LeftButton" or not self:OnMinimap() then return end
         local sx, sy = GetCursorPosition()
         local downAt = GetTime()
         b:SetScript("OnUpdate", function()
-            -- 游標移出按鈕才放開時 OnMouseUp 不一定進得來 —— 自己看鍵放開了沒。
-            -- ⚠ dragging、pressed **不在這裡清**：OnMouseUp 可能在這之後才到（同一幀或下一幀），
-            --   還要靠它們分辨「拖完」「點一下」「別處按下的」；下一次 OnMouseDown 會重設
-            if not IsMouseButtonDown(button) then
+            -- 鍵放開了就收（游標移出按鈕才放開時，這顆收不到任何放開的事件）。
+            -- ⚠ dragging **不在這裡清**：OnClick 可能在這之後才到，還要靠它分辨「拖完」與「點一下」；
+            --   下一次 OnMouseDown 會重設
+            if not IsMouseButtonDown("LeftButton") then
                 b:SetScript("OnUpdate", nil)
-                b.releasedAt = GetTime()
                 return
             end
-            if not ring then return end
             local px, py = GetCursorPosition()
             if not b.dragging then
                 if not M.IsDrag(px - sx, py - sy, GetTime() - downAt) then return end
@@ -225,21 +199,12 @@ local function Build(self)
         end)
     end)
 
-    btn:SetScript("OnMouseUp", function(b, button)
-        b:SetScript("OnUpdate", nil)
-        local wasDragging, pressed, releasedAt = b.dragging, b.pressed, b.releasedAt
-        b.dragging, b.pressed, b.releasedAt = false, nil, nil
-        Log(self, "minimap UP button=%s dragging=%s pressed=%s", tostring(button), tostring(wasDragging), tostring(pressed))
-        if wasDragging then return end
-        local since = releasedAt and (GetTime() - releasedAt) or nil
-        if not M.IsClick(pressed, button, since, b:IsEnabled(), b:IsMouseOver()) then return end
+    btn:SetScript("OnClick", function(b, button)
+        local dragged = b.dragging
+        b.dragging = false
+        Log(self, "minimap CLICK button=%s dragged=%s", tostring(button), tostring(dragged))
+        if dragged then return end              -- 這一下是沿小地圖邊緣拖完的放開
         if opts.onClick then opts.onClick(button, b) end
-    end)
-
-    -- 按著的時候被藏起來（收納袋被收掉）：OnUpdate 跟著停，按下的記錄就沒人過期了 —— 直接作廢
-    btn:SetScript("OnHide", function(b)
-        b:SetScript("OnUpdate", nil)
-        b.dragging, b.pressed, b.releasedAt = false, nil, nil
     end)
 
     btn:SetScript("OnEnter", function(b)
@@ -247,13 +212,8 @@ local function Build(self)
         if opts.tooltip then opts.tooltip(GameTooltip, self:OnMinimap()) end
         GameTooltip:Show()
     end)
-    -- 游標移出按鈕才放開時，OnMouseUp 不會進來 → 清掉拖曳狀態，避免卡住
     btn:SetScript("OnLeave", function(b)
         if GameTooltip:IsOwned(b) then GameTooltip:Hide() end
-        if not IsMouseButtonDown("LeftButton") then
-            b:SetScript("OnUpdate", nil)
-            b.dragging = false
-        end
     end)
 
     if opts.portrait then

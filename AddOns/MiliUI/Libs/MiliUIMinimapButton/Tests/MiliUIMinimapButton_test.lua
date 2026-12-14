@@ -5,8 +5,8 @@
 --   （.claude/scripts/run_tests.sh 會一起跑）
 --
 -- 純函式直接驗數字；執行期用最小 stub 驗：Apply 建／藏、存檔沒就位不建、點一下 vs 拖曳的
--- 判定與角度寫回、被收納袋收走（父層不是 Minimap）後不拖不定位、頭像模式的退路、
--- 點擊守暴雪 OnClick 的規矩（停用不點、別處按下不點、游標不在上面不點、過期的按下記錄不認）。
+-- 判定與角度寫回、被收納袋收走（父層不是 Minimap）後不拖不定位、頭像模式的退路。
+-- 點擊走暴雪的 OnClick（stub 直接叫 OnClick＝暴雪判定這一下是點擊）：拖完的那一下要擋掉。
 ------------------------------------------------------------
 local here = (arg and arg[0] or ""):match("^(.*)[/\\][^/\\]*$") or "."
 local LIB_PATH = here .. "/../MiliUIMinimapButton.lua"
@@ -34,7 +34,7 @@ local function NewFrame(kind, name, parent)
     function f:SetScript(k, fn) self.scripts[k] = fn end
     function f:RegisterEvent(e) self.events[e] = true end
     function f:RegisterUnitEvent(e, u) self.events[e] = u end
-    function f:RegisterForClicks() end
+    function f:RegisterForClicks(...) self.clicks = { ... } end
     function f:SetFrameStrata() end
     function f:SetFrameLevel() end
     function f:SetSize(w, h) self.w, self.h = w, h end
@@ -43,11 +43,6 @@ local function NewFrame(kind, name, parent)
     function f:SetPoint(p, rel, rp, x, y) self.points[#self.points + 1] = { p, rel, rp, x, y } end
     function f:GetCenter() return self.cx, self.cy end
     function f:GetEffectiveScale() return 1 end
-    f.enabled, f.over = true, true
-    function f:IsEnabled() return self.enabled end
-    function f:Disable() self.enabled = false end
-    function f:Enable() self.enabled = true end
-    function f:IsMouseOver() return self.over end
     function f:CreateTexture()
         local t = NewFrame("Texture")
         function t:SetTexture(v) self.tex = v end
@@ -103,14 +98,6 @@ do
     check("動了但太快不算拖", not M.IsDrag(20, 0, 0.05))
     check("動了且按夠久算拖", M.IsDrag(20, 0, 0.2))
     check("只動 y 也算", M.IsDrag(0, -20, 0.2))
-
-    check("IsClick 一般點擊", M.IsClick("LeftButton", "LeftButton", nil, true, true))
-    check("IsClick 剛放開（晚一幀）也算", M.IsClick("LeftButton", "LeftButton", 0.02, true, true))
-    check("IsClick 停用不算", not M.IsClick("LeftButton", "LeftButton", nil, false, true))
-    check("IsClick 游標不在上面不算", not M.IsClick("LeftButton", "LeftButton", nil, true, false))
-    check("IsClick 不是在這顆按下不算", not M.IsClick(nil, "LeftButton", nil, true, true))
-    check("IsClick 按下放開不同鍵不算", not M.IsClick("RightButton", "LeftButton", nil, true, true))
-    check("IsClick 過期的按下不算", not M.IsClick("LeftButton", "LeftButton", 1, true, true))
 end
 
 ------------------------------------------------------------
@@ -145,6 +132,8 @@ do
     eq("寬 31", btn.w, 31)
     check("收納袋記號", btn.miliuiMinimapButton == true)
     check(".icon 欄位", btn.icon ~= nil and btn.icon.tex == "icon.tga")
+    check("點擊走 OnClick（AnyUp）", btn.clicks and btn.clicks[1] == "AnyUp")
+    eq("不自己在 OnMouseUp 判點擊", btn.scripts.OnMouseUp, nil)
     check("顯示", btn.shown)
     eq("預設角度", h:Angle(), M.DEFAULT_ANGLE)
     local p = btn.points[1]
@@ -163,20 +152,16 @@ do
     now = 1
     btn.scripts.OnUpdate(btn)
     mouseDown = false
-    btn.scripts.OnMouseUp(btn, "LeftButton")
-    eq("點一下 → onClick", clicks[1], "LeftButton")
-    eq("OnUpdate 清掉", btn.scripts.OnUpdate, nil)
-
-    -- 右鍵：照樣掛 OnUpdate 看放開（按下記錄要會過期），但不拖
-    now = 0; cursor = { 100, 100 }; mouseDown = true
-    btn.scripts.OnMouseDown(btn, "RightButton")
-    check("右鍵也掛 OnUpdate 看放開", btn.scripts.OnUpdate ~= nil)
-    now = 1; cursor = { 300, 300 }
     btn.scripts.OnUpdate(btn)
-    check("右鍵不拖", not btn.dragging)
-    btn.scripts.OnMouseUp(btn, "RightButton")
+    eq("鍵放開 OnUpdate 自收", btn.scripts.OnUpdate, nil)
+    btn.scripts.OnClick(btn, "LeftButton")
+    eq("點一下 → onClick", clicks[1], "LeftButton")
+
+    -- 右鍵
+    btn.scripts.OnMouseDown(btn, "RightButton")
+    eq("右鍵不掛 OnUpdate", btn.scripts.OnUpdate, nil)
+    btn.scripts.OnClick(btn, "RightButton")
     eq("右鍵 → onClick", clicks[2], "RightButton")
-    cursor = { 100, 100 }
 
     -- 拖曳：移 50px、按 0.5 秒 → 角度寫回、不 onClick
     now = 0; cursor = { 1000, 500 }; mouseDown = true
@@ -188,9 +173,26 @@ do
     local last = btn.points[#btn.points]
     near("位置跟著角度 y", last[5], 105)
     mouseDown = false
-    btn.scripts.OnMouseUp(btn, "LeftButton")
+    btn.scripts.OnUpdate(btn)
+    check("放開之後 dragging 留著給 OnClick 看", btn.dragging)
+    btn.scripts.OnClick(btn, "LeftButton")
     eq("拖完不 onClick", #clicks, 2)
     eq("拖完清旗標", btn.dragging, false)
+
+    -- 拖完在按鈕外放開（沒有 OnClick）：旗標留著，下一次按下重設，之後的點一下照常
+    now = 0; cursor = { 1000, 500 }; mouseDown = true
+    btn.scripts.OnMouseDown(btn, "LeftButton")
+    now = 0.5; cursor = { 1000, 600 }
+    btn.scripts.OnUpdate(btn)
+    mouseDown = false
+    btn.scripts.OnUpdate(btn)
+    now = 0; mouseDown = true
+    btn.scripts.OnMouseDown(btn, "LeftButton")
+    eq("下一次按下重設 dragging", btn.dragging, false)
+    mouseDown = false
+    btn.scripts.OnUpdate(btn)
+    btn.scripts.OnClick(btn, "LeftButton")
+    eq("之後的點一下照常", #clicks, 3)
 
     -- 微動不算拖
     now = 0; cursor = { 0, 0 }; mouseDown = true
@@ -198,8 +200,8 @@ do
     now = 1; cursor = { 5, 5 }
     btn.scripts.OnUpdate(btn)
     check("微動不算拖", not btn.dragging)
-    btn.scripts.OnMouseUp(btn, "LeftButton")
-    eq("微動放開算點", #clicks, 3)
+    btn.scripts.OnClick(btn, "LeftButton")
+    eq("微動放開算點", #clicks, 4)
 
     -- 游標移出且鍵已放開：OnUpdate 自己收掉
     now = 0; mouseDown = true
@@ -207,65 +209,6 @@ do
     mouseDown = false
     btn.scripts.OnUpdate(btn)
     eq("鍵放開 OnUpdate 自收", btn.scripts.OnUpdate, nil)
-
-    -- ── 點擊守暴雪 OnClick 的規矩 ──
-    local n0 = #clicks
-    -- OnMouseUp 晚 OnUpdate 一幀才到：照樣算點
-    now = 0; mouseDown = true
-    btn.scripts.OnMouseDown(btn, "LeftButton")
-    mouseDown = false
-    btn.scripts.OnUpdate(btn)
-    now = 0.016
-    btn.scripts.OnMouseUp(btn, "LeftButton")
-    eq("OnMouseUp 晚一幀照樣算點", #clicks, n0 + 1)
-
-    -- 停用（收納袋拖曳中）：放開不算點
-    now = 0; mouseDown = true
-    btn.scripts.OnMouseDown(btn, "LeftButton")
-    btn:Disable()
-    mouseDown = false
-    btn.scripts.OnMouseUp(btn, "LeftButton")
-    eq("停用時放開不算點", #clicks, n0 + 1)
-    btn:Enable()
-
-    -- 別處按下、拖過來放在這顆上：這顆只收到 OnMouseUp
-    btn.scripts.OnMouseUp(btn, "LeftButton")
-    eq("沒在這顆按下不算點", #clicks, n0 + 1)
-
-    -- 按下、游標移出、在外面放開：不算點
-    now = 0; mouseDown = true
-    btn.scripts.OnMouseDown(btn, "LeftButton")
-    btn.over = false
-    mouseDown = false
-    btn.scripts.OnMouseUp(btn, "LeftButton")
-    eq("游標不在上面放開不算點", #clicks, n0 + 1)
-    btn.over = true
-
-    -- 按下、移出、在外面放開（這顆收不到 OnMouseUp），過一陣子別顆拖過來放上來：記錄已過期
-    now = 0; mouseDown = true
-    btn.scripts.OnMouseDown(btn, "LeftButton")
-    mouseDown = false
-    btn.scripts.OnUpdate(btn)                   -- 自己看到放開
-    now = 3
-    btn.scripts.OnMouseUp(btn, "LeftButton")    -- 別顆的放開落在這顆上
-    eq("過期的按下記錄不認", #clicks, n0 + 1)
-
-    -- 按著的時候被藏起來（收納袋收掉）：記錄作廢
-    now = 0; mouseDown = true
-    btn.scripts.OnMouseDown(btn, "LeftButton")
-    btn.scripts.OnHide(btn)
-    eq("藏起來收掉 OnUpdate", btn.scripts.OnUpdate, nil)
-    eq("藏起來作廢按下記錄", btn.pressed, nil)
-    mouseDown = false
-    btn.scripts.OnMouseUp(btn, "LeftButton")
-    eq("藏過之後的放開不算點", #clicks, n0 + 1)
-
-    -- 按下放開不同鍵
-    now = 0; mouseDown = true
-    btn.scripts.OnMouseDown(btn, "RightButton")
-    mouseDown = false
-    btn.scripts.OnMouseUp(btn, "LeftButton")
-    eq("按右鍵放左鍵不算點", #clicks, n0 + 1)
 
     -- tooltip
     btn.scripts.OnEnter(btn)
@@ -282,15 +225,8 @@ do
     h:Apply()
     eq("收走後 Apply 不重新定位", #btn.points, n)
     db.angle = 90
-    now = 0; cursor = { 1000, 500 }; mouseDown = true
     btn.scripts.OnMouseDown(btn, "LeftButton")
-    now = 1; cursor = { 1100, 500 }
-    btn.scripts.OnUpdate(btn)
-    check("收走後不拖", not btn.dragging)
-    eq("收走後不改角度", db.angle, 90)
-    eq("收走後不重新定位（拖的時候）", #btn.points, n)
-    mouseDown = false
-    btn.scripts.OnUpdate(btn)
+    eq("收走後不拖", btn.scripts.OnUpdate, nil)
     btn.scripts.OnEnter(btn)
     eq("收走後 tooltip 知道", env.GameTooltip.last, "bag")
     btn.parent = env.Minimap

@@ -38,6 +38,7 @@ local collected = {}          -- 陣列，依 db.btnOrder 排序（沒排過的�
 local isCollected = {}        -- [frame] = true
 local scanQueued = false
 local layoutQueued = false
+local firedBag, firedPin       -- 上次 BagCountChanged 廣播出去的兩個數字（見 Layout）
 local lastBagAnchor           -- 收納袋上一次開在哪一格（版面變了要照同一格重新定位）
 local PlaceBag                -- 前置宣告：Layout 要叫，定義在「收納袋的開啟方向」段
 
@@ -306,6 +307,35 @@ local function SortCollected()
         -- 兩個插件取出一樣的標籤時用名字分先後，比較函式才是嚴格的
         return na < nb
     end)
+end
+
+-- 兩個容器各自排哪些、什麼順序（含插件自己藏起來的，LayoutInto 只排顯示中的）。
+--
+--   Arranged()             照存檔：平常的排版
+--   Arranged(btn, p, k)    「這一刻放開的話」：btn 從原處拿掉，插在 p 那邊第 k 顆顯示中的按鈕前面
+--                          （k 不算 btn 自己；k ≥ 顯示中的顆數＝排最後）
+--
+-- ⚠ 拖曳的預覽（Layout）與放下的存檔（MoveTo）**都走這一支**：畫面上看到的就是會存下來的，
+--   放開時什麼都不會再移動（見拖曳段原則①）。兩邊各寫一份插入邏輯的話，總有一天會差一格。
+local function Arranged(btn, toPinned, k)
+    local lists = { [false] = {}, [true] = {} }
+    local shown = 0
+    for _, b in ipairs(collected) do
+        if b ~= btn then
+            local p = IsPinned(b) and true or false
+            local list = lists[p]
+            if btn and p == toPinned and b:IsShown() then
+                if shown == k then list[#list + 1] = btn end
+                shown = shown + 1
+            end
+            list[#list + 1] = b
+        end
+    end
+    if btn and shown <= k then
+        local list = lists[toPinned]
+        list[#list + 1] = btn
+    end
+    return lists[false], lists[true]
 end
 
 ------------------------------------------------------------
@@ -617,12 +647,12 @@ local function RefreshZone()
     if not zone then return end
     local open = bag and bag:IsShown()
     local empty = not pin or (pin.count or 0) == 0
-    local show = drag.active or open
+    local show = drag.btn or open
     zone:SetShown(show and true or false)
     if not show then return end
     S.SetEdge(zone, S.WHITE)    -- 邊寬照 zone 自己的有效縮放，變了才重下
     local r, g, b = S.Accent()
-    if drag.active then
+    if drag.btn then
         zone:SetBackdropBorderColor(r, g, b, 1)
         zone:SetBackdropColor(r, g, b, drag.toPinned == true and 0.30 or 0.12)
     elseif empty then
@@ -645,10 +675,12 @@ function Buttons.Layout()
     local gap  = P.Scale(db.btnGap)
 
     -- 分兩堆。順序沿用 collected 的排序（玩家拖過的順序，沒拖過的照 A-Z）。
-    local bagList, pinList = {}, {}
-    for _, btn in ipairs(collected) do
-        if IsPinned(btn) then pinList[#pinList + 1] = btn
-        else bagList[#bagList + 1] = btn end
+    -- 拖曳中有目標的話排成「這一刻放開的話」的樣子（預覽，見拖曳段原則①）
+    local bagList, pinList
+    if drag.btn and drag.toPinned ~= nil then
+        bagList, pinList = Arranged(drag.btn, drag.toPinned, drag.k)
+    else
+        bagList, pinList = Arranged()
     end
 
     local cols = math.max(1, db.btnColumns)
@@ -657,10 +689,6 @@ function Buttons.Layout()
     -- 記下每顆按鈕**這次排版時的顯示狀態**，Show/Hide 掛勾靠它判斷「版面會不會變」
     for _, btn in ipairs(collected) do btn._miliShown = btn:IsShown() end
 
-    -- ⚠ 只在數字真的變了才廣播。這條廣播的下游是「掃一遍全部好友」，
-    --   而 Layout 可能被每幀觸發（見 HookVisibility）—— 無條件 Fire 等於
-    --   把最貴的那支掛上每一幀。
-    local changed = (bag.count ~= nBag)
     bag.count = nBag
 
     ------------------------------------------------------------
@@ -684,7 +712,6 @@ function Buttons.Layout()
         pin:SetPoint(side[1], ns.holder, side[2], P.Scale(side[3] * 3), P.Scale(side[4] * 3))
     end
     pin:SetShown(nPin > 0)
-    if pin.count ~= nPin then changed = true end
     pin.count = nPin
 
     PlaceZone(db, size)
@@ -692,7 +719,14 @@ function Buttons.Layout()
     -- 袋子開著的時候版面變了（尺寸、方位、社交列開關）：照同一格重新定位
     if bag:IsShown() then PlaceBag(lastBagAnchor) end
 
-    if changed then ns.Fire("BagCountChanged") end
+    -- ⚠ 只在數字真的變了才廣播。這條廣播的下游是「掃一遍全部好友」，
+    --   而 Layout 可能被每幀觸發（見 HookVisibility）—— 無條件 Fire 等於
+    --   把最貴的那支掛上每一幀。
+    -- 拖曳中的預覽不廣播：社交列與設定頁只認放下之後的結果，比的也是上次廣播出去的數字
+    if not drag.btn and (nBag ~= firedBag or nPin ~= firedPin) then
+        firedBag, firedPin = nBag, nPin
+        ns.Fire("BagCountChanged")
+    end
 end
 
 ------------------------------------------------------------
@@ -722,21 +756,14 @@ end
 function Buttons.MoveTo(name, toPinned, slot)
     local db = ns.DB.Get()
     local moving
-    local dest = {}
-    local shownSeen, insertAt = 0, nil
     for _, b in ipairs(collected) do
-        if b:GetName() == name then
-            moving = b
-        elseif (IsPinned(b) and true or false) == toPinned then
-            if b:IsShown() then
-                if shownSeen == slot and not insertAt then insertAt = #dest + 1 end
-                shownSeen = shownSeen + 1
-            end
-            dest[#dest + 1] = b
-        end
+        if b:GetName() == name then moving = b; break end
     end
     if not moving then return end
-    table.insert(dest, insertAt or (#dest + 1), moving)
+    toPinned = toPinned and true or false
+    local bagList, pinList = Arranged(moving, toPinned, slot)
+    local dest, other = bagList, pinList
+    if toPinned then dest, other = pinList, bagList end
     db.pinned[name] = toPinned or nil
 
     -- 新的順序表：目的地照新排法、另一邊照舊。
@@ -771,9 +798,7 @@ function Buttons.MoveTo(name, toPinned, slot)
     end
     for _, n in ipairs(lead) do Push(n) end
     for _, b in ipairs(dest) do Push(b:GetName()) end
-    for _, b in ipairs(collected) do
-        if (IsPinned(b) and true or false) ~= toPinned then Push(b:GetName()) end
-    end
+    for _, b in ipairs(other) do Push(b:GetName()) end
     db.btnOrder = order
 
     SortCollected()
@@ -939,7 +964,7 @@ function Buttons.MouseInPopup()
     if not bag or not bag:IsShown() then return false end
     -- 拖曳中（或按住了還沒拖遠）一律算還在：游標要離開袋子去常駐排放東西，
     -- 這時候把袋子收掉等於拖到一半東西不見了
-    if drag.active or drag.press then return true end
+    if drag.btn or drag.press then return true end
     -- 常駐排與放置區在袋子開著時是同一套「整理」的一部分（拖進拖出、排順序）。
     -- zone 在袋子開著時一律顯示（有釘東西時是透明的，見 RefreshZone）：拖到那排的空白處
     -- 放開之後，游標底下可能沒有任何按鈕，不算進來的話袋子 0.35 秒後就自己收掉。
@@ -966,10 +991,28 @@ end
 -- 拖曳：排順序、固定、收回（2026-12-14）
 --
 -- 收納袋開著的時候，按住任何一顆（袋子裡的或常駐排上的）往外拖：
---   放在袋子裡        → 收進袋子，插在游標那個位置（本來就在袋子裡＝排順序）
---   放在常駐排那一條  → 固定顯示，插在游標那個位置（本來就在那排＝排順序）
---   放在其他地方      → 什麼都不變
+--   拖到袋子裡        → 收進袋子，落在游標那一格（本來就在袋子裡＝排順序）
+--   拖到常駐排那一條  → 固定顯示，落在游標那一格（本來就在那排＝排順序）
+--   其他地方          → 放開什麼都不變
 -- 袋子關著不能拖：拖曳是「整理」，打開袋子就是進入整理。常駐排平常只是一排按鈕。
+--
+-- ── 兩條原則 ──────────────────────────────────────────────
+--
+-- ① **拖的過程中，畫面就是放開後的結果。**
+--    游標在哪一格，拖的那顆就（淡淡的）排在那一格、其他的讓開；離開袋子與那一條就回原位。
+--    放開只是把它變回不透明 —— 什麼都不再移動。預覽跟存檔走同一支 Arranged，
+--    「看到的」與「放下去的」不可能對不上。
+--    目標是「游標在第幾格」不是「插在哪條縫」：預覽裡那一格永遠就在游標底下，
+--    所以不會在兩格之間來回跳，放開時游標底下也一定是剛拖的那顆。
+--
+-- ② **拖曳中滑鼠是我們的。**
+--    開始拖的那一刻鋪一張蓋滿畫面、吃滑鼠的透明遮罩（shield）。放開落在遮罩上 ——
+--    底下的按鈕（拖的那顆、被擠開的別顆、社交列的格子）收不到放開、也收不到滑過。
+--    「上面有一張吃滑鼠的框，底下就點不到」是暴雪 UI 最基本的規則：不必停用誰、
+--    不必知道每顆按鈕自己怎麼判點擊、也不必替社交列的格子另外加「拖曳中別開」。
+--    ⚠ 遮罩要等**那一下放開派送出去之後**才收。這裡靠 OnUpdate 輪詢，看到鍵已放開時，
+--      放開事件可能還沒派送（同一幀稍後或下一幀）—— 當下就收，那一下就會落到底下那顆
+--      （正好是剛拖的那顆）變成一次點擊。所以看到放開的**下一幀**才收尾。
 --
 -- ── 為什麼自己偵測拖曳、不用按鈕的 OnDragStart ─────────────────
 --
@@ -979,78 +1022,25 @@ end
 -- Collect 裡 `RegisterForDrag()` 清掉拖曳，就是為了讓那支永遠觸發不了。
 -- 所以這裡**不碰按鈕的任何腳本**：袋子開著的期間每幀看一次左鍵有沒有按著、
 -- 按下那一刻游標底下是哪顆收進來的按鈕，按著移動超過門檻才算開始拖。
+-- 沒拖遠就放開＝普通的點擊，照常交給那個插件（那時候還沒有遮罩）。
 --
--- 點擊：沒拖遠就放開＝普通的點擊，照常交給那個插件。
--- ⚠⚠ **拖過之後的放開不能變成點擊**（2026-12-14 實機：每次放開都先跳出那顆的左鍵選單）。
---   原本以為「放開時游標不在原本那顆上，暴雪就不送 OnClick」，實機不成立。可能的原因：
---   這裡是 OnUpdate 輪詢，看到「已經放開」就當場 MoveTo 重排，把剛拖的那顆搬到
---   游標正下方 —— 若暴雪的放開事件在那之後才派送，按下與放開就都落在同一顆上。
---   不管是哪一種，解法一樣：開始拖的那一刻把那顆 **Disable**（不是 Button 的框改關滑鼠），
---   放開 0.1 秒後才還原 —— 停用的按鈕不會被點，放開事件早晚都吃不到。見 SuppressClick。
--- ⚠ 套組自己的按鈕（Libs/MiliUIMinimapButton）不走 OnClick，是在 OnMouseUp 自己判點擊 ——
---   停用擋不住 OnMouseUp。2026-12-14 實機：第三方的好了，冷卻管理器、記事本照樣跳出來；而且
---   重排之後滑到游標底下的**別顆**我們的按鈕也收到那一下放開、被當成點了。修在共用層
---   （M.IsClick：停用不點、不是在這顆按下不點、放開時游標不在上面不點），這裡的契約不變。
+-- ── 第一版的樣子（2026-12-14 上午，別走回去） ─────────────────
+-- 原處留一顆變淡的、跟著游標的替身、縫裡畫一條插入線，**放開才重排**。實機兩個毛病：
+--   * 放開的瞬間整片重排（原處的洞補起來、後面的往前遞補、跨列），游標底下換成了別顆 ——
+--     使用者：「放開之後不是我剛剛拖曳的按鈕，好混亂」。
+--   * 放開事件落在重排後游標底下的那顆上：第三方的跳出左鍵選單；套組自己的（當時在
+--     OnMouseUp 判點擊）連被擠過去的別顆都會被當成點了。當時補的是「拖的那顆停用 0.1 秒」
+--     與共用層的「按下記錄＋過期時間」—— 兩條原則立起來之後全部用不到，已拆掉。
 --
--- 沒動過任何順序的拖曳（拖回原位放開）也不會觸發點擊，跟其他拖曳一樣。
---
--- 成本：只在袋子開著時跑，每幀一次 IsMouseButtonDown；拖曳中多一次 SetPoint。
--- ⚠ 戰鬥中不能拖：放下之後要 reparent，戰鬥中會被靜默封鎖（見檔頭）。
---   拖到一半進戰鬥就當作取消。
+-- 成本：只在袋子開著時跑，每幀一次 IsMouseButtonDown；拖曳中游標換格子的那一幀才重排。
+-- ⚠ 戰鬥中排不了版（reparent 會被靜默封鎖，見檔頭）：不開始拖；拖到一半進戰鬥就沒有目標
+--   （放開什麼都不變），出戰鬥再照存檔排回來。遮罩是我們自己的框，戰鬥中照樣收得掉。
 ------------------------------------------------------------
 local DRAG_START = 8            -- 按著移動超過這麼多（游標座標）才算開始拖；再小會把手抖當成拖
-local ghost, marker             -- 跟著游標的替身、「插在這裡」的指示線（Build 裡建）
+local ghost, shield             -- 跟著游標的替身、拖曳中的遮罩（Build 裡建）
 local wasDown = false
 local watch = CreateFrame("Frame")
 watch:Hide()
-
-------------------------------------------------------------
--- 讓「拖曳結束的那一下放開」不會變成點擊（理由見上方段落）
---
--- 只還原我們自己關掉的：本來就被插件停用的按鈕不碰，還原時也不會把它打開。
--- 還原延 0.1 秒：放開事件的派送時機在 OnUpdate 前或後都有可能，留一點餘裕。
--- 被 secure 連坐的按鈕在戰鬥中不能 Enable —— 那種等出戰鬥再還原。
-------------------------------------------------------------
-local RESTORE_DELAY = 0.1
-local suppressed = {}           -- [frame] = { enable = bool, mouse = bool }
-local restorer = CreateFrame("Frame")
-
-local function FlushRestore()
-    for btn, r in pairs(suppressed) do
-        if drag.active and btn == drag.btn then
-            -- 上一次放開排的還原，碰上同一顆又被拖起來了：這次的放開還沒到，先別打開
-            -- （這次的 DragEnd 會再排一次）
-        elseif InCombatLockdown() and btn:IsProtected() then
-            restorer:RegisterEvent("PLAYER_REGEN_ENABLED")
-        else
-            suppressed[btn] = nil
-            if r.enable then btn:Enable() end
-            if r.mouse then btn:EnableMouse(true) end
-        end
-    end
-end
-restorer:SetScript("OnEvent", function(self)
-    self:UnregisterEvent("PLAYER_REGEN_ENABLED")
-    ns.Safe(FlushRestore)
-end)
-
-local function SuppressClick(btn)
-    if suppressed[btn] then return end      -- 上一次的還原還沒到（連續快拖），維持關著
-    local r = {}
-    if btn.IsEnabled and btn.Disable and btn:IsEnabled() then
-        r.enable = true
-        btn:Disable()
-    elseif btn.IsMouseEnabled and btn:IsMouseEnabled() then
-        -- 不是 Button（LibDBIcon 舊版有 Frame 型的）：沒有 OnClick，但可能是 OnMouseUp 在做事
-        r.mouse = true
-        btn:EnableMouse(false)
-    end
-    suppressed[btn] = r
-end
-
-local function RestoreClickSoon()
-    C_Timer.After(RESTORE_DELAY, function() ns.Safe(FlushRestore) end)
-end
 
 -- 游標底下是哪一顆收進來的按鈕（往上走幾層父框：有些按鈕吃滑鼠的是圖示所在的子框）
 -- ⚠ 走到之後還要確認游標**真的在那顆按鈕的矩形裡**：有些插件把自己的選單掛在小地圖鈕
@@ -1077,15 +1067,6 @@ local function ButtonUnderCursor()
     end
 end
 
--- 某個容器裡**顯示中**的按鈕（照目前的順序）。拖曳開始時算一次，拖的過程不重算
-local function ShownIn(pinned)
-    local t = {}
-    for _, b in ipairs(collected) do
-        if b:IsShown() and (IsPinned(b) and true or false) == pinned then t[#t + 1] = b end
-    end
-    return t
-end
-
 -- 游標座標換成某個框自己的座標（從左上角量，往右往下為正）；不在框裡回 nil
 local function LocalPoint(frame, x, y)
     if not frame or not frame:IsVisible() then return end
@@ -1097,43 +1078,28 @@ local function LocalPoint(frame, x, y)
     return fx, h - fy
 end
 
--- 一排裡插在第幾顆前面（0 起算）：游標在某顆的前半＝插在它前面，後半＝插在它後面
-local function RowSlot(along, n, step, size)
-    local k = math.floor((along - PAD - size / 2) / step) + 1
-    if k < 0 then k = 0 elseif k > n then k = n end
-    return k
-end
-
--- 格子裡插在第幾顆前面，順便回指示線該畫在第幾列、第幾欄的左邊。
--- 游標在一列的最右邊時欄數是 cols（＝畫在那列最後一顆的右邊），不要攤平成下一列的開頭 ——
--- 兩者是同一個插入位置，但指示線要畫在游標旁邊才看得懂。
-local function GridSlot(lx, ly, n, cols, step, size, gap)
-    local rows = math.max(1, math.ceil(n / cols))
-    local r = math.floor((ly - PAD + gap / 2) / step)
-    if r < 0 then r = 0 elseif r > rows - 1 then r = rows - 1 end
-    local c = math.floor((lx - PAD - size / 2) / step) + 1
-    if c < 0 then c = 0 elseif c > cols then c = cols end
-    local k = r * cols + c
-    if k >= n then
-        k = n
-        if n == 0 then r, c = 0, 0
-        else r, c = math.floor((n - 1) / cols), (n - 1) % cols + 1 end
+-- 一個容器裡顯示中、不算 except 的有幾顆
+local function ShownCount(pinned, except)
+    local n = 0
+    for _, b in ipairs(collected) do
+        if b ~= except and b:IsShown() and (IsPinned(b) and true or false) == pinned then n = n + 1 end
     end
-    return k, r, c
+    return n
 end
 
--- 指示線掛在目標容器底下：位移單位就是容器自己的（袋子與常駐排的縮放不同）。
--- ⚠ 只 SetParent、從不 SetFrameStrata —— 沒設過 strata 的框才會跟著父層走。
-local function PlaceMarker(parent, x, y, w, h)
-    if marker:GetParent() ~= parent then marker:SetParent(parent) end
-    marker:SetFrameLevel(parent:GetFrameLevel() + 20)    -- 按鈕在 +2，畫在它們上面
-    marker:ClearAllPoints()
-    marker:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
-    marker:SetSize(w, h)
-    marker:Show()
+-- 沿一個方向量，游標在第幾格（0 起算）。格子照 LayoutInto 排：從 PAD 起每 step 一格，
+-- 縫的一半歸前一格、一半歸後一格
+local function CellAt(along, step, gap)
+    return math.floor((along - PAD + gap / 2) / step)
 end
 
--- 游標現在指著哪裡：回 (要不要固定, 插在第幾顆前面)；哪裡都不是回 nil
+local function Clamp(v, lo, hi)
+    if v < lo then return lo elseif v > hi then return hi end
+    return v
+end
+
+-- 游標現在指著哪裡：回 (要不要固定, 落在第幾格)；哪裡都不是回 nil（＝放開什麼都不變）
+-- 格數照「放進來之後」算：目標容器裡其他顯示中的 n 顆＋拖的這顆 —— 跟預覽畫出來的一樣多
 local function Aim(x, y)
     local db = ns.DB.Get()
     local size, gap = P.Scale(db.btnSize), P.Scale(db.btnGap)
@@ -1141,49 +1107,65 @@ local function Aim(x, y)
     -- 先問袋子：它站在 HIGH，畫面上蓋在其他東西上面
     local lx, ly = LocalPoint(bag, x, y)
     if lx then
-        local k, r, c = GridSlot(lx, ly, #drag.bagList, math.max(1, db.btnColumns), step, size, gap)
-        local t = S.Pixel(bag, 2)
-        PlaceMarker(bag, PAD + c * step - gap / 2 - t / 2, -(PAD + r * step), t, size)
-        return false, k
+        local n = ShownCount(false, drag.btn)
+        local cols = math.max(1, db.btnColumns)
+        local r = Clamp(CellAt(ly, step, gap), 0, math.ceil((n + 1) / cols) - 1)
+        local c = Clamp(CellAt(lx, step, gap), 0, cols - 1)
+        return false, math.min(r * cols + c, n)
     end
     -- 再問常駐排那一條。zone 的左上角就是常駐排的左上角（PlaceZone 的契約）
     lx, ly = LocalPoint(zone, x, y)
     if lx then
-        local t = S.Pixel(zone, 2)
-        if PinHorizontal() then
-            local k = RowSlot(lx, #drag.pinList, step, size)
-            PlaceMarker(zone, PAD + k * step - gap / 2 - t / 2, -PAD, t, size)
-            return true, k
-        end
-        local k = RowSlot(ly, #drag.pinList, step, size)
-        PlaceMarker(zone, PAD, -(PAD + k * step - gap / 2 - t / 2), size, t)
-        return true, k
+        local n = ShownCount(true, drag.btn)
+        return true, Clamp(CellAt(PinHorizontal() and lx or ly, step, gap), 0, n)
     end
-    marker:Hide()
-    return nil
 end
 
-local function DragBegin(btn)
-    drag.active, drag.btn, drag.press = true, btn, nil
-    drag.fromPinned = IsPinned(btn) and true or false
-    drag.bagList, drag.pinList = ShownIn(false), ShownIn(true)
-    -- 按下到開始拖之間被插件藏起來的話，它不在顯示中的清單裡：當成「沒有原位」，
-    -- DragEnd 就不做同容器的遞補、也不判定成放回原位
-    drag.fromIndex = math.huge
-    for i, b in ipairs(drag.fromPinned and drag.pinList or drag.bagList) do
-        if b == btn then drag.fromIndex = i - 1; break end
+-- 換目標：照「這一刻放開的話」重排（Layout 看 drag.toPinned／drag.k，見 Arranged）。
+-- 目標沒變就什麼都不做 —— 重排只發生在游標換格子的那一幀。
+local function Retarget(toPinned, k)
+    if toPinned == drag.toPinned and k == drag.k then return end
+    drag.toPinned, drag.k = toPinned, k
+    if InCombatLockdown() then
+        RefreshZone()           -- 排不了版：畫面停在原樣，收尾時排隊等出戰鬥
+        return
     end
-    drag.toPinned, drag.slot = nil, nil
-    -- 原本那顆留在原處、變淡：讓人看得出「這顆正在被搬」，而且放回原位時位置還在
+    ns.Safe(Buttons.Layout)     -- 會順手 RefreshZone（放置區的亮度跟著目標換）
+end
+
+local function Follow()
+    local x, y = GetCursorPosition()
+    local ui = UIParent:GetEffectiveScale()
+    ghost:ClearAllPoints()
+    ghost:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x / ui, y / ui)
+    -- 袋子被收掉（ESC）、進了戰鬥：沒有目標。遮罩照樣接著，等那一下放開
+    if InCombatLockdown() or not bag:IsShown() then
+        Retarget(nil, nil)
+    else
+        Retarget(Aim(x, y))
+    end
+end
+
+local function Begin(btn)
+    drag.press = nil
+    drag.btn = btn
+    drag.fromPinned = IsPinned(btn) and true or false
+    -- 原位：在自己那一邊、不算它自己的第幾顆。「放回原位」就是目標等於這兩個值
+    local k = 0
+    for _, b in ipairs(collected) do
+        if b == btn then break end
+        if b:IsShown() and (IsPinned(b) and true or false) == drag.fromPinned then k = k + 1 end
+    end
+    drag.fromK = k
+    drag.toPinned, drag.k, drag.up = nil, nil, nil
+    -- 拖的那顆在它（預覽中）的格子裡變淡：看得出「它會落在這裡」
     -- 12.x：帶秘密面向的框 GetAlpha 會回秘密值，那種就還原成 1（失敗方向安全：只是不夠淡）
     local a = btn:GetAlpha()
     if issecretvalue and issecretvalue(a) then a = 1 end
     drag.alpha = a
     btn:SetAlpha(0.3)
-    -- 從這一刻起這顆不能被點：等一下的放開才不會變成點擊
-    SuppressClick(btn)
-    -- 那顆按鈕自己的提示（滑過時插件開的）會一路蓋在拖曳路線上
     if GameTooltip:IsOwned(btn) then GameTooltip:Hide() end
+    shield:Show()
 
     local ui = UIParent:GetEffectiveScale()
     local w = (btn:GetWidth() or 24) * btn:GetEffectiveScale() / ui
@@ -1195,63 +1177,53 @@ local function DragBegin(btn)
     ghost.icon:SetPoint("BOTTOMRIGHT", ghost, "BOTTOMRIGHT", -px, px)
     ghost.icon:SetShown(Buttons.CopyIcon(ghost.icon, btn))
     ghost:Show()
-    marker.tex:SetColorTexture(S.Accent())
-    RefreshZone()
+    Follow()
 end
 
-local function DragMove()
-    local x, y = GetCursorPosition()
-    local ui = UIParent:GetEffectiveScale()
-    ghost:ClearAllPoints()
-    ghost:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x / ui, y / ui)
-    local toPinned, k = Aim(x, y)
-    if toPinned ~= drag.toPinned then
-        drag.toPinned = toPinned
-        RefreshZone()       -- 游標進出放置區：亮度跟著換
-    end
-    drag.slot = k
-end
-
--- drop = true 是放開滑鼠；false 是取消（進戰鬥、袋子被 ESC 收掉）
-local function DragEnd(drop)
-    local btn, toPinned, k = drag.btn, drag.toPinned, drag.slot
-    drag.active, drag.btn, drag.press, drag.toPinned, drag.slot = false, nil, nil, nil, nil
-    drag.bagList, drag.pinList = nil, nil
+-- 收尾：放開已經派送完（落在遮罩上）才叫，見 Tick
+local function Finish()
+    local btn, toPinned, k = drag.btn, drag.toPinned, drag.k
+    local home = toPinned == drag.fromPinned and k == drag.fromK
+    drag.btn, drag.toPinned, drag.k, drag.up = nil, nil, nil, nil
+    shield:Hide()
     ghost:Hide()
-    marker:Hide()
-    if btn then btn:SetAlpha(drag.alpha or 1) end
-    -- 不論放下、取消，都排一次還原（DragBegin 關掉的點擊）
-    RestoreClickSoon()
-    RefreshZone()
-    if not (drop and btn and toPinned ~= nil and k) or InCombatLockdown() then return end
-    -- 同一個容器裡往後搬：原本的位置空出來，插入點要往前遞補一格
-    local slot = k
-    if toPinned == drag.fromPinned and drag.fromIndex < k then slot = k - 1 end
-    -- 放回原位＝什麼都沒變（不要因此把整張順序表寫死）
-    if toPinned == drag.fromPinned and slot == drag.fromIndex then return end
+    btn:SetAlpha(drag.alpha or 1)
+    if not bag:IsShown() then watch:Hide() end
     local name = btn:GetName()
-    if not name then return end
-    -- 拖成功過一次就知道怎麼用了，袋子底下那行說明收掉（MoveTo 的重排會量到）
-    ns.DB.Get().dragLearned = true
-    Buttons.MoveTo(name, toPinned, slot)
+    if InCombatLockdown() then
+        -- 預覽可能停在半路：出戰鬥照存檔排回來
+        RefreshZone()
+        Buttons.Queue()
+    elseif toPinned == nil or home or not name then
+        -- 沒有目標、放回原位：存檔不動（不要因為拖了一下就把整張順序表寫死）
+        ns.Safe(Buttons.Layout)
+    else
+        -- 拖成功過一次就知道怎麼用了，袋子底下那行說明收掉（MoveTo 的重排會量到）
+        ns.DB.Get().dragLearned = true
+        Buttons.MoveTo(name, toPinned, k)    -- 跟預覽同一支 Arranged：畫面不會再動
+    end
 end
 
 local function Tick()
     local down = IsMouseButtonDown("LeftButton")
-    if drag.active then
-        if InCombatLockdown() then DragEnd(false)
-        elseif down then DragMove()
-        else DragEnd(true) end
+    if drag.btn then
+        if down then
+            drag.up = nil
+            Follow()
+        elseif drag.up then
+            Finish()
+        else
+            drag.up = true      -- 放開事件這一幀可能還沒派送：遮罩再留一幀接住它
+        end
     elseif down then
         if not wasDown then
-            -- 剛按下：記住按在哪一顆（戰鬥中不收 —— 放下時什麼都做不了）
-            drag.press = (not InCombatLockdown()) and ButtonUnderCursor() or nil
+            -- 剛按下：記住按在哪一顆（戰鬥中不收 —— 排不了版）
+            drag.press = (bag:IsShown() and not InCombatLockdown()) and ButtonUnderCursor() or nil
             if drag.press then drag.sx, drag.sy = GetCursorPosition() end
         elseif drag.press then
             local x, y = GetCursorPosition()
             if math.abs(x - drag.sx) + math.abs(y - drag.sy) > DRAG_START then
-                DragBegin(drag.press)
-                DragMove()
+                Begin(drag.press)
             end
         end
     else
@@ -1260,10 +1232,6 @@ local function Tick()
     wasDown = down
 end
 watch:SetScript("OnUpdate", function() ns.Safe(Tick) end)
-
-function Buttons.IsDragging()
-    return drag.active == true
-end
 
 ------------------------------------------------------------
 -- 開關鈕的圖示：3×3 的小方塊
@@ -1365,9 +1333,10 @@ local function Build()
         RefreshZone()
     end)
     bag:SetScript("OnHide", function()
-        if drag.active then DragEnd(false) end
         drag.press = nil
-        watch:Hide()
+        -- 拖到一半袋子被收掉（ESC）：沒有目標了，但手還按著 ——
+        -- 遮罩與輪詢要留到那一下放開（拖曳段原則②），收尾時才停
+        if drag.btn then Retarget(nil, nil) else watch:Hide() end
         RefreshZone()
         W.Menu.Hide()
     end)
@@ -1414,21 +1383,24 @@ local function Build()
     zone.text:SetTextColor(unpack(S.TEXT_DIM))
     zone.text:SetText(ns.L["Drag here to keep it shown"])
 
-    -- 拖曳的替身：掛 UIParent、TOOLTIP 層，蓋在一切上面；不吃滑鼠
+    -- 拖曳中的遮罩（拖曳段原則②）：蓋滿畫面、吃滑鼠、什麼都不畫。
+    -- ⚠ 只錨 UIParent、底下不掛任何別人的框：錨在受保護的框上會被連坐成保護框，
+    --   戰鬥中就收不掉了 —— 一張收不掉的全螢幕吃滑鼠框等於整個介面點不動。
+    shield = CreateFrame("Frame", nil, UIParent)
+    shield:SetFrameStrata("TOOLTIP")
+    shield:SetAllPoints(UIParent)
+    shield:EnableMouse(true)
+    shield:Hide()
+
+    -- 拖曳的替身：掛 UIParent、TOOLTIP 層，蓋在一切上面（遮罩也是）；不吃滑鼠
     ghost = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
     ghost:SetFrameStrata("TOOLTIP")
+    ghost:SetFrameLevel(shield:GetFrameLevel() + 10)
     ghost:EnableMouse(false)
     ghost:SetAlpha(0.9)
     ghost:Hide()
     S.ApplyTooltipSkin(ghost)
     ghost.icon = ghost:CreateTexture(nil, "ARTWORK")
-
-    -- 「插在這裡」的指示線。拖曳時才 SetParent 到目標容器（見 PlaceMarker）
-    marker = CreateFrame("Frame", nil, bag)
-    marker:EnableMouse(false)
-    marker:Hide()
-    marker.tex = S.NoSnap(marker:CreateTexture(nil, "OVERLAY"))
-    marker.tex:SetAllPoints()
 end
 
 ------------------------------------------------------------
