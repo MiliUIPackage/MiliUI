@@ -246,9 +246,10 @@ local function UpdateCoords()
     if not coordText or not coordText:IsShown() then return end
     local mapID = C_Map.GetBestMapForUnit("player")
     local pos = mapID and C_Map.GetPlayerMapPosition(mapID, "player")
-    if not pos then coordText:SetText("--") return end
+    -- 副本內暴雪不給座標：清空就好（不 Hide，上面的 IsShown 閘會讓出副本後不再更新）
+    if not pos then coordText:SetText("") return end
     local x, y = pos:GetXY()
-    if not x then coordText:SetText("--") return end
+    if not x then coordText:SetText("") return end
     coordText:SetFormattedText("%.1f  %.1f", x * 100, y * 100)
 end
 
