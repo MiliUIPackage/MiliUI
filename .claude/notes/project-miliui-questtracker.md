@@ -97,6 +97,10 @@ NAMESPACE = `MiliUIQuest`，`ns.DB_VERSION = 2`。自動接任務的時序問題
   `T.IsPartial`、`T.IsTrackerAway`（整份才抽離版面 ⇒ 只有這時標題列改錨存檔座標、`RememberTrackerRect` 才停記）。
   背景量高度跳過 `T.IsTucked` 的模組（被收的 IsShown 仍是真），部分摺疊而留下那段量不到東西就不畫背景。
 - 戰鬥中模組 `IsProtected()` ⇒ alpha 0 ＋ `tuckBlocker`（錨在第一／最後一個淡出的模組上）；已收進 tuckParent 的戰鬥中放不回來，等脫戰。
+- ⚠ **我們掛在追蹤器本體上、錨在模組身上的東西不會跟著模組被收**（2026-12-14 實機第一張圖：地城摺起來後首領進度在，底下多兩條空的區段底線）。
+  區段標題底線是 `otf:CreateTexture`（Skin 的 `ApplyHeaderLine`），判斷要不要畫時多看 `T.IsTucked(header:GetParent())`；
+  模組一收一放 `Reconcile` 就發 `TrackerKeepChanged`（keep 沒翻、模組有動也發），Skin 收到重判全部底線。
+  不能改用 `header:IsVisible()`：整份摺疊時會判成不畫，展開後暴雪不一定重排、沒人畫回來。以後再加掛在 otf 上的東西要照這條。
 - `/mquest debug`：「ours」段多一行 `partial keepTop= tucked= faded= tuckBlocker=`，Visibility 段多 `delve=… keepScenario=…(topContent= partial=)`。
 
 同一批：自動摺疊第九條 `visibility.delve`「探究中」（預設開，`C_PartyInfo.IsPartyWalkIn`；探究的 instanceType 是 `scenario`，

@@ -503,13 +503,15 @@ local function ReconcileTracker(otf, hide)
     end
 end
 
--- 場景以下的模組：tuck ＝ 部分摺疊。兩條路跟整份摺疊一模一樣，只是對象換成各個模組
+-- 場景以下的模組：tuck ＝ 部分摺疊。兩條路跟整份摺疊一模一樣，只是對象換成各個模組。
+-- 回傳這一輪有沒有任何模組被收／放（我們自己掛在追蹤器上、錨在模組身上的東西要跟著重畫）
 local function ReconcileModules(otf, tuck)
     if tuck and not tuckParentAnchored then
         tuckParent:SetAllPoints(otf)
         tuckParentAnchored = true
     end
     local first, last
+    local moved = false
     EachTuckable(otf, function(module)
         local away = (module:GetParent() == tuckParent)
         if not tuck and not away and not faded[module] then return end
@@ -519,10 +521,12 @@ local function ReconcileModules(otf, tuck)
             if away ~= tuck then
                 -- 回家回到暴雪記的容器（只讀它的欄位）；還沒初始化的退回追蹤器本身
                 module:SetParent(tuck and tuckParent or (module.parentContainer or otf))
+                moved = true
             end
             if faded[module] then
                 module:SetAlpha(1)
                 faded[module] = nil
+                moved = true
             end
             return
         end
@@ -530,6 +534,7 @@ local function ReconcileModules(otf, tuck)
         -- 戰鬥中動不了 parent：已經收進隱藏容器的救不回來，等脫戰（同整份摺疊）
         if away then return end
         if tuck then
+            if not faded[module] then moved = true end
             module:SetAlpha(0)
             faded[module] = true
             if module:IsShown() then
@@ -539,6 +544,7 @@ local function ReconcileModules(otf, tuck)
         elseif faded[module] then
             module:SetAlpha(1)
             faded[module] = nil
+            moved = true
         end
     end)
 
@@ -555,6 +561,7 @@ local function ReconcileModules(otf, tuck)
     else
         tuckBlocker:Hide()
     end
+    return moved
 end
 
 function Reconcile()
@@ -567,10 +574,11 @@ function Reconcile()
 
     -- 先模組、後追蹤器：部分 → 整份時模組先回家再整份一起藏，
     -- 之後展開才不會有模組還留在隱藏容器裡
-    ReconcileModules(otf, wantHidden and keepTop)
+    local moved = ReconcileModules(otf, wantHidden and keepTop)
     ReconcileTracker(otf, wantHidden and not keepTop)
 
-    if changed then ns.Fire("TrackerKeepChanged", keepTop) end
+    -- keep 沒翻但模組有動也要發：戰鬥中收不回來的模組是脫戰那一輪才放回去的
+    if changed or moved then ns.Fire("TrackerKeepChanged", keepTop) end
 end
 T.Reconcile = Reconcile
 

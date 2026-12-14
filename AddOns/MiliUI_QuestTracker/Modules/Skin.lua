@@ -90,9 +90,14 @@ local function ApplyHeaderLine(header)
     local otf = T.OTF()
     if not header or not otf then return end
 
+    -- ⚠ 線是掛在追蹤器本體上的（只是錨在 header），模組被部分摺疊收走時它不會跟著藏，
+    --   要自己看 T.IsTucked。不能改用 header:IsVisible()：整份摺疊時追蹤器整個看不見，
+    --   線會被判成不畫，展開之後暴雪不一定重排、就沒有人把它畫回來
+    local module = header:GetParent()
     local shown = a.dividers
         and header.IsShown and header:IsShown()
-        and T.TrackerHasContent(header:GetParent())
+        and T.TrackerHasContent(module)
+        and not (module and T.IsTucked(module))
 
     local tex = headerLine[header]
     if not shown then
@@ -971,4 +976,11 @@ end)
 ns.RegisterCallback("Apply", "skin", function()
     Skin.RefreshFonts()
     Skin.RestyleAll()
+end)
+
+-- 部分摺疊收／放了模組：區段標題底下那條線是掛在追蹤器本體上的，不會跟著模組藏，重判一次
+ns.RegisterCallback("TrackerKeepChanged", "skin", function()
+    T.EachTracker(function(tracker)
+        if tracker.Header then ApplyHeaderLine(tracker.Header) end
+    end)
 end)
