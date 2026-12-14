@@ -32,6 +32,14 @@ metadata:
   （post-call 當下 `IsRectValid()` 常是 false，下一幀才結算。）**M+ 戰鬥中、首領戰也一直是明文**（162 筆戰鬥中零秘密）；之後滑物品也是明文，沒有黏著。
 - `SetPortraitTexture(tex, "mouseover")` 對受限單位不報錯（畫面待確認）。
 
+**「哪隻怪在打哪個隊員」在副本裡只能問仇恨**（2026-12-14 實機，副本內戰鬥中，兩人隊伍）：
+`UnitGUID("nameplateNtarget")` 是秘密（怪沒有目標時是明文 nil），但 `UnitThreatSituation(隊員, "nameplateN")`
+回**明文** 0／3／nil，不帶怪的 `UnitThreatSituation(隊員)` 也是明文，`UnitAffectingCombat("nameplateN")` 明文。
+怪正在打的那位隊員＝他對那隻怪的狀態是 2 或 3（同一隻怪最多一人）。Cell 目標數量 `Indicators/TargetCounter.lua` 就是這樣接回來的
+（GUID 秘密才改問仇恨；先用不帶怪的狀態篩出有被打的人、沒進戰鬥的怪直接跳過）。
+附帶：**12.x 名條框上沒有 `namePlateUnitToken` 了**（暴雪重寫名條，代號在內部欄位），`C_NamePlate.GetNamePlates()` 的框讀到 nil；
+列舉現有名條走 `nameplate1`～`nameplate40`＋`UnitExists`（MRT、Platynator 也是這樣）。
+
 其他相關變更：
 - **`UnitIsUnit` 回 secret boolean**（2026-08-20 實測：`UnitIsUnit("boss1", "party4")`）：只要有一邊是
   identity restricted 的單位就整個回 secret —— 這正是上面那條「理由」要擋的動作。而 secret **boolean**
