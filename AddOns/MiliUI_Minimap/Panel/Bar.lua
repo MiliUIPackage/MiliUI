@@ -468,9 +468,7 @@ local function BuildSlot(index)
         -- 收納袋那格滑過不開，只等點擊（OnClick → SOURCES.bag.click）
         local src = SOURCES[self.sourceKey]
         if src and src.clickOnly then return end
-        -- 拖著按鈕經過公會／好友格（常駐排在地圖上方時拖曳路線會經過這裡）：開名單會先把
-        -- 收納袋收掉，拖到一半東西就沒了
-        if ns.Buttons.IsDragging() then return end
+        -- （拖著插件按鈕經過這裡時不會進來：拖曳中整個畫面蓋著收納袋的遮罩，見 Map/Buttons.lua）
         -- 停留 OPEN_DELAY 秒才開：游標只是路過（往下移去點別的插件）時，
         -- 面板會擋住底下的東西。已經有面板開著（在格子間換來換去）就直接切換 ——
         -- ⚠ 但**點開的袋子不算**：袋子往下開、跟隔壁格只隔一條縫，游標從袋子那格
@@ -484,7 +482,7 @@ local function BuildSlot(index)
         end
         self.openTimer = C_Timer.NewTimer(OPEN_DELAY, function()
             self.openTimer = nil
-            if self:IsVisible() and self:IsMouseOver() and not ns.Buttons.IsDragging() then
+            if self:IsVisible() and self:IsMouseOver() then
                 ns.Safe(self.OpenPopup, self)
             end
         end)

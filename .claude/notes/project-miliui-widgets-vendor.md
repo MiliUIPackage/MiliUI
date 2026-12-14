@@ -40,8 +40,7 @@ metadata:
   **未換**：Focus CastBar、CrusadingStrikes、DamageMeters Move.lua、InfoBar、Minimap、QoL 兩支、QuestTracker、BossTimeline；
   UnitFrames／CooldownManager 刻意不動（它們還掛暴雪系統框，規矩不同）。**三支換用的實機都還沒驗**。
 - **MiliUIMinimapButton**（2026-10-18）：小地圖鈕——`Create(opts)` → `handle:Apply()`；31×31、暴雪圓框、沿邊緣拖曳存**角度**、
-  點擊在 OnMouseUp 判（不用 RegisterForDrag，12px＋0.12s 門檻）。⚠ **OnMouseUp ≠ 被點了**：停用的 Button 照樣收得到、在別處按下拖過來放上來也收得到 ⇒ 2026-12-14 起 `M.IsClick` 自己守暴雪 OnClick 的三條（沒停用、按下也在這顆同一鍵、放開時游標在上面），按下記錄看到放開後 0.2 秒過期、OnHide 作廢（收納袋拖曳排序時冷卻管理器／記事本放開就跳出來的成因）。任何「自己在 OnMouseUp 判點擊」的控件都要守這三條。
-  `portrait` 選項（單位框的玩家頭像，事件只綁 player）。
+  點擊走暴雪 **OnClick（AnyUp）**、不用 RegisterForDrag（會吃掉快速點），自己量 12px＋0.12s 門檻沿邊緣拖，拖完那一下由 `dragging` 擋。⚠ **不要改回在 OnMouseUp 判點擊**：OnMouseUp 只是「有個鍵在我身上放開」，停用的、別處按下拖過來的、移出去才放開的都會進來（2026-12-14 收納袋拖曳時被擠到游標底下的冷卻管理器／記事本跳出視窗）。`portrait` 選項（單位框的玩家頭像，事件只綁 player）。
   **被收納袋收走（父層≠Minimap）就不拖不定位**；收納袋 `Qualifies` 認 `btn.miliuiMinimapButton`。五支全換
   （UnitFrames／CooldownManager／BossTimeline／CharacterNotes／MythicPlus；CharacterNotes 順便從 RegisterForDrag 改成門檻判定）。實機未驗。
 ⚠ 腳本**不會主動把新模組塞進沒帶它的插件**，只更新已經帶著的那幾支；例外是 `Media/` 的資產檔
