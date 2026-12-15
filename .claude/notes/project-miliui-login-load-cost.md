@@ -1,6 +1,6 @@
 ---
 name: project-miliui-login-load-cost
-description: 登入時的載入量：2026-12-15 起翻譯檔在 TOC 帶 [AllowLoadTextLocale]，只載玩家自己的語系（繁中 3.64→0.62 MB）；MUF／MCDM 設定介面拆成晚載入評估過，先不拆，數字與卡點在這裡
+description: 登入時的載入量：2026-12-15 起翻譯檔在 TOC 帶 [AllowLoadTextLocale]，只載玩家自己的語系（繁中 3.64→0.62 MB）；MUF／MCDM 設定介面拆成晚載入評估過先不拆；同日實機拆開重載 8.8 秒（插件約 4 秒、沒有單一元凶），使用者決定先不改
 metadata:
   node_type: memory
   type: project
@@ -21,3 +21,12 @@ metadata:
 - 這兩支登入就要畫東西，不能像 YUI_AuctionHelper 那樣整支晚載入（[[project-local-addon-forks]]），要拆 `<插件>_Options` 資料夾、把私有 `ns` 露成全域，約 50 個檔的開頭要改，名冊與開關也要帶上新資料夾。
 - MUF 的卡點：`EditMode.lua` 進編輯模式時裸呼叫 `ns.Preview`，預覽要留在主程式或先載入。MCDM 的卡點：`Api.lua` 的除錯指令與小地圖按鈕設定（`IsMinimapButtonShown`／`SetMinimapButtonShown`）在 Options 裡，其餘多半已有守衛。
 - 真的要做就只拆 MCDM，等登入時間有感再說。
+
+**讀取條實測（2026-12-15，71 支插件、120107；使用者看完決定先不改）**
+- `/reload` 8.8 秒：舊介面收尾＋寫存檔＋暴雪介面 3.7、插件載入 2.2、`VARIABLES_LOADED` 之後的暴雪收尾 0.6、`PLAYER_LOGIN`→`PLAYER_ENTERING_WORLD` 2.1（幾乎都是插件）、到讀取條消失 0.1。
+- 插件合計約 4 秒，分散沒有單一元凶。載入＋登入處理：Cell 0.78、Platynator 0.50、Baganator 0.28、MUF 0.22、Auctionator 0.19，其餘都在 0.17 以下。存檔與程式碼大小不是主因（32 MB 存檔離線解析 0.2 秒）。
+- 洩漏追蹤開著只多約 0.3 秒（原本猜它是主因，猜錯）。
+- 登入約 21～23 秒（記錄檔算的，沒有逐段實測），多出來的推測是連線與載地圖，插件改不動。
+- 評估過沒做的：Platynator 12.1.5 起（`IsMidnightNext`）在 `PLAYER_LOGIN` 同步準備 80 個名條，可改成分批（`Install` 本來就會當場補樣式），估省 0.3 秒；Cell 合併／分組兩套團隊框各 40 顆只用一套，估省 0.1～0.2 秒，有戰鬥保護風險，不建議；停用 HandyNotes 舊資料片與 AdvancedInterfaceOptions 共約 0.3 秒。
+- 量法：`Logs/AccountData.log` 的「AccountData_Initialize: Character」＝按下進入世界、之後第一個「Received Server Save Times」＝伺服器資料到齊；`Logs/QuestCache.log` 的「Opened for Append」＝登出／重載那一刻。遊戲內用 `!!!` 開頭（最早載入）的探針記 `ADDON_LOADED` 戳記，登入處理看 `C_AddOnProfiler` 進場後第一筆 `LastTime` 帳單。
+- 探針的雷：`hooksecurefunc("collectgarbage")` 直接報 forbidden for hooking；事件派送途中才註冊的框收不到這一次事件；`PeakTime` 重載後數值沒變，別拿來比前後。
