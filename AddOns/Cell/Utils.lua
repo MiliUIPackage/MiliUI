@@ -2359,6 +2359,99 @@ if Cell.isWrath or Cell.isTBC or Cell.isVanilla then
 end
 
 -------------------------------------------------
+-- 施放的 spellID → 掛在身上的光環 spellID
+-------------------------------------------------
+-- fix from MiliUI: 光環容器的 includeSpellIDs 只認「光環」的 ID，沒有名字比對。玩家從法術書／法術名加進
+-- 清單的多半是施放（或天賦）的 ID，有些法術掛在自己和隊友身上的又是不同 ID，只列一個就是「加了卻不顯示」。
+-- 這張表把清單裡的 ID 補成完整的一組；清單本身（存檔）不動，設定頁看到的還是玩家加的那一條。
+--   F.ExpandAuraIDs(ids)   → {[id]=true} 集合補上對應的光環 ID，回新表（永恆那邊另外補各階）
+-- 只管玩家自訂的清單（含「治療者」）與快速施法；內建的減傷／外部減傷／爆發技自己在
+-- Defaults/Indicator_DefaultSpells.lua 用巢狀表寫對應，不走這裡。
+-- 資料取自 12.1.7.71423 的 SpellEffect／TraitDefinition（查法見 .claude/notes/wow-cast-id-vs-aura-id.md）。
+-- 多列一個死 ID 沒有代價（配不到東西），漏一個就是那個法術不顯示。
+if not Cell.isForever then
+    local AURA_IDS = {
+        -- druid
+        [33763] = {188550}, -- 生命之花 - Lifebloom
+        [102351] = {102352}, -- 塞納里奧結界 - Cenarion Ward
+        [391888] = {391891}, -- 適應蟲群 - Adaptive Swarm
+        [474750] = {474754}, -- 共生關係 - Symbiotic Relationship（474750 掛在隊友身上、474754 在德魯伊自己身上）
+        [474754] = {474750},
+
+        -- evoker
+        [355936] = {355941, 376788}, -- 夢境之息 - Dream Breath
+        [382614] = {355941, 376788}, -- 夢境之息（Font of Magic）
+        [359816] = {363502}, -- 夢境飛翔 - Dream Flight
+        [360827] = {1289618}, -- 極熾鱗片 - Blistering Scales
+        [360995] = {409895}, -- 翠綠之擁 - Verdant Embrace
+        [366155] = {367364}, -- 逆轉 - Reversion（回音版）
+        [370888] = {370889}, -- 雙生守護者 - Twin Guardian
+        [373270] = {373267}, -- 生命守縛 - Lifebind
+        [373861] = {373862}, -- 時空異象 - Temporal Anomaly
+        [377509] = {378001}, -- 夢境投影 - Dream Projection（PvP）
+        [395152] = {395296}, -- 黯黑力量 - Ebon Might（395296 在自己身上）
+        [406732] = {406789}, -- 空間悖論 - Spatial Paradox（406789 在隊友身上）
+        [409311] = {410089}, -- 先見 - Prescience
+        [409676] = {409678}, -- 時空庇護 - Chrono Ward
+        [410261] = {410263}, -- 煉獄的祝福 - Inferno's Blessing
+        [410685] = {410686}, -- 共生之花 - Symbiotic Bloom
+        [444016] = {445740}, -- 引燃 - Enkindle
+
+        -- monk
+        [115151] = {119611, 448430, 1238851}, -- 回生迷霧 - Renewing Mist
+        [119611] = {448430, 1238851},
+        [115175] = {1260617}, -- 舒和之霧 - Soothing Mist
+        [122280] = {467281}, -- 飲中作樂 - Healing Elixir
+        [406139] = {1260681}, -- 氣繭 - Chi Cocoon
+        [406220] = {1260681},
+        [450508] = {450769}, -- 和諧守護 - Aspect of Harmony
+        [450529] = {1292922}, -- 聚合 - Coalescence
+        [450867] = {450805}, -- 純淨精神 - Purified Spirit
+
+        -- paladin
+        [148039] = {395180, 388536}, -- 信念屏障 - Barrier of Faith（148039 只在聖騎士自己身上，吸收盾是另外兩個）
+        [156322] = {461432}, -- 永恆之火 - Eternal Flame
+        [200652] = {200654}, -- 提爾救贖 - Tyr's Deliverance
+        [1241275] = {200654},
+        [431377] = {431381}, -- 曙光 - Dawnlight
+        [432459] = {432496}, -- 神聖堅盾 - Holy Bulwark
+        [432472] = {432502}, -- 神聖武器 - Sacred Weapon
+        [1241714] = {1241717}, -- 純潔屏障 - Seraphic Barrier
+        [1244878] = {1244893, 1245369}, -- 救世信標 - Beacon of the Savior
+
+        -- priest
+        [17] = {1246768, 1300008}, -- 真言術：盾 - Power Word: Shield（天賦「確保安全」給的、開展視野版）
+        [33076] = {41635}, -- 癒合禱言 - Prayer of Mending
+        [81749] = {194384}, -- 贖罪 - Atonement
+        [453845] = {453846}, -- 鳴響能量 - Resonant Energy
+        [1253593] = {1300009}, -- 虛無之盾 - Void Shield（開展視野版）
+
+        -- shaman
+        [974] = {383648}, -- 大地之盾 - Earth Shield
+        [207401] = {207400}, -- 先祖活力 - Ancestral Vigor
+        [375982] = {375986}, -- 原初震波 - Primordial Wave
+        [382021] = {382024}, -- 大地生命武器 - Earthliving Weapon
+    }
+
+    function F.ExpandAuraIDs(ids)
+        if type(ids) ~= "table" then return ids end
+        local out = {}
+        for id, v in pairs(ids) do
+            out[id] = v
+        end
+        for id in pairs(ids) do
+            local auras = AURA_IDS[id]
+            if auras then
+                for _, auraId in ipairs(auras) do
+                    if out[auraId] == nil then out[auraId] = true end
+                end
+            end
+        end
+        return out
+    end
+end
+
+-------------------------------------------------
 -- 永恆（WoW Forever）：法術階數
 -------------------------------------------------
 -- fix from MiliUI: 永恆的法術每一階各有自己的 spellID，法術書也還是 Classic 式的「等級 N」副標。
@@ -2486,10 +2579,17 @@ if Cell.isForever then
 
     -- 施放的法術跟掛在身上的增益不是同一個 spellID 的法術：法術書裡只有施放的那個，玩家從法術書／
     -- 名稱加進清單的也是那個，而容器只認增益的 ID ⇒ 清單裡有同組任何一個，就把整組都餵進去。
-    -- 癒合禱言（取自 1.60.1.71346 的 SpellEffect／SpellAuraOptions）：施放 1240826／1240827（等級 1／2）、
-    -- 增益 1240848／1240849（可疊 5 層）；401859／401877 是另一組同名的施放／增益。
+    -- 取自 1.60.1.71427 的 SpellEffect／SkillLineAbility。施放＝光環的 HoT（野性痊癒、激流、聖光誓言）不用列，
+    -- 各階從法術書補。同一個客戶端裡還留著探索賽季的生命之花 408124／大地之盾 408514 等，永恆學不到，不列。
     local AURA_GROUPS = {
-        { 1240826, 1240827, 1240848, 1240849, 401859, 401877 },
+        -- 癒合禱言 - Prayer of Mending：施放（等級 1～3）、增益（等級 1～3，可疊 5 層）
+        { 401859, 1240826, 1240827, 401877, 1240848, 1240849 },
+        -- 應變計畫 - Contingency Plan：守護（施放＝光環，等級 1～5）；血量掉到 35% 觸發吸收盾與持續治療，各自另有 ID
+        { 1277462, 1277634, 1277638, 1277639, 1277640,
+          1277463, 1277464, 1277465, 1277467, 1277466,
+          1277456, 1277457, 1277458, 1277459, 1277460 },
+        -- 聖光戒備 - Light's Vigil：施放（等級 1～3）、隊友身上的增益（等級 1～3）
+        { 1310911, 1311590, 1311595, 1310909, 1311593, 1311597 },
     }
     local auraGroupOf = {}
     for _, group in ipairs(AURA_GROUPS) do
@@ -2515,6 +2615,8 @@ if Cell.isForever then
         end
         return out
     end
+    -- 正式服那支的同名入口（上面「施放的 spellID → 掛在身上的光環 spellID」），呼叫端不用分版本
+    F.ExpandAuraIDs = F.ExpandSpellRanks
 
     local refreshTimer
     local rankFrame = CreateFrame("Frame")

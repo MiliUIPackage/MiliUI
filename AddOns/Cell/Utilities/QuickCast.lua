@@ -902,14 +902,11 @@ end
 -- 三個限制：
 --   * includeSpellIDs 比對的是「光環」的法術 ID，而設定裡存的是「施放」的法術 ID，兩者
 --     不一定相同（先見：施放 409311、光環 410089）。舊寫法用名字比對所以沒差；容器沒有
---     名字過濾，只能用下面的對照表，加上脫戰時（光環讀得到）用名字學到的 ID。
+--     名字過濾，只能用對照表（F.ExpandAuraIDs，Utils.lua），加上脫戰時（光環讀得到）用
+--     名字學到的 ID。
 --   * 內圈不再因為「外圈沒亮」而放大填滿——外圈在不在是秘密。
 --   * 增益發光不再隨剩餘時間變淡——那是用剩餘秒數算的。
 -- ----------------------------------------------------------------------- --
-local QC_AURA_IDS = {
-    [409311] = {410089}, -- 先見 Prescience
-}
-
 local function QC_UseContainer()
     local ACC = Cell.AuraContainerCore
     return ACC and ACC.IsSupported() and true or false
@@ -917,10 +914,7 @@ end
 
 local function QC_CollectAuraIds(spellId, into)
     if type(spellId) ~= "number" or spellId <= 0 then return end
-    into[spellId] = true
-    if QC_AURA_IDS[spellId] then
-        for _, id in ipairs(QC_AURA_IDS[spellId]) do into[id] = true end
-    end
+    for id in pairs(F.ExpandAuraIDs({[spellId] = true})) do into[id] = true end
     local learned = CellDB["quickCastAuraIds"] and CellDB["quickCastAuraIds"][spellId]
     if type(learned) == "table" then
         for id in pairs(learned) do into[id] = true end
@@ -931,7 +925,7 @@ end
 local function QC_LearnAuraId(castId, auraId)
     if type(castId) ~= "number" or castId <= 0 or type(auraId) ~= "number" then return end
     if castId == auraId then return end
-    if QC_AURA_IDS[castId] and tContains(QC_AURA_IDS[castId], auraId) then return end
+    if F.ExpandAuraIDs({[castId] = true})[auraId] then return end
     if type(CellDB["quickCastAuraIds"]) ~= "table" then CellDB["quickCastAuraIds"] = {} end
     local t = CellDB["quickCastAuraIds"]
     if type(t[castId]) ~= "table" then t[castId] = {} end

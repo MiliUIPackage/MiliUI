@@ -497,7 +497,7 @@ buff 矩形／色塊多一個 `glowTiming`（`"none"`／`"aura"`／`"pandemic"`�
 
 外圈／內圈／增益發光原本是手動掃描，光環受限時整個跳過 → 戰鬥中沒有倒數。現在每顆按鈕一個自有 host ＋ 一個 AuraContainer、
 三個 `AddAuraSlot`（outer／inner 用 `HELPFUL|PLAYER`、glow 用 `HELPFUL`，都靠 `includeSpellIDs`），Cooldown 在 initializeFrame 裡建好交 `SetDurationCooldown`。
-- **設定存的是施放 ID、includeSpellIDs 要光環 ID**（先見 409311 → 410089）：`QC_AURA_IDS` 對照表＋脫戰時用名字學到的 ID 存 `CellDB["quickCastAuraIds"]`，學到新的就重建。
+- **設定存的是施放 ID、includeSpellIDs 要光環 ID**（先見 409311 → 410089）：共用對照表 `F.ExpandAuraIDs`（2026-12-15 起，見 [[wow-cast-id-vs-aura-id]]）＋脫戰時用名字學到的 ID 存 `CellDB["quickCastAuraIds"]`，學到新的就重建。
 - 設定（法術／顏色／大小）變了＝簽章變了＝丟掉舊容器重建；換人只 `SetUnit`＋彈 host。戰鬥中一律延到 PLAYER_REGEN_ENABLED。
 - 放棄的：內圈在外圈沒亮時放大填滿、增益發光隨剩餘時間變淡（都要讀秘密）。設定頁的預覽按鈕仍走手動假計時。
 - **症狀→病因：「暴雪團隊框跟 Cell 同時出現（沒被藏掉）」＝ Cell 登入流程中途報錯**（2026-11-30）。藏暴雪框排在登入那一串的後面，

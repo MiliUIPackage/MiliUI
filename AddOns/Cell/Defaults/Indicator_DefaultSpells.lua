@@ -279,13 +279,20 @@ end
 -------------------------------------------------
 -- externalCooldowns
 -------------------------------------------------
+-- fix from MiliUI: 巢狀表＝設定頁顯示的那一條，裡面是它掛在隊友身上的光環 ID。12.1 的光環容器只認數字 ID
+-- （見下面 NumericKeysOf），光靠名字比對的項目在施放 ID ≠ 光環 ID 時永遠不顯示。
+-- 查法見 .claude/notes/wow-cast-id-vs-aura-id.md。
 local externals = { -- true: track by name, false: track by id
     ["DEATHKNIGHT"] = {
-        [51052] = true, -- 反魔法领域 - Anti-Magic Zone
+        [51052] = { -- 反魔法领域 - Anti-Magic Zone
+            [145629] = true,
+        },
     },
 
     ["DEMONHUNTER"] = {
-        [196718] = true, -- 黑暗 - Darkness
+        [196718] = { -- 黑暗 - Darkness
+            [209426] = true,
+        },
     },
 
     ["DRUID"] = {
@@ -302,7 +309,9 @@ local externals = { -- true: track by name, false: track by id
     },
 
     ["MAGE"] = {
-        [198158] = true, -- 群体隐形 - Mass Invisibility
+        [198158] = { -- 群体隐形 - Mass Invisibility
+            [414664] = true,
+        },
         [414660] = { -- 群体屏障 - Mass Barrier
             [414661] = false, -- 寒冰护体 - Ice Barrier
             [414662] = false, -- 烈焰护体 - Blazing Barrier
@@ -334,25 +343,35 @@ local externals = { -- true: track by name, false: track by id
         [33206] = true, -- 痛苦压制 - Pain Suppression
         [47788] = true, -- 守护之魂 - Guardian Spirit
         [10060] = true, -- 能量灌注 - Power Infusion
-        [62618] = true, -- 真言术：障 - Power Word: Barrier
+        [62618] = { -- 真言术：障 - Power Word: Barrier
+            [81782] = true,
+        },
         [213610] = true, -- 神圣守卫 - Holy Ward
         [197268] = true, -- 希望之光 - Ray of Hope
     },
 
     ["ROGUE"] = {
-        [114018] = true, -- 潜伏帷幕 - Shroud of Concealment
+        [114018] = { -- 潜伏帷幕 - Shroud of Concealment
+            [115834] = true,
+        },
     },
 
     ["SHAMAN"] = {
-        [98008] = true, -- 灵魂链接图腾 - Spirit Link Totem
+        [98008] = { -- 灵魂链接图腾 - Spirit Link Totem
+            [325174] = true,
+        },
         [201633] = true, -- 大地之墙图腾 - Earthen Wall
         [8178] = true, -- 根基图腾 - Grounding Totem
         [383018] = true, -- 石肤图腾 - Stoneskin
     },
 
     ["WARRIOR"] = {
-        [97462] = true, -- 集结呐喊 - Rallying Cry
-        [3411] = true, -- 援护 - Intervene
+        [97462] = { -- 集结呐喊 - Rallying Cry
+            [97463] = true,
+        },
+        [3411] = { -- 援护 - Intervene
+            [147833] = true,
+        },
         [213871] = true, -- 护卫 - Bodyguard
     },
 }
@@ -444,8 +463,10 @@ local defensives = { -- true: track by name, false: track by id
 
     ["DEMONHUNTER"] = {
         [196555] = true, -- 虚空行走 - Netherwalk
-        [198589] = true, -- 疾影 - Blur
-        [187827] = false, -- 恶魔变形 162264(DPS) - Metamorphosis
+        [198589] = { -- 疾影 - Blur
+            [212800] = true,
+        },
+        [187827] = false, -- 恶魔变形 - Metamorphosis（復仇；浩劫的 162264 沒有減傷效果，歸在爆發技）
     },
 
     ["DRUID"] = {
@@ -458,7 +479,9 @@ local defensives = { -- true: track by name, false: track by id
 
     ["EVOKER"] = {
         [363916] = true, -- 黑曜鳞片 - Obsidian Scales
-        [374348] = true, -- 新生光焰 - Renewing Blaze
+        [374348] = { -- 新生光焰 - Renewing Blaze（374348 已是被動，身上的是 374349）
+            [374349] = true,
+        },
         [370960] = true, -- 翡翠交融 - Emerald Communion
         [431872] = false, -- 瞬息之隔 - Temporality (Chronowarden Hero Talent)
         [377088] = false, -- 活力迸射 - Rush of Vitality
@@ -488,7 +511,9 @@ local defensives = { -- true: track by name, false: track by id
     },
 
     ["PALADIN"] = {
-        [498] = true, -- 圣佑术 - Divine Protection
+        [498] = { -- 圣佑术 - Divine Protection
+            [403876] = true, -- 懲戒專精的是另一個法術
+        },
         [642] = true, -- 圣盾术 - Divine Shield
         [31850] = true, -- 炽热防御者 - Ardent Defender
         [86659] = { -- 远古列王守卫 - Guardian of Ancient Kings
@@ -517,7 +542,9 @@ local defensives = { -- true: track by name, false: track by id
     ["SHAMAN"] = {
         [108271] = true, -- 星界转移 - Astral Shift
         [409293] = true, -- 掘地三尺 - Burrow (PVP)
-        [114893] = true, -- 石壁 - Stone Bulwark
+        [114893] = { -- 石壁 - Stone Bulwark
+            [462844] = true, -- 圖騰之後每次補的那一層
+        },
         [381755] = true, -- Primordial Bond
     },
 
@@ -1275,8 +1302,8 @@ local spells =  {
 -- fix from MiliUI: 永恆（WoW Forever）把客戶端認不得的正式服法術拿掉，預設版面的「治療者」才不會列一排
 -- 「無效」。玩家自己各階的 ID 不用列：光環容器那邊從法術書補（F.ExpandSpellRanks），回春術 774／
 -- 癒合 8936／恢復 139／真言術：盾 17 的第一階 ID 跟正式服相同，都在這張表裡。
--- 癒合禱言在永恆的增益 ID 跟正式服（41635）不同：列第一階的增益 1240848，其餘階與施放的 ID 由
--- F.ExpandSpellRanks 的同組表補。
+-- 其餘的在永恆是不同的 ID（同名也是），上面那張表濾完就沒了，要另外列：每個法術列一個 ID，其餘各階從
+-- 法術書補、施放與增益不同 ID 的由 F.ExpandSpellRanks 的同組表補。
 if Cell.isForever then
     local temp = {}
     for _, id in ipairs(spells) do
@@ -1284,8 +1311,17 @@ if Cell.isForever then
             tinsert(temp, id)
         end
     end
-    if F.GetSpellInfo(1240848) then
-        tinsert(temp, 1240848) -- 癒合禱言 - Prayer of Mending
+    for _, id in ipairs({
+        1240848, -- 癒合禱言 - Prayer of Mending
+        1277462, -- 應變計畫 - Contingency Plan
+        408120, -- 野性痊癒 - Wild Growth
+        408521, -- 激流 - Riptide
+        1310909, -- 聖光戒備 - Light's Vigil
+        1328548, -- 聖光誓言 - Oath of Light
+    }) do
+        if F.GetSpellInfo(id) then
+            tinsert(temp, id)
+        end
     end
     spells = temp
 end

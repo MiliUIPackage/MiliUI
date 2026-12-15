@@ -286,9 +286,23 @@ local function BuildRecordsRaw(opts)
             local function add(id)
                 if type(id) == "number" and ids[id] and not seen[id] then
                     seen[id] = true
+                    -- fix from MiliUI: a listed spell can land as other aura ids (cast vs aura,
+                    -- see F.ExpandAuraIDs). Those ride in the SAME record, so they take its
+                    -- colour and its row and cost nothing against the cap -- unless the player
+                    -- listed one of them with a colour of its own.
+                    local include = F.ExpandAuraIDs({ [id] = true })
+                    for auraID in pairs(include) do
+                        if auraID ~= id then
+                            if perSpell[auraID] or seen[auraID] then
+                                include[auraID] = nil
+                            else
+                                seen[auraID] = true
+                            end
+                        end
+                    end
                     recs[#recs + 1] = {
                         key = "eff" .. id, filter = f,
-                        candidateFilters = { includeSpellIDs = { [id] = true } },
+                        candidateFilters = { includeSpellIDs = include },
                         effColor = perSpell[id],
                     }
                 end
@@ -297,6 +311,12 @@ local function BuildRecordsRaw(opts)
             if type(order) == "table" then
                 for _, id in ipairs(order) do add(id) end
             else
+                -- fix from MiliUI: the listed spells first (sorted, so which of two claims a
+                -- shared aura id does not depend on table order), then whatever is left
+                local listed = {}
+                for id in pairs(perSpell) do listed[#listed + 1] = id end
+                table.sort(listed)
+                for _, id in ipairs(listed) do add(id) end
                 for id in pairs(ids) do add(id) end
                 -- stable order so a park key built from these records does not churn
                 table.sort(recs, function(a, b) return a.key < b.key end)

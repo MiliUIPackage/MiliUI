@@ -51,6 +51,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [wow-auracontainer-unitflags-full-rebuild.md](wow-auracontainer-unitflags-full-rebuild.md) | 玩家自己的 `UNIT_FLAGS`／`UNIT_FACTION` 一來，**所有**帶 spellID 候選過濾的光環容器整個重掃（暴雪寫死的）；團隊框架一幀多 20～30 毫秒，而且不在任何插件的 Lua 函式裡 ——「帳單有、函式沒有」的指紋 |
 | [wow-121-aura-filter-vocabulary.md](wow-121-aura-filter-vocabulary.md) | 光環過濾詞彙：filter token ＋ candidateFilters 全清單、六條硬規則 |
 | [wow-121-percent-api-signature.md](wow-121-percent-api-signature.md) | `UnitHealthPercent` / `UnitPowerPercent` 的簽章（curve 在第 3／第 4 位）；**別把別的插件註解裡的參數名當權威** |
+| [wow-cast-id-vs-aura-id.md](wow-cast-id-vs-aura-id.md) | 施放 ID ≠ 光環 ID：容器只認光環 ID，名字比對的清單會靜默不顯示；wago.tools 查法（正式服、永恆同一招）與 Cell 的兩處對照表 |
 | [wow-121-proc-buff-presence-in-combat.md](wow-121-proc-buff-presence-in-combat.md) | 戰鬥中判斷觸發型增益（龍能爆發這類）在不在：光環 API 用法術 ID 問不到；明文訊號是技能發光（IsSpellOverlayed）與暴雪冷卻管理器那一格的 IsActive，那一格的光環法術 ID 是秘密；2026-12-13 團隊副本實機 |
 | [wow-121-duration-objects.md](wow-121-duration-objects.md) | 秘密值倒數用 duration 物件：自己建的餵不進秘密值，但 arm 過就由引擎跑；getter 取得可以、測試不行；「剩 N 秒」Lua 訊號戰鬥中拿不到（六條路全封），能做的只有「施放後固定秒數」並照實標示；要精確秘密計時就鏡射或寄生暴雪的框 |
 | [wow-121-absorb-shield-secret.md](wow-121-absorb-shield-secret.md) | 吸收盾／溢盾：`isClamped`、`SetAlphaFromBoolean`；**`UnitGetDetailedHealPrediction` 的 healer 參數不能傳 nil**；敵方的盾只能走 `UnitGetTotalAbsorbs` |
@@ -282,7 +283,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-tinyinspect-secret-guid.md](project-tinyinspect-secret-guid.md) | TinyInspect 秘密 GUID —— 讀不到就退回比對 unit token |
 
 <!-- notes-index:start -->
-## 全部筆記（自動產生，共 212 篇）
+## 全部筆記（自動產生，共 213 篇）
 
 由 `python3 .claude/scripts/notes-index.py` 從各篇 frontmatter 的 `description` 產生；`sync-notes.sh` 匯出後會自動重寫。上面的分組索引是人手整理的，這裡保證不漏篇。
 
@@ -326,6 +327,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [wow-auracontainer-unitflags-full-rebuild.md](wow-auracontainer-unitflags-full-rebuild.md) | 玩家自己的 UNIT_FLAGS／UNIT_FACTION 一來，所有帶 spellID 候選過濾（includeSpellIDs／excludeSpellIDs）的 CustomAuraContainer 全部整個重掃——暴雪原始碼寫死的；團隊框架幾百個容器同一幀重掃＝一幀多 20～30 毫秒，而且不在任何插件的 Lua 函式裡 |
 | [wow-autoaccept-quest-delay.md](wow-autoaccept-quest-delay.md) | 自動接任務要延後約 0.5 秒才按，立刻接會被伺服器丟掉；含七輪實測打掉的六個假設；實作形狀（2026-12-04 改版）＝認 NPC 不認任務：slowNPCs 名單上的 NPC 先等共用秒數、其餘秒接；內建名單＋dismissedNPCs；**共用秒數只在「等過還失敗」才加**、questID 讀不到時不查勤 |
 | [wow-blizzard-window-skin-strategies.md](wow-blizzard-window-skin-strategies.md) | 暴雪原生視窗換皮（12.x）的通用策略——背景直接建成目標框的貼圖、池化框與選單的層級、進度條邊與文字同框交錯、池化列掛法、物品格方框、SetVertexColor 的 alpha 陷阱、哪些區域一律不碰與原因；做 MiliUI_Skin 或任何「重畫暴雪視窗」時先看 |
+| [wow-cast-id-vs-aura-id.md](wow-cast-id-vs-aura-id.md) | 施放 ID ≠ 光環 ID：12.1 光環容器只認數字 ID，名字比對的清單會靜默不顯示；怎麼用 wago.tools 查出真正的光環 ID（正式服與永恆同一招），以及 Cell 的兩處對照表 |
 | [wow-cdm-equipslot-stale-cache.md](wow-cdm-equipslot-stale-cache.md) | 暴雪冷卻管理器的飾品格「有時變灰、沒給框」＝設定資料提供者的 isKnown 快取過期（API 已是 true）；不能從插件標髒。MCDM 的出路：代畫缺框的格、增益法術從 linkedSpellIDs 解（暴雪沒給框照樣讀得到）、觸發增益＝全部扣掉使用效果（SlotUseBuffIDs 沒使用效果時會退回第 1 個增益，先判有沒有使用效果） |
 | [wow-cell-fork-comm.md](wow-cell-fork-comm.md) | MiliUI 版 Cell 為什麼不廣播 CELL_VERSION，以及哪些 comm 前綴刻意保持互通 |
 | [wow-cell-neergy-fork.md](wow-cell-neergy-fork.md) | NeeRgY/Cell 這支平行 fork —— 值得參考什麼、不要抄什麼、以及它踩過而我們該避開的坑；2026-11-02 把他們的永恆（WoW Forever）支援搬進我們的 Cell 的決定、沒搬的東西與待實機驗證清單 |

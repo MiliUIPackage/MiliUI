@@ -180,7 +180,9 @@ function I.CreateIndicator(parent, indicatorTable)
                     ids[row[1]] = true
                 end
             end
-            return ids
+            -- fix from MiliUI: the list holds what the player typed, usually the CAST id; the
+            -- container only matches the AURA id. See F.ExpandAuraIDs in Utils.lua.
+            return F.ExpandAuraIDs(ids)
         end, isMulti and (indicatorTable["num"] or 3) or 1,
         true, customStyle) -- ring/fill colour comes from the indicator's own 顏色 setting
     end
