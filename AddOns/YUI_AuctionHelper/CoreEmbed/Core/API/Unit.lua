@@ -15,6 +15,19 @@ YUI.API.Unit = Unit
 
 local Legacy = YUI.WOW_API
 
+-- The native setter returns no value. Report whether the call completed.
+function Unit.SetPortraitTexture(texture, unit, disableMasking)
+    if not texture or type(SetPortraitTexture) ~= "function" then return false end
+
+    local ok
+    if type(disableMasking) == "nil" then
+        ok = pcall(SetPortraitTexture, texture, unit)
+    else
+        ok = pcall(SetPortraitTexture, texture, unit, disableMasking)
+    end
+    return ok
+end
+
 local function SafeCall(func, ...)
     if type(func) ~= "function" then
         return nil
@@ -414,6 +427,71 @@ function Unit.GetUnitClassColor(unit)
     return Unit.GetClassColor(classToken)
 end
 
+-- Cold roster compilation only. Never infer identity from restricted values or
+-- rebuild named secure targets while combat is active.
+function Unit.GetGroupRosterName(unit)
+    if InCombatLockdown and InCombatLockdown() then return nil end
+    local security = YUI.API.Security
+    unit = security.SafeString(unit)
+    if not unit then return nil end
+    local index = tonumber(unit:match("^raid(%d+)$"))
+    local ok, name, realm
+    if index then
+        if index < 1 or index > 40 or type(GetRaidRosterInfo) ~= "function" then return nil end
+        ok, name = pcall(GetRaidRosterInfo, index)
+    else
+        if unit ~= "player" and not unit:match("^party[1-4]$") or type(UnitName) ~= "function" then return nil end
+        ok, name, realm = pcall(UnitName, unit)
+    end
+    if not ok or IsSecretValue(name) or IsSecretValue(realm) then return nil end
+    name, realm = security.SafeString(name), security.SafeString(realm)
+    if not name then return nil end
+    -- Match the native secure header's key, not UnitFullName's display label.
+    if realm and realm ~= "" then name = name .. "-" .. realm end
+    if name == "" or #name > 100 or name:find("[%[%];,\n\r]") then return nil end
+    return name
+end
+
+function Unit.ReadRaidMembers()
+    if InCombatLockdown and InCombatLockdown() then return nil end
+    local security = YUI.API.Security
+    if type(IsInRaid) ~= "function" then return nil end
+    local ok, raiding = pcall(IsInRaid)
+    if not ok then return nil end
+    raiding = security.SafeBoolean(raiding)
+    if raiding == nil then return nil end
+    local result = {}
+    if not raiding then return result, false, true end
+    local countOK, count = pcall(GetNumGroupMembers)
+    count = countOK and security.SafeNumber(count)
+    if not count or count < 0 or count % 1 ~= 0 then return nil end
+    for i = 1, math.min(40, count) do
+        local token = "raid" .. i
+        local info = Unit.GetDisplayNameInfo(token)
+        local name = info and security.SafeString(info.displayName)
+        local class = Unit.GetClassToken(token)
+        if name and #name <= 100 and not name:find("[%[%];\n\r]") and class then
+            result[#result + 1] = { unit=token, name=name, class=class }
+        end
+    end
+    return result, true, #result == math.min(40,count)
+end
+
+function Unit.ReadGroupMembers()
+    local members, raid, complete = Unit.ReadRaidMembers()
+    if not members or raid then return members,complete end
+    for i=1,4 do
+        local token="party"..i
+        local info=Unit.GetDisplayNameInfo(token)
+        local name=info and YUI.API.Security.SafeString(info.displayName)
+        local exists=info and info.exists
+        if not info then exists=SafeBool(UnitExists,token) end
+        if not name and exists~=false then complete=false end
+        if name and #name<=100 and not name:find("[%[%];\n\r]") then members[#members+1]={unit=token,name=name} end
+    end
+    return members,complete
+end
+
 function Unit.UnitTreatAsPlayerForDisplay(unit)
     if UnitTreatAsPlayerForDisplay then
         return UnitTreatAsPlayerForDisplay(unit) == true
@@ -440,6 +518,26 @@ function Unit.UnitFullName(unit)
     end
 
     return nil
+end
+
+-- A character name without a realm suffix. Forever's second result is a surname.
+function Unit.GetCharacterName(unit)
+    if type(UnitName) ~= "function" or IsSecretValue(unit) then return nil end
+    if unit == nil then unit = "player" end
+    if type(unit) ~= "string" or unit == "" then return nil end
+    local ok, name, surname = pcall(UnitName, unit)
+    if not ok or IsSecretValue(name) or type(name) ~= "string" or name == "" then return nil end
+    if YUI.IsForever then
+        if IsSecretValue(surname) then return nil end
+        if type(surname) == "string" and surname ~= "" then
+            local _, existingSurname = Unit.SplitForeverName(name)
+            if existingSurname == surname then return name end
+            local separators = Constants and Constants.CharacterNameSeparatorConsts
+            local separator = separators and separators.CHARACTERNAME_SURNAME_SEPARATOR or " "
+            return name .. separator .. surname
+        end
+    end
+    return name
 end
 
 function Unit.GetDisplayNameInfo(unit)
@@ -514,6 +612,74 @@ function Unit.GetRealmName()
     return nil
 end
 
+local function ReadableNameString(value)
+    return not IsSecretValue(value) and type(value) == "string" and value ~= "" and value or nil
+end
+
+function Unit.NormalizeCharacterRealm(value)
+    value = ReadableNameString(value)
+    return value and ReadableNameString((value:gsub("%s+", ""))) or nil
+end
+
+function Unit.GetKnownRealmName()
+    return Unit.NormalizeCharacterRealm(Unit.GetNormalizedRealmName())
+        or Unit.NormalizeCharacterRealm(Unit.GetRealmName())
+end
+
+function Unit.GetForeverRegion()
+    if not YUI.IsForever then return nil end
+    local region = ReadableNameString(SafeCall(GetCurrentRegionName))
+    if region and region:match("^[A-Za-z][A-Za-z]$") then return region:lower() end
+end
+
+function Unit.SplitForeverName(value)
+    value = ReadableNameString(value)
+    if value then return value:match("^([^%s]+) ([^%s]+)$") end
+end
+
+-- Only interpret the second value from a source already known to return a surname.
+-- A single name is usable for display/legacy callers, but has no verified pair.
+function Unit.FormatForeverName(first, surname)
+    first = ReadableNameString(first)
+    if not first or IsSecretValue(surname) then return nil end
+    surname = type(surname) == "string" and surname ~= "" and surname or nil
+    local givenName, existingSurname = Unit.SplitForeverName(first)
+    if givenName then
+        if not surname or surname == existingSurname then return first, givenName, existingSurname end
+        return nil
+    end
+    if not surname or first:find("%s") or surname:find("%s") then return first end
+    return first .. " " .. surname, first, surname
+end
+
+-- The last two returns keep the native fields available to existing storage keys.
+function Unit.ReadForeverName(unit, reader, validate)
+    if not YUI.IsForever or not ReadableNameString(unit) then return nil end
+    reader = reader or UnitNameUnmodified
+    if type(reader) ~= "function" then return nil end
+    local ok, first, surname = pcall(reader, unit)
+    if not ok or (validate and (not validate(first) or not validate(surname))) then return nil end
+    local fullName, givenName, familyName = Unit.FormatForeverName(first, surname)
+    if fullName then return fullName, givenName, familyName, first, surname end
+end
+
+-- A confirmed legacy realm marker identifies a region, not a native address.
+function Unit.GetForeverLegacyRealmRegion(realm)
+    realm = ReadableNameString(realm)
+    if not realm then return nil end
+    local code = realm:lower():gsub("^camwow", "")
+    if code:match("^cn%d+realm%d+pv[ep]$") then return "cn" end
+end
+
+function Unit.SplitForeverLegacyName(value)
+    value = ReadableNameString(value)
+    if not value then return nil end
+    local fullName, realm = value:match("^(.*)%-([^%-]+)$")
+    if not Unit.SplitForeverName(fullName) then return nil end
+    local region = Unit.GetForeverLegacyRealmRegion(realm)
+    if region then return fullName, region end
+end
+
 function Unit.UnitFactionGroup(unit)
     if UnitFactionGroup then
         return UnitFactionGroup(unit)
@@ -544,6 +710,20 @@ end
 
 function Unit.IsDead(unit)
     return SafeBool(UnitIsDead, unit) == true
+end
+
+-- true only for a publicly confirmed, online, living assist target; false for
+-- a confirmed invalid state, nil when any required state is unavailable.
+function Unit.GetAssistTargetState(unit)
+    unit=YUI.API.Security.SafeString(unit)
+    if not unit or unit=="" then return nil end
+    local exists=SafeBool(UnitExists,unit)
+    if exists~=true then return exists end
+    local dead=SafeBool(UnitIsDeadOrGhost,unit)
+    local connected=SafeBool(UnitIsConnected,unit)
+    local assist=SafeBool(UnitCanAssist,"player",unit)
+    if dead==true or connected==false or assist==false then return false end
+    if dead==false and connected==true and assist==true then return true end
 end
 
 function Unit.IsFriend(unit, otherUnit)
@@ -588,6 +768,31 @@ end
 
 function Unit.Name(unit)
     return SafeValue(UnitName, unit)
+end
+
+-- Public pet attitude only: 1 unhappy, 2 content, 3 happy; unavailable or
+-- restricted values stay unknown. No allocation, suitable for pet events.
+function Unit.GetPetHappiness()
+    local info = _G.C_PetInfo
+    local value = SafeValue(info and info.GetPetHappiness)
+    if value == 1 or value == 2 or value == 3 then return value end
+    return nil
+end
+
+-- Cold tooltip read: localized food names, or nil when unavailable/restricted.
+function Unit.GetPetFoodTypes()
+    local info = _G.C_PetInfo
+    local values = SafeValue(info and info.GetPetFoodTypes)
+    if type(values) ~= "table" then return nil end
+    local foods
+    for index = 1, #values do
+        local value = values[index]
+        if not IsSecretValue(value) and type(value) == "string" and value ~= "" then
+            foods = foods or {}
+            foods[#foods + 1] = value
+        end
+    end
+    return foods
 end
 
 function Unit.CreatureType(unit)
@@ -687,6 +892,14 @@ function Unit.FindUnitAuraBySpellID(unit, spellID)
         or FindUnitAuraByFilter(unit, spellID, "HARMFUL")
 end
 
+-- Exact aura queries may return nil while access is restricted. Share this
+-- evidence boundary with metadata readers and Monitor's presence sources.
+function Unit.CanConfirmAuraAbsence()
+    if not (YUI.IsRetail or YUI.IsForever) then return true end
+    return SafeBool(_G.InCombatLockdown) == false
+        and Unit.IsAuraRestricted() ~= true
+end
+
 local function ReadExactAura(func, ...)
     if type(func) ~= "function" then return nil, "aura-api-unavailable" end
     local ok, aura = pcall(func, ...)
@@ -720,13 +933,68 @@ function Unit.GetPlayerAuraBySpellID(spellID)
     return nil, "aura-api-unavailable"
 end
 
-function Unit.GetPlayerLevel()
-    local level = SafeValue(UnitLevel, "player")
+local function CanConfirmPublicPlayerAuraAbsence()
+    local secrets = _G.C_Secrets
+    local generallySecret = SafeBool(secrets and secrets.ShouldAurasBeSecret)
+    return (generallySecret == false and Unit.IsAuraRestricted() ~= true)
+        or (generallySecret == nil and Unit.CanConfirmAuraAbsence())
+end
+
+function Unit.IsAuraNeverSecret(spellID)
+    local secrets = _G.C_Secrets
+    local secrecyLevels = _G.Enum and _G.Enum.SecrecyLevel
+    local level = SafeValue(secrets and secrets.GetSpellAuraSecrecy, spellID)
+    return level ~= nil and secrecyLevels ~= nil and level == secrecyLevels.NeverSecret
+end
+
+local function CanConfirmPlayerSpellAuraAbsence(spellID, publicContext)
+    local secrets = _G.C_Secrets
+    local spellSecret = SafeBool(secrets and secrets.ShouldSpellAuraBeSecret, spellID)
+    if spellSecret ~= nil then return spellSecret == false end
+    return publicContext or Unit.IsAuraNeverSecret(spellID)
+end
+
+-- Tri-state presence for positive player Aura identities. A restricted or failed
+-- query cannot confirm absence, even if no matching Aura was returned.
+function Unit.ReadPlayerAuraPresence(spellIDs, includeIdentity)
+    if IsSecretValue(spellIDs) or type(spellIDs) ~= "table" or #spellIDs == 0 then return nil end
+    local publicContext = CanConfirmPublicPlayerAuraAbsence()
+    local absenceConfirmed = true
+    for index = 1, #spellIDs do
+        local spellID = spellIDs[index]
+        if IsSecretValue(spellID) or type(spellID) ~= "number" or spellID <= 0 then
+            absenceConfirmed = false
+        else
+            local aura, code = Unit.GetPlayerAuraBySpellID(spellID)
+            if aura ~= nil then
+                local security = includeIdentity and YUI.API.Security
+                if security and security.CanAccessTable and security.SafeNumber and security.CanAccessTable(aura) then
+                    return true, security.SafeNumber(aura.auraInstanceID), security.SafeNumber(aura.expirationTime)
+                end
+                return true
+            end
+            if code then
+                absenceConfirmed = false
+            elseif absenceConfirmed then
+                absenceConfirmed = CanConfirmPlayerSpellAuraAbsence(spellID, publicContext)
+            end
+        end
+    end
+    if absenceConfirmed then return false end
+end
+
+function Unit.GetLevel(unit)
+    if IsSecretValue(unit) or type(unit) ~= "string" or unit == "" then return nil end
+    local level = SafeValue(UnitLevel, unit)
     if type(level) ~= "number" or not (level > 0)
         or level == math.huge or level ~= math.floor(level) then
         return nil
     end
     return level
+end
+
+function Unit.GetPlayerLevel()
+    return Unit.GetLevel("player")
 end
 
 function Unit.GetMaxPlayerLevel()
@@ -772,6 +1040,95 @@ local function ReadAuraField(aura, key)
     if not ok then return nil, false end
     if IsSecretValue(value) then return nil, true end
     return value, false
+end
+
+local function IsPublicAuraTable(value)
+    if IsSecretValue(value) or type(value) ~= "table" then return false end
+    if _G.issecrettable and SafeValue(_G.issecrettable, value) ~= false then return false end
+    local security = YUI.API.Security
+    return not (security and security.CanAccessTable and security.CanAccessTable(value) == false)
+end
+
+local function IsPublicAuraRecord(record, allowArray)
+    if not IsPublicAuraTable(record) then return false end
+    for key, value in next, record do
+        if IsSecretValue(key) or IsSecretValue(value) then return false end
+        if type(value) == "table" and (not allowArray or not IsPublicAuraRecord(value, false)) then
+            return false
+        end
+    end
+    return true
+end
+
+local function IsValidAuraSpellID(value)
+    return type(value) == "number" and value > 0
+        and value < math.huge and value == math.floor(value)
+end
+
+local function CollectPublicAuraSpellIDs(auras, requirePlayerSource)
+    if not IsPublicAuraTable(auras) then return nil end
+    local count = 0
+    for key in next, auras do
+        if IsSecretValue(key) or not IsValidAuraSpellID(key) then return nil end
+        count = count + 1
+    end
+
+    local spellIDs = {}
+    for index = 1, count do
+        local aura = rawget(auras, index)
+        if not IsPublicAuraRecord(aura, true) then return nil end
+        local spellID = ReadAuraField(aura, "spellId")
+        if not IsValidAuraSpellID(spellID) then return nil end
+
+        local include = true
+        if requirePlayerSource then
+            local sourceUnit = ReadAuraField(aura, "sourceUnit")
+            if type(sourceUnit) ~= "string" or sourceUnit == "" then return nil end
+            -- PLAYER filters can also include the player's pet and vehicle.
+            include = sourceUnit == "player" or SafeBool(_G.UnitIsUnit, sourceUnit, "player")
+            if include == nil
+                or (include == false and SafeValue(_G.UnitExists, sourceUnit) ~= true) then
+                return nil
+            end
+        end
+        if include then spellIDs[#spellIDs + 1] = spellID end
+    end
+    return spellIDs
+end
+
+-- A complete, public snapshot of one native filter. Nil means the caller
+-- must keep engine-owned visibility and cannot infer count or absence.
+function Unit.ReadPublicAuraLayout(unit, filter, requirePlayerSource)
+    if YUI.IsForever ~= true or type(_G.issecretvalue) ~= "function"
+        or IsSecretValue(unit) or type(unit) ~= "string" or unit == ""
+        or IsSecretValue(filter) or type(filter) ~= "string" or filter == ""
+        or IsSecretValue(requirePlayerSource)
+        or (requirePlayerSource ~= nil and type(requirePlayerSource) ~= "boolean") then
+        return nil
+    end
+
+    local exists = SafeValue(_G.UnitExists, unit)
+    if unit == "target" and exists == false then return {} end
+    if exists ~= true then return nil end
+
+    local secrets = _G.C_Secrets
+    if SafeValue(secrets and secrets.ShouldAurasBeSecret) ~= false
+        or Unit.IsAuraRestricted() ~= false then
+        return nil
+    end
+
+    local auraAPI = _G.C_UnitAuras
+    local enums = _G.Enum
+    local sortRule = enums and enums.UnitAuraSortRule and enums.UnitAuraSortRule.Default
+    local sortDirection = enums and enums.UnitAuraSortDirection and enums.UnitAuraSortDirection.Normal
+    if type(sortRule) ~= "number" or type(sortDirection) ~= "number" then return nil end
+
+    -- 71037 defaults to Unsorted. Default/Normal gives a stable native order
+    -- with aura-instance ID as the final tie-breaker. Leave maxCount unset.
+    local auras = SafeCall(auraAPI and auraAPI.GetUnitAuras, unit, filter, nil, sortRule, sortDirection)
+    local ok, spellIDs = pcall(CollectPublicAuraSpellIDs, auras, requirePlayerSource)
+    if ok then return spellIDs end
+    return nil
 end
 
 local function ReadAuraIdentity(aura)
@@ -828,6 +1185,64 @@ function Unit.ReadAuraIdentityByIndex(unit, index, filter)
         index,
         filter
     )
+end
+
+local function ReadHelpfulTimer(aura)
+    return {
+        duration = YUI.API.Security.SafeNumber(ReadAuraField(aura, "duration")),
+        expirationTime = YUI.API.Security.SafeNumber(ReadAuraField(aura, "expirationTime")),
+        icon = YUI.API.Security.SafeNumber(ReadAuraField(aura, "icon")),
+        auraInstanceID = YUI.API.Security.SafeNumber(ReadAuraField(aura, "auraInstanceID")),
+        sourceUnit = YUI.API.Security.SafeString(ReadAuraField(aura, "sourceUnit")),
+    }
+end
+
+-- Exact names keep the common path independent of unrelated restricted auras.
+-- The second result marks keys whose absence could not be established.
+function Unit.ReadHelpfulTimersByName(unit, names)
+    if C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName then
+        local result, unavailable = {}, {}
+        for name, key in pairs(names) do
+            local ok, aura = pcall(C_UnitAuras.GetAuraDataBySpellName, unit, name, "HELPFUL")
+            if not ok or IsSecretValue(aura) then
+                unavailable[key] = true
+            elseif aura then
+                local timer, previous = ReadHelpfulTimer(aura), result[key]
+                if not previous or (timer.expirationTime and (not previous.expirationTime
+                    or timer.expirationTime > previous.expirationTime)) then
+                    result[key] = timer
+                end
+            end
+        end
+        if not Unit.CanConfirmAuraAbsence() then
+            for _, key in pairs(names) do
+                if not result[key] then unavailable[key] = true end
+            end
+        end
+        return result, unavailable
+    end
+    if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return nil end
+    local result = {}
+    for index = 1, 40 do
+        local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, unit, index, "HELPFUL")
+        if not ok or IsSecretValue(aura) then return nil end
+        if aura == nil then break end
+        local name = YUI.API.Security.SafeString(ReadAuraField(aura, "name"))
+        local key = name and names[name]
+        if key then
+            result[key] = ReadHelpfulTimer(aura)
+        end
+    end
+    return result
+end
+
+-- Return the opaque clock only for immediate use by a native duration sink.
+function Unit.GetAuraDurationObject(unit, auraInstanceID)
+    auraInstanceID = SafeNumberValue(auraInstanceID)
+    if not auraInstanceID or auraInstanceID <= 0 or auraInstanceID % 1 ~= 0
+        or not (C_UnitAuras and C_UnitAuras.GetAuraDuration) then return nil end
+    local ok, duration = pcall(C_UnitAuras.GetAuraDuration, unit, auraInstanceID)
+    if ok then return duration end
 end
 
 function Unit.ReadAuraIdentityByInstance(unit, auraInstanceID)
@@ -1021,6 +1436,7 @@ function Unit.ReadPlayerAuraDisplay(spellIDs, state)
     local duration = 0
     local expirationTime = 0
     local displayCount
+    local publicAuraStacks
     local modRate = 1
     if aura then
         local value
@@ -1039,6 +1455,7 @@ function Unit.ReadPlayerAuraDisplay(spellIDs, state)
         value, protected = ReadAuraField(aura, "applications")
         secret = secret or protected
         displayCount = SafeNumberValue(value)
+        publicAuraStacks = displayCount
         if displayCount and displayCount <= 1 then displayCount = nil end
         value, protected = ReadAuraField(aura, "timeMod")
         secret = secret or protected
@@ -1049,6 +1466,9 @@ function Unit.ReadPlayerAuraDisplay(spellIDs, state)
 
     local available = aura ~= nil and secret ~= true
     local resolved = available or (aura == nil and not queryFailed)
+    -- Preserve semantic applications separately from the formatted count text.
+    if secret or not resolved then publicAuraStacks = nil
+    elseif not available then publicAuraStacks = 0 end
     local startTime = duration > 0 and expirationTime > 0
         and (expirationTime - duration) or 0
     local changed = state.sourceKind ~= "aura"
@@ -1058,6 +1478,7 @@ function Unit.ReadPlayerAuraDisplay(spellIDs, state)
         or state.duration ~= duration
         or state.modRate ~= modRate
         or state.displayCount ~= displayCount
+        or state.publicAuraStacks ~= publicAuraStacks
         or state.available ~= available
         or state.resolved ~= resolved
         or state.isEnabled ~= true
@@ -1070,6 +1491,7 @@ function Unit.ReadPlayerAuraDisplay(spellIDs, state)
     state.duration = duration
     state.modRate = modRate
     state.displayCount = displayCount
+    state.publicAuraStacks = publicAuraStacks
     state.available = available
     state.resolved = resolved
     state.isEnabled = true
@@ -1083,15 +1505,15 @@ local function GetRangeCheckLibrary()
         return nil
     end
 
-    local ok, lib
+    local ok, lib, minor
     if type(libStub.GetLibrary) == "function" then
-        ok, lib = pcall(libStub.GetLibrary, libStub, "LibRangeCheck-3.0", true)
+        ok, lib, minor = pcall(libStub.GetLibrary, libStub, "LibRangeCheck-3.0", true)
     else
-        ok, lib = pcall(libStub, "LibRangeCheck-3.0", true)
+        ok, lib, minor = pcall(libStub, "LibRangeCheck-3.0", true)
     end
 
     if ok and type(lib) == "table" and type(lib.GetRange) == "function" then
-        return lib
+        return lib, minor
     end
     return nil
 end
@@ -1148,26 +1570,324 @@ local function GetInteractRangeEstimate(unit)
     return nil, nil, nil
 end
 
-function Unit.GetRangeEstimate(unit, checkVisible, noItems, maxCacheAge)
+-- Restricted hostile identities cannot be used as the library's GUID cache key.
+-- Read its current checker catalog and preserve the library's binary search order.
+local function GetRestrictedHostileRangeEstimate(lib, unit, noItems)
+    local checkers
+    if noItems then checkers = lib.harmNoItemsRC else checkers = lib.harmRC end
+    if type(checkers) ~= "table" or #checkers == 0 then return nil, nil end
+
+    local count = #checkers
+    local lo, hi = 1, count
+    while lo <= hi do
+        local mid = math.floor((lo + hi) / 2)
+        local rc = checkers[mid]
+        if type(rc) ~= "table" or type(rc.checker) ~= "function" then return nil, nil end
+        local inRange = rc.checker(unit, true)
+        if IsSecretValue(inRange) then return nil, nil end
+        if inRange then
+            lo = mid + 1
+        else
+            hi = mid - 1
+        end
+    end
+
+    local minRange, maxRange
+    if lo > count then
+        minRange, maxRange = 0, SafeNumberValue(checkers[count].range)
+    elseif lo <= 1 then
+        minRange = SafeNumberValue(checkers[1].range)
+    else
+        minRange, maxRange = SafeNumberValue(checkers[lo].range), SafeNumberValue(checkers[lo - 1].range)
+    end
+    if not minRange or not (minRange >= 0 and minRange < math.huge) then return nil, nil end
+    if lo > 1 and (not maxRange or not (maxRange >= minRange and maxRange < math.huge)) then return nil, nil end
+    return minRange, maxRange
+end
+
+local MAX_UNASSISTABLE_ITEM_PROBES = 6
+local COARSE_RANGE_WIDTH = 10
+local MAX_NEAR_FRIEND_LOWER = 10
+local MAX_NEAR_FRIEND_ITEM_PROBES = 2
+local rangeCheckerItemIDs = setmetatable({}, { __mode = "k" })
+local rangeCheckerSpellIDs = setmetatable({}, { __mode = "k" })
+local rangeCheckerSpellIndices = setmetatable({}, { __mode = "k" })
+
+local function RangeProbeStatus(ok, value)
+    if not ok then return "error" end
+    if IsSecretValue(value) then return "secret" end
+    if value == true then return "in" end
+    if value == false then return "out" end
+    return "unknown"
+end
+
+local function GetRangeCheckerSpellID(entry)
+    local spellID = rangeCheckerSpellIDs[entry]
+    if spellID == nil then
+        spellID = type(entry.info) == "string" and tonumber(entry.info:match("^spell:(%d+):")) or false
+        rangeCheckerSpellIDs[entry] = spellID
+    end
+    return spellID
+end
+
+local function CheckRangeSpell(lib, entry, unit)
+    local index = rangeCheckerSpellIndices[entry]
+    if index == nil then
+        local spellID = GetRangeCheckerSpellID(entry)
+        -- The catalog label is the configured ID. The checker can use a different
+        -- spell ID on modern clients or a spellbook slot with the legacy API.
+        index = spellID and SafeNumberValue(SafeCall(lib.findSpellIndex, lib, spellID)) or false
+        rangeCheckerSpellIndices[entry] = index
+    end
+    if not index then return "unread" end
+
+    if type(IsSpellInRange) == "function" then
+        local bank = BOOKTYPE_SPELL or (Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player)
+        if not bank then return "unread" end
+        local ok, value = pcall(IsSpellInRange, index, bank, unit)
+        local status = RangeProbeStatus(ok, value)
+        if status == "unknown" then
+            if value == 1 then return "in" end
+            if value == 0 then return "out" end
+        end
+        return status
+    end
+    local checkSpell = C_Spell and C_Spell.IsSpellInRange
+    if type(checkSpell) ~= "function" then return "unread" end
+    return RangeProbeStatus(pcall(checkSpell, index, unit))
+end
+
+local function CaptureRangeBoundChecks(lib, unit, noItems, minRange, maxRange, diagnostic)
+    local attackable, assistable = diagnostic.attackable, diagnostic.assistable
+    local dead, combat = diagnostic.dead, diagnostic.combat
+    if attackable == nil or assistable == nil or dead == nil or combat == nil then return end
+
+    local catalog
+    if dead then
+        catalog = assistable and "resRC" or "miscRC"
+    elseif attackable then
+        catalog = noItems and "harmNoItemsRC" or "harmRC"
+    elseif SafeBool(UnitIsUnit, "pet", unit) == true then
+        local friendCatalog = noItems and "friendNoItemsRC" or "friendRC"
+        local suffix = combat and "InCombat" or ""
+        diagnostic.catalog = friendCatalog .. suffix .. "/petRC" .. suffix
+        return
+    elseif assistable then
+        catalog = noItems and "friendNoItemsRC" or "friendRC"
+    else
+        catalog = "miscRC"
+    end
+    if combat and not attackable then catalog = catalog .. "InCombat" end
+    diagnostic.catalog = catalog
+
+    local checkers = lib[catalog]
+    if type(checkers) ~= "table" then return end
+    local checks = diagnostic.baseChecks
+    for index = #checkers, 1, -1 do
+        local entry = checkers[index]
+        local range = type(entry) == "table" and entry.range
+        if type(range) == "number" and (range == minRange or range == maxRange) then
+            local info = type(entry.info) == "string" and entry.info or "?"
+            local itemID = tonumber(info:match("^item:(%d+)$"))
+            local spellID = GetRangeCheckerSpellID(entry)
+            local status = "unread"
+            if itemID and combat then
+                status = "combat"
+            elseif itemID and C_Item and type(C_Item.IsItemInRange) == "function" then
+                status = RangeProbeStatus(pcall(C_Item.IsItemInRange, itemID, unit))
+            elseif spellID then
+                status = CheckRangeSpell(lib, entry, unit)
+            elseif not itemID and type(entry.checker) == "function" then
+                status = RangeProbeStatus(pcall(entry.checker, unit, true))
+                if status == "unknown" then status = "no-positive" end
+            end
+            checks[#checks + 1] = ("%g#%s=%s"):format(range, info, status)
+        end
+    end
+end
+
+local function ProbeRangeItems(checkers, checkItem, unit, lower, upperLimit, budget, diagnostic, startIndex, step)
+    local descending = step == 1
+    local first = startIndex or #checkers
+    local last = descending and #checkers or 1
+    local upper
+    local count = 0
+    -- The catalog is ordered farthest to nearest. Start below a suspect lower bound
+    -- for near targets; otherwise search for the first in-range item above the lower bound.
+    for index = first, last, step or -1 do
+        local entry = checkers[index]
+        local range = type(entry) == "table" and entry.range
+        if type(range) == "number" and range > lower and range < upperLimit then
+            local itemID = rangeCheckerItemIDs[entry]
+            if itemID == nil then
+                itemID = type(entry.info) == "string" and tonumber(entry.info:match("^item:(%d+)$")) or false
+                rangeCheckerItemIDs[entry] = itemID
+            end
+            if itemID then
+                count = count + 1
+                local status = RangeProbeStatus(pcall(checkItem, itemID, unit))
+                if diagnostic then
+                    local probes = diagnostic.probes
+                    probes[#probes + 1] = ("%g#%d=%s"):format(range, itemID, status)
+                end
+                if status == "in" then
+                    if not descending then return lower, range, count end
+                    upper = range
+                elseif status == "out" then
+                    lower = range
+                    if descending then break end
+                end
+                if count >= budget then break end
+            end
+        end
+    end
+    return lower, upper, count
+end
+
+local function RefineDisplayRange(lib, unit, minRange, maxRange, diagnostic)
+    local lower = minRange or 0
+    if not (lower >= 0 and lower < math.huge) then
+        return minRange, maxRange, "bounded"
+    end
+    local coarse = not maxRange or (maxRange < math.huge and maxRange > lower + COARSE_RANGE_WIDTH)
+    local checkers = lib.friendRC
+    local boundaryIndex
+    if type(checkers) == "table" and maxRange and lower > 0 and lower <= MAX_NEAR_FRIEND_LOWER
+        and maxRange > lower and maxRange < math.huge then
+        for index = #checkers, 1, -1 do
+            local entry = checkers[index]
+            local range = type(entry) == "table" and entry.range
+            if type(range) == "number" and range >= lower then
+                if range == lower and (not entry.minRange or entry.minRange == 0) and GetRangeCheckerSpellID(entry) then
+                    boundaryIndex = index
+                end
+                break
+            end
+        end
+    end
+    if not (coarse or boundaryIndex) then return minRange, maxRange, "bounded" end
+    if SafeBool(InCombatLockdown) ~= false then return minRange, maxRange, "combat-or-unknown" end
+    if SafeBool(UnitCanAttack, "player", unit) ~= false then return minRange, maxRange, "attackable-or-unknown" end
+
+    local assistable = SafeBool(UnitCanAssist, "player", unit)
+    local nearFriend = boundaryIndex and assistable == true
+    if not nearFriend and (not coarse or assistable ~= false) then
+        return minRange, maxRange, "assistable-or-unknown"
+    end
+    if SafeBool(UnitIsDeadOrGhost, unit) ~= false then return minRange, maxRange, "dead-or-unknown" end
+
+    local checkItem = C_Item and C_Item.IsItemInRange
+    if not nearFriend then
+        if type(checkers) ~= "table" or type(checkItem) ~= "function" then
+            return minRange, maxRange, "no-item-catalog"
+        end
+        local foundMin, foundMax, count = ProbeRangeItems(
+            checkers, checkItem, unit, lower, maxRange or math.huge, MAX_UNASSISTABLE_ITEM_PROBES, diagnostic)
+        if foundMax then return foundMin, foundMax, "item-upper", "LibRangeCheckItems" end
+        if foundMin > lower then return foundMin, maxRange, "item-lower", "LibRangeCheckItems" end
+        return minRange, maxRange, count > 0 and "no-usable-item-result" or "no-item-tier"
+    end
+
+    local status = CheckRangeSpell(lib, checkers[boundaryIndex], unit)
+    if status == "error" or status == "secret" or status == "unread" then
+        return minRange, maxRange, "near-spell-" .. status
+    end
+    if status == "out" then return minRange, maxRange, "near-spell-out" end
+
+    local upper = status == "in" and minRange or maxRange
+    lower = 0
+    if type(checkItem) == "function" then
+        local itemUpper, count
+        lower, itemUpper, count = ProbeRangeItems(
+            checkers, checkItem, unit, lower, minRange, MAX_NEAR_FRIEND_ITEM_PROBES, diagnostic, boundaryIndex + 1, 1)
+        if not itemUpper and status == "unknown" and count < MAX_NEAR_FRIEND_ITEM_PROBES then
+            lower, itemUpper = ProbeRangeItems(checkers, checkItem, unit, lower, upper,
+                MAX_NEAR_FRIEND_ITEM_PROBES - count, diagnostic, boundaryIndex - 1)
+        end
+        if itemUpper then return lower, itemUpper, "near-item-upper", "LibRangeCheckNear" end
+    end
+    return lower, upper, status == "in" and "near-spell-upper" or "near-spell-no-lower", "LibRangeCheckNear"
+end
+
+-- The final arguments are optional. Display callers opt in; diagnostics are populated only on request.
+function Unit.GetRangeEstimate(unit, checkVisible, noItems, maxCacheAge, refineForDisplay, diagnostic)
+    if diagnostic then
+        diagnostic.status = "no-unit"
+        diagnostic.baseMin, diagnostic.baseMax = nil, nil
+        diagnostic.libraryMinor, diagnostic.catalog = nil, nil
+        diagnostic.player, diagnostic.attackable, diagnostic.assistable = nil, nil, nil
+        diagnostic.dead, diagnostic.combat = nil, nil
+        diagnostic.probes = {}
+        diagnostic.baseChecks = {}
+    end
     if type(unit) ~= "string" or unit == "" then
         return nil, nil, nil
     end
     if not Unit.Exists(unit) then
         return nil, nil, nil
     end
+    if diagnostic then
+        diagnostic.player = SafeBool(UnitIsPlayer, unit)
+        diagnostic.attackable = SafeBool(UnitCanAttack, "player", unit)
+        diagnostic.assistable = SafeBool(UnitCanAssist, "player", unit)
+        diagnostic.dead = SafeBool(UnitIsDeadOrGhost, unit)
+        diagnostic.combat = SafeBool(InCombatLockdown)
+    end
     if checkVisible and UnitIsVisible and SafeBool(UnitIsVisible, unit) ~= true then
+        if diagnostic then diagnostic.status = "not-visible" end
         return nil, nil, nil
     end
 
-    local lib = GetRangeCheckLibrary()
+    local lib, minor = GetRangeCheckLibrary()
+    if diagnostic then
+        diagnostic.libraryMinor = minor
+        diagnostic.status = "no-library"
+    end
     if lib then
-        local ok, minRange, maxRange = pcall(lib.GetRange, lib, unit, checkVisible, noItems, maxCacheAge)
-        if ok then
-            minRange = SafeNumberValue(minRange)
-            maxRange = SafeNumberValue(maxRange)
-            if minRange or maxRange then
+        if YUI.IsForever and IsSecretValue(SafeCall(UnitGUID, unit))
+            and SafeBool(UnitCanAttack, "player", unit) == true
+            and SafeBool(UnitIsDeadOrGhost, unit) == false then
+            local ok, minRange, maxRange = pcall(GetRestrictedHostileRangeEstimate, lib, unit, noItems)
+            if diagnostic then
+                diagnostic.status = "restricted-hostile"
+                if ok then
+                    diagnostic.baseMin, diagnostic.baseMax = minRange, maxRange
+                    CaptureRangeBoundChecks(lib, unit, noItems, minRange, maxRange, diagnostic)
+                end
+            end
+            if ok and (minRange or maxRange) then
                 return minRange, maxRange, "LibRangeCheck"
             end
+            return nil, nil, nil
+        end
+
+        local ok, rawMinRange, rawMaxRange = pcall(lib.GetRange, lib, unit, checkVisible, noItems, maxCacheAge)
+        if ok then
+            local minRange, maxRange = SafeNumberValue(rawMinRange), SafeNumberValue(rawMaxRange)
+            local restricted = (refineForDisplay or diagnostic)
+                and ((not minRange and IsSecretValue(rawMinRange)) or (not maxRange and IsSecretValue(rawMaxRange)))
+            if diagnostic then
+                diagnostic.status = restricted and "secret-bounds" or "no-bounds"
+            end
+            if minRange or maxRange then
+                if diagnostic then
+                    diagnostic.baseMin, diagnostic.baseMax = minRange, maxRange
+                    if not restricted then
+                        diagnostic.status = "base"
+                        CaptureRangeBoundChecks(lib, unit, noItems, minRange, maxRange, diagnostic)
+                    end
+                end
+                if refineForDisplay and not restricted and not noItems and (YUI.IsRetail or YUI.IsForever) then
+                    local lower, upper, status, source = RefineDisplayRange(lib, unit, minRange, maxRange, diagnostic)
+                    if diagnostic then diagnostic.status = status end
+                    if lower ~= minRange or upper ~= maxRange then
+                        return lower, upper, source
+                    end
+                end
+                return minRange, maxRange, "LibRangeCheck"
+            end
+        elseif diagnostic then
+            diagnostic.status = "library-error"
         end
     end
 
@@ -1345,6 +2065,7 @@ local function NormalizeCastInfoTable(unit, info, isChannel)
         spellIDRaw = FirstRawDisplayValue(info.spellID, info.spellId, info.castingSpellID),
         castID = FirstSafeRawValue(info.castID, info.castId, info.castGUID),
         castIDRaw = FirstRawDisplayValue(info.castID, info.castId, info.castGUID),
+        castBarID = SafeRawValue(info.castBarID),
         isChannel = isChannel == true,
         isEmpowered = isEmpowered,
         numEmpowerStages = isEmpowered and SafeNumberValue(info.numEmpowerStages) or nil,
@@ -1380,7 +2101,7 @@ local function ReadCastInfo(unit, isChannel)
         }, durationObject)
     end
 
-    local ok, name, text, texture, startTimeMS, endTimeMS, isTradeSkill, arg7, arg8, arg9, arg10 = pcall(func, unit)
+    local ok, name, text, texture, startTimeMS, endTimeMS, isTradeSkill, arg7, arg8, arg9, arg10, arg11 = pcall(func, unit)
     if not ok then
         if durationObject == nil then
             return nil
@@ -1428,7 +2149,7 @@ local function ReadCastInfo(unit, isChannel)
             or (startCandidate < 10000000 and nextCandidate >= endCandidate)
         )
 
-    local castID, notInterruptibleRaw, spellID
+    local castID, castBarID, notInterruptibleRaw, spellID
     if shiftedLegacyShape then
         texture, startTimeMS, endTimeMS, isTradeSkill = startTimeMS, endTimeMS, isTradeSkill, arg7
         notInterruptibleRaw = arg8
@@ -1436,10 +2157,12 @@ local function ReadCastInfo(unit, isChannel)
     elseif isChannel then
         notInterruptibleRaw = arg7
         spellID = arg8
+        castBarID = arg11
     else
         castID = arg7
         notInterruptibleRaw = arg8
         spellID = arg9
+        castBarID = arg10
     end
 
     local safeName = SafeRawValue(name)
@@ -1471,6 +2194,8 @@ local function ReadCastInfo(unit, isChannel)
         spellIDRaw = RawDisplayValue(spellID),
         castID = safeCastID,
         castIDRaw = RawDisplayValue(castID),
+        -- Separate public identity; castID keeps its existing GUID semantics.
+        castBarID = SafeRawValue(castBarID),
         isChannel = isChannel == true,
         startTimeMS = safeStartTimeMS,
         endTimeMS = safeEndTimeMS,
@@ -1780,6 +2505,10 @@ local function GetPowerPercentDisplayCurve()
     return curve
 end
 
+function Unit.GetPublicPower(unit, powerType)
+    return SafeNumberValue(SafeValue(UnitPower, unit, powerType))
+end
+
 function Unit.ReadPowerDisplay(unit, powerType, state, colorCurve)
     state = type(state) == "table" and state or {}
     unit = type(unit) == "string" and unit ~= "" and unit or "player"
@@ -2046,7 +2775,15 @@ function Unit.ReadAuraDurationResourceDisplay(unit, spellID, state)
     if not spellID then return state, false, "invalid-spell" end
 
     local aura, code = Unit.GetUnitAuraBySpellID(unit, spellID)
-    if aura == nil and code == nil then code = "aura-absent" end
+    if aura == nil and code == nil then
+        local absenceConfirmed
+        if unit == "player" then
+            absenceConfirmed = CanConfirmPublicPlayerAuraAbsence() or Unit.IsAuraNeverSecret(spellID)
+        else
+            absenceConfirmed = Unit.CanConfirmAuraAbsence()
+        end
+        code = absenceConfirmed and "aura-absent" or "aura-absence-unknown"
+    end
     local durationRaw, durationSecret = ReadAuraRawField(aura, "duration")
     local expirationRaw, expirationSecret = ReadAuraRawField(
         aura,
@@ -2184,17 +2921,21 @@ function Unit.IsPlayerHelpfulAuraIdentityTrusted()
     return SafeBool(_G.UnitCanAssist, "player", "player") == true
 end
 
-local function NormalizeFilteredAuraSpellIDs(value)
+local function BuildCandidateFilters(value, replacing)
+    if IsSecretValue(value) then return nil end
     if type(value) == "number" then value = { value } end
-    if type(value) ~= "table" then return nil end
-    local result = {}
-    for key, candidate in pairs(value) do
+    if not IsPublicAuraTable(value) then return nil end
+    local includeSpellIDs = {}
+    for key, candidate in next, value do
+        if IsSecretValue(key) or IsSecretValue(candidate) then return nil end
         local spellID = type(candidate) == "number" and candidate
             or candidate == true and key or nil
         spellID = SafeNumberValue(spellID)
-        if spellID then result[spellID] = true end
+        if replacing and not IsValidAuraSpellID(spellID) then return nil end
+        if spellID then includeSpellIDs[spellID] = true end
     end
-    return next(result) and result or nil
+    if not replacing and not next(includeSpellIDs) then return nil end
+    return { includeSpellIDs = includeSpellIDs }
 end
 
 local FILTERED_AURA_FILTER_HELPFUL = "HELPFUL"
@@ -2219,6 +2960,9 @@ local function NormalizeFilteredAuraFilter(display, spec)
     if value == FILTERED_AURA_FILTER_HARMFUL then
         return requirePlayerSource and FILTERED_AURA_FILTER_PLAYER_HARMFUL
             or FILTERED_AURA_FILTER_HARMFUL, true
+    end
+    if value == "HELPFUL|!PLAYER" and not requirePlayerSource then
+        return value, false
     end
     if value == FILTERED_AURA_FILTER_PLAYER_HELPFUL then
         return value, false
@@ -2257,17 +3001,24 @@ function Unit.CreateAuraDurationTextColor(r, g, b, a)
     return ok and result or nil
 end
 
-function Unit.SetFilteredAuraDurationTextOptions(handle, options)
+function Unit.SetFilteredAuraDurationTextOptions(handle, options, skipUnbound)
     if type(handle) ~= 'table' or handle.released then return false end
+    local applied = true
     for _, frame in ipairs(handle.frames or {}) do
         local ok = pcall(function()
             local text = frame:GetDurationText()
-            if not text then error('duration-text-unavailable') end
+            if not text then
+                if skipUnbound then return end
+                error('duration-text-unavailable')
+            end
             frame:SetDurationText(text, options)
         end)
-        if not ok then return false end
+        if not ok then
+            if not skipUnbound then return false end
+            applied = false
+        end
     end
-    return true
+    return applied
 end
 
 local function ApplyFilteredAuraBindings(auraFrame, bindings)
@@ -2373,6 +3124,58 @@ local function ApplyFilteredAuraContainerLayout(container, layout)
     return true
 end
 
+-- Cold/public layout updates only. Native Aura containers own descendant
+-- geometry; callers never measure or resize restricted Aura buttons.
+function Unit.SetFilteredAuraDisplayLayout(handle, layout, groups)
+    if type(handle) ~= "table" or handle.released == true or not handle.container then
+        return false, "filtered-aura-handle-unavailable"
+    end
+    local container = handle.container
+    if not ApplyFilteredAuraContainerLayout(container, layout) then
+        return false, "filtered-aura-layout-failed"
+    end
+    for key, options in pairs(groups or {}) do
+        if type(container.SetAuraGroupLayout) ~= "function"
+            or not pcall(container.SetAuraGroupLayout, container, key, options) then
+            return false, "filtered-aura-group-layout-failed"
+        end
+    end
+    return true
+end
+
+local function ApplyFilteredAuraGroupCandidateFilters(container, groupKey, candidateFilters)
+    return container:SetAuraGroupCandidateFilters(groupKey, candidateFilters)
+end
+
+function Unit.SetFilteredAuraGroupSpellIDs(handle, groupKey, spellIDs, requirePlayerSource)
+    if not IsPublicAuraTable(handle) or IsSecretValue(groupKey) or type(groupKey) ~= "string"
+        or IsSecretValue(requirePlayerSource)
+        or (requirePlayerSource ~= nil and type(requirePlayerSource) ~= "boolean") then
+        return false
+    end
+    local released = rawget(handle, "released")
+    local container = rawget(handle, "container")
+    local groupFilters = rawget(handle, "groupFilters")
+    if IsSecretValue(released) or released == true or IsSecretValue(container)
+        or container == nil or not IsPublicAuraTable(groupFilters) then
+        return false
+    end
+    local filter = rawget(groupFilters, groupKey)
+    if IsSecretValue(filter) or type(filter) ~= "string" then return false end
+    -- Preserve the group's native source filter. Candidate ownership flags
+    -- describe any player's aura and cannot add an exact local-caster filter.
+    if requirePlayerSource and filter ~= FILTERED_AURA_FILTER_PLAYER_HELPFUL
+        and filter ~= FILTERED_AURA_FILTER_PLAYER_HARMFUL
+        and filter ~= FILTERED_AURA_FILTER_CDM_PLAYER_HELPFUL then
+        return false
+    end
+
+    local ok, candidateFilters = pcall(BuildCandidateFilters, spellIDs, true)
+    if not ok or not candidateFilters then return false end
+    local updated, result = pcall(ApplyFilteredAuraGroupCandidateFilters, container, groupKey, candidateFilters)
+    return updated and not IsSecretValue(result) and result ~= false
+end
+
 function Unit.RefreshFilteredAuraDisplay(handle)
     if type(handle) ~= "table" or handle.released == true then
         return false, "filtered-aura-handle-unavailable"
@@ -2426,7 +3229,10 @@ function Unit.ReleaseFilteredAuraDisplay(handle)
     if type(handle) ~= "table" or handle.released == true then return false end
     handle.released = true
     local proxy = handle.proxy
-    if proxy then
+    -- A nested player display lives in an engine-owned Aura subtree. Its
+    -- public outer display retires the whole branch; never access descendants
+    -- after initialization. It has no addon scripts or context events.
+    if proxy and not handle.parentManaged then
         if proxy.UnregisterAllEvents then
             pcall(proxy.UnregisterAllEvents, proxy)
         elseif proxy.UnregisterEvent then
@@ -2442,7 +3248,9 @@ function Unit.ReleaseFilteredAuraDisplay(handle)
             pcall(proxy.SetScript, proxy, "OnShow", nil)
         end
     end
-    if proxy and proxy.Hide then
+    if handle.parentManaged then
+        -- Parent visibility owns native observer activation as well.
+    elseif proxy and proxy.Hide then
         pcall(proxy.Hide, proxy)
     elseif handle.container and handle.container.Hide then
         pcall(handle.container.Hide, handle.container)
@@ -2461,6 +3269,9 @@ function Unit.CreateFilteredAuraDisplay(parent, spec)
     spec = type(spec) == "table" and spec or {}
     local unit = type(spec.unit) == "string" and spec.unit ~= ""
         and spec.unit or "player"
+    if spec.parentManaged and unit ~= "player" then
+        return nil, "invalid-parent-managed-unit"
+    end
     local groups = type(spec.groups) == "table" and spec.groups or {}
     local slots
     if type(spec.slots) == "table" then
@@ -2509,11 +3320,13 @@ function Unit.CreateFilteredAuraDisplay(parent, spec)
         container = container,
         proxy = proxy,
         frames = {},
+        groupFilters = #groups > 0 and {} or nil,
         unit = unit,
         hasHelpfulFilter = false,
         hasHarmfulFilter = false,
         active = false,
         released = false,
+        parentManaged = spec.parentManaged == true,
     }
 
     local function BuildInitializer(initializeFrame, bindings, index)
@@ -2547,18 +3360,11 @@ function Unit.CreateFilteredAuraDisplay(parent, spec)
         end
     end
 
-    local function BuildCandidateFilters(display)
-        local spellIDs = NormalizeFilteredAuraSpellIDs(
-            display.spellIDs or display.spellID
-                or spec.spellIDs or spec.spellID
-        )
-        if not spellIDs then return nil end
-        return { includeSpellIDs = spellIDs }
-    end
-
     for index = 1, #slots do
         local slot = type(slots[index]) == "table" and slots[index] or {}
-        local candidateFilters = BuildCandidateFilters(slot)
+        local candidateFilters = BuildCandidateFilters(
+            slot.spellIDs or slot.spellID or spec.spellIDs or spec.spellID
+        )
         if not candidateFilters then
             Unit.ReleaseFilteredAuraDisplay(handle)
             return nil, "invalid-spell"
@@ -2601,7 +3407,9 @@ function Unit.CreateFilteredAuraDisplay(parent, spec)
     end
     for index = 1, #groups do
         local group = type(groups[index]) == "table" and groups[index] or {}
-        local candidateFilters = BuildCandidateFilters(group)
+        local candidateFilters = BuildCandidateFilters(
+            group.spellIDs or group.spellID or spec.spellIDs or spec.spellID
+        )
         if not candidateFilters then
             Unit.ReleaseFilteredAuraDisplay(handle)
             return nil, "invalid-spell"
@@ -2649,6 +3457,7 @@ function Unit.CreateFilteredAuraDisplay(parent, spec)
             Unit.ReleaseFilteredAuraDisplay(handle)
             return nil, "filtered-aura-group-create-failed"
         end
+        handle.groupFilters[groupKey] = filter
         if handle.initializerFailureCode then
             local code = handle.initializerFailureCode
             Unit.ReleaseFilteredAuraDisplay(handle)
@@ -2666,7 +3475,7 @@ function Unit.CreateFilteredAuraDisplay(parent, spec)
         Unit.ReleaseFilteredAuraDisplay(handle)
         return nil, "filtered-aura-initial-refresh-failed"
     end
-    if proxy.SetScript then
+    if not handle.parentManaged and proxy.SetScript then
         proxy:SetScript("OnShow", function()
             Unit.RefreshFilteredAuraDisplay(handle)
         end)

@@ -187,6 +187,32 @@ local function GetSpellFromGlobal(itemInfo)
     return GetItemSpell(itemInfo)
 end
 
+-- Carried bags only, in stable bag/slot order. Restricted fields are omitted.
+function Item.ReadCarriedSlots()
+    local api, security = C_Container, YUI.API.Security
+    if not (api and api.GetContainerNumSlots and api.GetContainerItemInfo and security) then return nil end
+    local result = {}
+    for bag = 0, 4 do
+        local ok, slots = pcall(api.GetContainerNumSlots, bag)
+        slots = ok and security.SafeNumber(slots) or nil
+        if not slots or slots < 0 or slots > 200 then return nil end
+        for slot = 1, slots do
+            local read, info = pcall(api.GetContainerItemInfo, bag, slot)
+            if not read or security.IsSecretValue(info) then return nil end
+            if info ~= nil and not security.CanAccessTable(info) then return nil end
+            if info ~= nil then
+                local id, count = security.SafeNumber(info.itemID), security.SafeNumber(info.stackCount)
+                if not id or not count then return nil end
+                if count > 0 then
+                    result[#result + 1] = { bag = bag, slot = slot, itemID = id, count = count,
+                        locked = security.SafeBoolean(info.isLocked) ~= false }
+                end
+            end
+        end
+    end
+    return result
+end
+
 function Item.GetSpell(itemInfo)
     if not itemInfo then return nil end
 
@@ -208,6 +234,49 @@ local function IsSecretValue(value)
     local Security = YUI.API and YUI.API.Security
     return Security and Security.IsSecretValue
         and Security.IsSecretValue(value) == true
+end
+
+function Item.GetCursorItemID()
+    local security = YUI.API.Security
+    if not (security and security.SafeCall and security.SafeString and security.SafeNumber) then return nil end
+    local ok, kind, itemID = security.SafeCall("Item.GetCursorItemID", _G.GetCursorInfo)
+    if not ok or security.SafeString(kind) ~= "item" then return nil end
+    -- Preserve public item-cursor presence even when its ID is unavailable.
+    if IsSecretValue(itemID) or type(itemID) ~= "number" then return nil, true end
+    itemID = security.SafeNumber(itemID)
+    if type(itemID) == "number" and itemID > 0 and itemID < math.huge and itemID % 1 == 0 then
+        return itemID, true
+    end
+    return nil, true
+end
+
+-- Read-only eligibility. The protected drop must remain in a native secure handler.
+function Item.CanFeedPetFromCursor()
+    if not YUI.IsForever then return false, "unsupported-client" end
+    local security, unit, spell = YUI.API.Security, YUI.API.Unit, YUI.API.Spell
+    if not (security and security.SafeCall and security.SafeBoolean and security.InCombatLockdown
+        and unit and unit.Exists and unit.IsDead and spell and spell.GetKnownState
+        and C_Spell and type(C_Spell.IsSpellUsable) == "function"
+        and C_PetInfo and type(C_PetInfo.CanPetEatItem) == "function"
+        and C_Item and type(C_Item.DropItemOnUnit) == "function") then
+        return false, "unavailable"
+    end
+    if security.InCombatLockdown() then return false, "in-combat" end
+    local itemID = Item.GetCursorItemID()
+    if not itemID then return false, "no-item" end
+    if not unit.Exists("pet") then return false, "no-pet" end
+    if unit.IsDead("pet") then return false, "pet-dead" end
+    if spell.GetKnownState(6991) ~= true then return false, "not-learned" end
+    if type(_G.SpellIsTargeting) == "function" then
+        local ok, targeting = security.SafeCall("Item.FeedPet targeting", _G.SpellIsTargeting)
+        if not ok or security.SafeBoolean(targeting) ~= false then return false, "targeting" end
+    end
+    local ok, usable = security.SafeCall("Item.FeedPet usability", C_Spell.IsSpellUsable, 6991)
+    if not ok or security.SafeBoolean(usable) ~= true then return false, "unusable" end
+    local canEat
+    ok, canEat = security.SafeCall("Item.FeedPet food", C_PetInfo.CanPetEatItem, itemID)
+    if not ok or security.SafeBoolean(canEat) ~= true then return false, "cannot-eat" end
+    return true, "ready"
 end
 
 local ITEM_CLASS = Enum and Enum.ItemClass or {}
@@ -353,32 +422,111 @@ local function GetKnownAppearanceState(itemInfo, classID)
     return C_TransmogCollection.PlayerHasTransmogByItemInfo(itemInfo) == true, true
 end
 
-local function TooltipShowsKnown(itemInfo)
+local function CanReadTooltipTable(value)
+    if IsSecretValue(value) or type(value) ~= "table" then return false end
+    local security = YUI.API.Security
+    if security and security.CanAccessTable then
+        local accessible = security.CanAccessTable(value)
+        return accessible == true or accessible == nil and not canaccesstable
+    end
+    return not canaccesstable
+end
+
+local function PublicTooltipRGB(color)
+    if not CanReadTooltipTable(color) then return nil end
+    local r, g, b = color.r, color.g, color.b
+    if IsSecretValue(r) or IsSecretValue(g) or IsSecretValue(b)
+        or type(r) ~= "number" or type(g) ~= "number" or type(b) ~= "number" then return nil end
+    return r, g, b
+end
+
+local function IsRedTooltipColor(color)
+    local r, g, b = PublicTooltipRGB(color)
+    if not r then return nil end
+    return r > 0.9 and g < 0.2 and b < 0.2
+end
+
+local function ReadTooltipCollectionState(itemInfo, isRecipe)
     if not C_TooltipInfo or type(C_TooltipInfo.GetHyperlink) ~= "function" then
-        return false, true
+        return false, not isRecipe
     end
 
-    local data = C_TooltipInfo.GetHyperlink(itemInfo)
-    if not data or type(data.lines) ~= "table" then
+    local ok, data = pcall(C_TooltipInfo.GetHyperlink, itemInfo)
+    if not ok or not CanReadTooltipTable(data) then
+        return false, false
+    end
+    local lines = data.lines
+    if not CanReadTooltipTable(lines) or (isRecipe and #lines < 2) then
         return false, false
     end
 
-    for i = 1, #data.lines do
-        local line = data.lines[i]
-        local text = line and line.leftText
-        if type(text) == "string" then
-            if type(COLLECTED) == "string" and text == COLLECTED then
-                return true, true
+    local lineTypes = Enum and Enum.TooltipDataLineType
+    local requirementTypes = Enum and Enum.TooltipDataUsageRequirementType
+    local knownRequirement = requirementTypes and requirementTypes.NotAlreadyKnown
+    local scanRequirements = isRecipe and lineTypes and lineTypes.UsageRequirement ~= nil
+    local resolved, blocked = true, false
+    for i = 1, #lines do
+        local line = lines[i]
+        if CanReadTooltipTable(line) then
+            local lineType = isRecipe and line.type
+            if isRecipe and IsSecretValue(lineType) then
+                resolved, scanRequirements = false, false
+            elseif lineTypes and lineType and (lineType == lineTypes.NestedBlock or i > 1 and lineType == lineTypes.ItemName) then
+                -- An embedded item starts its own tooltip. The recipe's Use line can precede its requirements.
+                break
             end
-            if type(ITEM_SPELL_KNOWN) == "string" and text == ITEM_SPELL_KNOWN then
-                return true, true
+            local text = line.leftText
+            if IsSecretValue(text) then
+                resolved = false
+            elseif type(text) == "string" then
+                if type(COLLECTED) == "string" and text == COLLECTED then
+                    return true, true
+                end
+                if type(ITEM_SPELL_KNOWN) == "string" and text == ITEM_SPELL_KNOWN then
+                    return true, true
+                end
+                if PET_KNOWN_PREFIX and PET_KNOWN_PREFIX ~= "" and text:find(PET_KNOWN_PREFIX, 1, true) then
+                    return true, true
+                end
             end
-            if PET_KNOWN_PREFIX and PET_KNOWN_PREFIX ~= "" and text:find(PET_KNOWN_PREFIX, 1, true) then
-                return true, true
+
+            if scanRequirements and lineType == lineTypes.UsageRequirement then
+                local red = IsRedTooltipColor(line.leftColor)
+                if red == nil then
+                    resolved = false
+                elseif red then
+                    local requirement = line.requirementType
+                    if IsSecretValue(requirement) then
+                        resolved = false
+                    elseif knownRequirement ~= nil and requirement == knownRequirement then
+                        return true, true
+                    else
+                        blocked = true
+                    end
+                end
             end
+        else
+            resolved, scanRequirements = false, false
         end
     end
+    if isRecipe then return false, resolved, blocked end
     return false, true
+end
+
+-- Returns "known", "unusable", false for a neutral icon, or nil for unreadable data.
+function Item.RecipeLearningState(link, requirementsOnly)
+    if IsSecretValue(link) or type(link) ~= "string" then return nil end
+    local known, resolved, blocked = ReadTooltipCollectionState(link, true)
+    if known then return "known" end
+    if not resolved then return nil end
+    if blocked then return "unusable" end
+    -- A banked recipe can fail the use action even when its learning requirements are met.
+    if requirementsOnly then return false end
+    if type(IsUsableItem) ~= "function" and not (C_Item and type(C_Item.IsUsableItem) == "function") then return nil end
+    local ok, usable, insufficientResource = pcall(Item.IsUsable, link)
+    if not ok or IsSecretValue(usable) or IsSecretValue(insufficientResource) or type(usable) ~= "boolean" then return nil end
+    if not usable and insufficientResource ~= true then return "unusable" end
+    return false
 end
 
 -- Returns known, resolved without allocating a result table. `resolved == false`
@@ -431,7 +579,7 @@ function Item.IsKnownCollectible(itemInfo)
     if not KNOWABLE_ITEM_CLASSES[classID] then
         return false, true
     end
-    return TooltipShowsKnown(itemInfo)
+    return ReadTooltipCollectionState(itemInfo)
 end
 
 local DURATION_PATTERNS = {
@@ -443,6 +591,135 @@ local DURATION_PATTERNS = {
     { "([%d%.]+)%s*minutes?", 60 },
     { "([%d%.]+)%s*mins?", 60 },
 }
+
+local function ReadPublicTooltipLines(reader, value, minLines)
+    if not (value and type(reader) == "function") then return end
+    local ok, data = pcall(reader, value)
+    if not (ok and CanReadTooltipTable(data)) then return end
+    local lines = data.lines
+    if CanReadTooltipTable(lines) and (not minLines or #lines >= minLines) then return lines end
+end
+
+local function PublicItemLineType(line, index, types, security)
+    if not CanReadTooltipTable(line) then return end
+    local kind = security.SafeNumber(line.type)
+    return kind, kind ~= nil and (kind == types.NestedBlock or index > 1 and kind == types.ItemName)
+end
+
+-- Read only the main item's typed Use line, without populating a GameTooltip.
+function Item.GetPublicUseText(itemID)
+    local api = C_TooltipInfo
+    local types = Enum and Enum.TooltipDataLineType
+    local security = YUI.API.Security
+    if IsSecretValue(itemID) or type(itemID) ~= "number"
+        or not (api and types and types.ItemSpellTriggerOnUse and security) then return end
+    local lines = ReadPublicTooltipLines(api.GetItemByID, itemID)
+    if not lines then return end
+    for index = 1, math.min(#lines, 64) do
+        local line = lines[index]
+        local kind, boundary = PublicItemLineType(line, index, types, security)
+        if boundary or kind == nil then break end
+        if kind == types.ItemSpellTriggerOnUse then
+            local text = security.SafeString(line.leftText)
+            if text and text ~= "" then return text end
+        end
+    end
+end
+
+-- Native tooltip data only. This does not populate a GameTooltip or invoke
+-- item-tooltip display hooks. Intended for on-demand detail panels.
+function Item.GetPublicTooltipDetails(itemID, link)
+    local api = C_TooltipInfo
+    local types = Enum and Enum.TooltipDataLineType
+    local requirements = Enum and Enum.TooltipDataUsageRequirementType
+    local security = YUI.API.Security
+    if not (api and types and security) then return end
+
+    local lines = ReadPublicTooltipLines(api.GetHyperlink, security.SafeString(link))
+        or ReadPublicTooltipLines(api.GetItemByID, security.SafeNumber(itemID))
+    if not lines then return end
+
+    local effects, restrictions, levelText, levelBlocked
+    for index = 1, math.min(#lines, 64) do
+        local line = lines[index]
+        local kind, boundary = PublicItemLineType(line, index, types, security)
+        if boundary then break end
+        if kind then
+            local text = security.SafeString(line.leftText)
+            if text and text ~= "" then
+                if kind == types.ItemSpellTriggerOnUse or kind == types.ItemSpellTriggerOnEquip
+                    or kind == types.ItemSpellTriggerOnProc then
+                    effects = effects or {}
+                    effects[#effects + 1] = text
+                elseif kind == types.UsageRequirement then
+                    local blocked = IsRedTooltipColor(line.leftColor)
+                    if requirements and requirements.Level ~= nil
+                        and security.SafeNumber(line.requirementType) == requirements.Level then
+                        levelText, levelBlocked = text, blocked
+                    elseif blocked then
+                        restrictions = restrictions or {}
+                        restrictions[#restrictions + 1] = text
+                    end
+                end
+            end
+        end
+    end
+    return effects, restrictions, levelText, levelBlocked
+end
+
+-- Read the body, item level and unique-equipped line without running item-tooltip hooks.
+function Item.GetPublicEquipmentTooltipLines(itemID, link, guid)
+    local api = C_TooltipInfo
+    local types = Enum and Enum.TooltipDataLineType
+    local security = YUI.API.Security
+    if not (api and types and security) then return end
+
+    local lines = ReadPublicTooltipLines(api.GetItemByGUID, security.SafeString(guid), 2)
+        or ReadPublicTooltipLines(api.GetHyperlink, security.SafeString(link), 2)
+        or ReadPublicTooltipLines(api.GetItemByID, security.SafeNumber(itemID), 2)
+    if not lines then return end
+
+    local details, itemLevel, uniqueEquipped
+    local uniqueLabel = security.SafeString(_G.ITEM_UNIQUE_EQUIPPABLE)
+    for index = 2, math.min(#lines, 64) do
+        local line = lines[index]
+        local kind, boundary = PublicItemLineType(line, index, types, security)
+        if boundary then break end
+        -- Plain, untyped lines carry base stats and some effect text.
+        if kind == nil and CanReadTooltipTable(line) and not IsSecretValue(line.type) and line.type == nil then
+            kind = types.None
+        end
+        local isEffect = kind == types.ItemSpellTriggerOnUse or kind == types.ItemSpellTriggerOnEquip
+            or kind == types.ItemSpellTriggerOnProc
+        if kind ~= nil and (isEffect or kind == types.None or kind == types.ItemLevel or kind == types.ItemUpgradeLevel
+            or kind == types.ItemEnchantmentPermanent or kind == types.GemSocketEnchantment or kind == types.UsageRequirement
+            or kind == types.ErrorLine or kind == types.DisabledLine) then
+            local text = security.SafeString(line.leftText)
+            if text and text:find("%S") then
+                local r, g, b = PublicTooltipRGB(line.leftColor)
+                if not r then r, g, b = PublicTooltipRGB(NORMAL_FONT_COLOR) end
+                local detail = { text = text, r = r, g = g, b = b }
+                local rightText = security.SafeString(line.rightText)
+                if rightText and rightText ~= "" then
+                    detail.rightText = rightText
+                    local rr, rg, rb = PublicTooltipRGB(line.rightColor)
+                    if not rr then rr, rg, rb = PublicTooltipRGB(NORMAL_FONT_COLOR) end
+                    detail.rightR, detail.rightG, detail.rightB = rr, rg, rb
+                end
+                if kind == types.ItemLevel then
+                    itemLevel = itemLevel or detail
+                elseif not uniqueEquipped and (kind == types.None or kind == types.UsageRequirement)
+                    and uniqueLabel and uniqueLabel ~= "" and text:find(uniqueLabel, 1, true) == 1 then
+                    uniqueEquipped = detail
+                else
+                    details = details or {}
+                    details[#details + 1] = detail
+                end
+            end
+        end
+    end
+    return details, itemLevel, uniqueEquipped
+end
 
 local function ParseUseEffectDuration(text)
     if IsSecretValue(text) or type(text) ~= "string" or text == "" then
@@ -514,7 +791,9 @@ function Item.IsDataCachedByID(itemInfo)
     if not itemInfo then return false end
 
     if C_Item and C_Item.IsItemDataCachedByID then
-        return C_Item.IsItemDataCachedByID(itemInfo) == true
+        local cached = C_Item.IsItemDataCachedByID(itemInfo)
+        if IsSecretValue(cached) or type(cached) ~= "boolean" then return nil end
+        return cached
     end
 
     return Item.GetInfo(itemInfo) ~= nil
@@ -633,6 +912,9 @@ local function NormalizeCooldown(startTime, duration, isEnabled)
     if startTime == nil and duration == nil and isEnabled == nil then
         return nil
     end
+    local security = YUI.API.Security
+    local secret = security and security.IsSecretValue and security.IsSecretValue(isEnabled)
+    if not secret and type(isEnabled) == "number" then isEnabled = isEnabled ~= 0 end
 
     return {
         startTime = startTime or 0,
@@ -854,6 +1136,19 @@ function Item.RequestLoadDataByID(itemInfo)
     return nil
 end
 
+-- Each owner supplies its own requests table and clears an entry once it has
+-- complete data or no longer carries the item. A later collection may retry once.
+function Item.RequestDataWithRetry(itemID, requests)
+    if not (C_Item and type(C_Item.RequestLoadItemDataByID) == "function") then return end
+    local request = requests[itemID]
+    if request and (request.waiting or request.attempts >= 2) then return end
+    request = request or { attempts = 0 }
+    request.attempts = request.attempts + 1
+    request.waiting = true
+    requests[itemID] = request
+    if not pcall(Item.RequestLoadDataByID, itemID) then request.waiting = false end
+end
+
 function Item.GetInventoryItemLink(unit, slot)
     if GetInventoryItemLink then
         return GetInventoryItemLink(unit, slot)
@@ -887,6 +1182,70 @@ function Item.GetInventoryItemID(unit, slot)
         return GetInventoryItemID(unit, slot)
     end
     return nil
+end
+
+-- Public temporary-enchantment state. nil means the API/data was unavailable.
+function Item.ReadWeaponEnchant(slot, target)
+    target = type(target) == "table" and target or {}
+    local security = YUI.API.Security
+    local api = _G.C_PaperDollInfo
+    local has, remaining, charges, enchantID
+    if api and type(api.GetTemporaryEnchantmentInfo) == "function" then
+        local ok, info = pcall(api.GetTemporaryEnchantmentInfo, slot)
+        if not ok then return nil end
+        if security.IsSecretValue and security.IsSecretValue(info) then return nil end
+        if info ~= nil and not security.CanAccessTable(info) then return nil end
+        if info then
+            has, remaining, charges, enchantID = true, info.remainingTimeMs, info.chargesRemaining, info.enchantID
+        else has = false end
+    elseif type(_G.GetWeaponEnchantInfo) == "function" then
+        local ok, main, mainTime, mainCharges, mainID, off, offTime, offCharges, offID = pcall(_G.GetWeaponEnchantInfo)
+        if not ok then return nil end
+        if slot == 16 then has, remaining, charges, enchantID = main, mainTime, mainCharges, mainID
+        elseif slot == 17 then has, remaining, charges, enchantID = off, offTime, offCharges, offID
+        else return nil end
+    else return nil end
+    target.hasEnchant = security.SafeBoolean(has)
+    if target.hasEnchant == nil then return nil end
+    target.remainingMS, target.charges, target.enchantID = security.SafeNumber(remaining), security.SafeNumber(charges), security.SafeNumber(enchantID)
+    return target
+end
+
+-- Forever 1.60.1.71037: BuffFrame reads both enchant types and converts timeLeft from ms.
+-- Caller-owned buffers. nil return indicates unsupported or unavailable data.
+function Item.ReadWeaponEnchants(slot, target)
+    local item, enums, security = _G.C_Item, _G.Enum, YUI.API.Security
+    local slots, kinds = enums and enums.WeaponSlot, enums and enums.ItemEnchantType
+    local weaponSlot = slots and (slot == 16 and slots.MainHand or slot == 17 and slots.OffHand)
+    if not (item and item.GetWeaponEnchantInfo and kinds and type(weaponSlot) == "number") then return nil, false end
+    local ok, entries = pcall(item.GetWeaponEnchantInfo, weaponSlot)
+    if not ok or type(entries) ~= "table" or not security.CanAccessTable(entries) then return nil, true end
+
+    local imbue, temporary = target.imbue, target.temporary
+    imbue.hasEnchant, imbue.enchantID, imbue.remainingMS = false, nil, nil
+    temporary.hasEnchant, temporary.enchantID, temporary.remainingMS = false, nil, nil
+    local incomplete
+    for _, info in pairs(entries) do
+        if type(info) == "table" and security.CanAccessTable(info) then
+            local kind = security.SafeNumber(info.enchantType)
+            local hasEnchant = security.SafeBoolean(info.hasEnchant)
+            local result = kind == kinds.Imbue and imbue or kind == kinds.Temporary and temporary
+            if result and hasEnchant ~= false then
+                result.hasEnchant = hasEnchant
+                result.enchantID = security.SafeNumber(info.enchantID)
+                result.remainingMS = security.SafeNumber(info.timeLeft)
+            elseif not kind and hasEnchant ~= false then
+                incomplete = true
+            end
+        else
+            incomplete = true
+        end
+    end
+    if incomplete then
+        if imbue.hasEnchant == false then imbue.hasEnchant = nil end
+        if temporary.hasEnchant == false then temporary.hasEnchant = nil end
+    end
+    return target, true
 end
 
 -- Forever 1.60.1.70235: character/client ammo capability.

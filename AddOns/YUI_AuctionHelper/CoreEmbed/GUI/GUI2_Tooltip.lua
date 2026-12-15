@@ -29,12 +29,13 @@ function Tooltip:ColorText(text, tone)
     return Colored(text, tone)
 end
 
-function Tooltip:IconText(text, icon)
+function Tooltip:IconText(text, icon, size, tight)
     if not icon then return text end
-    local size = GUI:GetToken("tooltip.icon.size") or 12
+    size = size or GUI:GetToken("tooltip.icon.size") or 12
     local atlas = type(icon) == "string" and icon:match("^atlas:(.+)$")
-    if atlas then return string.format("|A:%s:%d:%d|a %s", atlas, size, size, text) end
-    return string.format("|T%s:%d:%d:0:0:64:64:5:59:5:59|t %s", icon, size, size, text)
+    local gap = tight and "" or " "
+    if atlas then return string.format("|A:%s:%d:%d|a%s%s", atlas, size, size, gap, text) end
+    return string.format("|T%s:%d:%d:0:0:64:64:5:59:5:59|t%s%s", icon, size, size, gap, text)
 end
 
 local buttons = {LeftButton="left", RightButton="right", MiddleButton="middle"}
@@ -50,6 +51,13 @@ function Tooltip:FormatAction(spec, settings)
         parts[#parts+1] = T(key)
     end
     local text = spec.text or (settings and T("tooltip.open_settings")) or ""
+    local format = T("tooltip.action_format", "%s: %s")
+    if spec.icon then
+        text = self:IconText(text, spec.icon)
+        -- Some locales do not put a space after the separator. Give leading
+        -- inline art the same gap in either case.
+        format = format:gsub("(%S)(%%s)$", "%1 %2")
+    end
     local keys = table.concat(parts, " + ")
     if spec.key and spec.keyAction == "hold" then
         keys = string.format(T("tooltip.key.hold", "Hold %s"), keys)
@@ -59,7 +67,7 @@ function Tooltip:FormatAction(spec, settings)
     local keyTone = spec.keyTone or (settings and "settings" or "body")
     local textTone = spec.textTone or (settings and "settings" or "action")
     -- 分隔符也跟随按键颜色；嵌套动作染色不依赖 AddLine 的默认颜色。
-    return Colored(string.format(T("tooltip.action_format", "%s: %s"), keys, Colored(text, textTone)), keyTone)
+    return Colored(string.format(format, keys, Colored(text, textTone)), keyTone)
 end
 
 local function Clear()
@@ -86,6 +94,12 @@ function Tooltip:Show(owner, spec)
     self.owner, self.spec = owner, spec
     local title = type(spec.title) == "table" and spec.title or {text=spec.title or ""}
     local heading = self:IconText(title.text or "", title.icon)
+    if spec.singleLine then
+        local r,g,b = Color("heading")
+        tip:SetText(heading,r,g,b,1,false)
+        tip:Show()
+        return
+    end
     if spec.subtitle then
         tip:ClearLines()
         local subtitle = type(spec.subtitle) == "table" and spec.subtitle or {text=spec.subtitle}
@@ -123,6 +137,7 @@ function Tooltip:Show(owner, spec)
     if spec.settings then body:AddLine(self:FormatAction(spec.settings,true),"settings") end
     if spec.footer then
         local footer = type(spec.footer) == "table" and spec.footer or {text=spec.footer}
+        if footer.spaceBefore then body:AddSpace() end
         body:AddLine(footer.text,footer.tone or "secondary",footer.icon)
     end
     tip:Show()
@@ -132,4 +147,81 @@ function Tooltip:Refresh(owner)
     if self.owner == owner and self.spec and GameTooltip and GameTooltip:IsOwned(owner) then
         self:Show(owner,self.spec)
     end
+end
+
+-- Shared, inert artwork: neither product runtime nor live combat recommendations are used.
+local AssistedHighlightTooltip = {}
+GUI.AssistedHighlightTooltip = AssistedHighlightTooltip
+
+function AssistedHighlightTooltip:Hide(owner)
+    if owner and self.owner ~= owner then return end
+    self.owner = nil
+    for _, sample in ipairs(self.samples or {}) do
+        GUI:SetManagedAssistedHighlightShown(sample.glow, false)
+    end
+    if self.panel then self.panel:Hide() end
+end
+
+function AssistedHighlightTooltip:Show(owner, title)
+    if not owner or YUI.IsRetail ~= true then return end
+    self:Hide()
+    if YUI.HideGameTooltip then YUI.HideGameTooltip() end
+    if not self.panel then
+        local panel = GUI:CreatePanel(UIParent, { width = 220, height = 150,
+            surface = "color.surface.popup", border = "color.popup.border", shadow = true })
+        self.panel = panel
+        panel:SetFrameStrata("TOOLTIP")
+        panel:SetClampedToScreen(true)
+        panel:EnableMouse(false)
+        if YUI.Settings and YUI.Settings.RegisterScaleWindow then
+            YUI.Settings:RegisterScaleWindow(panel)
+        end
+        self.title = GUI:CreateText(panel, "", "font.size.md", "color.text.heading")
+        self.title:SetPoint("TOP", 0, -10)
+        self.footer = GUI:CreateText(panel, "", "font.size.sm", "color.text.secondary")
+        self.footer:SetWidth(196)
+        self.footer:SetJustifyH("CENTER")
+        self.footer:SetWordWrap(true)
+        self.footer:SetPoint("BOTTOM", 0, 10)
+        self.samples = {}
+        for index = 1, 2 do
+            local sample = GUI:CreateFrame(panel, { width = 42, height = 42, mouse = false })
+            sample:SetPoint("TOPLEFT", index == 1 and 44 or 134, -38)
+            sample.icon = sample:CreateTexture(nil, "ARTWORK")
+            sample.icon:SetAllPoints(sample)
+            sample.icon:SetTexture(132261)
+            sample.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+            -- This private, unprotected art host can also be created on first hover in combat.
+            sample.glow = GUI:CreateFrame(sample, {
+                template = "ActionBarButtonAssistedCombatHighlightTemplate", mouse = false })
+            GUI:LayoutManagedAssistedHighlight(sample.glow, sample, 42, 42,
+                sample:GetFrameLevel() + 15, "TOOLTIP", "square")
+            GUI:SetManagedAssistedHighlightShown(sample.glow, false)
+            local label = GUI:CreateText(panel,
+                T(index == 1 and "assisted_highlight.preview_on" or "assisted_highlight.preview_off"),
+                "font.size.sm", "color.text.primary")
+            label:SetPoint("TOP", sample, "BOTTOM", 0, -8)
+            self.samples[index] = sample
+        end
+        panel:HookScript("OnHide", function() if self.owner then self:Hide() end end)
+    end
+    self.owner = owner
+    self.title:SetText(title or T("assisted_highlight.title"))
+    self.footer:SetText(T("assisted_highlight.requirement"))
+    self.panel:ClearAllPoints()
+    self.panel:SetPoint("BOTTOMLEFT", owner, "TOPLEFT", 0, 10)
+    GUI:SetManagedAssistedHighlightShown(self.samples[1].glow, true)
+    self.panel:Show()
+end
+
+function AssistedHighlightTooltip:Bind(owner, title)
+    if not owner or not owner.HookScript then return end
+    owner.gui2AssistedHighlightTitle = title
+    if owner.gui2AssistedHighlightTooltipBound then return end
+    owner.gui2AssistedHighlightTooltipBound = true
+    owner:HookScript("OnEnter", function(frame)
+        self:Show(frame, frame.gui2AssistedHighlightTitle)
+    end)
+    owner:HookScript("OnLeave", function(frame) self:Hide(frame) end)
+    owner:HookScript("OnHide", function(frame) self:Hide(frame) end)
 end

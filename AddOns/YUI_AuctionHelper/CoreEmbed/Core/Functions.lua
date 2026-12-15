@@ -15,7 +15,8 @@ local F = YUI.F
 local API = YUI.WOW_API
 local CombatAPI = YUI.API and YUI.API.Combat or API
 local PrintAPI = YUI.API.Print or {}
-local PRINT_TAG = "|cFFFF00FFY|r|cFFFF6666U|r|cFFFF9900I|r "
+F.BrandText = "|cFFFF00FFY|r|cFFFF6666U|r|cFFFF9900I|r"
+local PRINT_TAG = F.BrandText .. " "
 local PRINT_LEADING_PREFIX = {}
 
 YUI.API.Print = PrintAPI
@@ -328,6 +329,41 @@ function F:GetGradientText(text, startColor, endColor, options)
         return originalText
     end
     return finalResult
+end
+
+--- 生成渐变扫光的文本帧。[0] 和 [12] 为基础渐变，中间帧可能为空。
+--- @param text string 目标文本
+--- @param firstColor table 起始颜色 {r, g, b} (取值 0-1)
+--- @param lastColor table 结束颜色 {r, g, b} (取值 0-1)
+--- @param red number 高光红色分量 (取值 0-255)
+--- @param green number 高光绿色分量 (取值 0-255)
+--- @param blue number 高光蓝色分量 (取值 0-255)
+--- @return table<number, string> 按帧号索引的渐变文本
+function F:GetGradientSweepFrames(text, firstColor, lastColor, red, green, blue)
+    local sweepSteps = 12
+    local base = self:GetGradientText(text, firstColor, lastColor)
+    local frames = { [0] = base, [sweepSteps] = base }
+    local colorPattern = "|cff(%x%x)(%x%x)(%x%x)"
+    local _, count = base:gsub(colorPattern, "")
+    if count > 1 then
+        local radius = .32
+        for step = 1, sweepSteps - 1 do
+            local center = -radius + (1 + 2 * radius) * step / sweepSteps
+            local index = 0
+            frames[step] = base:gsub(colorPattern, function(r, g, b)
+                local weight = 1 - math.abs(index / (count - 1) - center) / radius
+                index = index + 1
+                if weight <= 0 then return nil end
+                weight = weight * weight * (3 - 2 * weight)
+                local r0, g0, b0 = tonumber(r, 16), tonumber(g, 16), tonumber(b, 16)
+                return string.format("|cff%02x%02x%02x",
+                    math.floor(r0 + (red - r0) * weight + .5),
+                    math.floor(g0 + (green - g0) * weight + .5),
+                    math.floor(b0 + (blue - b0) * weight + .5))
+            end)
+        end
+    end
+    return frames
 end
 
 --- 生成材质字符串 |T...|t

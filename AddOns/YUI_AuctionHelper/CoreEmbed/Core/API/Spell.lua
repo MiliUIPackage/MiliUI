@@ -215,6 +215,16 @@ local function GetTextureFromGlobal(spellID)
     return info and info.iconID or nil
 end
 
+-- Cold tooltip/configuration read. Restricted or missing levels stay unavailable.
+function Spell.GetLevelLearned(spellID)
+    if not (_G.C_Spell and type(_G.C_Spell.GetSpellLevelLearned) == "function") then return nil end
+    local ok, level = pcall(_G.C_Spell.GetSpellLevelLearned, spellID)
+    if not ok then return nil end
+    level = SafeNumberValue(level)
+    if level and level > 0 and level < math.huge then return math.floor(level) end
+    return nil
+end
+
 function Spell.GetName(spellID)
     local info = Spell.GetInfo(spellID)
     return info and info.name or nil
@@ -236,6 +246,48 @@ function Spell.GetTexture(spellID)
     end
 
     return GetTextureFromGlobal(spellID) or GetTextureFromCSpell(spellID)
+end
+
+-- Display-only flag: may be secret. Forward to a native boolean display sink;
+-- callers must not branch on, compare, or convert the returned value.
+-- Missing capability/identifier or a failed native call returns nil. No allocation.
+function Spell.GetImportantFlag(spellIdentifier)
+    if not (C_Spell and type(C_Spell.IsSpellImportant) == "function")
+        or (not IsSecretValue(spellIdentifier) and spellIdentifier == nil) then
+        return nil
+    end
+    local ok, value = pcall(C_Spell.IsSpellImportant, spellIdentifier)
+    if ok then return value end
+    return nil
+end
+
+local function ReadPublicSpellFlag(method, spellID)
+    if type(method) ~= "function" then return nil end
+    local ok, value = pcall(method, spellID)
+    if ok and not IsSecretValue(value) and type(value) == "boolean" then
+        return value
+    end
+    return nil
+end
+
+-- An affirmative hostile flag still supplies a candidate when the two flags
+-- do not establish one exclusive cast direction.
+function Spell.GetTargetDisposition(spellID)
+    local api = _G.C_Spell
+    spellID = SafeNumberValue(spellID)
+    if not api or not spellID or spellID <= 0 then return nil end
+    local harmful = ReadPublicSpellFlag(api.IsSpellHarmful, spellID)
+    if harmful == nil then return nil end
+    local helpful = ReadPublicSpellFlag(api.IsSpellHelpful, spellID)
+    if helpful == nil or harmful == helpful then return nil, harmful end
+    return harmful and "hostile" or "friendly", harmful
+end
+
+function Spell.IsPassive(spellID)
+    local api = _G.C_Spell
+    spellID = SafeNumberValue(spellID)
+    if not api or not spellID or spellID <= 0 then return nil end
+    return ReadPublicSpellFlag(api.IsSpellPassive, spellID)
 end
 
 function Spell.ReadMaxCumulativeAuraApplications(spellID)
@@ -1331,6 +1383,25 @@ local function GetCooldownFromGlobal(spellID)
     return nil
 end
 
+-- Readable usability flags only; unavailable or restricted data stays unknown.
+-- No table allocation. Suitable for event-driven visual refreshes.
+function Spell.GetUsableState(spellID)
+    local api = _G.C_Spell and _G.C_Spell.IsSpellUsable or _G.IsUsableSpell
+    if type(api) ~= "function" or not SafeNumberValue(spellID) then return nil, nil end
+    local ok, usable, noMana = pcall(api, spellID)
+    if not ok then return nil, nil end
+    return SafeBooleanValue(usable, nil), SafeBooleanValue(noMana, nil)
+end
+
+function Spell.GetCurrentState(spellIdentifier)
+    local api = _G.C_Spell and _G.C_Spell.IsCurrentSpell
+    if not api or IsSecretValue(spellIdentifier) then return nil end
+    if type(spellIdentifier) ~= "string" and not SafeNumberValue(spellIdentifier) then return nil end
+    local ok, current = pcall(api, spellIdentifier)
+    if not ok then return nil end
+    return SafeBooleanValue(current, nil)
+end
+
 function Spell.GetCooldown(spellID)
     if not spellID then return nil end
 
@@ -1635,7 +1706,27 @@ local function ReadRetailCooldownInfo(spellID)
     return nil
 end
 
-function Spell.ReadCooldownRuleState(spellID)
+-- Safe outside SPELL_UPDATE_COOLDOWN, where isOnGCD is not reliable.
+function Spell.ReadCooldownReadyIgnoringGCD(spellID)
+    spellID = SafeNumberValue(spellID)
+    if not spellID then return nil end
+    if C_Spell and C_Spell.GetSpellCooldownDuration then
+        local ok, duration = pcall(C_Spell.GetSpellCooldownDuration, spellID, true)
+        if ok and not IsSecretValue(duration) and duration ~= nil then
+            local remaining = SafeNumberValue(ReadDurationObjectMethod(duration, "GetRemainingDuration"))
+            if remaining ~= nil then return remaining <= 0 end
+        end
+    end
+    local info = ReadRetailCooldownInfo(spellID)
+    if not IsSecretValue(info) and type(info) == "table"
+        and SafeBooleanValue(info.isActive, nil) == false then
+        return true
+    end
+end
+
+-- Optional evidence reuses the caller's state; no extra API read or allocation.
+-- It is written only for a confirmed public, non-GCD start. Return values stay unchanged.
+function Spell.ReadCooldownRuleState(spellID, evidence)
     spellID = SafeNumberValue(spellID)
     if not (spellID and (YUI.IsForever or YUI.IsRetail)) then return false, false end
 
@@ -1656,6 +1747,11 @@ function Spell.ReadCooldownRuleState(spellID)
         return false, false
     end
 
+    if isOnGCD == false and evidence then
+        evidence.readyStartTime = SafeNumberValue(info.startTime)
+        evidence.readyStartDuration = SafeNumberValue(info.duration)
+        evidence.readyStartEnabled = SafeBooleanValue(info.isEnabled, nil)
+    end
     return isActive and isOnGCD == false, true
 end
 
@@ -2451,6 +2547,13 @@ local function IsGCDOnly(spellID)
     return false
 end
 
+local function ReadCooldownProbeShown(cooldown)
+    if type(cooldown.IsShown) ~= "function" then return nil end
+    local ok, shown = pcall(cooldown.IsShown, cooldown)
+    if ok then return SafeBooleanValue(shown, nil) end
+    return nil
+end
+
 function Spell.GetCooldownProbeState(spellID)
     spellID = SafeNumberValue(spellID)
     if not spellID then
@@ -2588,7 +2691,19 @@ function Spell.GetCooldownProbeState(spellID)
         }
     end
 
-    local shown = cooldown.IsShown and cooldown:IsShown() == true
+    local shown = ReadCooldownProbeShown(cooldown)
+    if shown == nil then
+        probe.lastState = "unknown"
+        return {
+            ready = nil,
+            state = "unknown",
+            reason = "unreadable",
+            source = "native-cooldown-probe",
+            spellID = spellID,
+            durationObject = durationObject,
+        }
+    end
+
     local state = shown and "cooldown" or "ready"
     probe.lastState = state
     return {
@@ -2671,12 +2786,7 @@ function Spell.ArmCooldownCompletion(handle, durationObject)
     end
 
     probe.armed = true
-    local shownOK, shownRaw = false, nil
-    if type(cooldown.IsShown) == "function" then
-        shownOK, shownRaw = pcall(cooldown.IsShown, cooldown)
-    end
-    local shown
-    if shownOK then shown = SafeBooleanValue(shownRaw, nil) end
+    local shown = ReadCooldownProbeShown(cooldown)
     if shown == nil then
         return nil, false, "unreadable"
     end
@@ -2858,9 +2968,16 @@ function Spell.GetCharges(spellID)
     return GetChargesFromGlobal(spellID) or GetChargesFromCSpell(spellID)
 end
 
-local function IsKnownFromCSpellBook(spellID)
+local function IsKnownFromCSpellBook(spellID, isPet)
     if C_SpellBook and C_SpellBook.IsSpellKnown then
-        local ok, result = pcall(C_SpellBook.IsSpellKnown, spellID)
+        local bank
+        if isPet then
+            bank = Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Pet
+            if bank == nil then return nil end
+        end
+        local ok, result
+        if isPet then ok, result = pcall(C_SpellBook.IsSpellKnown, spellID, bank)
+        else ok, result = pcall(C_SpellBook.IsSpellKnown, spellID) end
         if ok then
             return SafeBooleanValue(result, nil)
         end
@@ -2868,14 +2985,83 @@ local function IsKnownFromCSpellBook(spellID)
     return nil
 end
 
-local function IsKnownFromGlobal(spellID)
+local function IsKnownFromGlobal(spellID, isPet)
     if IsSpellKnown then
-        local ok, result = pcall(IsSpellKnown, spellID)
+        local ok, result
+        if isPet then ok, result = pcall(IsSpellKnown, spellID, true)
+        else ok, result = pcall(IsSpellKnown, spellID) end
         if ok then
             return SafeBooleanValue(result, nil)
         end
     end
     return nil
+end
+
+local function IsPublicPositiveInteger(value)
+    return not IsSecretValue(value) and type(value) == "number" and value > 0 and value % 1 == 0
+end
+
+local function FindMatchingPlayerSpellBookSlot(book, bank, spellType, canAccessTable, lookupID, spellID)
+    local ok, slot, foundBank = pcall(book.FindSpellBookSlotForSpell, lookupID, true, false, false, false)
+    if not ok or not IsPublicPositiveInteger(slot) or SafeRawValue(foundBank) ~= bank then return nil end
+
+    local itemOK, info = pcall(book.GetSpellBookItemInfo, slot, bank)
+    if not itemOK or not canAccessTable(info) or SafeRawValue(info.itemType) ~= spellType
+        or SafeRawValue(info.isPassive) ~= false or SafeRawValue(info.isOffSpec) ~= false then
+        return nil
+    end
+
+    local baseID, effectiveID = info.actionID, info.spellID
+    if not IsPublicPositiveInteger(baseID) or not IsPublicPositiveInteger(effectiveID) then return nil end
+    if baseID == spellID or effectiveID == spellID then return slot end
+end
+
+-- Bind on identity changes. Recheck the exact rank against the active player entry.
+function Spell.FindPlayerSpellUsabilitySlot(spellID)
+    if not IsPublicPositiveInteger(spellID) then return nil end
+    local book = C_SpellBook
+    local bank = Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player
+    local spellType = Enum and Enum.SpellBookItemType and Enum.SpellBookItemType.Spell
+    local security = YUI.API.Security
+    local canAccessTable = security and security.CanAccessTable
+    if bank == nil or spellType == nil or not canAccessTable or not book
+        or type(book.FindSpellBookSlotForSpell) ~= "function"
+        or type(book.GetSpellBookItemInfo) ~= "function" then
+        return nil
+    end
+
+    local slot = FindMatchingPlayerSpellBookSlot(book, bank, spellType, canAccessTable, spellID, spellID)
+    if slot then return slot end
+
+    -- Alias lookups may find the entry, but the entry must still prove the original ID.
+    local baseID = Spell.GetBaseSpellID(spellID)
+    if IsPublicPositiveInteger(baseID) and baseID ~= spellID then
+        slot = FindMatchingPlayerSpellBookSlot(book, bank, spellType, canAccessTable, baseID, spellID)
+        if slot then return slot end
+    end
+
+    local effectiveID = Spell.GetEffectiveSpellID(spellID)
+    if IsPublicPositiveInteger(effectiveID) and effectiveID ~= spellID and effectiveID ~= baseID then
+        return FindMatchingPlayerSpellBookSlot(book, bank, spellType, canAccessTable, effectiveID, spellID)
+    end
+    return nil
+end
+
+-- Read an already resolved player slot. Either flag may independently be unknown.
+function Spell.GetPlayerSpellBookUsableState(slot)
+    local book = C_SpellBook
+    local bank = Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player
+    if bank == nil or not book or type(book.IsSpellBookItemUsable) ~= "function"
+        or not IsPublicPositiveInteger(slot) then
+        return nil, nil
+    end
+
+    local ok, usable, insufficient = pcall(book.IsSpellBookItemUsable, slot, bank)
+    if not ok then return nil, nil end
+    usable, insufficient = SafeRawValue(usable), SafeRawValue(insufficient)
+    if type(usable) ~= "boolean" then usable = nil end
+    if type(insufficient) ~= "boolean" then insufficient = nil end
+    return usable, insufficient
 end
 
 local function QuerySpellBookBankBoolean(funcName, spellID, extraArg)
@@ -3026,17 +3212,18 @@ Legacy.IsSpellKnownOrInSpellBook = Spell.IsKnownOrInSpellBook
 
 -- Preserve unknown for prediction predicates; IsKnown's historical false
 -- fallback remains unchanged for existing consumers.
-function Spell.GetKnownState(spellID)
-    if IsSecretValue(spellID) or type(spellID) ~= 'number' then return nil end
+-- Optional isPet queries the pet bank without changing the default player query.
+function Spell.GetKnownState(spellID, isPet)
+    if IsSecretValue(spellID) or IsSecretValue(isPet) or type(spellID) ~= 'number' then return nil end
     local value
     if (YUI.IsForever or YUI.IsRetail) then
-        value = IsKnownFromCSpellBook(spellID)
+        value = IsKnownFromCSpellBook(spellID, isPet)
         if value ~= nil then return value end
-        return IsKnownFromGlobal(spellID)
+        return IsKnownFromGlobal(spellID, isPet)
     end
-    value = IsKnownFromGlobal(spellID)
+    value = IsKnownFromGlobal(spellID, isPet)
     if value ~= nil then return value end
-    return IsKnownFromCSpellBook(spellID)
+    return IsKnownFromCSpellBook(spellID, isPet)
 end
 
 function Spell.GetPublicDescription(spellID)
@@ -3046,9 +3233,117 @@ function Spell.GetPublicDescription(spellID)
     if ok and not IsSecretValue(text) and type(text) == 'string' then return text end
 end
 
--- Forever 1.60.1.70245: enumerate the unfiltered player bank, including low ranks.
--- Cold-path snapshot only. nil means unavailable/restricted/not yet ready.
-function Spell.ReadRankedPlayerSpellBook()
+-- Read the client's formatted description without populating a GameTooltip.
+function Spell.GetPublicTooltipDescription(spellID)
+    if IsSecretValue(spellID) or type(spellID) ~= "number"
+        or not (C_TooltipInfo and C_TooltipInfo.GetSpellByID) then return nil end
+    local lineType = Enum and Enum.TooltipDataLineType and Enum.TooltipDataLineType.SpellDescription
+    local security = YUI.API.Security
+    if not (lineType and security and security.CanAccessTable) then return nil end
+    local ok, data = pcall(C_TooltipInfo.GetSpellByID, spellID, false, true, true)
+    if not ok or not security.CanAccessTable(data) or not security.CanAccessTable(data.lines) then return nil end
+    local description
+    for _, line in ipairs(data.lines) do
+        if not security.CanAccessTable(line) then return nil end
+        local kind = security.SafeNumber(line.type)
+        if kind == nil then return nil end
+        if kind == lineType then
+            local text = security.SafeString(line.leftText)
+            if not text then return nil end
+            if text ~= "" or description then
+                description = description and (description .. "\n" .. text) or text
+            end
+        end
+    end
+    return description
+end
+
+local function ReadPublicSpellPowerCosts(spellID)
+    if IsSecretValue(spellID) or type(spellID) ~= "number"
+        or not (C_Spell and C_Spell.GetSpellPowerCost) then return nil end
+    local security = YUI.API.Security
+    if not (security and security.CanAccessTable) then return nil end
+    local ok, costs = pcall(C_Spell.GetSpellPowerCost, spellID)
+    if not ok or not security.CanAccessTable(costs) then return nil end
+    return costs, security
+end
+
+function Spell.GetPublicManaCost(spellID)
+    local costs, security = ReadPublicSpellPowerCosts(spellID)
+    if not costs then return nil end
+    local mana = Enum and Enum.PowerType and Enum.PowerType.Mana or 0
+    for _, cost in ipairs(costs) do
+        if security.CanAccessTable(cost) and security.SafeNumber(cost.type) == mana
+            and (security.SafeNumber(cost.requiredAuraID) == 0 or security.SafeBoolean(cost.hasRequiredAura) == true) then
+            return security.SafeNumber(cost.cost)
+        end
+    end
+end
+
+-- Read the current cost of the exact ID supplied by the caller. The client
+-- resolves conditional costs; multiple applicable mana rows are ambiguous.
+function Spell.GetPublicMinimumManaCost(spellID)
+    if not IsPublicPositiveInteger(spellID) then return nil end
+    local costs, security = ReadPublicSpellPowerCosts(spellID)
+    if not costs then return nil end
+
+    local mana = Enum and Enum.PowerType and Enum.PowerType.Mana or 0
+    local minimum
+    for _, cost in ipairs(costs) do
+        if not security.CanAccessTable(cost) then return nil end
+        local powerType = SafeRawValue(cost.type)
+        if type(powerType) ~= "number" then return nil end
+        if powerType == mana then
+            local auraID = SafeRawValue(cost.requiredAuraID)
+            local applies = true
+            if auraID ~= 0 then
+                if not IsPublicPositiveInteger(auraID) then return nil end
+                applies = SafeRawValue(cost.hasRequiredAura)
+                if type(applies) ~= "boolean" then return nil end
+            end
+            if applies then
+                if minimum ~= nil then return nil end
+                minimum = SafeRawValue(cost.minCost)
+                if type(minimum) ~= "number" or not (minimum >= 0 and minimum < math.huge) then
+                    return nil
+                end
+            end
+        end
+    end
+    return minimum
+end
+
+-- Forever cast-family candidates, cold path only. A positive ID is a known,
+-- non-passive player spell in the spell book (including current overrides).
+-- false rejects a candidate; nil means the evidence is unavailable/restricted.
+-- This does not establish a shared cooldown or an aura identity.
+function Spell.GetPlayerCastSpellID(spellID)
+    if not YUI.IsForever or IsSecretValue(spellID) or type(spellID) ~= 'number'
+        or spellID <= 0 or spellID == math.huge or spellID % 1 ~= 0 then return nil end
+    local book, spells = C_SpellBook, C_Spell
+    local bank = Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player
+    if not (book and spells and bank and book.IsSpellKnown and book.IsSpellInSpellBook
+        and spells.IsSpellPassive) then return nil end
+    local id = Spell.GetEffectiveSpellID(spellID)
+    if not id then return nil end
+    local knownOK, known = pcall(book.IsSpellKnown, id, bank)
+    local listedOK, listed = pcall(book.IsSpellInSpellBook, id, bank, true)
+    local passiveOK, passive = pcall(spells.IsSpellPassive, id)
+    if knownOK then known = SafeBooleanValue(known, nil) else known = nil end
+    if listedOK then listed = SafeBooleanValue(listed, nil) else listed = nil end
+    if passiveOK then passive = SafeBooleanValue(passive, nil) else passive = nil end
+    if known == false or listed == false or passive == true then return false end
+    if known == true and listed == true and passive == false then return id end
+end
+
+local function IsReadableRankedBookTable(value, isolateFailures)
+    if IsSecretValue(value) or type(value) ~= "table" then return false end
+    if not isolateFailures then return true end
+    local security = YUI.API.Security
+    return not (security and security.CanAccessTable and security.CanAccessTable(value) == false)
+end
+
+local function ReadRankedBook(readEntry, isolateFailures)
     if not YUI.IsForever then return nil, "unsupported-client" end
     local book, enums = C_SpellBook, Enum
     local bank = enums and enums.SpellBookSpellBank and enums.SpellBookSpellBank.Player
@@ -3060,39 +3355,223 @@ function Spell.ReadRankedPlayerSpellBook()
     end
     local ok, count = pcall(book.GetNumSpellBookSkillLines)
     count = ok and SafeNumberValue(count) or nil
-    if not count then return nil, "not-ready" end
-    local entries = {}
+    if not count or (isolateFailures and not IsPublicPositiveInteger(count)) then return nil, "not-ready" end
+    local entries, excluded, incomplete = {}, isolateFailures and {}, false
     for lineIndex = 1, count do
         local lineOK, line = pcall(book.GetSpellBookSkillLineInfo, lineIndex)
-        if not lineOK or IsSecretValue(line) or type(line) ~= "table" then return nil, "not-ready" end
-        local offset, size = SafeNumberValue(line.itemIndexOffset), SafeNumberValue(line.numSpellBookItems)
-        if not offset or not size then return nil, "not-ready" end
-        for slot = offset + 1, offset + size do
-            local itemOK, info = pcall(book.GetSpellBookItemInfo, slot, bank)
-            if not itemOK or IsSecretValue(info) or type(info) ~= "table" then return nil, "not-ready" end
-            if not IsSecretValue(info.itemType) and info.itemType == spellType
-                and SafeRawValue(info.isPassive) == false and SafeRawValue(info.isOffSpec) == false then
-                local id, actionID = SafeNumberValue(info.spellID), SafeNumberValue(info.actionID)
-                -- Overrides describe a different ability, not a rank upgrade.
-                if id and id == actionID then
-                    local knownOK, known = pcall(book.IsSpellKnown, id, bank)
-                    if knownOK and SafeRawValue(known) == true then
-                        local name, subName = SafeRawValue(info.name), SafeRawValue(info.subName)
-                        if type(name) ~= "string" or name == "" or type(subName) ~= "string" then
-                            return nil, "not-ready"
-                        end
-                        local rank = tonumber(subName:match("^%D*(%d+)%D*$"))
-                        local lowOK, low = pcall(book.IsSpellBookItemLowRank, slot, bank)
-                        low = lowOK and SafeRawValue(low)
-                        if type(low) ~= "boolean" or (low and not rank) then return nil, "not-ready" end
-                        entries[#entries + 1] = {
-                            spellID = id, name = name, subName = subName, rank = rank,
-                            skillLineIndex = lineIndex, lowRank = low,
-                        }
+        local readable = lineOK and IsReadableRankedBookTable(line, isolateFailures)
+        local offset = readable and SafeNumberValue(line.itemIndexOffset)
+        local size = readable and SafeNumberValue(line.numSpellBookItems)
+        if isolateFailures then
+            if offset ~= 0 and not IsPublicPositiveInteger(offset) then offset = nil end
+            if size ~= 0 and not IsPublicPositiveInteger(size) then size = nil end
+        end
+        if offset and size then
+            for slot = offset + 1, offset + size do
+                local itemOK, info = pcall(book.GetSpellBookItemInfo, slot, bank)
+                local item = itemOK and IsReadableRankedBookTable(info, isolateFailures) and info or nil
+                local entry, unavailable = readEntry(item, book, slot, bank, spellType, lineIndex, excluded)
+                if entry then entries[#entries + 1] = entry end
+                if unavailable then
+                    if not isolateFailures then return nil, "not-ready" end
+                    incomplete = true
+                end
+            end
+        else
+            if not isolateFailures then return nil, "not-ready" end
+            incomplete = true
+        end
+    end
+    return entries, nil, excluded, incomplete
+end
+
+local function ParseRankedSpellSubName(subName)
+    return tonumber(subName:match("^%D*(%d+)%D*$"))
+end
+
+local function ReadLegacyRankedBookEntry(info, book, slot, bank, spellType, lineIndex)
+    if not info then return nil, true end
+    if IsSecretValue(info.itemType) or info.itemType ~= spellType
+        or SafeRawValue(info.isPassive) ~= false or SafeRawValue(info.isOffSpec) ~= false then return end
+    local id, actionID = SafeNumberValue(info.spellID), SafeNumberValue(info.actionID)
+    if not id or id ~= actionID then return end
+    local knownOK, known = pcall(book.IsSpellKnown, id, bank)
+    if not knownOK or SafeRawValue(known) ~= true then return end
+    local name, subName = SafeRawValue(info.name), SafeRawValue(info.subName)
+    if type(name) ~= "string" or name == "" or type(subName) ~= "string" then return nil, true end
+    local rank = ParseRankedSpellSubName(subName)
+    local lowOK, low = pcall(book.IsSpellBookItemLowRank, slot, bank)
+    low = lowOK and SafeRawValue(low)
+    if type(low) ~= "boolean" or (low and not rank) then return nil, true end
+    return {
+        spellID = id, name = name, subName = subName, rank = rank,
+        skillLineIndex = lineIndex, lowRank = low,
+    }
+end
+
+-- Forever: enumerate the unfiltered player bank, including low ranks.
+-- Cold-path snapshot only. nil means unavailable/restricted/not yet ready.
+function Spell.ReadRankedPlayerSpellBook()
+    local entries, reason = ReadRankedBook(ReadLegacyRankedBookEntry)
+    if not entries then return nil, reason end
+    return entries
+end
+
+local function GroupRankedPlayerSpellFamilies(entries)
+    local lines, families, bySpell = {}, {}, {}
+    for _, entry in ipairs(entries) do
+        local line = lines[entry.skillLineIndex]
+        if not line then line = {}; lines[entry.skillLineIndex] = line end
+        local family = line[entry.name]
+        if not family then
+            family = { entries = {} }
+            line[entry.name] = family
+            families[#families + 1] = family
+        end
+        family.entries[#family.entries + 1] = entry
+        if bySpell[entry.spellID] then
+            family.invalid = true
+            bySpell[entry.spellID].invalid = true
+        end
+        bySpell[entry.spellID] = family
+        if entry.lowRank then
+            family.hasLowRank = true
+        elseif entry.rank then
+            if family.highest then family.invalid = true end
+            family.highest = entry
+        end
+    end
+    return families
+end
+
+-- Excluded spell rows still matter if their name could hide another family.
+local function ExcludeRankedSpellName(excluded, lineIndex, name)
+    local line = excluded[lineIndex]
+    if line == true then return end
+    if type(name) ~= "string" or name == "" then
+        excluded[lineIndex] = true
+        return
+    end
+    if not line then
+        line = {}
+        excluded[lineIndex] = line
+    end
+    line[name] = true
+end
+
+local function ReadHighestRankBookItem(info, book, slot, bank, spellType, lineIndex, excluded)
+    local itemType = info and SafeRawValue(info.itemType)
+    if type(itemType) ~= "number" then
+        -- The displayed name alone cannot identify the base of an unreadable override.
+        ExcludeRankedSpellName(excluded, lineIndex)
+        return nil, true
+    end
+    if itemType ~= spellType then return end
+    local id, actionID = SafeRawValue(info.spellID), SafeRawValue(info.actionID)
+    if not (IsPublicPositiveInteger(id) and IsPublicPositiveInteger(actionID)) then
+        ExcludeRankedSpellName(excluded, lineIndex)
+        return nil, true
+    end
+    local passive = SafeRawValue(info.isPassive)
+    if passive == true and id == actionID then return end
+
+    local name = SafeRawValue(info.name)
+    if type(name) ~= "string" or name == "" then
+        local nameOK, bookName = pcall(book.GetSpellBookItemName, slot, bank)
+        name = nameOK and SafeRawValue(bookName)
+    end
+    if type(name) ~= "string" or name == "" then
+        ExcludeRankedSpellName(excluded, lineIndex)
+        return nil, true
+    end
+
+    local offSpec = SafeRawValue(info.isOffSpec)
+    if id ~= actionID then
+        -- An override may be displayed under a different name from its base spell.
+        local baseOK, baseName = pcall(C_Spell and C_Spell.GetSpellName, actionID)
+        ExcludeRankedSpellName(excluded, lineIndex, baseOK and SafeRawValue(baseName))
+    end
+    if id ~= actionID or offSpec == true then
+        ExcludeRankedSpellName(excluded, lineIndex, name)
+        return nil, excluded[lineIndex] == true
+    end
+    if passive ~= false or offSpec ~= false then
+        ExcludeRankedSpellName(excluded, lineIndex, name)
+        return nil, true
+    end
+
+    local knownOK, known = pcall(book.IsSpellKnown, id, bank)
+    if knownOK then known = SafeRawValue(known) end
+    if not knownOK or known ~= true then
+        ExcludeRankedSpellName(excluded, lineIndex, name)
+        return nil, not knownOK or known ~= false
+    end
+
+    local subName = info.subName
+    local lowOK, low = pcall(book.IsSpellBookItemLowRank, slot, bank)
+    if lowOK then low = SafeRawValue(low) end
+    if not lowOK or type(low) ~= "boolean" or IsSecretValue(subName)
+        or (subName ~= nil and type(subName) ~= "string") then
+        ExcludeRankedSpellName(excluded, lineIndex, name)
+        return nil, true
+    end
+    local rank = subName and ParseRankedSpellSubName(subName)
+    if not IsPublicPositiveInteger(rank) then rank = nil end
+    if low and not rank and subName and subName ~= "" then
+        ExcludeRankedSpellName(excluded, lineIndex, name)
+        return nil, true
+    end
+    return {
+        spellID = id, name = name, rank = rank,
+        skillLineIndex = lineIndex, lowRank = low,
+    }
+end
+
+local function HasUnambiguousHighestRank(family)
+    local highest = family.highest
+    if #family.entries > highest.rank then return false end
+    local seenRanks, hasMissingLowRank = {}, false
+    for _, entry in ipairs(family.entries) do
+        if entry ~= highest then
+            if not entry.lowRank then return false end
+            local rank = entry.rank
+            if rank then
+                if rank >= highest.rank or seenRanks[rank] then return false end
+                seenRanks[rank] = true
+            else
+                -- The native low-rank flag proves direction even when its subtext is blank.
+                if hasMissingLowRank then return false end
+                hasMissingLowRank = true
+            end
+        end
+    end
+    return true
+end
+
+-- Cold path. Returns lower spell IDs mapped to { spellID, rank }. Uncertain
+-- families are omitted. An incomplete read returns "not-ready" as the second
+-- result, with any confirmed mappings as the first result (nil if none).
+function Spell.ReadHighestLearnedSpellRanks()
+    local entries, reason, excluded, incomplete = ReadRankedBook(ReadHighestRankBookItem, true)
+    if not entries then return nil, reason end
+    local families = GroupRankedPlayerSpellFamilies(entries)
+    local ranks = {}
+    for _, family in ipairs(families) do
+        if family.hasLowRank and not family.invalid then
+            local first = family.entries[1]
+            local excludedLine = excluded[first.skillLineIndex]
+            if not (excludedLine == true or (excludedLine and excludedLine[first.name])) then
+                if not family.highest then
+                    incomplete = true
+                elseif HasUnambiguousHighestRank(family) then
+                    local highest = { spellID = family.highest.spellID, rank = family.highest.rank }
+                    for _, entry in ipairs(family.entries) do
+                        if entry.lowRank then ranks[entry.spellID] = highest end
                     end
                 end
             end
         end
     end
-    return entries
+    if incomplete then return next(ranks) and ranks or nil, "not-ready" end
+    return ranks
 end

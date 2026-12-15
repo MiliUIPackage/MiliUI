@@ -10,7 +10,7 @@ if not YUI then
 end
 
 local PRODUCT_ID = "auction_helper"
-local PRODUCT_TITLE = "Auction Helper · YanForge"
+local PRODUCT_TITLE = "Auction Helper · Ayan"
 local PRODUCT_LOGO = "icons\\logo_32.png"
 local PRODUCT_SMALL_LOGO = "icons\\logo_32.png"
 local PRODUCT_LOGO_CROP = false
@@ -132,12 +132,12 @@ local product = {
     logo = PRODUCT_LOGO,
     smallLogo = PRODUCT_SMALL_LOGO,
     logoCrop = PRODUCT_LOGO_CROP,
-    version = "yah-121",
+    version = "yah-138",
     coreMode = "embedded",
     requiredCoreVersion = 18,
-    embeddedCoreVersion = 26,
+    embeddedCoreVersion = 51,
     settingsScope = "auction_helper",
-    author = "阿言",
+    author = "Ayan",
     notes = "购物助手 · 言工坊",
     notesKey = "product.notes",
     notesNamespace = "AuctionHelper",

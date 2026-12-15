@@ -8,153 +8,228 @@ end
 -- Generated from Docs/Products/YUI_AuctionHelper/CHANGELOG.md; do not edit. Latest 10 versions per client.
 local CL = _G.YUI.Changelog
 CL:Register("auction_helper", {
--- YUI-Notes-Record: yah-121|mainline|7a4723d755be13fe2b3c0df99ff7eeae0f46e1ab73cdce56df88cce9fe626598
+-- YUI-Notes-Record: yah-138|forever|4c8a967fff937fafdbb8472f5146ea7a3b355de57eae7d0a8adacab48f00bb71
     {
-        version = "yah-121",
-        date = "2026-10-15",
+        version = "yah-138",
+        date = "2026-12-08",
+        clients = { "Forever" },
+        content = {
+            zhCN = {
+                "购物助手追踪配方材料，购买页可预填缺口数量。",
+            },
+            enUS = {
+                "Track recipe materials and prefill missing quantities on the purchase page.",
+            },
+        },
+    },
+-- YUI-Notes-Record: yah-137|mainline|092e720e9c44e49b1993bc8d6dd31a644859c98e93b190f81c54645076d71f70
+-- YUI-Notes-Record: yah-137|forever|6116def875197734b7563f549dfc6d7d306673f21a57156b80f149dbcb928487
+    {
+        version = "yah-137",
+        date = "2026-12-04",
+        clients = { "Retail", "Forever" },
+        content = {
+            zhCN = {
+                "更新共享组件，改善与新版 YUI 和 Flare 的共存兼容性。",
+            },
+            enUS = {
+                "Updated shared components for compatibility with the new YUI and Flare releases.",
+            },
+        },
+    },
+-- YUI-Notes-Record: yah-136|forever|3e620adf3efb8336d379bd6710f058ba511e54502c310142cf60e161cbbb4998
+    {
+        version = "yah-136",
+        date = "2026-12-01",
+        clients = { "Forever" },
+        content = {
+            zhCN = {
+                "购物助手：检测到 Polestar 购物清单时自动隐藏，清单关闭后恢复。",
+                "统一物品提示中的「拥有」数量文案。",
+            },
+            enUS = {
+                "Auction Helper hides when it detects the Polestar shopping list and returns when the list closes.",
+                "Standardized the owned quantity label in item tooltips.",
+            },
+        },
+    },
+-- YUI-Notes-Record: yah-136|mainline|aec1fdcefc1532752b3d865188fd3ff712be9ceeed426ffacda08c99fa54dfd6
+    {
+        version = "yah-136",
+        date = "2026-12-01",
         clients = { "Retail" },
         content = {
             zhCN = {
-                "修复 12.1.5 下的物品数量读取兼容问题。",
-                "同步共享核心，保持与新版 YUI 系列插件的兼容。",
+                "统一物品提示中的「拥有」数量文案。",
+                "更新共享组件，改善与新版 YUI 和 Halo 的共存兼容性。",
             },
             enUS = {
-                "Fixed item count compatibility with 12.1.5.",
+                "Standardized the owned quantity label in item tooltips.",
+                "Updated shared components for compatibility with the new YUI and Halo releases.",
+            },
+        },
+    },
+-- YUI-Notes-Record: yah-135|mainline|84865f94b8f454e94108e54b43754fcbcb7cd97fbff54906fbe16805389ff1f4
+-- YUI-Notes-Record: yah-135|forever|0aa92621c3ea2a7f8f222460111c431165f17a21295cc3a70dc629eca5e14767
+    {
+        version = "yah-135",
+        date = "2026-11-29",
+        clients = { "Retail", "Forever" },
+        content = {
+            zhCN = {
+                "更新共享组件，兼容新版 YUI 和 Flare 动作条。",
+            },
+            enUS = {
+                "Updated shared components for compatibility with the new YUI and Flare releases.",
+            },
+        },
+    },
+-- YUI-Notes-Record: yah-134|mainline|4123d3450b1cdbb4ea0da8f7ea6f67f6c0c42e0e81c54bb58a00aaa2dca0a105
+    {
+        version = "yah-134",
+        date = "2026-11-24",
+        clients = { "Retail" },
+        content = {
+            zhCN = {
+                "适配新版 YUI 系列插件。",
+            },
+            enUS = {
+                "Updated compatibility with newer YUI addons.",
+            },
+        },
+    },
+-- YUI-Notes-Record: yah-134|forever|4674397bcdcf35f804932c0cfe6e3ca6699ea270cf0a71319bfa6f410979c857
+    {
+        version = "yah-134",
+        date = "2026-11-24",
+        clients = { "Forever" },
+        content = {
+            zhCN = {
+                "银锭归入「矿石与金属」。",
+                "支持恢复符合条件的旧角色数据。",
+            },
+            enUS = {
+                "Moved Silver Bars to Ores & Metals.",
+                "Added recovery for eligible older character data.",
+            },
+        },
+    },
+-- YUI-Notes-Record: yah-133|mainline|ff2968f257eb0f7e1573578579f43216c0fdf4eec9d0db38f40d79adeb608d25
+    {
+        version = "yah-133",
+        date = "2026-11-14",
+        clients = { "Retail" },
+        content = {
+            zhCN = {
+                "适配新版 YUI 系列插件。",
+            },
+            enUS = {
+                "Updated compatibility with newer YUI addons.",
+            },
+        },
+    },
+-- YUI-Notes-Record: yah-133|forever|f2b0fba23414cfb19b03679216d04d45d674004a16b6d3e7b1dfcdc839619d3e
+    {
+        version = "yah-133",
+        date = "2026-11-14",
+        clients = { "Forever" },
+        content = {
+            zhCN = {
+                "推荐清单调整为五页分类，新增药剂与防护页签。",
+                "补充合剂、防护与功能药水，并细化绷带标签。",
+            },
+            enUS = {
+                "Reorganized the recommended list into five tabs, including a new Elixirs and Protection tab.",
+                "Added flasks, protection and utility potions, and more specific bandage labels.",
+            },
+        },
+    },
+-- YUI-Notes-Record: yah-132|mainline|b5461db827121e22be1d7587e6f47fb09dcc6f6159f007333ac36f888692526f
+-- YUI-Notes-Record: yah-132|forever|df176f150d3c2f253a9b7f2eb7dda596639a82417b24e292ef60576f03839e40
+    {
+        version = "yah-132",
+        date = "2026-11-13",
+        clients = { "Retail", "Forever" },
+        content = {
+            zhCN = {
+                "适配新版 YUI 系列插件。",
+            },
+            enUS = {
+                "Updated compatibility with newer YUI addons.",
+            },
+        },
+    },
+-- YUI-Notes-Record: yah-131|mainline|aa3881a2d2fff7a75c1db92c8207da23fd7ab566c5386bc68c35d4baa67b3f3d
+    {
+        version = "yah-131",
+        date = "2026-11-12",
+        clients = { "Retail" },
+        content = {
+            zhCN = {
+                "优化原生样式的边框和标题按钮位置。",
+                "适配新版 YUI 系列插件。",
+            },
+            enUS = {
+                "Improved native-style borders and header button placement.",
+                "Updated compatibility with newer YUI addons.",
+            },
+        },
+    },
+-- YUI-Notes-Record: yah-131|forever|f2ec717f98e56075873771483f75b093900d23fa490de8e9ef87bdfa2cbfaf82
+    {
+        version = "yah-131",
+        date = "2026-11-12",
+        clients = { "Forever" },
+        content = {
+            zhCN = {
+                "新增无限服支持。",
+                "推荐清单按角色阵营筛选物品，食物分类优先显示。",
+            },
+            enUS = {
+                "Added support for Forever.",
+                "The recommended list filters items by character faction and puts food first.",
+            },
+        },
+    },
+-- YUI-Notes-Record: yah-130|mainline|0a090010c9abf5e8ad5eba15f7b4cdf4247537c49921ca9b1d145835ee6c787d
+    {
+        version = "yah-130",
+        date = "2026-11-11",
+        clients = { "Retail" },
+        content = {
+            zhCN = {
+                "适配新版 YUI 系列插件。",
+            },
+            enUS = {
+                "Updated compatibility with newer YUI addons.",
+            },
+        },
+    },
+-- YUI-Notes-Record: yah-129|mainline|eee93c34699d5e02243ae1fa3d3e6ea838b2b3df8a580a199404d26093dfea78
+    {
+        version = "yah-129",
+        date = "2026-11-09",
+        clients = { "Retail" },
+        content = {
+            zhCN = {
+                "同步共享核心，兼容新版 YUI 系列插件。",
+            },
+            enUS = {
                 "Updated the shared core for compatibility with newer YUI addons.",
             },
         },
     },
--- YUI-Notes-Record: yah-120|mainline|9860266b5c5e1eb5e655ca6c6f99565825f6b3c3e34cc6a6f98e219150856e6d
+-- YUI-Notes-Record: yah-128|mainline|8c86238e1a3dbce7bdb3dbb9cc60c68cc254241bec5da514bf79aa7796b1cb6e
     {
-        version = "yah-120",
-        date = "2026-10-12",
+        version = "yah-128",
+        date = "2026-11-05",
         clients = { "Retail" },
         content = {
             zhCN = {
-                "同步共享核心，保持与新版 YUI 系列插件的兼容。",
+                "同步共享核心，兼容新版 YUI 系列插件。",
             },
             enUS = {
                 "Updated the shared core for compatibility with newer YUI addons.",
-            },
-        },
-    },
--- YUI-Notes-Record: yah-119|mainline|d4ab158813ed1798aa856f3b7baaf5231bc31a785f6659bb4ff1827dd6a6949a
-    {
-        version = "yah-119",
-        date = "2026-10-11",
-        clients = { "Retail" },
-        content = {
-            zhCN = {
-                "同步共享核心，保持与新版 YUI 系列插件的兼容。",
-            },
-            enUS = {
-                "Updated the shared core for compatibility with newer YUI addons.",
-            },
-        },
-    },
--- YUI-Notes-Record: yah-118|mainline|aa4e924069605d52656ad75f62c9115efd9bca76ed95592f636a86af7ee6a385
-    {
-        version = "yah-118",
-        date = "2026-10-09",
-        clients = { "Retail" },
-        content = {
-            zhCN = {
-                "同步核心版本，避免与新版 YUI 插件共同加载时的版本冲突。",
-            },
-            enUS = {
-                "Updated the shared core to avoid version conflicts when loaded alongside newer YUI addons.",
-            },
-        },
-    },
--- YUI-Notes-Record: yah-117|mainline|c9aaadcfb132e370d28f7b04a0ba86b07519280a67a159e21c98c55dd5e37eb9
-    {
-        version = "yah-117",
-        date = "2026-10-09",
-        clients = { "Retail" },
-        content = {
-            zhCN = {
-                "优化物品数量刷新，减少过图及面板隐藏时的额外开销。",
-            },
-            enUS = {
-                "Optimized item count updates to reduce unnecessary work during zone transitions and while hidden.",
-            },
-        },
-    },
--- YUI-Notes-Record: yah-116|mainline|7a3daabad962cb939b169db24d1061009400208424630723ed19abc21948cfe8
-    {
-        version = "yah-116",
-        date = "2026-10-06",
-        clients = { "Retail" },
-        content = {
-            zhCN = {
-                "更新插件图标，统一系列外观。",
-                "随插件提供中英文更新日志。",
-            },
-            enUS = {
-                "Updated the addon icon to match the YUI series.",
-                "Included bilingual release notes with the addon package.",
-            },
-        },
-    },
--- YUI-Notes-Record: yah-115|mainline|25c1979a2e7e355a4ae56d06d6b9d63730c11a3d186e3531bca6286c2c4b2e1b
-    {
-        version = "yah-115",
-        date = "2026-09-28",
-        clients = { "Retail" },
-        content = {
-            zhCN = {
-                "拍卖助手、编辑器与配方追踪面板遵循拍卖行皮肤设置。",
-                "新增颜色选择器，支持收藏、最近颜色与恢复默认。",
-                "完善按钮与字体显示。",
-            },
-            enUS = {
-                "Helper, editor and recipe tracker panels now follow the auction house skin setting.",
-                "Added a color picker with favorites, recent colors and default color restore.",
-                "Improved buttons and font rendering.",
-            },
-        },
-    },
--- YUI-Notes-Record: yah-114|mainline|27806f02d2c0723f2fff1dde185dccf7b18b3c09a60d09fa224d47f8e88fdb1e
-    {
-        version = "yah-114",
-        date = "2026-09-23",
-        clients = { "Retail" },
-        content = {
-            zhCN = {
-                "更新共享核心，适配新版 Nova 与 Orbit。",
-                "请同步更新已安装的 YUI 系列插件。",
-            },
-            enUS = {
-                "Updated shared Core for compatibility with the latest Nova and Orbit.",
-                "Please update all installed YUI addons together.",
-            },
-        },
-    },
--- YUI-Notes-Record: yah-113|mainline|362f2e34e85a550303a721396eb24646112db40dfe94464cdbd1cc27073b23a0
-    {
-        version = "yah-113",
-        date = "2026-09-19",
-        clients = { "Retail" },
-        content = {
-            zhCN = {
-                "更新共享 Core，请同步更新已安装的 YUI 插件。",
-            },
-            enUS = {
-                "Updated shared Core. Please update all installed YUI addons together.",
-            },
-        },
-    },
--- YUI-Notes-Record: yah-112|mainline|2ebdcfd3288ebbf302553723725e33797c9405fdc31cc64a5e82dcf48dff5a52
-    {
-        version = "yah-112",
-        date = "2026-09-19",
-        clients = { "Retail" },
-        content = {
-            zhCN = {
-                "同步内嵌 Core 修复，保持与新版 Nova、Orbit 的共存兼容；请同步更新所有已安装的 YUI 插件。",
-            },
-            enUS = {
-                "Updated embedded Core fixes for compatibility with the latest Nova and Orbit releases. Please update all installed YUI addons together.",
             },
         },
     },

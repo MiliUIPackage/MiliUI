@@ -92,10 +92,7 @@ local function ReadEditBox(editBox, explicit)
     if not typeSafe or type(chatType) ~= "string" or chatType == "" then return false end
     local channelTarget, channelSafe = ReadMethod(editBox, editBox.GetAttribute, "channelTarget")
     if not channelSafe then return false end
-    if YUI.IsRetail then return true, chatType, channelTarget end
-    local tellTarget, tellSafe = ReadMethod(editBox, editBox.GetAttribute, "tellTarget")
-    if not tellSafe then return false end
-    return true, chatType, channelTarget, tellTarget
+    return true, chatType, channelTarget
 end
 
 local function CanWrite(editBox)
@@ -207,8 +204,10 @@ end
 
 local function ApplyTarget(editBox, target)
     if not CanWrite(editBox) or type(editBox.SetChatType) ~= "function" then return false end
-    local snapshotOK, oldType, oldChannel, oldTell = ReadEditBox(editBox)
+    local snapshotOK, oldType, oldChannel = ReadEditBox(editBox)
     if not snapshotOK then return false end
+    local oldTell, tellSafe = ReadMethod(editBox, editBox.GetAttribute, "tellTarget")
+    if not tellSafe then return false end
     local applied = true
     if target.chatType == "CHANNEL" then
         applied = type(editBox.SetChannelTarget) == "function"
@@ -270,6 +269,80 @@ local function IsSwitchTargetAvailable(chatType, channelId)
         if id == channelId then return disabled == false end
     end
     return false
+end
+
+-- Resolve a built-in zone channel to its current /number, on demand.
+function ChatInput.FindJoinedZoneChannel(zoneChannelId)
+    local getInfo = _G.C_ChatInfo and _G.C_ChatInfo.GetChannelInfoFromIdentifier
+    if not IsSafeValue(zoneChannelId) or type(zoneChannelId) ~= "number"
+        or zoneChannelId < 1 or floor(zoneChannelId) ~= zoneChannelId
+        or type(getInfo) ~= "function" or type(GetChannelList) ~= "function" then
+        return nil
+    end
+
+    local values = { pcall(GetChannelList) }
+    if values[1] ~= true or (#values - 1) % 3 ~= 0 then return nil end
+    for index = 2, #values, 3 do
+        local id, name, disabled = values[index], values[index + 1], values[index + 2]
+        if IsSafeValue(id) and type(id) == "number" and id >= 1 and floor(id) == id
+            and IsSafeValue(disabled) and disabled == false then
+            local ok, info = pcall(getInfo, tostring(id))
+            if ok and IsSafeValue(info) and type(info) == "table"
+                and IsSafeValue(info.localID) and info.localID == id
+                and IsSafeValue(info.zoneChannelID) and info.zoneChannelID == zoneChannelId then
+                return id, IsSafeValue(name) and type(name) == "string" and name ~= "" and name or nil
+            end
+        end
+    end
+    return nil
+end
+
+-- Join only a built-in channel offered by the server in the current area.
+function ChatInput.GetZoneChannelAction(zoneChannelId)
+    if not IsSafeValue(zoneChannelId) or type(zoneChannelId) ~= "number"
+        or zoneChannelId < 1 or floor(zoneChannelId) ~= zoneChannelId then return nil end
+
+    local id, name = ChatInput.FindJoinedZoneChannel(zoneChannelId)
+    if id then
+        if name and type(_G.LeaveChannelByName) == "function" then return "leave", name end
+        return nil
+    end
+
+    local getShortcut = _G.C_ChatInfo and _G.C_ChatInfo.GetChannelShortcutForChannelID
+    if type(getShortcut) ~= "function" or type(_G.EnumerateServerChannels) ~= "function"
+        or type(_G.JoinPermanentChannel) ~= "function" then return nil end
+    local ok, shortcut = pcall(getShortcut, zoneChannelId)
+    if not ok or not IsSafeValue(shortcut) or type(shortcut) ~= "string" or shortcut == "" then return nil end
+
+    local channels = { pcall(_G.EnumerateServerChannels) }
+    if not channels[1] then return nil end
+    local normalizedShortcut = shortcut:lower()
+    for index = 2, #channels do
+        local channel = channels[index]
+        if IsSafeValue(channel) and type(channel) == "string" and channel:lower() == normalizedShortcut then
+            return "join", channel
+        end
+    end
+end
+
+-- A successful join returns the name to register with the chat window.
+function ChatInput.ToggleZoneChannel(zoneChannelId)
+    local action, name = ChatInput.GetZoneChannelAction(zoneChannelId)
+    if action == "leave" then
+        local ok, result = pcall(_G.LeaveChannelByName, name)
+        if ok and IsSafeValue(result) and result ~= false then return true end
+    elseif action == "join" then
+        local ok, joinedZoneId, joinedName = pcall(_G.JoinPermanentChannel, name)
+        if ok and IsSafeValue(joinedZoneId) and joinedZoneId == zoneChannelId then
+            if IsSafeValue(joinedName) and type(joinedName) == "string" and joinedName ~= "" then
+                return true, joinedName
+            end
+            return true, name
+        end
+    else
+        return false, "unavailable"
+    end
+    return false, "failed"
 end
 
 -- Explicit switching leaves text, selection, sticky type and whisper identity untouched.
@@ -364,7 +437,7 @@ local function Cycle(editBox)
     local reverse, shiftSafe = ReadBoolean(IsShiftKeyDown)
     if not shiftSafe then return false end
     if current == "WHISPER" or current == "BN_WHISPER" then
-        if not YUI.IsRetail or not reverse then return false end
+        if not reverse then return false end
         local target = ResolveWhisperExit()
         if not target then return false end
         return ChatInput.SwitchChannel(editBox, target)

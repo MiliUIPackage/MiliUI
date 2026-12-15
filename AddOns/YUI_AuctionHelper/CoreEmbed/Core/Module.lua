@@ -258,26 +258,36 @@ function Runtime:IsEnabled(id)
     return def.defaultEnabled ~= false
 end
 
-function Runtime:SetEnabled(id, enabled)
+local function StoreEnabled(id, enabled, forReload)
     local def = registry[id]
     if not def then
         return false
     end
 
-    enabled = enabled and true or false
     if type(def.setEnabled) == "function" then
-        local ok, err = pcall(def.setEnabled, def.owner or def, enabled, def)
+        local ok, result = pcall(def.setEnabled, def.owner or def, enabled, def, forReload)
         if not ok then
-            ReportError(id, "setEnabled", err)
+            if not forReload then ReportError(id, "setEnabled", result) end
             return false
         end
-    else
-        local moduleStore = EnsureModuleStore(id)
-        if moduleStore then
-            moduleStore.enabled = enabled
-        end
+        return not forReload or result ~= false
     end
+    local moduleStore = EnsureModuleStore(id)
+    if moduleStore then
+        moduleStore.enabled = enabled
+        return true
+    end
+    return not forReload
+end
 
+-- Use the module's configuration setter without running current-session lifecycle callbacks.
+function Runtime:SetEnabledForReload(id, enabled)
+    return StoreEnabled(id, enabled == true, true)
+end
+
+function Runtime:SetEnabled(id, enabled)
+    enabled = not not enabled
+    if not StoreEnabled(id, enabled) then return false end
     if enabled then
         return self:Enable(id)
     end

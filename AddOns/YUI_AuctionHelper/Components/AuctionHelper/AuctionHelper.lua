@@ -16,14 +16,17 @@ local YUI = ns
 local GUI2 = ns.GUI2
 local Components = ns.Components
 local L = ns.Locale and ns.Locale:Get("AuctionHelper") or setmetatable({}, { __index = function(_, key) return tostring(key) end })
+local OWNED_LABEL = ns.Locale and ns.Locale.Resolve and ns.Locale:Resolve("Core", "common.owned") or "Owned"
 local PRODUCT_ID = ns.GetAddonProductId and ns:GetAddonProductId(ADDON_NAME, "auction_helper")
     or ns.ProductId or "auction_helper"
 local TOOLBOX_MANAGED = PRODUCT_ID == "suite" or PRODUCT_ID == "toolbox"
+local FOREVER_CATALOG = ns.IsForever and ns.AuctionHelperForeverData
+-- 无限服数据未加载时不回退到正式服物品。
+if ns.IsForever and not FOREVER_CATALOG then return end
 
 -- 缓存全局函数
 local GetItemIcon = GetItemIcon or C_Item.GetItemIconByID
 local GetItemCount = YUI.API.Item.GetCount
-local GetItemInfo = GetItemInfo or C_Item.GetItemInfo
 local C_AuctionHouse = C_AuctionHouse
 
 -------------------------------------------------------------------------------
@@ -35,6 +38,7 @@ local DEFAULT_ITEM_FONT = LSM and LSM.GetDefault and LSM:GetDefault("font") or "
 local DEFAULT_DB = {
     defaultCollapsed = false,
     recipeTrackingEnabled = true,
+    recipeHighestOnly = false,
     showTagText = true,
     categoryStyle = "background",
     themeStyle = "auto",
@@ -93,6 +97,7 @@ function DB:Get()
     profile.AuctionHelper.browseResultsMoneyFontSizeEnabled = profile.AuctionHelper.browseResultsMoneyFontSizeEnabled == true
     profile.AuctionHelper.quantityFontSize = ClampQuantityFontSize(profile.AuctionHelper.quantityFontSize)
     profile.AuctionHelper.recipeTrackingEnabled = profile.AuctionHelper.recipeTrackingEnabled ~= false
+    profile.AuctionHelper.recipeHighestOnly = profile.AuctionHelper.recipeHighestOnly == true
     if type(profile.AuctionHelper.tagFont) ~= "string" or profile.AuctionHelper.tagFont == "" or profile.AuctionHelper.tagFont == "default" then profile.AuctionHelper.tagFont = DEFAULT_ITEM_FONT end
     if type(profile.AuctionHelper.quantityFont) ~= "string" or profile.AuctionHelper.quantityFont == "" or profile.AuctionHelper.quantityFont == "default" then profile.AuctionHelper.quantityFont = DEFAULT_ITEM_FONT end
     return profile.AuctionHelper
@@ -102,6 +107,7 @@ local function ResolveItemFont(value)
     if value == "default" then value = DEFAULT_ITEM_FONT end
     if value == "damage" and DAMAGE_TEXT_FONT then return DAMAGE_TEXT_FONT end
     if value == "standard" and STANDARD_TEXT_FONT then return STANDARD_TEXT_FONT end
+    if type(value)=="string" and (value:find("\\",1,true) or value:find("/",1,true)) then return value end
     return (LSM and (LSM:Fetch("font", value, true) or LSM:Fetch("font", DEFAULT_ITEM_FONT, true))) or GUI2.Fonts.normal
 end
 
@@ -141,7 +147,7 @@ function DB:IsEnabled()
     return false
 end
 
-local DATA = {
+local DATA = FOREVER_CATALOG and FOREVER_CATALOG.data or {
     {
         key = "buffs",
         nameKey = "category.buffs",
@@ -536,7 +542,7 @@ local DATA = {
     },
 }
 
-local TABS = {
+local TABS = FOREVER_CATALOG and FOREVER_CATALOG.tabs or {
     { nameKey = "tab.consumables.name", icon = "consumable", categories = {"buffs", "food", "potions", "other"} },
     { nameKey = "tab.gems.name", icon = "gem", categories = {"diamonds", "bloodstones", "high_gems", "low_gems"} },
     { nameKey = "tab.enchants.name", icon = "enchant", categories = {"enchant_weapon", "enchant_helm", "enchant_shoulder", "enchant_chest", "enchant_legs", "enchant_boots", "enchant_gloves", "enchant_ring", "enchant_tool"} },
@@ -547,10 +553,10 @@ local Profiles = ns.AuctionHelperProfiles
 if Profiles and Profiles.SetOfficialProfiles then
     Profiles:SetOfficialProfiles({
         {
-            id = "recommended",
-            revision = 3,
-            nameKey = "profile.official_recommended",
-            fallbackName = "12.1 Recommended List",
+            id = FOREVER_CATALOG and FOREVER_CATALOG.id or "recommended",
+            revision = FOREVER_CATALOG and FOREVER_CATALOG.revision or 3,
+            nameKey = FOREVER_CATALOG and FOREVER_CATALOG.nameKey or "profile.official_recommended",
+            fallbackName = FOREVER_CATALOG and FOREVER_CATALOG.fallbackName or "12.1 Recommended List",
             data = DATA,
             tabs = TABS,
         },
@@ -559,6 +565,25 @@ end
 
 local function GetDefaultProfileName()
     return L["profile.default_name"]
+end
+
+local function GetShoppingFaction()
+    local unitAPI = FOREVER_CATALOG and ns.API.Unit
+    return unitAPI and unitAPI.UnitFactionGroup and unitAPI.UnitFactionGroup("player") or nil
+end
+
+local function GetVisibleShoppingRow(row, faction)
+    if not FOREVER_CATALOG then return row end
+    local visible = {}
+    for _, item in ipairs(row) do
+        local ids = item.ids or item.id
+        local primaryID = type(ids) == "table" and ids[1] or ids
+        local requiredFaction = FOREVER_CATALOG.itemFactions[primaryID]
+        if not requiredFaction or requiredFaction == faction then
+            visible[#visible + 1] = item
+        end
+    end
+    return visible
 end
 
 local function CreateEditorConfig(onChanged, ownerFrame)
@@ -606,10 +631,14 @@ local function ResolveEntryText(entry, field, keyField)
 end
 
 local DEFAULT_TAB_SHORT_KEYS = {
-    ["tab.consumables.name"] = "tab.consumables.short",
+    ["tab.consumables.name"] = FOREVER_CATALOG and "forever.tab.consumables.short" or "tab.consumables.short",
     ["tab.gems.name"] = "tab.gems.short",
     ["tab.enchants.name"] = "tab.enchants.short",
     ["tab.crafting.name"] = "tab.crafting.short",
+    ["forever.tab.elixirs.name"] = "forever.tab.elixirs.short",
+    ["forever.tab.enhancements.name"] = "forever.tab.enhancements.short",
+    ["forever.tab.materials.name"] = "forever.tab.materials.short",
+    ["forever.tab.supplies.name"] = "forever.tab.supplies.short",
 }
 
 local function BuildTabLabel(tab)
@@ -643,7 +672,7 @@ local auctionHelperFeatureActive = false
 local browseResultsFontTargets = setmetatable({}, { __mode = "k" })
 
 local function IsBrowseResultsFontFeatureEnabled()
-    if not YUI.IsRetail or not auctionHelperFeatureActive or not DB:IsEnabled() then
+    if not (YUI.IsRetail or YUI.IsForever) or not auctionHelperFeatureActive or not DB:IsEnabled() then
         return false
     end
 
@@ -829,7 +858,7 @@ local function ScheduleBrowseResultsFontRefresh()
 end
 
 local function InstallBrowseResultsFontHooks()
-    if browseResultsFontHooksInstalled or not YUI.IsRetail then
+    if browseResultsFontHooksInstalled or not (YUI.IsRetail or YUI.IsForever) then
         return
     end
 
@@ -895,6 +924,7 @@ local function CreateUI()
     local tabContentFrames = {}
     local tabWidget
     local selectedTabIndex = 1
+    local shoppingFaction
     
     local db = DB:Get()
     local appearance = ns.AuctionHelperAppearance
@@ -914,9 +944,13 @@ local function CreateUI()
     f:SetPoint("BOTTOMLEFT", parent, "BOTTOMRIGHT", 2, 0)
     f:SetWidth(helperWidth)
     f:SetFrameLevel(parent:GetFrameLevel() + 20)
-    appearance:Register(f, { blizzardWindow = "auctionhouse", themeProvider = function() return DB:Get().themeStyle end, role = "helper" })
+    appearance:Register(f, { blizzardWindow = "auctionhouse", themeProvider = function() return DB:Get().themeStyle end,
+        nativeBorderOverflow = true, role = "helper" })
     
     ns.AuctionHelperFrame = f
+    local search = ns.AuctionHelperSearch:Create(f, parent, function()
+        return auctionHelperFeatureActive and DB:IsEnabled()
+    end)
     
     -- Animation Group
     local iconSize = 14
@@ -981,20 +1015,23 @@ local function CreateUI()
         end
     end)
     
+    local function SetHelperPosition(offset)
+        f:ClearAllPoints()
+        f:SetPoint("TOPLEFT", parent, "TOPRIGHT", offset, 0)
+        f:SetPoint("BOTTOMLEFT", parent, "BOTTOMRIGHT", offset, 0)
+    end
+
+    local collapsing = false
     expandBtn:SetScript("OnClick", function()
         expandBtn:Hide()
         f:Show()
-        f:ClearAllPoints()
-        f:SetPoint("TOPLEFT", parent, "TOPRIGHT", -48, 0)
-        f:SetPoint("BOTTOMLEFT", parent, "BOTTOMRIGHT", -48, 0)
+        SetHelperPosition(-48)
         
         animGroup.trans:SetOffset(50, 0) 
         animGroup.alpha:SetFromAlpha(0)
         animGroup.alpha:SetToAlpha(1)
         animGroup:SetScript("OnFinished", function()
-             f:ClearAllPoints()
-             f:SetPoint("TOPLEFT", parent, "TOPRIGHT", 2, 0)
-             f:SetPoint("BOTTOMLEFT", parent, "BOTTOMRIGHT", 2, 0)
+            SetHelperPosition(2)
         end)
         animGroup:Play()
     end)
@@ -1058,12 +1095,14 @@ local function CreateUI()
     
     -- Settings Frame
     local settingsFrame = GUI2:CreateFrame(f)
+    f.settingsFrame = settingsFrame
     settingsFrame:SetWidth(300)
     settingsFrame:SetPoint("TOPLEFT", f, "TOPRIGHT", 2, 0)
     settingsFrame:SetPoint("BOTTOMLEFT", f, "BOTTOMRIGHT", 2, 0)
     settingsFrame:Hide()
     settingsFrame:SetFrameLevel(f:GetFrameLevel() + 5)
-    appearance:Register(settingsFrame, { blizzardWindow = "auctionhouse", themeProvider = function() return DB:Get().themeStyle end, role = "settings" })
+    appearance:Register(settingsFrame, { blizzardWindow = "auctionhouse", themeProvider = function() return DB:Get().themeStyle end,
+        nativeBorderOverflow = true, role = "settings" })
 
     -- Settings Close Button
     local sCloseBtn = GUI2:CreateButtonFrame(settingsFrame, { template = "BackdropTemplate" })
@@ -1114,6 +1153,7 @@ local function CreateUI()
         blizzardWindow = "auctionhouse",
         themeProvider = function() return DB:Get().themeStyle end,
         heading = sTitle,
+        nativeBorderOverflow = true,
         headingColorKey = "color.text.accent",
         role = "settings",
     })
@@ -1170,6 +1210,7 @@ local function CreateUI()
         end
         if f.recipeTracker then f.recipeTracker:Schedule() end
     end
+    f.RefreshFontStyle = RefreshItemFonts
     local yPos = -10
 
     local function SetTagTextVisibility(show)
@@ -1229,22 +1270,26 @@ local function CreateUI()
     AlignSettingsSwitch(collapseSwitch)
     yPos = yPos - 30
 
-    local trackingSwitch = GUI2:CreateSwitch(settingsContent, {
-        label = L["settings.recipe_tracking_enabled"],
-        default = db.recipeTrackingEnabled,
-        onText = L["settings.yes"],
-        offText = L["settings.no"],
-        onColor = {0.2, 0.6, 0.2},
-        offColor = {0.5, 0.5, 0.5},
-        width = 64,
-        onChange = function(_, value)
-            db.recipeTrackingEnabled = value == true
-            if f.recipeTracker then f.recipeTracker:RefreshEnabled() end
-        end,
-    })
-    trackingSwitch:SetPoint("TOPLEFT", 14, yPos)
-    AlignSettingsSwitch(trackingSwitch)
-    yPos = yPos - 30
+    local recipeTracker = ns.AuctionHelperRecipeTracker
+    local hasRecipeTracking = recipeTracker and recipeTracker:IsAvailable()
+    if hasRecipeTracking then
+        local trackingSwitch = GUI2:CreateSwitch(settingsContent, {
+            label = L["settings.recipe_tracking_enabled"],
+            default = db.recipeTrackingEnabled,
+            onText = L["settings.yes"],
+            offText = L["settings.no"],
+            onColor = {0.2, 0.6, 0.2},
+            offColor = {0.5, 0.5, 0.5},
+            width = 64,
+            onChange = function(_, value)
+                db.recipeTrackingEnabled = value == true
+                if f.recipeTracker then f.recipeTracker:RefreshEnabled() end
+            end,
+        })
+        trackingSwitch:SetPoint("TOPLEFT", 14, yPos)
+        AlignSettingsSwitch(trackingSwitch)
+        yPos = yPos - 30
+    end
 
     RebuildTabContents = function()
         if RebuildTabs then RebuildTabs(selectedTabIndex) end
@@ -1273,7 +1318,11 @@ local function CreateUI()
         local label = CreateAuctionText(settingsContent, L[labelKey], 14)
         label:SetPoint("TOPLEFT", 14, yPos)
         RegisterSettingLabel(label)
-        local dropdown = GUI2.Form:CreateLSMFontDropdown(settingsContent, {
+        local dropdown
+        if TOOLBOX_MANAGED and GUI2.FontStyle and GUI2.Form.CreateFontStyle then
+            dropdown=GUI2.Form:CreateFontStyle(settingsContent,{key="auction_text:"..dbKey,width=132})
+        else
+        dropdown = GUI2.Form:CreateLSMFontDropdown(settingsContent, {
             width = 132,
             value = db[dbKey],
             onChange = function(_, value)
@@ -1281,11 +1330,13 @@ local function CreateUI()
                 RefreshItemFonts()
             end,
         })
+        end
         dropdown:SetPoint("TOPRIGHT", settingsContent, "TOPRIGHT", -14, yPos + 4)
         yPos = yPos - 35
     end
     AddFontSetting("settings.tag_font", "tagFont")
     AddFontSetting("settings.quantity_font", "quantityFont")
+    if not (TOOLBOX_MANAGED and GUI2.FontStyle and GUI2.Form.CreateFontStyle) then
     local quantitySlider = GUI2:CreateSlider(settingsContent, {
         label = L["settings.quantity_font_size"], value = db.quantityFontSize,
         min = 8, max = 18, step = 1, width = 272, inputWidth = 36,
@@ -1298,6 +1349,8 @@ local function CreateUI()
     quantitySlider:SetPoint("TOPLEFT", 14, yPos)
     StyleSettingsControl(quantitySlider)
     yPos = yPos - 35
+
+    end
 
     local browseFontSizeSlider
     local browseMoneyFontSizeSwitch
@@ -1349,6 +1402,13 @@ local function CreateUI()
     AlignSettingsSwitch(browseMoneyFontSizeSwitch)
     yPos = yPos - 30
 
+    if TOOLBOX_MANAGED and GUI2.FontStyle and GUI2.Form.CreateFontStyle then
+        local label=CreateAuctionText(settingsContent,L["settings.browse_results_font_size"],14)
+        label:SetPoint("TOPLEFT",14,yPos);RegisterSettingLabel(label)
+        browseFontSizeSlider=GUI2.Form:CreateFontStyle(settingsContent,{key="auction_text:browse",width=132})
+        browseFontSizeSlider:SetDisabled(not db.browseResultsFontSizeEnabled)
+        browseFontSizeSlider:SetPoint("TOPRIGHT",settingsContent,"TOPRIGHT",-14,yPos+4)
+    else
     browseFontSizeSlider = GUI2:CreateSlider(settingsContent, {
         label = L["settings.browse_results_font_size"],
         value = db.browseResultsFontSize,
@@ -1367,7 +1427,8 @@ local function CreateUI()
             end
         end
     })
-    browseFontSizeSlider:SetPoint("TOPLEFT", 14, yPos)
+    end
+    if not (TOOLBOX_MANAGED and GUI2.FontStyle and GUI2.Form.CreateFontStyle) then browseFontSizeSlider:SetPoint("TOPLEFT", 14, yPos) end
     StyleSettingsControl(browseFontSizeSlider)
     yPos = yPos - 35
     
@@ -1437,6 +1498,18 @@ local function CreateUI()
     collapseIcon:SetPoint("CENTER")
     collapseIcon:SetAtlas("uitools-icon-chevron-left")
     collapseIcon:SetVertexColor(0.7, 0.7, 0.7)
+
+    local function RefreshHeaderButtons()
+        local native = optionalSkin and optionalSkin.source == "native"
+        local insetX, insetY = native and 10 or 4, native and 3 or 4
+        collapseBtn:ClearAllPoints()
+        collapseBtn:SetPoint("TOPLEFT", insetX, -insetY)
+        closeBtn:ClearAllPoints()
+        closeBtn:SetPoint("TOPRIGHT", -insetX, -insetY)
+        sCloseBtn:ClearAllPoints()
+        sCloseBtn:SetPoint("TOPRIGHT", -insetX, -insetY)
+    end
+    RefreshHeaderButtons()
     
     collapseBtn:SetScript("OnEnter", function(self)
         collapseIcon:SetVertexColor(1, 0.82, 0)
@@ -1457,34 +1530,32 @@ local function CreateUI()
         collapseBtn:SetBackdropColor(0, 0, 0, 0)
         YUI.HideGameTooltip()
 
+        collapsing = true
         animGroup.trans:SetOffset(-50, 0) -- Slide out to left
         animGroup.alpha:SetFromAlpha(1)
         animGroup.alpha:SetToAlpha(0)
         animGroup:SetScript("OnFinished", function()
+            collapsing = false
             f:Hide()
             expandBtn:Show()
         end)
         animGroup:Play()
     end)
     
+    local function ShowDefaultPanel()
+        if f:IsShown() or expandBtn:IsShown() then return end
+        if DB:Get().defaultCollapsed then
+            expandBtn:Show()
+        else
+            f:Show()
+            f:SetAlpha(1)
+        end
+        SetHelperPosition(2)
+    end
+
     -- Hook OnShow to ensure frame visibility on re-open
     parent:HookScript("OnShow", function()
-        if DB:IsEnabled() then
-            local db = DB:Get()
-            if not f:IsShown() and not expandBtn:IsShown() then
-                if db and db.defaultCollapsed then
-                     expandBtn:Show()
-                else
-                     f:Show()
-                     f:SetAlpha(1)
-                end
-                
-                -- Reset position just in case
-                f:ClearAllPoints()
-                f:SetPoint("TOPLEFT", parent, "TOPRIGHT", 2, 0)
-                f:SetPoint("BOTTOMLEFT", parent, "BOTTOMRIGHT", 2, 0)
-            end
-        end
+        if DB:IsEnabled() then ShowDefaultPanel() end
     end)
 
     parent:HookScript("OnHide", function()
@@ -1500,6 +1571,7 @@ local function CreateUI()
         blizzardWindow = "auctionhouse",
         themeProvider = function() return DB:Get().themeStyle end,
         heading = title,
+        nativeBorderOverflow = true,
         headingColorKey = "color.text.accent",
         role = "helper",
     })
@@ -1584,7 +1656,7 @@ local function CreateUI()
             
             for _, row in ipairs(cat.rows) do
                 local xOffset = xOffset_1st
-                for _, item in ipairs(row) do
+                for _, item in ipairs(GetVisibleShoppingRow(row, shoppingFaction)) do
                     local itemIDs = item.ids or item.id
                     if type(itemIDs) ~= "table" then itemIDs = {itemIDs} end
                     local primaryID = itemIDs[1]
@@ -1648,7 +1720,8 @@ local function CreateUI()
                         GUI2:SetBorderColor(self, "color.border.accent")
                         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
                         GameTooltip:SetItemByID(self.primaryID)
-                        GameTooltip:AddLine(L["tooltip.owned_count"]:format(self.ownedCount or 0), 1, 1, 1)
+                        GameTooltip:AddLine(OWNED_LABEL .. " " .. (self.ownedCount or 0), 1, 1, 1)
+                        search:AddTooltip(self, GameTooltip)
                         GameTooltip:Show()
                     end)
                     
@@ -1658,29 +1731,7 @@ local function CreateUI()
                     end)
                     
                     btn:SetScript("OnClick", function(self)
-                        if AuctionHouseFrame and AuctionHouseFrame.SearchBar and AuctionHouseFrame.SearchBar.SearchBox then
-                            if AuctionHouseFrame.SetDisplayMode then
-                                 AuctionHouseFrame:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
-                            end
-                            
-                            local name = GetItemInfo(self.primaryID)
-                            if name then
-                                AuctionHouseFrame.SearchBar.SearchBox:SetText(name)
-                                AuctionHouseFrame.SearchBar.SearchButton:Click()
-                            else
-                                C_Item.RequestLoadItemDataByID(self.primaryID)
-                                AuctionHouseFrame.SearchBar.SearchBox:SetText(self.primaryID) 
-                                C_Timer.After(0.2, function()
-                                    local loadedName = GetItemInfo(self.primaryID)
-                                    if loadedName then
-                                        AuctionHouseFrame.SearchBar.SearchBox:SetText(loadedName)
-                                        AuctionHouseFrame.SearchBar.SearchButton:Click()
-                                    else
-                                        AuctionHouseFrame.SearchBar.SearchButton:Click()
-                                    end
-                                end)
-                            end
-                        end
+                        search:Start(self)
                     end)
                     
                     xOffset = xOffset + buttonSize + spacing
@@ -1696,6 +1747,7 @@ local function CreateUI()
 
     local function SelectTab(index)
         if #tabContentFrames == 0 then return end
+        search:Cancel()
         selectedTabIndex = math.max(1, math.min(index or 1, #tabContentFrames))
 
         for tabIndex, content in ipairs(tabContentFrames) do
@@ -1736,6 +1788,7 @@ local function CreateUI()
     end
 
     RebuildTabs = function(preferredIndex)
+        search:Cancel()
         for _, frame in ipairs(tabContentFrames) do
             frame:Hide()
             frame:SetParent(nil)
@@ -1750,6 +1803,7 @@ local function CreateUI()
 
         local profile = GetActiveShoppingProfile()
         local sourceTabs = profile and profile.tabs or TABS
+        shoppingFaction = GetShoppingFaction()
         local tabItems = {}
         for tabIndex, tabData in ipairs(sourceTabs) do
             tabItems[tabIndex] = {
@@ -1764,15 +1818,16 @@ local function CreateUI()
 
         selectedTabIndex = math.max(1, math.min(preferredIndex or 1, #tabItems))
         local accent = optionalSkin and optionalSkin.accent
+        local compactForeverTabs = FOREVER_CATALOG and #tabItems == 5
         tabWidget = GUI2.Form:CreateUnderlineTabs(tabContainer, {
             width = itemGridWidth,
             height = 24,
             items = tabItems,
             value = selectedTabIndex,
             overflow = "scroll",
-            contentAlignment = #tabItems <= 4 and "CENTER" or "LEFT",
+            contentAlignment = (#tabItems <= 4 or compactForeverTabs) and "CENTER" or "LEFT",
             gap = 4,
-            itemPaddingX = 8,
+            itemPaddingX = compactForeverTabs and 3 or 8,
             minItemWidth = 54,
             indicatorOffsetY = -2,
             indicatorHeight = 3,
@@ -1848,6 +1903,7 @@ local function CreateUI()
         optionalSkin = appearance:Refresh(f) or optionalSkin
         appearance:Refresh(settingsFrame)
         isSkinEnabled = appearance:IsDark(optionalSkin)
+        RefreshHeaderButtons()
         for _, fontString in ipairs(appearanceTexts) do
             ApplyOptionalFont(fontString, optionalSkin)
             if fontString.yuiAuctionAfterFont then fontString:yuiAuctionAfterFont() end
@@ -1866,7 +1922,7 @@ local function CreateUI()
                     or previousAccent[3] ~= accent[3]
                     or previousAccent[4] ~= accent[4]
             end
-            if previousSource ~= optionalSkin.source or accentChanged then
+            if previousSource ~= optionalSkin.source or accentChanged or shoppingFaction ~= GetShoppingFaction() then
                 RebuildTabs(selectedTabIndex)
             else
                 tabWidget:RefreshTheme()
@@ -1894,11 +1950,110 @@ local function CreateUI()
         f:StartCountUpdates()
     end)
     f:SetScript("OnHide", function() f:StopCountUpdates() end)
+
+    if ns.IsForever then
+        local listUI, listFrame, loadHandle, displaced
+
+        local function SyncShoppingList()
+            if not auctionHelperFeatureActive or not DB:IsEnabled() or not parent:IsVisible() then return end
+            local docked = false
+            if listFrame and listFrame:IsVisible() then
+                local _, anchor, edge = listFrame:GetPoint(1)
+                docked = anchor == parent and edge == "TOPRIGHT"
+            end
+
+            if docked and not displaced then
+                if collapsing or expandBtn:IsShown() then
+                    displaced = "collapsed"
+                else
+                    displaced = f:IsShown() and "expanded" or "closed"
+                end
+                animGroup:Stop()
+                collapsing = false
+                SetHelperPosition(2)
+                f:SetAlpha(1)
+                f:Hide()
+                expandBtn:Hide()
+                if displaced == "expanded" then YUI:Print(L["notice.shopping_list_folded"]) end
+            elseif not docked and displaced then
+                local previous = displaced
+                displaced = nil
+                if previous == "expanded" then
+                    f:Show()
+                elseif previous == "collapsed" then
+                    expandBtn:Show()
+                end
+            end
+        end
+
+        local function ObserveShoppingList()
+            if not auctionHelperFeatureActive or not parent:IsVisible() then return end
+            local window = _G.PolestarAuctionBuys
+            if window and window ~= listFrame then
+                listFrame = window
+                window:HookScript("OnShow", SyncShoppingList)
+                window:HookScript("OnHide", SyncShoppingList)
+            end
+            SyncShoppingList()
+        end
+
+        local function ConnectShoppingList()
+            local addon = _G.Polestar
+            local ui = addon and addon.UI and addon.UI.AuctionBuys
+            if not ui or type(ui.Show) ~= "function" then return end
+            if listUI ~= ui then
+                listUI = ui
+                -- 购买清单首次显示时才创建，也可能在已显示时重新停靠。
+                hooksecurefunc(ui, "Show", ObserveShoppingList)
+            end
+            ObserveShoppingList()
+            return true
+        end
+
+        local function StopWaitingForShoppingList()
+            if not loadHandle then return end
+            YUI.Event:Off(loadHandle)
+            loadHandle = nil
+        end
+
+        local function StartShoppingListWatch()
+            if not auctionHelperFeatureActive or not parent:IsVisible() then return end
+            if ConnectShoppingList() then
+                StopWaitingForShoppingList()
+            elseif not loadHandle and C_AddOns.GetAddOnInfo and C_AddOns.GetAddOnInfo("Polestar") then
+                loadHandle = YUI.Event:On("ADDON_LOADED", function(_, name)
+                    if name == "Polestar" then
+                        StopWaitingForShoppingList()
+                        ConnectShoppingList()
+                    end
+                end, f)
+            end
+        end
+
+        function f:ShowForFeature()
+            if not parent:IsVisible() then return end
+            if not displaced then ShowDefaultPanel() end
+            StartShoppingListWatch()
+        end
+
+        function f:StopShoppingListWatch()
+            StopWaitingForShoppingList()
+            displaced = nil
+            animGroup:Stop()
+            collapsing = false
+            expandBtn:Hide()
+            settingsFrame:Hide()
+        end
+
+        parent:HookScript("OnShow", StartShoppingListWatch)
+        parent:HookScript("OnHide", f.StopShoppingListWatch)
+        StartShoppingListWatch()
+    end
     
     f:StartCountUpdates()
     InstallBrowseResultsFontHooks()
-    if ns.AuctionHelperRecipeTracker then
-        f.recipeTracker = ns.AuctionHelperRecipeTracker:Create({
+    if hasRecipeTracking then
+        f.recipeTracker = recipeTracker:Create({
             helper = f,
             settings = settingsFrame,
             settingsButton = settingsBtn,
@@ -1906,6 +2061,8 @@ local function CreateUI()
             createText = CreateAuctionText,
             themeProvider = function() return DB:Get().themeStyle end,
             isEnabled = function() return DB:IsEnabled() and DB:Get().recipeTrackingEnabled end,
+            getHighestOnly = function() return DB:Get().recipeHighestOnly end,
+            setHighestOnly = function(value) DB:Get().recipeHighestOnly = value == true end,
             itemSize = ITEM_BUTTON_SIZE,
             itemSpacing = ITEM_SPACING,
             applyQuantityFont = function(text) return ApplyQuantityFont(text, db) end,
@@ -1929,8 +2086,9 @@ ns.Components:RegisterFeature("AuctionHelper", {
         if enable then
             -- 如果已经创建了 Frame，则直接显示
             if ns.AuctionHelperFrame then
-                ns.AuctionHelperFrame:Show()
-                ns.AuctionHelperFrame:StartCountUpdates()
+                local frame = ns.AuctionHelperFrame
+                if frame.ShowForFeature then frame:ShowForFeature() else frame:Show() end
+                frame:StartCountUpdates()
                 InstallBrowseResultsFontHooks()
                 return
             end
@@ -1963,8 +2121,10 @@ ns.Components:RegisterFeature("AuctionHelper", {
                 ns.AuctionHelperEditor:Close()
             end
             if ns.AuctionHelperFrame then
-                ns.AuctionHelperFrame:Hide()
-                ns.AuctionHelperFrame:StopCountUpdates()
+                local frame = ns.AuctionHelperFrame
+                if frame.StopShoppingListWatch then frame:StopShoppingListWatch() end
+                frame:Hide()
+                frame:StopCountUpdates()
             end
             if ns.AuctionHelperLoadHandle then
                 YUI.Event:Off(ns.AuctionHelperLoadHandle)
@@ -1973,3 +2133,21 @@ ns.Components:RegisterFeature("AuctionHelper", {
         end
     end
 })
+
+if TOOLBOX_MANAGED and GUI2.FontStyle and GUI2.FontStyle.RegisterConfig then
+    local style=GUI2.FontStyle
+    style:RegisterConfig("auction_text", {
+        label=function() return L["feature.name"] end,
+        get=function() local profile=GetProfile();return profile and profile.AuctionHelper,profile end,
+        refresh=function(db)
+            local frame=ns.AuctionHelperFrame
+            if frame and frame.RefreshFontStyle then frame:RefreshFontStyle() end
+            if db.browseResultsFontSizeEnabled then InstallBrowseResultsFontHooks();ScheduleBrowseResultsFontRefresh() end
+        end,
+        targets={
+            {id="tagFont",label=function() return L["settings.tag_font"] end,fields={font="tagFont"},defaults=DEFAULT_DB,fontPath=ResolveItemFont},
+            {id="quantityFont",label=function() return L["settings.quantity_font"] end,fields={font="quantityFont",size="quantityFontSize"},defaults=DEFAULT_DB,fontPath=ResolveItemFont,minSize=8,maxSize=18},
+            {id="browse",label=function() return L["settings.browse_results_font_size"] end,fields={size="browseResultsFontSize"},defaults=DEFAULT_DB,minSize=BROWSE_RESULTS_FONT_SIZE_MIN,maxSize=BROWSE_RESULTS_FONT_SIZE_MAX},
+        },
+    })
+end

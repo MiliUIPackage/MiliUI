@@ -103,13 +103,25 @@ end
 -- Lightweight choices share themed paints without a permanent button border.
 local function Option(parent, opts)
     local button = GUI2:CreateButtonFrame(parent, opts)
-    local hover = GUI2:CreateTexture(button, "color.control.hover", "HIGHLIGHT")
+    -- Keep the hover fill behind the label and radio indicator.
+    local hover = GUI2:CreateTexture(button, "color.control.hover", "BACKGROUND")
     hover:SetAllPoints(button)
-    button:SetHighlightTexture(hover, "BLEND")
+    hover:Hide()
+    local function SetHovered(self, hovered)
+        if (self.gui2Hovered == true) == hovered then return end
+        self.gui2Hovered = hovered
+        hover:SetShown(hovered)
+        if self.RefreshTheme then self:RefreshTheme() end
+    end
+    button:HookScript("OnEnter", function(self) SetHovered(self, not self.gui2Disabled) end)
+    local function ClearHover(self) SetHovered(self, false) end
+    button:HookScript("OnLeave", ClearHover)
+    button:HookScript("OnHide", ClearHover)
     function button:SetDisabled(disabled)
         self.gui2Disabled = disabled == true
         self:SetEnabled(not self.gui2Disabled)
         self:SetAlpha(self.gui2Disabled and 0.45 or 1)
+        if self.gui2Disabled then ClearHover(self) end
     end
     return button
 end
@@ -139,14 +151,6 @@ local function AddRadioIndicator(button)
         self.gui2Selected = selected == true
         self:RefreshTheme()
     end
-    button:HookScript("OnEnter", function(self)
-        self.gui2Hovered = not self.gui2Disabled
-        self:RefreshTheme()
-    end)
-    button:HookScript("OnLeave", function(self)
-        self.gui2Hovered = false
-        self:RefreshTheme()
-    end)
     button:RefreshTheme()
     GUI2:RegisterThemeObject(button)
 end

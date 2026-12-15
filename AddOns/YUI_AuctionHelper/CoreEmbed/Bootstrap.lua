@@ -1,8 +1,8 @@
 local ADDON_NAME = ...
 
 local PRODUCT_ID = "auction_helper"
-local PRODUCT_TITLE = "Auction Helper · YanForge"
-local PRODUCT_VERSION = "yah-121"
+local PRODUCT_TITLE = "Auction Helper · Ayan"
+local PRODUCT_VERSION = "yah-138"
 local PRODUCT_LOGO = "icons\\logo_32.png"
 local CORE_MODE = "embedded"
 local SETTINGS_SCOPE = "auction_helper"
@@ -10,7 +10,7 @@ local PRODUCT_SETTINGS = { enabled = false }
 local PRODUCT_DB = { enabled = true, savedVariable = "YUI_AuctionHelper_DB", storageKey = "AuctionHelper" }
 local PRODUCT_COMMANDS = { { alias = "/yah", aliases = { "/yauctionhelper" }, action = "openSettings" } }
 local REQUIRED_CORE_VERSION = 18
-local EMBEDDED_CORE_VERSION = 26
+local EMBEDDED_CORE_VERSION = 51
 
 local states = _G.YUI_CORE_EMBED_STATE
 if not states then
@@ -73,9 +73,8 @@ if existingCore then
         state.activeCoreVersion = existingCoreVersion
         state.errorMessage = PRODUCT_TITLE .. " 需要 YUI Core >= " .. REQUIRED_CORE_VERSION
             .. "，当前 Core 版本为 " .. existingCoreVersion .. "。请更新所有 YUI 插件。"
-        if existingCore.BlockProduct then
-            existingCore:BlockProduct(PRODUCT_ID, state.errorMessage)
-        end
+        existingCore.BlockedAddons = existingCore.BlockedAddons or {}
+        existingCore.BlockedAddons[ADDON_NAME] = state.errorMessage
         Report(state.errorMessage)
     end
 else

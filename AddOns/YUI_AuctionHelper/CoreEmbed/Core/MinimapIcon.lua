@@ -1,21 +1,24 @@
 do
     local addonName = ...
     local state = _G.YUI_CORE_EMBED_STATE and _G.YUI_CORE_EMBED_STATE[addonName]
-    if state and not state.loadCore then
+    if state and not state.productEnabled then
         return
     end
 end
 local ADDON_NAME, YUI = ...
-YUI = YUI or _G.YUI
+YUI = _G.YUI or YUI
 
 if not YUI then
     return
 end
 
 local MinimapIcon = YUI.MinimapIcon or {}
+if MinimapIcon.RegisterLauncher then return end
+local reuseRuntime = MinimapIcon.RefreshAll ~= nil
 YUI.MinimapIcon = MinimapIcon
 
 MinimapIcon.products = MinimapIcon.products or {}
+MinimapIcon.launchers = MinimapIcon.launchers or {}
 MinimapIcon.buttons = MinimapIcon.buttons or {}
 MinimapIcon.compartmentRegistered = MinimapIcon.compartmentRegistered or {}
 
@@ -159,7 +162,8 @@ local function GetDefaultAngle(productId)
 end
 
 local function GetConfig(productId)
-    local profile = GetProfile(productId)
+    local launcher = MinimapIcon.launchers[productId]
+    local profile = GetProfile(launcher and launcher.productId or productId)
     if not profile then
         return nil
     end
@@ -168,6 +172,11 @@ local function GetConfig(productId)
     if type(cfg) ~= "table" then
         cfg = {}
         profile[DB_KEY] = cfg
+    end
+    if launcher then
+        if type(cfg.launchers) ~= "table" then cfg.launchers = {} end
+        if type(cfg.launchers[productId]) ~= "table" then cfg.launchers[productId] = {} end
+        cfg = cfg.launchers[productId]
     end
 
     if cfg.hidden == nil then
@@ -338,11 +347,11 @@ local function ShowButtonTooltip(button)
         return
     end
 
-    local product = GetProduct(button.productId)
+    local launcher = MinimapIcon.launchers[button.productId]
     GameTooltip:SetOwner(button, "ANCHOR_LEFT")
     GameTooltip:ClearLines()
-    GameTooltip:AddLine(GetProductTitle(product))
-    GameTooltip:AddLine(T("minimap_icon.tooltip.left_click", "Left-click to open settings."), 1, 1, 1)
+    GameTooltip:AddLine(launcher and launcher.title or GetProductTitle(GetProduct(button.productId)))
+    GameTooltip:AddLine(launcher and launcher.clickHint or T("minimap_icon.tooltip.left_click", "Left-click to open settings."), 1, 1, 1)
     GameTooltip:AddLine(T("minimap_icon.tooltip.drag", "Drag to move this button."), 0.75, 0.75, 0.75)
     GameTooltip:Show()
 end
@@ -351,6 +360,23 @@ local function HideTooltip()
     if GameTooltip then
         YUI.HideGameTooltip()
     end
+end
+
+local function StopDrag(button)
+    if not (button and button._yuiMinimapDragging) then return false end
+    button._yuiMinimapDragging = nil
+    button:SetScript("OnUpdate", nil)
+    button._yuiSuppressClick = true
+    if C_Timer and C_Timer.After then
+        C_Timer.After(0.15, function() button._yuiSuppressClick = nil end)
+    end
+    return true
+end
+
+local function HideButton(button)
+    if not StopDrag(button) then button:SetScript("OnUpdate", nil) end
+    if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(button) then HideTooltip() end
+    button:Hide()
 end
 
 local function OnButtonClick(button, mouseButton)
@@ -364,7 +390,12 @@ local function OnButtonClick(button, mouseButton)
         return
     end
 
-    OpenProductSettings(GetProduct(button.productId))
+    local launcher = MinimapIcon.launchers[button.productId]
+    if launcher then
+        if mouseButton == "LeftButton" and launcher.isEnabled() then launcher.onClick() end
+    else
+        OpenProductSettings(GetProduct(button.productId))
+    end
 end
 
 local function OnDragUpdate(button)
@@ -408,20 +439,11 @@ local function CreateButton(product)
     button:SetScript("OnEnter", ShowButtonTooltip)
     button:SetScript("OnLeave", HideTooltip)
     button:SetScript("OnDragStart", function(self)
+        self._yuiMinimapDragging = true
         self:SetScript("OnUpdate", OnDragUpdate)
     end)
     button:SetScript("OnDragStop", function(self)
-        self:SetScript("OnUpdate", nil)
-        SaveDragPosition(self)
-        self._yuiSuppressClick = true
-        if C_Timer and C_Timer.After then
-            local target = self
-            C_Timer.After(0.15, function()
-                if target then
-                    target._yuiSuppressClick = nil
-                end
-            end)
-        end
+        if StopDrag(self) then SaveDragPosition(self) end
     end)
 
     MinimapIcon.buttons[product.id] = button
@@ -483,12 +505,12 @@ end
 
 function MinimapIcon:Refresh(productId)
     productId = GetProductId(productId)
-    local product = productId and GetProduct(productId)
-    if not ShouldRegisterProduct(product) then
-        local button = productId and self.buttons[productId]
-        if button then
-            button:Hide()
-        end
+    local launcher = productId and self.launchers[productId]
+    local product = launcher or (productId and GetProduct(productId))
+    local button = productId and self.buttons[productId]
+    local enabled = launcher and launcher.isEnabled() or (not launcher and ShouldRegisterProduct(product))
+    if not enabled then
+        if button then HideButton(button) end
         return
     end
 
@@ -497,7 +519,7 @@ function MinimapIcon:Refresh(productId)
         return
     end
 
-    local button = self.buttons[productId] or CreateButton(product)
+    button = button or CreateButton(product)
     if not button then
         return
     end
@@ -509,16 +531,49 @@ function MinimapIcon:Refresh(productId)
 
     PositionButton(button, cfg.angle)
     if cfg.hidden then
-        button:Hide()
+        HideButton(button)
     else
         button:Show()
     end
 end
 
-function MinimapIcon:RefreshAll()
-    for productId in pairs(self.products) do
-        self:Refresh(productId)
+local function OnLauncherProfileChanged(_, _, database)
+    local db = YUI.DB
+    local products = db and db.databaseProducts and db.databaseProducts[database]
+    if not products then return end
+
+    for id, launcher in pairs(MinimapIcon.launchers) do
+        if products[launcher.productId] then
+            StopDrag(MinimapIcon.buttons[id])
+            if type(launcher.onProfileChanged) == "function" then launcher.onProfileChanged() end
+            MinimapIcon:Refresh(id)
+        end
     end
+end
+
+local function EnsureLauncherProfileHook()
+    if MinimapIcon.launcherProfileHookInstalled or type(YUI.OnProfileChanged) ~= "function" then return end
+    if Security and Security.SafeHook then
+        MinimapIcon.launcherProfileHookInstalled = Security.SafeHook(
+            "MinimapIcon:OnProfileChanged", YUI, "OnProfileChanged", OnLauncherProfileChanged)
+    elseif type(_G.hooksecurefunc) == "function" then
+        MinimapIcon.launcherProfileHookInstalled = pcall(_G.hooksecurefunc, YUI, "OnProfileChanged", OnLauncherProfileChanged)
+    end
+end
+
+function MinimapIcon:RegisterLauncher(launcher)
+    if not (type(launcher) == "table" and launcher.id and launcher.productId and type(launcher.isEnabled) == "function"
+        and type(launcher.onClick) == "function") then return false end
+    if self.launchers[launcher.id] then return false end
+    self.launchers[launcher.id] = launcher
+    EnsureLauncherProfileHook()
+    self:Refresh(launcher.id)
+    return true
+end
+
+function MinimapIcon:RefreshAll()
+    for productId in pairs(self.products) do self:Refresh(productId) end
+    for id in pairs(self.launchers) do self:Refresh(id) end
 end
 
 local function OnMinimapGeometryChanged()
@@ -650,19 +705,22 @@ local function OnReadyRefresh()
     end
 end
 
-EnsureMinimapGeometryHooks()
-MinimapIcon:RegisterExistingProducts()
+-- Embedded products can add launcher support to the minimap runtime that loaded first.
+if not reuseRuntime then
+    EnsureMinimapGeometryHooks()
+    MinimapIcon:RegisterExistingProducts()
 
-if YUI.Event and YUI.Event.On then
-    YUI.Event:On("YUI_DB_READY", OnReadyRefresh, MinimapIcon)
-    YUI.Event:On("YUI_WORLD_READY", OnPlayerEnteringWorld, MinimapIcon)
-elseif YUI.Event and YUI.Event.Once then
-    YUI.Event:Once("PLAYER_ENTERING_WORLD", OnPlayerEnteringWorld, MinimapIcon)
-elseif CreateFrame then
-    local eventFrame = CreateFrame("Frame")
-    eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
-    eventFrame:SetScript("OnEvent", function(self)
-        self:UnregisterEvent("PLAYER_ENTERING_WORLD")
-        OnPlayerEnteringWorld()
-    end)
+    if YUI.Event and YUI.Event.On then
+        YUI.Event:On("YUI_DB_READY", OnReadyRefresh, MinimapIcon)
+        YUI.Event:On("YUI_WORLD_READY", OnPlayerEnteringWorld, MinimapIcon)
+    elseif YUI.Event and YUI.Event.Once then
+        YUI.Event:Once("PLAYER_ENTERING_WORLD", OnPlayerEnteringWorld, MinimapIcon)
+    elseif CreateFrame then
+        local eventFrame = CreateFrame("Frame")
+        eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
+        eventFrame:SetScript("OnEvent", function(self)
+            self:UnregisterEvent("PLAYER_ENTERING_WORLD")
+            OnPlayerEnteringWorld()
+        end)
+    end
 end
