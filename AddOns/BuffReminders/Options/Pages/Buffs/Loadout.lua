@@ -1,28 +1,23 @@
-local _, BR = ...
+local _, ns = ...
+---@class BR
+local BR = ns
+
+if BR.CLIENT ~= BR.ClientType.Retail then
+    return
+end
 
 -- ============================================================================
 -- LOADOUT REMINDERS PAGE
 -- ============================================================================
--- List of user-defined loadout reminders, one row per rule. Add and edit open
--- BR.Options.Dialogs.LoadoutReminder.Show.
---
--- Built on the shared BR.Options.Helpers.ListEditor skeleton: rows flow in the
--- page's own scroll container, with no nested scroll box. This page supplies
--- only the data source (getItems) and the row content (fillRow).
---
--- Display styling for the loadout category lives on the Categories page's
--- Loadout tab. This page is only the rule-list editor.
+-- The rule-list editor of the loadout reminders. The styling of the category is on the
+-- Categories page.
 
 local L = BR.L
 local Components = BR.Components
 local CreateButton = BR.CreateButton
 local ListEditor = BR.Options.Helpers.ListEditor
 
-local UpdateDisplay = BR.Display.Update
-
 local TEXCOORD_INSET = BR.TEXCOORD_INSET
-
-local C_ClassColor = C_ClassColor
 
 local ROW_HEIGHT = 28
 local ICON_SIZE = 20
@@ -30,6 +25,7 @@ local ACTION_BUTTON_WIDTH = 60
 local ACTION_BUTTON_HEIGHT = 22
 local ACTION_BUTTON_GAP = 8
 
+---@type table<LoadoutRequire, string>
 local REQUIRE_LABELS = {
     gear = "Loadout.Require.Gear",
     talent = "Loadout.Require.Talent",
@@ -39,6 +35,7 @@ local REQUIRE_LABELS = {
 local SCOPE_LABELS = BR.Options.LoadoutScopeLabel
 
 ---One-line summary of a rule: requirement target + where it applies.
+---@param rule LoadoutRule
 local function FormatSummary(rule)
     local kind = L[REQUIRE_LABELS[rule.require] or "Loadout.Require.Gear"]
     local target
@@ -51,17 +48,17 @@ local function FormatSummary(rule)
             target = BR.GetSpellName(rule.spellID) or tostring(rule.spellID)
         end
     end
-    local summary = target and (kind .. " · " .. target) or kind
+    local summary = target and (kind .. " \194\183 " .. target) or kind
 
     -- Where it applies: a specific instance, else the content scope.
     local when = rule.when
     local instances = when and when.instances
     if instances and #instances > 0 then
         summary = summary
-            .. " · "
+            .. " \194\183 "
             .. (#instances == 1 and instances[1].name or string.format(L["Loadout.Instances"], #instances))
     elseif when and when.scope and SCOPE_LABELS[when.scope] then
-        summary = summary .. " · " .. L[SCOPE_LABELS[when.scope]]
+        summary = summary .. " \194\183 " .. L[SCOPE_LABELS[when.scope]]
     end
 
     return summary
@@ -73,7 +70,7 @@ local function FormatBinding(rule)
     if not binding then
         return nil
     end
-    local color = classToken and C_ClassColor and C_ClassColor.GetClassColor(classToken)
+    local color = classToken and BR.Classes.Color(classToken)
     if color then
         binding = color:WrapTextInColorCode(binding)
     end
@@ -85,11 +82,10 @@ local function FillRowBody(body, key, rule, onEdit, onDelete)
         label = "",
         holderWidth = 18,
         get = function()
-            return BR.StateHelpers.IsBuffEnabled(key)
+            return BR.Config.IsBuffEnabled(key)
         end,
         onChange = function(checked)
-            BR.profile.enabledBuffs[key] = checked
-            UpdateDisplay()
+            BR.Config.Set("enabledBuffs." .. key, checked)
         end,
     })
     checkbox:SetPoint("LEFT", 0, 0)
@@ -104,7 +100,7 @@ local function FillRowBody(body, key, rule, onEdit, onDelete)
     deleteBtn:SetSize(ACTION_BUTTON_WIDTH, ACTION_BUTTON_HEIGHT)
     deleteBtn:SetPoint("RIGHT", 0, 0)
 
-    local editBtn = CreateButton(body, L["CustomBuff.EditShort"], onEdit)
+    local editBtn = CreateButton(body, L["Common.Edit"], onEdit)
     editBtn:SetSize(ACTION_BUTTON_WIDTH, ACTION_BUTTON_HEIGHT)
     editBtn:SetPoint("RIGHT", deleteBtn, "LEFT", -ACTION_BUTTON_GAP, 0)
 
@@ -143,7 +139,6 @@ local function FillRowBody(body, key, rule, onEdit, onDelete)
     end
 end
 
--- Sorted {key, rule} list of the user's loadout reminders, alphabetized by name.
 local function GetSortedRules()
     local rules = BR.profile.loadoutReminders or {}
     local items = {}

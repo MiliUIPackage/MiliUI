@@ -1,10 +1,12 @@
-local _, BR = ...
+local _, ns = ...
+---@class BR
+local BR = ns
 
 -- ============================================================================
 -- CUSTOM ANCHORS TAB
 -- ============================================================================
 -- Editor for the user's custom anchor-target list, hosted as a tab on the
--- Layout page. Frames named here become selectable in every Anchor Frame
+-- Frames page. Frames named here become selectable in every Anchor Frame
 -- dropdown.
 
 local L = BR.L
@@ -18,16 +20,11 @@ local COMPONENT_GAP = BR.Options.Constants.COMPONENT_GAP
 local COL_PADDING = BR.Options.Constants.COL_PADDING
 local PAGE_TOP_PADDING = BR.Options.Constants.PAGE_TOP_PADDING
 
-local strtrim = strtrim
-local wipe = wipe
-
----Build the tab body. Every rebuild sets the frame height. BuildTab then calls
----onResize, so the page can grow or shrink the scroll content.
+---Every rebuild sets the frame height and calls onResize, so the page can resize its scroll content.
 local function BuildTab(frame, contentWidth, onResize)
     local layout = Components.VerticalLayout(frame, { x = COL_PADDING, y = PAGE_TOP_PADDING })
 
     LayoutSectionNote(layout, frame, L["Options.CustomAnchorFrames.Desc"])
-    LayoutSectionNote(layout, frame, L["Options.CustomAnchorFrames.PickNote"])
 
     local rowWidth = contentWidth - COL_PADDING * 2
 
@@ -49,6 +46,11 @@ local function BuildTab(frame, contentWidth, onResize)
     list:SetSize(rowWidth, 1)
 
     local entries = {}
+
+    local emptyLine = list:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    emptyLine:SetPoint("TOPLEFT", 4, -4)
+    emptyLine:SetText(L["Options.CustomAnchorFrames.Empty"])
+    BR.ApplyNoteColor(emptyLine)
 
     local function Rebuild()
         for _, entry in ipairs(entries) do
@@ -104,12 +106,17 @@ local function BuildTab(frame, contentWidth, onResize)
             entryY = entryY + 22
         end
 
+        emptyLine:SetShown(#names == 0)
+        if #names == 0 then
+            entryY = 22
+        end
+
         list:SetHeight(math.max(1, entryY))
         frame:SetHeight(math.abs(layout:GetY()) + entryY + 16)
         onResize()
     end
 
-    addBtn = CreateButton(addRow, L["Options.Add"], function()
+    addBtn = CreateButton(addRow, L["Common.Add"], function()
         local name = strtrim(addBox:GetText())
         if name == "" then
             return
@@ -161,5 +168,3 @@ end
 BR.Options.CustomAnchors = {
     BuildTab = BuildTab,
 }
-
-BR.Options.WhatsNew.Register({ cohort = "6.5.1", pageId = "layout" })

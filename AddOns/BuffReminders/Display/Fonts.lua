@@ -1,5 +1,6 @@
+local _, ns = ...
 ---@class BR
-local _, BR = ...
+local BR = ns
 
 -- Fonts for the display layer. Options panel text uses the stock GameFont objects,
 -- except for the font previews.
@@ -12,24 +13,24 @@ local _, BR = ...
 local LSM = LibStub("LibSharedMedia-3.0")
 local abs = math.abs
 local floor = math.floor
+local max = math.max
 
 -- The stock client font, captured at file load, before any addon can
 -- reassign the STANDARD_TEXT_FONT global at login. The client preloads this
 -- file for its own UI, so a fallback to it always applies.
 local CLIENT_FONT = STANDARD_TEXT_FONT
 
--- Resolved from saved settings by Resolve().
 local fontPath = STANDARD_TEXT_FONT
 
 -- "NONE" in saved settings maps to "" at the WoW API level.
 local outlineFlag = "OUTLINE"
 
----One verified font apply on any FontInstance. The return value of SetFont
+---One verified font apply on a Font object, fontstring, or edit box. The return value of SetFont
 ---is ignored: fontstrings can return `true` without a real apply, and Font
 ---objects return nothing. Only a GetFont read-back that matches the request
----counts as success. Outline flags are not compared - the client reformats
----the flags string.
----@param target FontInstance any Font object, fontstring, or edit box
+---counts as success. Outline flags are not compared, because the client reformats
+---the flags string. The size tolerance allows a client that rounds a fractional height.
+---@param target Font|FontString|EditBox
 ---@param path string
 ---@param size number
 ---@param outline string
@@ -39,20 +40,33 @@ local function TrySetFont(target, path, size, outline)
         return false
     end
     local okRead, appliedPath, appliedSize = pcall(target.GetFont, target)
-    return okRead and appliedPath == path and appliedSize ~= nil and abs(appliedSize - size) < 0.5
+    return okRead and appliedPath == path and appliedSize ~= nil and abs(appliedSize - size) < 1
 end
 
 -- Shared Font objects, keyed by (outline, size). Each size gets its own
--- object because SetTextScale sizing snaps to discrete steps. Sizes come
--- from integer sliders, so the set stays small.
--- healthy = the configured face passed a verified apply on the object.
+-- object because SetTextScale sizing snaps to discrete steps. Unit sizes round
+-- to a tenth and pixel sizes to a whole pixel, so the set stays small.
+-- An object is healthy when the configured face passed a verified apply on it.
 local fontObjects = {} ---@type table<string, Font>
 local objectSize = {} ---@type table<string, number>
+-- Screen pixels of a pixel-sized object. Its height in UI units follows the UI scale.
+local objectPixels = {} ---@type table<string, number>
 local objectOutline = {} ---@type table<string, string>
 local objectHealthy = {} ---@type table<string, boolean>
 local objectCount = 0
 
 local ScheduleReassert
+
+---Height in UI units that the object must carry now.
+---@param key string
+---@return number
+local function TargetHeight(key)
+    local pixels = objectPixels[key]
+    if pixels then
+        return pixels * BR.Pixels.OnePixel(UIParent)
+    end
+    return objectSize[key]
+end
 
 ---Apply the configured face to one Font object, with fallbacks. The object
 ---must always carry a font: SetText on a fontstring linked to a font-less
@@ -60,7 +74,8 @@ local ScheduleReassert
 ---@param key string
 local function AssertObject(key)
     local obj = fontObjects[key]
-    local size = objectSize[key]
+    local size = TargetHeight(key)
+    objectSize[key] = size
     local outline = objectOutline[key]
     if TrySetFont(obj, fontPath, size, outline) then
         objectHealthy[key] = true
@@ -75,12 +90,13 @@ local function AssertObject(key)
     ScheduleReassert()
 end
 
----Re-apply every object that the client reverted or never accepted.
+---Re-apply every object that the client reverted or never accepted, and every
+---pixel-sized object whose height a UI scale change made stale.
 local function ReassertObjects()
     for key, obj in pairs(fontObjects) do
         local okRead, path, size = pcall(obj.GetFont, obj)
-        local intact = okRead and path == fontPath and size ~= nil and abs(size - objectSize[key]) < 0.5
-        if not intact then
+        local intact = okRead and path == fontPath and size ~= nil and abs(size - objectSize[key]) < 1
+        if not intact or abs(TargetHeight(key) - objectSize[key]) > 0.001 then
             AssertObject(key)
         else
             objectHealthy[key] = true
@@ -89,17 +105,19 @@ local function ReassertObjects()
 end
 
 ---@param outline string
----@param size number integer pixel size
+---@param size number font height, rounded to a tenth, or whole screen pixels with pixels
+---@param pixels? boolean
 ---@return Font obj
 ---@return string key
-local function GetObject(outline, size)
-    local key = outline .. "@" .. size
+local function GetObject(outline, size, pixels)
+    local key = outline .. "@" .. size .. (pixels and "px" or "")
     local obj = fontObjects[key]
     if not obj then
         objectCount = objectCount + 1
         obj = CreateFont("BuffRemindersDisplayFont" .. objectCount)
         fontObjects[key] = obj
         objectSize[key] = size
+        objectPixels[key] = pixels and size or nil
         objectOutline[key] = outline
         AssertObject(key)
     end
@@ -156,11 +174,17 @@ local function Resolve()
     local path = fontName and LSM:Fetch("font", fontName)
     path = path or STANDARD_TEXT_FONT
 
+    ---@type string?
     local outline = defaults and defaults.textOutline
     if outline == "NONE" then
         outline = ""
     else
         outline = outline or "OUTLINE"
+    end
+    -- MONOCHROME combinations always keep the classic rasterized outline.
+    local useSlug = not defaults or defaults.slugOutline ~= false
+    if useSlug and (outline == "OUTLINE" or outline == "THICKOUTLINE") then
+        outline = outline .. ", SLUG"
     end
 
     if path ~= fontPath then
@@ -175,13 +199,13 @@ end
 ---Safe to call from render paths on every pass. Edit boxes have no
 ---SetTextScale marker method, so they get a direct verified apply with
 ---fallback.
----@param fs FontString|EditBox any FontInstance
----@param size number pixel size, rounded to an integer here
----@param outline? string overrides the shared outlineFlag (e.g. "" for edit boxes)
+---@param fs FontString|EditBox
+---@param size number font height, rounded to a tenth here
+---@param outline? string overrides the shared outlineFlag, for example "" for edit boxes
 ---@return boolean healthy true when the configured face is on the shared object
 local function Apply(fs, size, outline)
     outline = outline or outlineFlag
-    size = floor(size + 0.5)
+    size = floor(size * 10 + 0.5) / 10
     if fs.SetTextScale then
         local obj, key = GetObject(outline, size)
         if fs:GetFontObject() ~= obj then
@@ -198,6 +222,20 @@ local function Apply(fs, size, outline)
     return false
 end
 
+---Apply with the size in whole screen pixels. Each step of a pixel setting then
+---changes the drawn text at any UI scale.
+---@param fs FontString
+---@param pixels number screen pixels, rounded to a whole number here
+---@return boolean healthy true when the configured face is on the shared object
+local function ApplyPixels(fs, pixels)
+    pixels = max(1, floor(pixels + 0.5))
+    local obj, key = GetObject(outlineFlag, pixels, true)
+    if fs:GetFontObject() ~= obj then
+        fs:SetFontObject(obj)
+    end
+    return objectHealthy[key] == true
+end
+
 BR.DisplayFonts = {
     Resolve = Resolve,
     GetFontPath = function()
@@ -208,6 +246,7 @@ BR.DisplayFonts = {
     end,
     IsFontPathValid = IsFontPathValid,
     Apply = Apply,
+    ApplyPixels = ApplyPixels,
     ---Measured size of a fontstring's current text. GetStringWidth/Height
     ---do not include the text scale, so it is multiplied back in here.
     ---@param fs FontString
@@ -232,7 +271,7 @@ LSM.RegisterCallback(BR.DisplayFonts, "LibSharedMedia_SetGlobal", OnMediaChanged
 
 -- Zone-change loading screens pass neither flag and stay excluded.
 local loginFrame = CreateFrame("Frame")
-loginFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
+BR.Client.RegisterEvent(loginFrame, "PLAYER_ENTERING_WORLD")
 loginFrame:SetScript("OnEvent", function(_, _, isInitialLogin, isReloadingUi)
     if not (isInitialLogin or isReloadingUi) then
         return

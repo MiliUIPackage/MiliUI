@@ -1,11 +1,10 @@
-local _, BR = ...
+local _, ns = ...
+---@class BR
+local BR = ns
 
 -- ============================================================================
 -- CUSTOM BUFF DIALOG
 -- ============================================================================
--- One dialog for creating and editing. Creating is the empty state: no Delete
--- button, and Save stays disabled until one spell ID resolves.
---
 -- The shell never changes size. A pinned header and footer sandwich a scrolling
 -- body, so no control can reach the footer and no spell row can grow the window.
 --
@@ -19,17 +18,11 @@ local CreateButton = BR.CreateButton
 local CreateBuffIcon = BR.CreateBuffIcon
 local StyleEditBox = BR.StyleEditBox
 
-local UpdateDisplay = BR.Display.Update
 local ValidateSpellID = BR.Helpers.ValidateSpellID
 local ValidateItemID = BR.Helpers.ValidateItemID
 local GenerateCustomBuffKey = BR.Helpers.GenerateCustomBuffKey
 
-local CreateCustomBuffFrameRuntime = BR.CustomBuffs.CreateRuntime
-local RemoveCustomBuffFrame = BR.CustomBuffs.Remove
-local UpdateCustomBuffFrame = BR.CustomBuffs.UpdateFrame
-
-local tinsert = table.insert
-local ceil, floor, max = math.ceil, math.floor, math.max
+local ceil = math.ceil
 
 -- The request only warms the item cache. On failure, the row keeps its "not found" text.
 local function RequestItemData(itemID)
@@ -37,8 +30,8 @@ local function RequestItemData(itemID)
 end
 
 local COMPONENT_GAP = BR.Options.Constants.COMPONENT_GAP
-local BEFORE_HEADER_GAP = 16
-local AFTER_HEADER_GAP = 8
+local BEFORE_HEADER_GAP = BR.Options.Constants.BEFORE_HEADER_GAP
+local AFTER_HEADER_GAP = BR.Options.Constants.AFTER_HEADER_GAP
 
 -- Shell metrics. CreatePanel draws its title separator at -32, so the body
 -- starts one pixel below that.
@@ -47,8 +40,9 @@ local DIALOG_H = 408
 local TITLE_H = 33
 local HEADER_H = 58
 local TAB_STRIP_H = 26
-local FOOTER_H = 42
-local MARGIN = 16
+local FOOTER_H = BR.Options.Constants.DIALOG_FOOTER_H
+local FOOTER_INSET = BR.Options.Constants.DIALOG_FOOTER_INSET
+local MARGIN = BR.Options.Constants.DIALOG_MARGIN
 local SCROLLBAR_W = 24
 local BODY_W = DIALOG_W - MARGIN * 2
 local CONTENT_W = BODY_W - SCROLLBAR_W
@@ -57,7 +51,7 @@ local BODY_H = DIALOG_H - TITLE_H - HEADER_H - TAB_STRIP_H - FOOTER_H
 -- The row grid. Every label starts at x 0 and every field at FIELD_X, because
 -- Slider, Dropdown and TextInput all place their field at `label RIGHT + 5`.
 -- Their holders disagree on height (Dropdown 26, the rest 20), so AddControl
--- centres each one in a ROW_H slot instead of stacking raw holder heights.
+-- centers each one in a ROW_H slot instead of stacking raw holder heights.
 local LABEL_W = 82
 local FIELD_GAP = 5
 local FIELD_X = LABEL_W + FIELD_GAP
@@ -71,6 +65,7 @@ local ICON_GAP = 8
 local NAME_GAP = ICON_GAP + ICON_SIZE + 6
 local REMOVE_W = 20
 local ROW_H = 26
+local MACRO_H = 60
 local ROW_GAP = 4
 local ROW_PITCH = ROW_H + ROW_GAP
 local PREVIEW_SIZE = 42
@@ -139,14 +134,14 @@ local Dialog = BR.Options.Helpers.CreateDialog({
 -- LAYOUT HELPERS
 -- ============================================================================
 
----Place a control centred in one ROW_H slot and advance a full row pitch, so
+---Place a control centered in one ROW_H slot and advance a full row pitch, so
 ---the gap between two rows never depends on which widgets they hold.
 ---@param layout table
 ---@param holder table
----@param x? number Left offset (default 0; pass FIELD_X for a label-less control)
+---@param x? number Left offset, default 0. Pass FIELD_X for a label-less control.
 local function AddControl(layout, holder, x)
     local height = (holder.GetHeight and holder:GetHeight()) or ROW_H
-    local pad = max(0, floor((ROW_H - height) / 2))
+    local pad = math.max(0, math.floor((ROW_H - height) / 2))
     layout:Space(pad)
     if x and x ~= 0 then
         layout:AddRow({ { holder, x } }, 0)
@@ -169,7 +164,7 @@ local function SectionHeader(layout, parent, text)
     local header = container:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     header:SetPoint("TOPLEFT", 0, 0)
     header:SetWordWrap(false)
-    header:SetText("|cffffcc00" .. text .. "|r")
+    header:SetText(BR.TITLE_COLOR_CODE .. text .. "|r")
 
     local headerH = ceil(header:GetStringHeight())
     if headerH < 14 then
@@ -180,7 +175,7 @@ local function SectionHeader(layout, parent, text)
     sep:SetHeight(1)
     sep:SetPoint("TOPLEFT", 0, -(headerH + 4))
     sep:SetPoint("TOPRIGHT", 0, -(headerH + 4))
-    sep:SetColorTexture(0.4, 0.32, 0.05, 0.55)
+    BR.SetThemeColorTexture(sep, BR.Theme.sectionSeparator)
 
     container:SetSize(CONTENT_W, headerH + 5)
     layout:Add(container, headerH + 5, AFTER_HEADER_GAP)
@@ -235,75 +230,55 @@ local function Track(ctx, holder)
     return holder
 end
 
--- ============================================================================
--- DELETE CONFIRMATION
--- ============================================================================
+---@class CustomBuffIdRow
+---@field frame table
+---@field editBox table
+---@field removeBtn table
+---@field validated boolean
+---@field id number?
+---@field name string?
+---@field iconID number?
+---@field Validate fun()
 
-StaticPopupDialogs["BUFFREMINDERS_DELETE_CUSTOM"] = {
-    text = L["Dialog.DeleteCustomBuff"],
-    button1 = L["Options.Delete"],
-    button2 = L["Dialog.Cancel"],
-    OnAccept = function(_, data)
-        if data and data.key then
-            BR.profile.customBuffs[data.key] = nil
-            BR.profile.enabledBuffs[data.key] = nil
-            RemoveCustomBuffFrame(data.key)
-            if data.refreshPanel then
-                data.refreshPanel()
-            end
-            UpdateDisplay()
-        end
-    end,
-    timeout = 0,
-    whileDead = true,
-    hideOnEscape = true,
-    preferredIndex = 3,
-}
+---@class CustomBuffIdListOpts
+---@field label string
+---@field addLabel string
+---@field notFoundText string
+---@field validate fun(id: number): boolean, string?, number?
+---@field onResize fun()
 
--- ============================================================================
--- BUFF TAB
--- ============================================================================
+---A labeled list of ID rows with a "-" on each row and an add button below.
+---The block height changes with the row count. opts.onResize runs after each change.
+---@param ctx table
+---@param block table
+---@param opts CustomBuffIdListOpts
+---@return { rows: CustomBuffIdRow[], addBtn: table, Add: fun(initialID: number?): CustomBuffIdRow }
+local function CreateIdList(ctx, block, opts)
+    local list = { rows = {} }
+    local rows = list.rows
 
--- ============================================================================
--- BUFF TAB
--- ============================================================================
-
-local function BuildBuffTab(ctx, frame)
-    local draft = ctx.draft
-    local layout = Components.VerticalLayout(frame, { x = 0, y = -6 })
-
-    SectionHeader(layout, frame, L["CustomBuff.Section.Track"])
-
-    -- The rows live in a block whose height changes, and everything after the
-    -- block is anchored to its bottom edge, so adding a row pushes the rest
-    -- down without a relayout.
-    local trackTop = -layout:GetY()
-    local trackBlock = CreateFrame("Frame", nil, frame)
-    trackBlock:SetSize(CONTENT_W, ROW_PITCH + ROW_H)
-    trackBlock:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -trackTop)
-
-    local idsLabel = trackBlock:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    idsLabel:SetPoint("TOPLEFT", 0, -(ROW_H - LABEL_H) / 2)
-    idsLabel:SetWidth(LABEL_W)
-    idsLabel:SetJustifyH("LEFT")
-    idsLabel:SetText(L["CustomBuff.SpellIDs"])
+    local label = block:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    label:SetPoint("TOPLEFT", 0, -(ROW_H - LABEL_H) / 2)
+    label:SetWidth(LABEL_W)
+    label:SetJustifyH("LEFT")
+    label:SetText(opts.label)
 
     local addBtn
     local function Relayout()
-        local count = #ctx.spellRows
-        for i, row in ipairs(ctx.spellRows) do
+        local count = #rows
+        for i, row in ipairs(rows) do
             row.frame:ClearAllPoints()
-            row.frame:SetPoint("TOPLEFT", trackBlock, "TOPLEFT", 0, -((i - 1) * ROW_PITCH))
+            row.frame:SetPoint("TOPLEFT", block, "TOPLEFT", 0, -((i - 1) * ROW_PITCH))
             row.removeBtn:SetShown(count > 1)
         end
         addBtn:ClearAllPoints()
-        addBtn:SetPoint("TOPLEFT", trackBlock, "TOPLEFT", FIELD_X, -(count * ROW_PITCH))
-        trackBlock:SetHeight(count * ROW_PITCH + ROW_H)
-        ctx.UpdateBuffTabHeight()
+        addBtn:SetPoint("TOPLEFT", block, "TOPLEFT", FIELD_X, -(count * ROW_PITCH))
+        block:SetHeight(count * ROW_PITCH + ROW_H)
+        opts.onResize()
     end
 
-    function ctx.AddSpellRow(initialID)
-        local rowFrame = CreateFrame("Frame", nil, trackBlock)
+    function list.Add(initialID)
+        local rowFrame = CreateFrame("Frame", nil, block)
         rowFrame:SetSize(CONTENT_W, ROW_H)
 
         local container, editBox = IdField(ctx, rowFrame, ID_FIELD_W, initialID)
@@ -323,40 +298,42 @@ local function BuildBuffTab(ctx, frame)
         removeBtn:SetSize(REMOVE_W, FIELD_H)
         removeBtn:SetPoint("RIGHT", 0, 0)
 
-        local row = { frame = rowFrame, editBox = editBox, removeBtn = removeBtn, validated = false }
+        local row ---@type CustomBuffIdRow
 
         local function Validate()
-            local spellID = tonumber(editBox:GetText())
+            local id = tonumber(editBox:GetText())
             local valid, name, iconID = false, nil, nil
-            if spellID then
-                valid, name, iconID = ValidateSpellID(spellID)
+            if id then
+                valid, name, iconID = opts.validate(id)
             end
             if valid then
                 icon:SetTexture(iconID)
                 icon:Show()
                 nameText:SetText(name or "")
-                row.validated, row.spellID, row.spellName, row.iconID = true, spellID, name, iconID
+                row.validated, row.id, row.name, row.iconID = true, id, name, iconID
             else
                 icon:Hide()
                 if editBox:GetText() == "" then
                     nameText:SetText("")
                 else
-                    nameText:SetText("|cffff4d4d" .. L["CustomBuff.NotFound"] .. "|r")
+                    nameText:SetText("|cffff4d4d" .. opts.notFoundText .. "|r")
                 end
-                row.validated, row.spellID, row.spellName, row.iconID = false, nil, nil, nil
+                row.validated, row.id, row.name, row.iconID = false, nil, nil, nil
             end
             ctx.Sync()
         end
+
+        row = { frame = rowFrame, editBox = editBox, removeBtn = removeBtn, validated = false, Validate = Validate }
 
         editBox:SetScript("OnTextChanged", function()
             Debounce(row, Validate)
         end)
 
         removeBtn:SetScript("OnClick", function()
-            for i, other in ipairs(ctx.spellRows) do
+            for i, other in ipairs(rows) do
                 if other == row then
                     rowFrame:Hide()
-                    table.remove(ctx.spellRows, i)
+                    table.remove(rows, i)
                     break
                 end
             end
@@ -364,25 +341,111 @@ local function BuildBuffTab(ctx, frame)
             ctx.Sync()
         end)
 
-        tinsert(ctx.spellRows, row)
+        tinsert(rows, row)
         if initialID then
-            Validate()
+            row.Validate()
         end
         Relayout()
         return row
     end
 
-    addBtn = CreateButton(trackBlock, L["CustomBuff.AddSpellID"], function()
-        ctx.AddSpellRow(nil)
+    addBtn = CreateButton(block, opts.addLabel, function()
+        list.Add(nil)
     end)
     addBtn:SetSize(110, FIELD_H)
+    list.addBtn = addBtn
+
+    return list
+end
+
+---Item IDs count before the client caches the item data.
+---@param rows CustomBuffIdRow[]?
+---@return number[]
+local function CollectIDs(rows)
+    local ids = {}
+    for _, row in ipairs(rows or {}) do
+        local id = tonumber(strtrim(row.editBox:GetText()))
+        if id then
+            tinsert(ids, id)
+        end
+    end
+    return ids
+end
+
+-- ============================================================================
+-- DELETE CONFIRMATION
+-- ============================================================================
+
+StaticPopupDialogs["BUFFREMINDERS_DELETE_CUSTOM"] = {
+    text = L["Dialog.DeleteCustomBuff"],
+    button1 = L["Options.Delete"],
+    button2 = L["Dialog.Cancel"],
+    OnAccept = function(_, data)
+        if data and data.key then
+            BR.profile.enabledBuffs[data.key] = nil
+            BR.Config.Set("customBuffs." .. data.key, nil)
+            if data.refreshPanel then
+                data.refreshPanel()
+            end
+        end
+    end,
+    timeout = 0,
+    whileDead = true,
+    hideOnEscape = true,
+    preferredIndex = 3,
+}
+
+-- ============================================================================
+-- BUFF TAB
+-- ============================================================================
+
+local function BuildBuffTab(ctx, frame)
+    local draft = ctx.draft
+    local layout = Components.VerticalLayout(frame, { x = 0, y = -6 })
+
+    SectionHeader(layout, frame, L["CustomBuff.Section.Track"])
+
+    -- The rows live in a block whose height changes, and everything after the
+    -- block is anchored to its bottom edge, so adding a row pushes the rest
+    -- down without a relayout.
+    local trackTop = -layout:GetY()
+    local trackBlock = CreateFrame("Frame", nil, frame)
+    trackBlock:SetSize(CONTENT_W, ROW_PITCH + ROW_H)
+    trackBlock:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -trackTop)
+
+    local spellList = CreateIdList(ctx, trackBlock, {
+        label = L["Common.SpellIDs"],
+        addLabel = L["CustomBuff.AddSpellID"],
+        notFoundText = L["CustomBuff.NotFound"],
+        validate = ValidateSpellID,
+        onResize = function()
+            ctx.UpdateBuffTabHeight()
+        end,
+    })
+    ctx.spellRows = spellList.rows
+    ctx.AddSpellRow = spellList.Add
+    local addBtn = spellList.addBtn
+
+    local pickBtn = CreateButton(trackBlock, L["CustomBuff.PickFromAuras"], function()
+        BR.Options.Dialogs.AuraPicker.Show("player", function(spellID)
+            for _, row in ipairs(ctx.spellRows) do
+                if row.editBox:GetText() == "" then
+                    row.editBox:SetText(tostring(spellID))
+                    return
+                end
+            end
+            ctx.AddSpellRow(spellID)
+        end)
+    end)
+    pickBtn:SetSize(130, FIELD_H)
+    pickBtn:SetPoint("LEFT", addBtn, "RIGHT", 6, 0)
 
     local rest = CreateFrame("Frame", nil, frame)
     rest:SetSize(CONTENT_W, 10)
     rest:SetPoint("TOPLEFT", trackBlock, "BOTTOMLEFT", 0, -ROW_GAP)
 
-    -- Bar glow closes the Spells section: it answers the same question the IDs
-    -- do - how the addon detects the buff - through the action bar instead.
+    -- Bar glow closes the Spells section, because it also tells how the addon
+    -- detects the buff, through the action bar.
     local restLayout = Components.VerticalLayout(rest, { x = 0, y = 0 })
     restLayout._sections = 1
 
@@ -402,10 +465,7 @@ local function BuildBuffTab(ctx, frame)
                 get = function()
                     return draft.glowMode
                 end,
-                tooltip = {
-                    title = L["CustomBuff.BarGlow.Title"],
-                    desc = L["CustomBuff.BarGlow.Desc"],
-                },
+                tooltip = { title = L["CustomBuff.BarGlow"], desc = L["CustomBuff.BarGlow.Desc"] },
                 onChange = function(value)
                     draft.glowMode = value
                 end,
@@ -454,7 +514,7 @@ local function BuildBuffTab(ctx, frame)
                     return draft.expiration
                 end,
                 formatValue = function(val)
-                    return val == 0 and L["Options.Off"] or (val .. " " .. L["Options.Min"])
+                    return val == 0 and L["Common.Off"] or (val .. " " .. L["Options.Min"])
                 end,
                 enabled = function()
                     return draft.trigger == "missing"
@@ -491,10 +551,10 @@ local function BuildBuffTab(ctx, frame)
 end
 
 -- ============================================================================
--- RULES TAB
+-- WHEN TAB
 -- ============================================================================
 
-local function BuildRulesTab(ctx, frame)
+local function BuildWhenTab(ctx, frame)
     local draft = ctx.draft
     local lc = ctx.loadConditions
     local layout = Components.VerticalLayout(frame, { x = 0, y = -6 })
@@ -512,7 +572,7 @@ local function BuildRulesTab(ctx, frame)
     local classDropdown = Track(
         ctx,
         Components.Dropdown(classRow, {
-            label = L["CustomBuff.Class"],
+            label = L["Common.Class"],
             labelWidth = LABEL_W,
             width = FIELD_W,
             maxItems = 10,
@@ -585,117 +645,6 @@ local function BuildRulesTab(ctx, frame)
         FIELD_X
     )
 
-    SectionHeader(layout, frame, L["CustomBuff.Section.Item"])
-
-    local itemRow = CreateFrame("Frame", nil, frame)
-    itemRow:SetSize(CONTENT_W, ROW_H)
-
-    local itemLabel = itemRow:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    itemLabel:SetPoint("LEFT", 0, 0)
-    itemLabel:SetWidth(LABEL_W)
-    itemLabel:SetJustifyH("LEFT")
-    itemLabel:SetText(L["CustomBuff.RequireItem"])
-
-    local itemContainer, itemEditBox = IdField(ctx, itemRow, ID_FIELD_W, ctx.editing and ctx.editing.requireItemID)
-    itemContainer:SetPoint("LEFT", FIELD_X, 0)
-    ctx.w.itemEditBox = itemEditBox
-
-    local itemIcon = CreateBuffIcon(itemRow, ICON_SIZE)
-    itemIcon:SetPoint("LEFT", itemContainer, "RIGHT", ICON_GAP, 0)
-    itemIcon:Hide()
-
-    local itemName = itemRow:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    itemName:SetPoint("LEFT", itemContainer, "RIGHT", NAME_GAP, 0)
-    itemName:SetPoint("RIGHT", itemRow, "RIGHT", 0, 0)
-    itemName:SetJustifyH("LEFT")
-    itemName:SetWordWrap(false)
-
-    local function ValidateItem()
-        local itemID = tonumber(itemEditBox:GetText())
-        local hadItem = draft.hasItem
-        draft.hasItem = itemID ~= nil
-        if not itemID then
-            itemIcon:Hide()
-            itemName:SetText("")
-        else
-            local valid, name, iconID = ValidateItemID(itemID)
-            if valid then
-                itemIcon:SetTexture(iconID)
-                itemIcon:Show()
-                itemName:SetText(name or "")
-            else
-                itemIcon:Hide()
-                itemName:SetText("|cffff4d4d" .. L["CustomBuff.NotFoundRetry"] .. "|r")
-                RequestItemData(itemID)
-            end
-        end
-        if hadItem ~= draft.hasItem then
-            Components.RefreshAll()
-        end
-        ctx.Sync()
-    end
-
-    itemEditBox:SetScript("OnTextChanged", function()
-        Debounce(itemRow, ValidateItem)
-    end)
-
-    ValidateItem()
-    AddControl(layout, itemRow)
-
-    AddControl(
-        layout,
-        Track(
-            ctx,
-            Components.Dropdown(frame, {
-                label = L["CustomBuff.RequireItem.Mode"],
-                labelWidth = LABEL_W,
-                width = FIELD_W,
-                options = {
-                    { value = "owned", label = L["CustomBuff.RequireItem.EquippedBags"] },
-                    { value = "equipped", label = L["CustomBuff.RequireItem.Equipped"] },
-                    { value = "bags", label = L["CustomBuff.RequireItem.InBags"] },
-                },
-                get = function()
-                    return draft.requireItemMode
-                end,
-                enabled = function()
-                    return draft.hasItem
-                end,
-                disabledReason = L["CustomBuff.RequireItem.Disabled"],
-                onChange = function(value)
-                    draft.requireItemMode = value
-                end,
-            })
-        )
-    )
-
-    AddControl(
-        layout,
-        Track(
-            ctx,
-            Components.Dropdown(frame, {
-                label = L["CustomBuff.ItemCooldown"],
-                labelWidth = LABEL_W,
-                width = FIELD_W,
-                options = {
-                    { value = nil, label = L["CustomBuff.ItemCooldown.Any"] },
-                    { value = "offCooldown", label = L["CustomBuff.ItemCooldown.OffCooldown"] },
-                    { value = "onCooldown", label = L["CustomBuff.ItemCooldown.OnCooldown"] },
-                },
-                get = function()
-                    return draft.itemCooldown
-                end,
-                enabled = function()
-                    return draft.hasItem
-                end,
-                disabledReason = L["CustomBuff.RequireItem.Disabled"],
-                onChange = function(value)
-                    draft.itemCooldown = value
-                end,
-            })
-        )
-    )
-
     SectionHeader(layout, frame, L["CustomBuff.Section.Where"])
 
     local contentRow = CreateFrame("Frame", nil, frame)
@@ -710,6 +659,7 @@ local function BuildRulesTab(ctx, frame)
     local visToggles = Track(
         ctx,
         Components.VisibilityToggles(contentRow, {
+            label = L["Content.ShowIn"],
             store = {
                 getContent = function(key)
                     return lc[key] ~= false
@@ -722,14 +672,15 @@ local function BuildRulesTab(ctx, frame)
                     end
                     ctx.Sync()
                 end,
-                getDiffTable = function(dbKey)
-                    return lc[dbKey]
+                getDifficulty = function(dbKey, key)
+                    local difficulties = lc[dbKey]
+                    return not difficulties or difficulties[key] ~= false
                 end,
-                ensureDiffTable = function(dbKey)
+                setDifficulty = function(dbKey, key, on)
                     if not lc[dbKey] then
                         lc[dbKey] = {}
                     end
-                    return lc[dbKey]
+                    lc[dbKey][key] = on
                 end,
             },
             noAutoRefresh = true,
@@ -788,10 +739,13 @@ local function BuildRulesTab(ctx, frame)
 end
 
 -- ============================================================================
--- CLICK TAB
+-- USE TAB
 -- ============================================================================
+-- The click action and the item list answer one question: how the player gets
+-- the buff. The spell and macro inputs share one slot. The item list changes
+-- height, so each part below it anchors to the bottom edge of the part above.
 
-local function BuildClickTab(ctx, frame)
+local function BuildUseTab(ctx, frame)
     local draft = ctx.draft
     local layout = Components.VerticalLayout(frame, { x = 0, y = -6 })
 
@@ -806,7 +760,7 @@ local function BuildClickTab(ctx, frame)
                 labelWidth = LABEL_W,
                 width = FIELD_W,
                 options = {
-                    { value = "none", label = L["CustomBuff.Action.None"] },
+                    { value = "none", label = L["CustomBuff.Action.TrackedSpell"] },
                     { value = "spell", label = L["CustomBuff.Action.Spell"] },
                     { value = "item", label = L["CustomBuff.Action.Item"] },
                     { value = "macro", label = L["CustomBuff.Action.Macro"] },
@@ -814,10 +768,6 @@ local function BuildClickTab(ctx, frame)
                 get = function()
                     return draft.action
                 end,
-                tooltip = {
-                    title = L["CustomBuff.Action.Title"],
-                    desc = L["CustomBuff.Action.Desc"],
-                },
                 onChange = function(value)
                     draft.action = value
                     ctx.UpdateActionInputs()
@@ -827,107 +777,236 @@ local function BuildClickTab(ctx, frame)
         )
     )
 
-    -- All three inputs share one slot. Nothing is laid out under them, so
-    -- swapping which one shows cannot shift the rest of the tab.
-    local inputHost = CreateFrame("Frame", nil, frame)
+    local clickTop = -layout:GetY()
+    local clickBlock = CreateFrame("Frame", nil, frame)
+    clickBlock:SetSize(CONTENT_W, ROW_H)
+    clickBlock:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -clickTop)
+
+    local inputHost = CreateFrame("Frame", nil, clickBlock)
     inputHost:SetSize(CONTENT_W, ROW_H)
-    layout:Add(inputHost, ROW_H, ROW_GAP)
+    inputHost:SetPoint("TOPLEFT", 0, 0)
 
-    local function BuildLookupRow(labelText, initial, validate)
-        local row = CreateFrame("Frame", nil, inputHost)
-        row:SetSize(CONTENT_W, ROW_H)
-        row:SetPoint("TOPLEFT", 0, 0)
+    local spellRow = CreateFrame("Frame", nil, inputHost)
+    spellRow:SetSize(CONTENT_W, ROW_H)
+    spellRow:SetPoint("TOPLEFT", 0, 0)
 
-        local label = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        label:SetPoint("LEFT", 0, 0)
-        label:SetWidth(LABEL_W)
-        label:SetJustifyH("LEFT")
-        label:SetText(labelText)
+    local spellLabel = spellRow:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    spellLabel:SetPoint("LEFT", 0, 0)
+    spellLabel:SetWidth(LABEL_W)
+    spellLabel:SetJustifyH("LEFT")
+    spellLabel:SetText(L["Common.SpellID"])
 
-        local container, editBox = IdField(ctx, row, ID_FIELD_W, initial)
-        container:SetPoint("LEFT", FIELD_X, 0)
+    local spellContainer, spellEditBox = IdField(ctx, spellRow, ID_FIELD_W, ctx.editing and ctx.editing.castSpellID)
+    spellContainer:SetPoint("LEFT", FIELD_X, 0)
 
-        local icon = CreateBuffIcon(row, ICON_SIZE)
-        icon:SetPoint("LEFT", container, "RIGHT", ICON_GAP, 0)
-        icon:Hide()
+    local spellIcon = CreateBuffIcon(spellRow, ICON_SIZE)
+    spellIcon:SetPoint("LEFT", spellContainer, "RIGHT", ICON_GAP, 0)
+    spellIcon:Hide()
 
-        local nameText = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        nameText:SetPoint("LEFT", container, "RIGHT", NAME_GAP, 0)
-        nameText:SetPoint("RIGHT", row, "RIGHT", 0, 0)
-        nameText:SetJustifyH("LEFT")
-        nameText:SetWordWrap(false)
+    local spellName = spellRow:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    spellName:SetPoint("LEFT", spellContainer, "RIGHT", NAME_GAP, 0)
+    spellName:SetPoint("RIGHT", spellRow, "RIGHT", 0, 0)
+    spellName:SetJustifyH("LEFT")
+    spellName:SetWordWrap(false)
 
-        local function Run()
-            local id = tonumber(editBox:GetText())
-            if not id then
-                icon:Hide()
-                nameText:SetText("")
-                return
-            end
-            local valid, name, iconID = validate(id)
-            if valid then
-                icon:SetTexture(iconID)
-                icon:Show()
-                nameText:SetText(name or "")
-            else
-                icon:Hide()
-                nameText:SetText("|cffff4d4d" .. L["CustomBuff.NotFoundRetry"] .. "|r")
-            end
+    local function ValidateCastSpell()
+        local id = tonumber(spellEditBox:GetText())
+        local valid, name, iconID = false, nil, nil
+        if id then
+            valid, name, iconID = ValidateSpellID(id)
         end
-
-        editBox:SetScript("OnTextChanged", function()
-            Debounce(row, Run)
-        end)
-        row.Validate = Run
-        row.editBox = editBox
-        return row
+        spellIcon:SetShown(valid)
+        if valid then
+            spellIcon:SetTexture(iconID)
+            spellName:SetText(name or "")
+        elseif id then
+            spellName:SetText("|cffff4d4d" .. L["CustomBuff.NotFound"] .. "|r")
+        else
+            spellName:SetText("")
+        end
     end
 
-    local spellRow =
-        BuildLookupRow(L["CustomBuff.Action.SpellID"], ctx.editing and ctx.editing.castSpellID, ValidateSpellID)
-    local itemRow = BuildLookupRow(L["CustomBuff.Action.ItemID"], ctx.editing and ctx.editing.castItemID, function(id)
-        local valid, name, iconID = ValidateItemID(id)
-        if not valid then
-            RequestItemData(id)
-        end
-        return valid, name, iconID
+    spellEditBox:SetScript("OnTextChanged", function()
+        Debounce(spellRow, ValidateCastSpell)
     end)
 
-    local macroInput = Components.TextInput(inputHost, {
-        label = L["CustomBuff.Action.MacroText"],
-        labelWidth = LABEL_W,
-        width = CONTENT_W - FIELD_X,
-        value = ctx.editing and ctx.editing.castMacro or "",
-    })
-    macroInput:SetPoint("LEFT", 0, 0)
-    tinsert(ctx.editBoxes, macroInput.editBox)
+    local macroInput = CreateFrame("Frame", nil, inputHost)
+    macroInput:SetSize(CONTENT_W, MACRO_H)
+    macroInput:SetPoint("TOPLEFT", 0, 0)
+    local macroLabel = macroInput:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    macroLabel:SetPoint("TOPLEFT", 0, -6)
+    macroLabel:SetWidth(LABEL_W)
+    macroLabel:SetJustifyH("LEFT")
+    macroLabel:SetText(L["CustomBuff.Action.MacroText"])
+    local macroArea = Components.TextArea(macroInput, { width = CONTENT_W - FIELD_X, height = MACRO_H })
+    macroArea:SetPoint("TOPLEFT", FIELD_X, 0)
+    macroArea:SetText(ctx.editing and ctx.editing.castMacro or "")
+    macroInput.editBox = macroArea.editBox
+    tinsert(ctx.editBoxes, macroArea.editBox)
 
-    ctx.w.castSpell = spellRow.editBox
-    ctx.w.castItem = itemRow.editBox
+    ctx.w.castSpell = spellEditBox
     ctx.w.castMacro = macroInput.editBox
 
-    local spellHint = SectionNote(layout, frame, L["CustomBuff.Action.SpellHint"], FIELD_X)
-    local macroHint = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    macroHint:SetPoint("TOPLEFT", spellHint, "TOPLEFT", 0, 0)
-    macroHint:SetWidth(CONTENT_W - FIELD_X)
-    macroHint:SetJustifyH("LEFT")
-    macroHint:SetText(L["CustomBuff.Action.MacroHint"])
+    local function Hint(text)
+        local hint = clickBlock:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+        hint:SetWidth(CONTENT_W - FIELD_X)
+        hint:SetJustifyH("LEFT")
+        hint:SetWordWrap(true)
+        hint:SetText(text)
+        return hint
+    end
+    ---@type table<string, FontString>
+    local hints = {
+        spell = Hint(L["CustomBuff.Action.SpellHint"]),
+        item = Hint(L["CustomBuff.Action.ItemHint"]),
+        macro = Hint(L["CustomBuff.Action.MacroHint"]),
+    }
+
+    local itemsHead = CreateFrame("Frame", nil, frame)
+    itemsHead:SetPoint("TOPLEFT", clickBlock, "BOTTOMLEFT", 0, 0)
+    local headLayout = Components.VerticalLayout(itemsHead, { x = 0, y = 0 })
+    headLayout._sections = 1
+    SectionHeader(headLayout, itemsHead, L["CustomBuff.Section.Items"])
+    local headHeight = -headLayout:GetY()
+    itemsHead:SetSize(CONTENT_W, headHeight)
+
+    local itemBlock = CreateFrame("Frame", nil, frame)
+    itemBlock:SetSize(CONTENT_W, ROW_PITCH + ROW_H)
+    itemBlock:SetPoint("TOPLEFT", itemsHead, "BOTTOMLEFT", 0, 0)
+
+    local rest = CreateFrame("Frame", nil, frame)
+    rest:SetSize(CONTENT_W, 10)
+    rest:SetPoint("TOPLEFT", itemBlock, "BOTTOMLEFT", 0, -ROW_GAP)
+    local restLayout = Components.VerticalLayout(rest, { x = 0, y = 0 })
+
+    local function HasItems()
+        return #CollectIDs(ctx.itemRows) > 0
+    end
+
+    AddControl(
+        restLayout,
+        Track(
+            ctx,
+            Components.Dropdown(rest, {
+                label = L["CustomBuff.ItemGate"],
+                labelWidth = LABEL_W,
+                width = FIELD_W,
+                options = {
+                    { value = "owned", label = L["CustomBuff.ItemGate.Owned"] },
+                    { value = "equipped", label = L["CustomBuff.ItemGate.Equipped"] },
+                    { value = "bags", label = L["CustomBuff.ItemGate.Bags"] },
+                    { value = "always", label = L["CustomBuff.ItemGate.Always"] },
+                },
+                get = function()
+                    return draft.itemGate
+                end,
+                tooltip = { title = L["CustomBuff.ItemGate"], desc = L["CustomBuff.ItemGate.Desc"] },
+                enabled = HasItems,
+                disabledReason = L["CustomBuff.ItemGate.Disabled"],
+                onChange = function(value)
+                    draft.itemGate = value
+                end,
+            })
+        )
+    )
+
+    AddControl(
+        restLayout,
+        Track(
+            ctx,
+            Components.Dropdown(rest, {
+                label = L["CustomBuff.ItemCooldown"],
+                labelWidth = LABEL_W,
+                width = FIELD_W,
+                options = {
+                    { value = nil, label = L["CustomBuff.ItemCooldown.Any"] },
+                    { value = "offCooldown", label = L["CustomBuff.ItemCooldown.OffCooldown"] },
+                    { value = "onCooldown", label = L["CustomBuff.ItemCooldown.OnCooldown"] },
+                },
+                get = function()
+                    return draft.itemCooldown
+                end,
+                enabled = HasItems,
+                disabledReason = L["CustomBuff.ItemGate.Disabled"],
+                onChange = function(value)
+                    draft.itemCooldown = value
+                end,
+            })
+        )
+    )
+
+    local restHeight = -restLayout:GetY()
+    rest:SetHeight(restHeight)
+
+    local function UpdateUseTabHeight()
+        local hint = hints[draft.action]
+        local slotH = draft.action == "macro" and MACRO_H or draft.action == "spell" and ROW_H or 0
+        local hintH = 0
+        if hint then
+            hintH = ceil(hint:GetStringHeight())
+            hint:ClearAllPoints()
+            hint:SetPoint("TOPLEFT", clickBlock, "TOPLEFT", FIELD_X, -(slotH + ROW_GAP))
+        end
+        clickBlock:SetHeight(slotH + ROW_GAP + hintH + COMPONENT_GAP)
+        frame:SetHeight(
+            clickTop
+                + clickBlock:GetHeight()
+                + headHeight
+                + itemBlock:GetHeight()
+                + ROW_GAP
+                + restHeight
+                + TAB_BOTTOM_PAD
+        )
+        if ctx.activeTab == "use" then
+            ctx.scrollFrame:SetContentHeight(frame:GetHeight())
+        end
+    end
+
+    local itemList = CreateIdList(ctx, itemBlock, {
+        label = L["CustomBuff.ItemIDs"],
+        addLabel = L["CustomBuff.AddItemID"],
+        notFoundText = L["CustomBuff.NotFoundRetry"],
+        validate = function(id)
+            local valid, name, iconID = ValidateItemID(id)
+            if not valid then
+                RequestItemData(id)
+            end
+            return valid, name, iconID
+        end,
+        onResize = UpdateUseTabHeight,
+    })
+    ctx.itemRows = itemList.rows
+    local savedItems = ctx.editing and ctx.editing.itemIDs
+    if type(savedItems) == "table" then
+        for _, itemID in ipairs(savedItems) do
+            itemList.Add(itemID)
+        end
+    else
+        itemList.Add(savedItems)
+    end
+
+    local hadItems = HasItems()
+    function ctx.SyncItems()
+        local hasItems = HasItems()
+        if hasItems ~= hadItems then
+            hadItems = hasItems
+            Components.RefreshAll()
+        end
+    end
 
     function ctx.UpdateActionInputs()
         spellRow:SetShown(draft.action == "spell")
-        itemRow:SetShown(draft.action == "item")
         macroInput:SetShown(draft.action == "macro")
-        spellHint:SetShown(draft.action == "spell" or draft.action == "item")
-        macroHint:SetShown(draft.action == "macro")
-        if draft.action == "spell" then
-            spellRow.Validate()
-        elseif draft.action == "item" then
-            itemRow.Validate()
+        for action, hint in pairs(hints) do
+            hint:SetShown(action == draft.action)
         end
+        if draft.action == "spell" then
+            ValidateCastSpell()
+        end
+        UpdateUseTabHeight()
     end
 
     ctx.UpdateActionInputs()
-    frame:SetHeight(-layout:GetY() + TAB_BOTTOM_PAD)
 end
 
 -- ============================================================================
@@ -935,7 +1014,7 @@ end
 -- ============================================================================
 
 local function CollectLoadConditions(lc)
-    -- A difficulty sub-table with nothing turned off is the default; drop it.
+    -- A difficulty sub-table with nothing turned off is the default, so the save drops it.
     for _, diffKey in ipairs({ "scenarioDifficulty", "dungeonDifficulty", "raidDifficulty", "pvpType" }) do
         local diffTable = lc[diffKey]
         if diffTable then
@@ -971,9 +1050,9 @@ end
 local function SaveBuff(ctx)
     local ids, firstName = {}, nil
     for _, row in ipairs(ctx.spellRows) do
-        if row.validated and row.spellID then
-            tinsert(ids, row.spellID)
-            firstName = firstName or row.spellName
+        if row.validated and row.id then
+            tinsert(ids, row.id)
+            firstName = firstName or row.name
         end
     end
     if #ids == 0 then
@@ -989,24 +1068,30 @@ local function SaveBuff(ctx)
         displayName = firstName or (L["CustomBuff.Action.Spell"] .. " " .. ids[1])
     end
 
-    local overlayText = strtrim(ctx.w.overlay:GetValue())
+    local overlayText = strtrim(ctx.w.overlay:GetValue()) ---@type string?
     if overlayText ~= "" then
         overlayText = overlayText:gsub("\\n", "\n")
     else
         overlayText = nil
     end
 
-    local castSpellID, castItemID, castMacro
-    if draft.action == "spell" then
-        castSpellID = tonumber(strtrim(ctx.w.castSpell:GetText()))
-    elseif draft.action == "item" then
-        castItemID = tonumber(strtrim(ctx.w.castItem:GetText()))
-    elseif draft.action == "macro" then
+    local action = draft.action ~= "none" and draft.action or nil
+    local castSpellID = action == "spell" and tonumber(strtrim(ctx.w.castSpell:GetText())) or nil
+    local castMacro
+    if action == "macro" then
         local text = strtrim(ctx.w.castMacro:GetText())
         castMacro = text ~= "" and text or nil
     end
 
-    local requireItemID = tonumber(strtrim(ctx.w.itemEditBox:GetText()))
+    local items = CollectIDs(ctx.itemRows)
+    local itemIDs = #items > 1 and items or items[1]
+
+    -- An action with an empty input saves as no action.
+    if (action == "spell" and not castSpellID) or (action == "macro" and not castMacro) then
+        action = nil
+    elseif action == "item" and not itemIDs then
+        action = nil
+    end
 
     local customBuff = {
         spellID = spellIDValue,
@@ -1019,22 +1104,16 @@ local function SaveBuff(ctx)
         requireSpellKnown = draft.requireSpellKnown or nil,
         glowMode = draft.glowMode ~= "disabled" and draft.glowMode or nil,
         expirationThreshold = draft.trigger == "missing" and draft.expiration or 0,
+        clickAction = action,
         castSpellID = castSpellID,
-        castItemID = castItemID,
         castMacro = castMacro,
-        requireItemID = requireItemID,
-        requireItemMode = draft.requireItemMode ~= "owned" and draft.requireItemMode or nil,
-        itemCooldownCondition = requireItemID and draft.itemCooldown or nil,
+        itemIDs = itemIDs,
+        itemGate = itemIDs and draft.itemGate ~= "owned" and draft.itemGate or nil,
+        itemCooldownCondition = itemIDs and draft.itemCooldown or nil,
         loadConditions = CollectLoadConditions(ctx.loadConditions),
     }
 
-    BR.profile.customBuffs[key] = customBuff
-
-    if ctx.existingKey then
-        UpdateCustomBuffFrame(key, spellIDValue, displayName)
-    else
-        CreateCustomBuffFrameRuntime(customBuff)
-    end
+    BR.Config.Set("customBuffs." .. key, customBuff)
 
     return true
 end
@@ -1044,17 +1123,6 @@ end
 -- ============================================================================
 
 local function BuildDraft(editing)
-    local action = "none"
-    if editing then
-        if editing.castMacro and editing.castMacro ~= "" then
-            action = "macro"
-        elseif editing.castItemID then
-            action = "item"
-        elseif editing.castSpellID then
-            action = "spell"
-        end
-    end
-
     return {
         trigger = editing and editing.showWhenPresent and "active" or "missing",
         expiration = editing and editing.expirationThreshold or 15,
@@ -1062,10 +1130,9 @@ local function BuildDraft(editing)
         class = editing and editing.class or nil,
         specId = editing and editing.requireSpecId or nil,
         requireSpellKnown = editing and editing.requireSpellKnown or false,
-        requireItemMode = editing and editing.requireItemMode or "owned",
+        itemGate = editing and editing.itemGate or "owned",
         itemCooldown = editing and editing.itemCooldownCondition or nil,
-        hasItem = editing and editing.requireItemID ~= nil or false,
-        action = action,
+        action = editing and editing.clickAction or "none",
     }
 end
 
@@ -1097,7 +1164,6 @@ local function Show(existingKey, refreshPanelCallback)
         editing = editing,
         draft = BuildDraft(editing),
         loadConditions = CopyLoadConditions(editing),
-        spellRows = {},
         holders = {},
         editBoxes = {},
         w = {},
@@ -1106,7 +1172,6 @@ local function Show(existingKey, refreshPanelCallback)
     local body, dialog = Dialog:Open(editing and L["CustomBuff.Edit"] or L["CustomBuff.Add"])
     activeCtx = ctx
 
-    -- ---- header: preview + name ------------------------------------------
     local header = CreateFrame("Frame", nil, body)
     header:SetPoint("TOPLEFT", 2, -TITLE_H)
     header:SetPoint("TOPRIGHT", -2, -TITLE_H)
@@ -1120,12 +1185,12 @@ local function Show(existingKey, refreshPanelCallback)
     headerLine:SetHeight(1)
     headerLine:SetPoint("BOTTOMLEFT", 0, 0)
     headerLine:SetPoint("BOTTOMRIGHT", 0, 0)
-    headerLine:SetColorTexture(unpack(BR.Colors.Border))
+    BR.SetThemeColorTexture(headerLine, BR.Colors.Border)
 
     local preview = CreateFrame("Frame", nil, header, "BackdropTemplate")
     preview:SetSize(PREVIEW_SIZE, PREVIEW_SIZE)
     preview:SetPoint("LEFT", MARGIN - 2, 0)
-    preview:SetBackdrop({
+    BR.SetThemeBackdrop(preview, {
         bgFile = "Interface\\Buttons\\WHITE8x8",
         edgeFile = "Interface\\Buttons\\WHITE8x8",
         edgeSize = 1,
@@ -1167,7 +1232,6 @@ local function Show(existingKey, refreshPanelCallback)
     subtitle:SetJustifyH("LEFT")
     subtitle:SetWordWrap(false)
 
-    -- ---- body ------------------------------------------------------------
     local scrollFrame = Components.ScrollableContainer(body, {
         width = BODY_W,
         scrollbarWidth = SCROLLBAR_W,
@@ -1179,7 +1243,7 @@ local function Show(existingKey, refreshPanelCallback)
     ctx.scrollFrame = scrollFrame
 
     local tabFrames = {}
-    for _, id in ipairs({ "buff", "rules", "click" }) do
+    for _, id in ipairs({ "buff", "use", "when" }) do
         local frame = CreateFrame("Frame", nil, content)
         frame:SetPoint("TOPLEFT", 0, 0)
         frame:SetSize(CONTENT_W, BODY_H)
@@ -1187,30 +1251,21 @@ local function Show(existingKey, refreshPanelCallback)
         tabFrames[id] = frame
     end
 
-    -- ---- footer ----------------------------------------------------------
     local saveBtn = CreateButton(body, L["CustomBuff.Save"], function()
         if SaveBuff(ctx) then
             dialog:Hide()
             if refreshPanelCallback then
                 refreshPanelCallback()
             end
-            UpdateDisplay()
         end
     end)
-    saveBtn:SetPoint("BOTTOMRIGHT", -MARGIN, 12)
+    saveBtn:SetPoint("BOTTOMRIGHT", -MARGIN, FOOTER_INSET)
     saveBtn:SetDisabledReason(L["CustomBuff.ValidateError"])
 
     local cancelBtn = CreateButton(body, L["Dialog.Cancel"], function()
         dialog:Hide()
     end)
     cancelBtn:SetPoint("RIGHT", saveBtn, "LEFT", -8, 0)
-
-    local saveHint = body:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    saveHint:SetPoint("RIGHT", cancelBtn, "LEFT", -10, 0)
-    saveHint:SetWidth(210)
-    saveHint:SetJustifyH("RIGHT")
-    saveHint:SetWordWrap(false)
-    saveHint:SetTextColor(0.85, 0.64, 0.31)
 
     if existingKey and editing then
         local buffName = editing.name or existingKey
@@ -1221,29 +1276,24 @@ local function Show(existingKey, refreshPanelCallback)
                 refreshPanel = refreshPanelCallback,
             })
         end)
-        deleteBtn:SetPoint("BOTTOMLEFT", MARGIN, 12)
+        deleteBtn:SetPoint("BOTTOMLEFT", MARGIN, FOOTER_INSET)
 
         -- Exports what is saved, not what the open dialog holds.
-        local exportBtn = CreateButton(body, L["CustomBuff.Share.Export"], function()
+        local exportBtn = CreateButton(body, L["Common.Export"], function()
             BR.Options.Dialogs.CustomBuffShare.ShowExport(existingKey)
         end)
         exportBtn:SetPoint("LEFT", deleteBtn, "RIGHT", 8, 0)
-
-        -- The hint reaches this far left in a locale with a long string, and it
-        -- does not wrap. Bound it so it truncates instead of covering the button.
-        saveHint:SetPoint("LEFT", exportBtn, "RIGHT", 8, 0)
     end
 
-    -- ---- tabs ------------------------------------------------------------
     -- No badge marks a tab that holds settings: the panel's dot already means
     -- "unacknowledged new feature", and a second meaning reads as an alert.
     -- The header summary carries the rules worth seeing from any tab.
     local tabs = {}
-    local TAB_IDS = { "buff", "rules", "click" }
+    local TAB_IDS = { "buff", "use", "when" }
     local TAB_LABELS = {
         buff = L["CustomBuff.Tab.Buff"],
-        rules = L["CustomBuff.Tab.Rules"],
-        click = L["CustomBuff.Tab.Click"],
+        use = L["CustomBuff.Tab.Use"],
+        when = L["CustomBuff.Tab.When"],
     }
 
     local function Activate(id)
@@ -1274,7 +1324,6 @@ local function Show(existingKey, refreshPanelCallback)
     end
     Components.TabBaseline(body, firstTab, BODY_W)
 
-    -- ---- live state ------------------------------------------------------
     function ctx.Sync()
         local validCount, first = 0, nil
         for _, row in ipairs(ctx.spellRows) do
@@ -1294,7 +1343,7 @@ local function Show(existingKey, refreshPanelCallback)
         end
         previewCount:SetShown(validCount > 1)
         if validCount > 1 then
-            previewCount:SetText(validCount)
+            previewCount:SetText(tostring(validCount))
         end
 
         namePlaceholder:SetShown(nameBox:GetText() == "")
@@ -1319,7 +1368,9 @@ local function Show(existingKey, refreshPanelCallback)
         end
 
         saveBtn:SetEnabled(validCount > 0)
-        saveHint:SetText(validCount > 0 and "" or L["CustomBuff.ValidateError"])
+        if ctx.SyncItems then
+            ctx.SyncItems()
+        end
     end
 
     nameBox:SetScript("OnTextChanged", function()
@@ -1327,8 +1378,8 @@ local function Show(existingKey, refreshPanelCallback)
     end)
 
     BuildBuffTab(ctx, tabFrames.buff)
-    BuildRulesTab(ctx, tabFrames.rules)
-    BuildClickTab(ctx, tabFrames.click)
+    BuildUseTab(ctx, tabFrames.use)
+    BuildWhenTab(ctx, tabFrames.when)
 
     if editing then
         local saved = editing.spellID

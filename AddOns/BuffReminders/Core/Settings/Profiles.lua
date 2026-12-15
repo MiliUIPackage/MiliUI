@@ -1,0 +1,307 @@
+local _, ns = ...
+---@class BR
+local BR = ns
+
+-- ============================================================================
+-- PROFILE SYSTEM (AceDB-3.0 + LibDualSpec-1.0)
+-- ============================================================================
+
+BR.Profiles = {
+    -- AceDB rejects a longer profile name.
+    MAX_NAME_LENGTH = 50,
+}
+
+local pendingSwitch = nil
+
+local suppressRefresh = false
+
+-- The UI scale is final only after login: UI addons set it at PLAYER_LOGIN.
+local scaleKnown = false
+
+---Apply the one-time text size conversion of the active profile, if it has one pending.
+---@return boolean applied
+local function ApplyPendingTextScale()
+    if not scaleKnown or not BR.aceDB then
+        return false
+    end
+    return BR.Migrations.ApplyTextScale(BR.aceDB.profile, 1 / BR.Pixels.OnePixel(UIParent))
+end
+
+-- ============================================================================
+-- INITIALIZATION
+-- ============================================================================
+
+---@param aceDefaults table AceDB defaults with `profile` and `global` keys
+function BR.Profiles.Initialize(aceDefaults)
+    BR.aceDB = LibStub("AceDB-3.0"):New("BuffRemindersDB", aceDefaults, true) --[[@as BRAceDB]]
+    -- LibDualSpec can switch profiles inside EnhanceDatabase, so this callback must register first.
+    BR.aceDB.RegisterCallback(BR.Profiles, "OnNewProfile", function(_, database)
+        BR.Migrations.InitProfile(database.profile)
+    end)
+
+    -- The proxy routes each read and write to the active AceDB profile. A closure
+    -- that captures `local db = BR.profile` stays valid across profile switches.
+    ---@type BRProfile
+    BR.profile = setmetatable({}, {
+        __index = function(_, key)
+            return BR.aceDB.profile[key]
+        end,
+        __newindex = function(_, key, value)
+            BR.aceDB.profile[key] = value
+        end,
+    })
+
+    local LibDualSpec = LibStub("LibDualSpec-1.0", true)
+    if LibDualSpec then
+        LibDualSpec:EnhanceDatabase(BR.aceDB, "BuffReminders")
+    end
+
+    BR.aceDB.RegisterCallback(BR.Profiles, "OnProfileChanged", "OnProfileEvent")
+    BR.aceDB.RegisterCallback(BR.Profiles, "OnProfileCopied", "OnProfileEvent")
+    BR.aceDB.RegisterCallback(BR.Profiles, "OnProfileReset", "OnProfileReset")
+end
+
+-- ============================================================================
+-- PROFILE EVENT HANDLER
+-- ============================================================================
+
+function BR.Profiles.OnProfileEvent()
+    if suppressRefresh then
+        return
+    end
+    BR.Profiles.RefreshAfterProfileChange()
+end
+
+function BR.Profiles.OnProfileReset(_, _, database)
+    BR.Migrations.InitProfile(database.profile)
+    BR.Profiles.OnProfileEvent()
+end
+
+---Suppress refresh callbacks for the duration of fn(), then fire one refresh.
+---@param fn function
+function BR.Profiles.BatchOperation(fn)
+    suppressRefresh = true
+    local ok, err = pcall(fn)
+    suppressRefresh = false
+    if ok then
+        BR.Profiles.RefreshAfterProfileChange()
+    else
+        -- A failed fn can leave a partial change, so the refresh runs before the error propagates.
+        BR.Profiles.RefreshAfterProfileChange()
+        error(err, 2)
+    end
+end
+
+-- ============================================================================
+-- PROFILE CRUD (delegates to AceDB)
+-- ============================================================================
+
+---@return string
+function BR.Profiles.GetActiveProfileName()
+    if not BR.aceDB then
+        return "Default"
+    end
+    return BR.aceDB:GetCurrentProfile()
+end
+
+---@return string[]
+function BR.Profiles.ListProfiles()
+    if not BR.aceDB then
+        return { "Default" }
+    end
+    local profiles = {}
+    BR.aceDB:GetProfiles(profiles)
+    table.sort(profiles)
+    return profiles
+end
+
+---@param name string
+---@return boolean
+function BR.Profiles.Exists(name)
+    for _, profile in ipairs(BR.Profiles.ListProfiles()) do
+        if profile == name then
+            return true
+        end
+    end
+    return false
+end
+
+---In combat, the switch waits until combat ends.
+---@param name string Profile name
+---@return boolean success
+function BR.Profiles.SwitchProfile(name)
+    if name == BR.Profiles.GetActiveProfileName() then
+        return true
+    end
+    if InCombatLockdown() then
+        pendingSwitch = name
+        print("|cff00ccffBuffReminders:|r " .. BR.L["Profile.SwitchQueued"])
+        return true
+    end
+    BR.aceDB:SetProfile(name) -- fires OnProfileChanged -> RefreshAfterProfileChange
+    return true
+end
+
+---Overwrite the active profile with a copy of the source profile.
+---@param sourceName string Source profile name
+---@return boolean success
+function BR.Profiles.CopyProfile(sourceName)
+    BR.aceDB:CopyProfile(sourceName) -- fires OnProfileCopied -> RefreshAfterProfileChange
+    return true
+end
+
+---@param name string Profile name to delete
+---@return boolean success
+function BR.Profiles.DeleteProfile(name)
+    BR.aceDB:DeleteProfile(name)
+    return true
+end
+
+---@return boolean success
+function BR.Profiles.ResetProfile()
+    BR.aceDB:ResetProfile() -- fires OnProfileReset -> RefreshAfterProfileChange
+    return true
+end
+
+-- ============================================================================
+-- PER-SPEC PROFILES (LibDualSpec)
+-- ============================================================================
+
+---The saved choice. IsDualSpecEnabled reads false while the character has no spec or no second talent group.
+---@return boolean
+function BR.Profiles.IsPerSpecEnabled()
+    local namespace = BR.aceDB and BR.aceDB:GetNamespace("LibDualSpec-1.0", true)
+    return namespace ~= nil and namespace.char.enabled == true
+end
+
+---@param enabled boolean
+function BR.Profiles.SetPerSpecEnabled(enabled)
+    if not BR.aceDB or not BR.aceDB.SetDualSpecEnabled then
+        return
+    end
+    BR.aceDB:SetDualSpecEnabled(enabled)
+end
+
+---@param specIndex number
+---@return string
+function BR.Profiles.GetSpecProfile(specIndex)
+    if not BR.aceDB or not BR.aceDB.GetDualSpecProfile then
+        return BR.Profiles.GetActiveProfileName()
+    end
+    return BR.aceDB:GetDualSpecProfile(specIndex) or BR.Profiles.GetActiveProfileName()
+end
+
+---@param specIndex number
+---@param profileName string
+function BR.Profiles.SetSpecProfile(specIndex, profileName)
+    if not BR.aceDB or not BR.aceDB.SetDualSpecProfile then
+        return
+    end
+    BR.aceDB:SetDualSpecProfile(profileName, specIndex)
+end
+
+-- ============================================================================
+-- REFRESH AFTER PROFILE CHANGE
+-- ============================================================================
+
+---Fill missing keys in `target` from code `source`, recursively. Skips `minimap`.
+---@param source table code defaults (BR.defaults)
+---@param target table profile table to fill
+local function DeepCopyDefault(source, target)
+    for k, v in pairs(source) do
+        if k == "minimap" then -- luacheck: ignore 542
+            -- minimap lives in the AceDB global, not in the profile.
+        elseif target[k] == nil then
+            if type(v) == "table" then
+                target[k] = {}
+                DeepCopyDefault(v, target[k])
+            else
+                target[k] = v
+            end
+        elseif type(v) == "table" and type(target[k]) == "table" then
+            DeepCopyDefault(v, target[k])
+        end
+    end
+end
+
+---Rebuild the display after a profile switch, copy, reset or import.
+function BR.Profiles.RefreshAfterProfileChange()
+    -- A switched, copied or imported profile can hold a pending conversion.
+    ApplyPendingTextScale()
+
+    -- An import replaces whole profile keys outside AceDB, so the defaults that the
+    -- string leaves out must be filled here.
+    if BR.defaults then
+        DeepCopyDefault(BR.defaults, BR.profile)
+    end
+
+    if not BR.profile.customBuffs then
+        BR.profile.customBuffs = {}
+    end
+
+    -- The profile data is complete here, so listeners can read it.
+    BR.CallbackRegistry:TriggerEvent("ProfileChanged")
+
+    BR.GameContext.RebuildGlowRegistry()
+
+    -- SyncDirectionCache must run before LayoutRefresh.
+    if BR.Movers and BR.Movers.SyncDirectionCache then
+        BR.Movers.SyncDirectionCache()
+    end
+
+    local registry = BR.CallbackRegistry
+    registry:TriggerEvent("FramesReparent")
+    registry:TriggerEvent("VisualsRefresh")
+    registry:TriggerEvent("LayoutRefresh")
+    registry:TriggerEvent("DisplayRefresh")
+    -- The aura trackers handle VisualsRefresh only for fonts, and their other settings are per profile.
+    registry:TriggerEvent("AuraTrackersRefresh")
+
+    -- The remembered items and the legacy filter can differ between profiles.
+    BR.GameContext.Invalidate("consumables")
+
+    -- chatRequestMessages can differ between profiles.
+    if BR.SecureButtons and BR.SecureButtons.RefreshChatRequestMacros then
+        BR.SecureButtons.RefreshChatRequestMacros()
+    end
+
+    if BR.Movers then
+        if BR.Movers.RepositionAllFrames then
+            BR.Movers.RepositionAllFrames()
+        end
+        if BR.Movers.UpdateAnchor then
+            BR.Movers.UpdateAnchor()
+        end
+    end
+
+    if BR.Components and BR.Components.RefreshAll then
+        BR.Components.RefreshAll()
+    end
+end
+
+-- ============================================================================
+-- COMBAT DEFERRAL
+-- ============================================================================
+
+local eventFrame = CreateFrame("Frame")
+BR.Client.RegisterEvent(eventFrame, "PLAYER_REGEN_ENABLED")
+BR.Client.RegisterEvent(eventFrame, "PLAYER_ENTERING_WORLD")
+eventFrame:SetScript("OnEvent", function(_, event)
+    if event == "PLAYER_ENTERING_WORLD" and not scaleKnown then
+        scaleKnown = true
+        -- Next frame: the display builds its frames in its own handler of this event.
+        C_Timer.After(0, function()
+            if ApplyPendingTextScale() then
+                BR.CallbackRegistry:TriggerEvent("VisualsRefresh")
+                BR.CallbackRegistry:TriggerEvent("AuraTrackersRefresh")
+            end
+        end)
+        return
+    end
+    if event == "PLAYER_REGEN_ENABLED" and pendingSwitch then
+        local name = pendingSwitch
+        pendingSwitch = nil
+        BR.aceDB:SetProfile(name) -- fires OnProfileChanged -> RefreshAfterProfileChange
+        print("|cff00ccffBuffReminders:|r " .. string.format(BR.L["Profile.Switched"], name))
+    end
+end)

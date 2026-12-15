@@ -1,84 +1,92 @@
-local _, BR = ...
+local _, ns = ...
+---@class BR
+local BR = ns
 
 -- ============================================================================
--- BUFF PAGE SECTION: Timing
+-- BUFF PAGE SECTION: Expiration (subsection of Visibility)
 -- ============================================================================
--- Per-category expiration threshold. This is a behavior setting, not an
--- appearance one. It uses the standard per-key fallback: the category value if
--- set, else the global default. It stays editable, independent of the
--- useCustomAppearance toggle. The checkbox models the inheritance explicitly:
--- checked = no category value stored (follow Defaults), unchecked = category
--- override materialized from the current effective value.
 
 local L = BR.L
 local Components = BR.Components
+local Helpers = BR.Options.Helpers
 
-local LayoutSectionHeader = BR.Options.Helpers.LayoutSectionHeader
+local FormatMinutes = Helpers.FormatMinutes
+local AuraLead = BR.Auras.Lead.Of
 
 local COMPONENT_GAP = BR.Options.Constants.COMPONENT_GAP
-local COL_PADDING = BR.Options.Constants.COL_PADDING
 
-local function Build(ctx, layout)
-    local category = ctx.category
-    local parent = ctx.content
-    local db = BR.profile
+local PREVIEW_MINUTES = { 10, 15, 30, 60, 120 }
 
-    local function getOwnThreshold()
-        local catSettings = db.categorySettings and db.categorySettings[category]
-        return catSettings and catSettings.expirationThreshold
+---The threshold rule, then the warning time of sample buff durations at the threshold.
+---@param threshold number Minutes
+---@return string
+local function DescribeThreshold(threshold)
+    local share = BR.profile.defaults.expirationShare / 100
+    local lines = { L["Options.ExpirationWarning.Desc"] }
+    if threshold == 0 then
+        return lines[1]
     end
-
-    local function getEffectiveThreshold()
-        local own = getOwnThreshold()
-        if own ~= nil then
-            return own
+    tinsert(lines, "")
+    tinsert(lines, L["Options.ExpirationPreview.Header"])
+    for _, minutes in ipairs(PREVIEW_MINUTES) do
+        local lead = AuraLead(minutes * 60, threshold * 60, 0, share) / 60
+        local capped = lead >= threshold
+        local lasts = minutes .. " " .. L["Options.Min"]
+        if capped then
+            lasts = string.format(L["Options.ExpirationPreview.OrMore"], lasts)
         end
-        return db.defaults and db.defaults.expirationThreshold or 15
+        tinsert(lines, string.format(L["Options.ExpirationPreview.Line"], lasts, FormatMinutes(lead)))
+        if capped then
+            break
+        end
     end
+    return table.concat(lines, "\n")
+end
 
-    LayoutSectionHeader(layout, parent, L["Options.Timing"])
+---@param read CascadeRead
+---@return string
+local function ThresholdFormat(read)
+    return FormatMinutes(read("expirationThreshold"))
+end
 
-    local useDefaultHolder = Components.Checkbox(parent, {
-        label = L["Options.UseDefaultThreshold"],
-        get = function()
-            return getOwnThreshold() == nil
-        end,
-        tooltip = {
-            title = L["Options.UseDefaultThreshold"],
-            desc = L["Options.UseDefaultThreshold.Desc"],
-        },
-        onChange = function(checked)
-            if checked then
-                BR.Config.Set("categorySettings." .. category .. ".expirationThreshold", nil)
-            else
-                BR.Config.Set("categorySettings." .. category .. ".expirationThreshold", getEffectiveThreshold())
-            end
-            Components.RefreshAll()
-        end,
-    })
-    layout:Add(useDefaultHolder, nil, COMPONENT_GAP)
+---@param ctx table
+---@param layout table
+local function Build(ctx, layout)
+    local parent = ctx.content
+    local scope = Helpers.SectionScope(ctx.category)
 
-    layout:SetX(COL_PADDING + 10)
+    Helpers.LayoutSubsectionHeader(layout, parent, L["Options.Expiration"])
+
     local thresholdHolder = Components.Slider(parent, {
-        label = L["Options.Expiration"],
-        labelWidth = 70,
+        label = L["Options.ExpirationWarning"],
+        labelWidth = ctx.columns:LabelWidth(),
+        width = ctx.columns:RowWidth(),
+        sliderWidth = ctx.columns:FieldWidth(),
         min = 0,
         max = 45,
-        step = 5,
-        formatValue = function(val)
-            return val == 0 and L["Options.Off"] or (val .. " " .. L["Options.Min"])
+        step = 1,
+        formatValue = FormatMinutes,
+        tooltip = {
+            title = L["Options.ExpirationWarning"],
+            desc = function()
+                return DescribeThreshold(scope.read("expirationThreshold"))
+            end,
+        },
+        get = function()
+            return scope.read("expirationThreshold")
         end,
-        get = getEffectiveThreshold,
-        enabled = function()
-            return getOwnThreshold() ~= nil
-        end,
-        disabledReason = L["DisabledReason.UseDefaultThreshold"],
+        override = scope.mark({ "expirationThreshold" }, L["Options.ExpirationWarning"], { format = ThresholdFormat }),
         onChange = function(val)
-            BR.Config.Set("categorySettings." .. category .. ".expirationThreshold", val)
+            scope.set("expirationThreshold", val)
         end,
     })
     layout:Add(thresholdHolder, nil, COMPONENT_GAP)
-    layout:SetX(COL_PADDING)
+end
+
+---@return ColumnTracks
+local function Columns()
+    return { name = Components.MeasureSharedLabelWidth({ L["Options.ExpirationWarning"] }) }
 end
 
 BR.Options.BuffSections.Timing = Build
+BR.Options.BuffSections.TimingColumns = Columns

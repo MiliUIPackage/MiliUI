@@ -1,20 +1,21 @@
-local _, BR = ...
+local _, ns = ...
+---@class BR
+local BR = ns
 
 -- ============================================================================
--- EXTERNALS PAGE (selection)
+-- AURA TRACKER PAGES (selection)
 -- ============================================================================
--- "Which received buffs do I want to see". Appearance lives on the Externals tab of
--- the Categories page, matching every other category.
---
--- The ticked set is the switch: there is no separate enable toggle, so a first tick
--- starts the display.
---
--- Rows repaint through one page-wide function, not per widget: a section toggle and
--- a row checkbox each change what the other must show.
+-- The Externals page and the Combat Buffs page: the buffs that the player wants to see.
+-- Their appearance is on the tab of each scope on the Categories page.
+-- The ticked set is the switch. No separate enable toggle exists, so the first tick starts
+-- the display.
+-- Rows repaint through one page-wide function, because a section toggle and a row checkbox
+-- each change what the other shows.
 
 local L = BR.L
 local Components = BR.Components
 local BuffPanel = BR.Options.Dialogs.BuffPanel
+local Drawer = BR.Options.Dialogs.Drawer
 
 local COL_PADDING = BR.Options.Constants.COL_PADDING
 local COMPONENT_GAP = BR.Options.Constants.COMPONENT_GAP
@@ -28,9 +29,8 @@ local format = string.format
 
 local GOLD = { 1, 0.8, 0 }
 
--- Section rhythm, matched to the Reminders page. That page clears a note between
--- header and rows; there is none here, so this gap is its header-to-note gap plus
--- room for the header's own descenders.
+-- The header-to-note gap of the Reminders page, plus room for the header descenders.
+-- This page has no note between a header and its rows.
 local HEADER_TO_ROWS_GAP = 22
 local ROW_INDENT = 6
 local INTER_SECTION_GAP = 10
@@ -38,9 +38,8 @@ local INTER_SECTION_GAP = 10
 local ICON_SIZE = 16
 local FALLBACK_ICON = 134400
 
--- Slate tints matching the All Buffs rows. GLYPH_UNSET marks a tracked row that
--- stays silent. It stays at full alpha: a dim on top of it drops the marker under
--- the contrast a control needs.
+-- The slate tints of the All Buffs rows. GLYPH_UNSET marks a tracked row that stays
+-- silent. It stays at full alpha, because a dim drops it under the contrast of a control.
 local GLYPH_IDLE = { 0.62, 0.70, 0.75 }
 local GLYPH_HOVER = { 0.85, 0.92, 0.97 }
 local GLYPH_UNSET = { 0.42, 0.42, 0.46 }
@@ -48,19 +47,17 @@ local GLYPH_SIZE = 13
 local GLYPH_GAP = 6
 local SOUND_ATLAS = "chatframe-button-icon-voicechat"
 
--- The link width is fixed: a link that appears under the pointer must not move the
--- buff name, so the name is clamped against the reserve whether the link shows or
--- not. The reserve stays narrow, so a longer sound name is clipped and the tooltip
--- carries the full name.
+-- A link that appears under the pointer must not move the buff name, so the name clamps
+-- against this fixed reserve whether the link shows or not. A longer sound name clips,
+-- and the tooltip carries the full name.
 local LINK_RESERVE = 66
 local LINK_HEIGHT = 14
 local GLYPH_TO_LINK_GAP = 7
 local LINK_IDLE = { 0.55, 0.55, 0.58 }
 local ROW_HOVER_ALPHA = BR.Options.Constants.ROW_HOVER_ALPHA
 
--- Clickable-link marker. Plain ASCII ">" so it renders in every client font - the
--- U+203A chevron is tofu in the bundled CJK faces. Kept in code so translators
--- never carry a stray marker.
+-- Plain ASCII, because the bundled CJK fonts lack the U+203A chevron. The marker stays
+-- out of the locale strings, so translators never carry it.
 local CHEVRON = " >"
 local CHEVRON_WIDTH = 10
 
@@ -68,12 +65,14 @@ local TOGGLE_GAP = 8
 local TOGGLE_HEIGHT = 14
 
 -- The right column carries the player's own entries, which grow, so it starts lighter.
+---@type ExternalSection[]
 local LEFT_SECTIONS = { "personal", "groupDefensives", "minorGroupDefensives", "aggro" }
+---@type ExternalSection[]
 local RIGHT_SECTIONS = { "boosts", "movement", "augmentation" }
 
 local Settings = BR.GetExternalSettings
 
----@type table<string, table[]> entries bucketed by section key, built once
+---@type table<ExternalSection, TrackerEntry[]> entries bucketed by section key, built once
 local entriesBySection = {}
 for _, entry in ipairs(BR.EXTERNALS) do
     local bucket = entriesBySection[entry.section]
@@ -91,7 +90,7 @@ end
 
 ---The sound model for one entry. The row glyph and the card a player's own entry
 ---opens both drive the same drawer row through it.
----@param GetEntry fun(): table?
+---@param GetEntry fun(): TrackerEntry?
 ---@return table
 local function BuildSoundModel(GetEntry)
     local function Path(entry)
@@ -109,8 +108,7 @@ local function BuildSoundModel(GetEntry)
             if not entry then
                 return
             end
-            -- The sentinel is stored on purpose: at entry level nil already means
-            -- "inherit", so silence needs a value of its own.
+            -- At entry level nil means "inherit", so silence needs a stored value of its own.
             BR.Config.Set(Path(entry), value)
         end,
         override = {
@@ -128,8 +126,8 @@ local function BuildSoundModel(GetEntry)
                     BR.Config.Set(Path(entry), nil)
                     return
                 end
-                -- Snapshot what the row plays today: the override then changes
-                -- nothing until the player picks another sound.
+                -- Store the current sound, so the override changes nothing until the
+                -- player picks another sound.
                 BR.Config.Set(Path(entry), BR.GetExternalEntrySound(entry) or BR.Sounds.NO_SOUND)
             end,
             effective = function()
@@ -143,10 +141,9 @@ local function BuildSoundModel(GetEntry)
     }
 end
 
----Pointer feedback for one row: the faint strip the list-editor pages paint, plus
----the reveal of a trailing link that only shows under the pointer. A row that wants
----a tooltip of its own sets `row.ShowTip`. Exposes `row.HoverIn` so a child that
----takes the pointer can light the row it sits on.
+---Pointer feedback for one row: the hover strip of the list-editor pages and the reveal
+---of a trailing link. A row sets `row.ShowTip` for a tooltip of its own. A child that
+---takes the pointer calls `row.HoverIn` to light the row.
 ---@param row table
 local function AddRowHover(row)
     row:EnableMouse(true)
@@ -165,9 +162,8 @@ local function AddRowHover(row)
         end
     end
 
-    -- A child of the row takes the pointer and fires OnLeave on the row, and the
-    -- pointer can then leave the row straight from that child - the row never hears
-    -- a second OnLeave and stays lit. The watcher clears the row on its own.
+    -- A child that takes the pointer fires OnLeave on the row. If the pointer then leaves
+    -- from that child, the row gets no second OnLeave. So the watcher clears the row.
     local function Watch(self)
         if self:IsMouseOver() then
             return
@@ -196,11 +192,10 @@ local function AddRowHover(row)
     row:SetScript("OnHide", Clear)
 end
 
----A small text link. `SetFixedWidth` pins it to one width so a row can clamp its
----label against the reserve whether the link shows or not; a link left unpinned
----sizes to its text.
+---A small text link. `SetFixedWidth` pins its width, so a row can clamp its label
+---against the reserve whether the link shows or not. An unpinned link sizes to its text.
 ---@param parent Frame
----@param color number[]
+---@param color RGBA
 ---@param onClick function
 local function CreateLink(parent, color, onClick)
     local btn = CreateFrame("Button", nil, parent)
@@ -278,15 +273,12 @@ local function CreateLink(parent, color, onClick)
     return btn
 end
 
----The sound controls for one row. The glyph reports state and takes no clicks; the
----link is the door, matching the All Buffs rows where gold trailing text opens the
----settings and slate glyphs only report. Both read the entry through a getter,
----because a pooled row serves a different entry on every render. A row that already
----carries a link of its own passes `withLink` false and keeps the glyph alone.
----Returns the glyph, which exposes Update() to repaint the pair and holds the link
----on `.link` for the row to anchor.
+---The sound controls for one row. As on the All Buffs rows, the glyph only reports and
+---the link opens the settings. Both read the entry through a getter, because a pooled
+---row serves a different entry on every render. A row with a link of its own passes
+---`withLink` false. The glyph has Update() to repaint the pair, and `.link` holds the link.
 ---@param row table
----@param GetEntry fun(): table?
+---@param GetEntry fun(): TrackerEntry?
 ---@param withLink? boolean
 ---@return table glyph
 local function CreateSoundControls(row, GetEntry, withLink)
@@ -303,8 +295,8 @@ local function CreateSoundControls(row, GetEntry, withLink)
         return enabled ~= nil and enabled[entry.key] == true
     end
 
-    ---The name this row plays, or nil when it stays silent - which includes the
-    ---case where an earlier entry already registered every one of its spell IDs.
+    ---The name this row plays, or nil when it stays silent. An earlier entry that holds
+    ---every spell ID of this row also silences it.
     local function PlayingLabel()
         local entry = GetEntry()
         if not entry or BR.FindExternalSoundOwner(entry) then
@@ -313,7 +305,7 @@ local function CreateSoundControls(row, GetEntry, withLink)
         return BR.Sounds.Label(BR.GetExternalEntrySound(entry))
     end
 
-    ---Why this row sounds the way it does, and what to do about it.
+    ---Why this row sounds the way it does.
     local function Describe()
         local entry = GetEntry()
         if not entry then
@@ -321,11 +313,11 @@ local function CreateSoundControls(row, GetEntry, withLink)
         end
         local owner = BR.FindExternalSoundOwner(entry)
         if owner then
-            return format(L["Externals.Sound.Claimed"], BR.GetExternalLabel(owner))
+            return format(L["Externals.Sound.Claimed"], BR.GetTrackerLabel(owner))
         end
         local playing = PlayingLabel()
         if playing then
-            return format(L["Externals.Sound.Plays"], playing) .. "|n" .. L["Externals.Sound.Change"]
+            return format(L["Externals.Sound.Plays"], playing)
         end
         if BR.IsExternalSoundOverridden(entry.key) then
             return L["Externals.Sound.Silenced"]
@@ -350,7 +342,7 @@ local function CreateSoundControls(row, GetEntry, withLink)
                 return
             end
             BuffPanel.ShowSound({
-                title = BR.GetExternalLabel(entry),
+                title = BR.GetTrackerLabel(entry),
                 icon = C_Spell.GetSpellTexture(entry.spellIDs[1]),
                 model = model,
             }, self)
@@ -375,8 +367,8 @@ local function CreateSoundControls(row, GetEntry, withLink)
         if not tracked then
             return
         end
-        -- Gold and always shown marks the row that overrides the page sound; the
-        -- muted one only reports what it inherits, so it stays a hover reveal.
+        -- A gold link that always shows marks a row that overrides the page sound. The
+        -- muted link only reports the inherited sound, so it shows on hover.
         local overridden = BR.IsExternalSoundOverridden(GetEntry().key)
         link.persistent = overridden
         link:SetIdleColor(overridden and GOLD or LINK_IDLE)
@@ -399,7 +391,7 @@ end
 ---Section select-all: one click tracks the whole group, the next clears it.
 ---Exposes Update() so the label follows the row checkboxes.
 ---@param parent Frame
----@param entries table[]
+---@param entries TrackerEntry[]
 local function CreateSectionToggle(parent, entries)
     local btn = CreateFrame("Button", nil, parent)
     local text = btn:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
@@ -450,14 +442,14 @@ local function CreateSectionToggle(parent, entries)
     btn:SetScript("OnClick", function()
         local settings = Settings()
         settings.entries = settings.entries or {}
-        -- nil rather than false: keeps SavedVariables free of dead keys.
+        -- nil, not false, keeps dead keys out of the SavedVariables.
         local track = not btn.tracksAll or nil
         for _, entry in ipairs(entries) do
             settings.entries[entry.key] = track
         end
         -- RefreshAll re-reads every row checkbox and runs the page repaint hook.
         Components.RefreshAll()
-        BR.CallbackRegistry:TriggerEvent("ExternalsRefresh")
+        BR.CallbackRegistry:TriggerEvent("AuraTrackersRefresh")
     end)
 
     btn.Update()
@@ -492,10 +484,10 @@ local function RenderRow(parent, x, y, entry, rowWidth, ctx)
         onChange = function(checked)
             local settings = Settings()
             settings.entries = settings.entries or {}
-            -- nil rather than false: keeps SavedVariables free of dead keys.
+            -- nil, not false, keeps dead keys out of the SavedVariables.
             settings.entries[key] = checked or nil
             ctx.Repaint()
-            BR.CallbackRegistry:TriggerEvent("ExternalsRefresh")
+            BR.CallbackRegistry:TriggerEvent("AuraTrackersRefresh")
         end,
     })
     checkbox:SetPoint("LEFT", 0, 0)
@@ -511,7 +503,7 @@ local function RenderRow(parent, x, y, entry, rowWidth, ctx)
     label:SetPoint("RIGHT", row.link, "LEFT", -GLYPH_GAP, 0)
     label:SetJustifyH("LEFT")
     label:SetWordWrap(false)
-    label:SetText(BR.GetExternalLabel(entry))
+    label:SetText(BR.GetTrackerLabel(entry))
 
     return y - ITEM_HEIGHT
 end
@@ -520,13 +512,21 @@ local function RenderColumn(parent, x, y, sectionKeys, colWidth, ctx)
     local rowsX = x + ROW_INDENT
     local rowWidth = colWidth - ROW_INDENT
 
-    for i, sectionKey in ipairs(sectionKeys) do
+    -- A client without curated entries in a section draws no heading for it.
+    local present = {}
+    for _, sectionKey in ipairs(sectionKeys) do
+        if entriesBySection[sectionKey] then
+            present[#present + 1] = sectionKey
+        end
+    end
+
+    for i, sectionKey in ipairs(present) do
         local header = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         header:SetPoint("TOPLEFT", x, y)
         header:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
         header:SetText(L[SECTION_BY_KEY[sectionKey].titleKey])
 
-        local entries = entriesBySection[sectionKey] or {}
+        local entries = entriesBySection[sectionKey]
         if #entries > 1 then
             local toggle = CreateSectionToggle(parent, entries)
             toggle:SetPoint("LEFT", header, "RIGHT", TOGGLE_GAP, 0)
@@ -539,7 +539,7 @@ local function RenderColumn(parent, x, y, sectionKeys, colWidth, ctx)
             y = RenderRow(parent, rowsX, y, entry, rowWidth, ctx)
         end
 
-        if i < #sectionKeys then
+        if i < #present then
             y = y - INTER_SECTION_GAP
         end
     end
@@ -550,8 +550,8 @@ end
 -- ============================================================================
 -- THE PLAYER'S OWN ENTRIES
 -- ============================================================================
--- The buff shortcut list reads the player's auras, which return nothing during a
--- restricted context, so its empty state names that cause as well as the plain one.
+-- The buff shortcut list reads the player auras, which return nothing in a restricted
+-- context. So its empty state names that cause as well as the plain one.
 --
 -- A duplicate spell ID is allowed. The display packs duplicates into one icon, and
 -- the sound engine gives each ID to one entry.
@@ -562,8 +562,6 @@ local AuraByIndex = BR.Secret.AuraByIndex
 local AuraField = BR.Secret.AuraField
 
 local ceil = math.ceil
-local type = type
-local wipe = wipe
 
 local EDITOR_LABEL_WIDTH = 52
 local EDITOR_INPUT_WIDTH = 120
@@ -586,8 +584,9 @@ local NAME_GAP = "  "
 local GRAB_LIMIT = 12
 local AURA_SCAN_LIMIT = 40
 
--- The page builds once, so one target is enough for the shift-click hook.
-local InsertLinkedSpellID
+-- One target per spell ID field. Each target acts only while its field has focus.
+---@type fun(link: string)[]
+local linkTargets = {}
 local linkHooked = false
 
 ---Every spell ID in a piece of text. A pasted spell link wins over the bare digits
@@ -620,20 +619,21 @@ local function ParseSpellIDs(text)
 end
 
 ---One line naming what the typed IDs resolve to, and which entry already holds them.
+---@param scope AuraTrackerScope
 ---@param ids number[]
 ---@param exceptKey string?
 ---@return string
-local function DescribeSpellIDs(ids, exceptKey)
+local function DescribeSpellIDs(scope, ids, exceptKey)
     local parts = {}
     for _, id in ipairs(ids) do
         local valid, name, iconID = ValidateSpellID(id)
         if not valid then
-            parts[#parts + 1] = "|cffff4d4d" .. format(L["Externals.Custom.Unknown"], id) .. "|r"
+            parts[#parts + 1] = "|cffff4d4d" .. format(L["Tracker.Custom.Unknown"], id) .. "|r"
         else
-            local owner = BR.FindExternalBySpellID(id, exceptKey)
+            local owner = BR.FindTrackerEntryBySpellID(scope, id, exceptKey)
             local suffix = ""
             if owner then
-                suffix = " |cff808080(" .. format(L["Externals.Custom.AlreadyIn"], BR.GetExternalLabel(owner)) .. ")|r"
+                suffix = " |cff808080(" .. format(L["Tracker.Custom.AlreadyIn"], BR.GetTrackerLabel(owner)) .. ")|r"
             end
             parts[#parts + 1] = format(ICON_MARKUP, iconID or FALLBACK_ICON) .. name .. suffix
         end
@@ -641,9 +641,10 @@ local function DescribeSpellIDs(ids, exceptKey)
     return table.concat(parts, NAME_GAP)
 end
 
----Helpful auras on the player that no entry covers yet.
+---Helpful auras on the player that no entry of the scope covers yet.
+---@param scope AuraTrackerScope
 ---@return table[]
-local function CollectNewPlayerBuffs()
+local function CollectNewPlayerBuffs(scope)
     local list, seen = {}, {}
     for index = 1, AURA_SCAN_LIMIT do
         local aura = AuraByIndex("player", index, "HELPFUL")
@@ -653,7 +654,7 @@ local function CollectNewPlayerBuffs()
         local spellID = AuraField(aura, "spellId")
         if spellID and not seen[spellID] then
             seen[spellID] = true
-            if not BR.FindExternalBySpellID(spellID, nil) then
+            if not BR.FindTrackerEntryBySpellID(scope, spellID, nil) then
                 list[#list + 1] = {
                     spellID = spellID,
                     name = AuraField(aura, "name") or BR.GetSpellName(spellID) or tostring(spellID),
@@ -688,17 +689,18 @@ end
 
 ---The picker card: the buffs on the player that no entry covers, one click each.
 ---A card rather than a list on the page, so opening it never moves the rows.
+---@param scope AuraTrackerScope
 ---@param anchor table Widget the card opens beside
 ---@param OnPick fun(spellID: number)
-local function OpenBuffPicker(anchor, OnPick)
-    BuffPanel.OpenDrawer(L["Externals.Custom.GrabTitle"], nil, anchor, function(layout, body, width)
-        local buffs = CollectNewPlayerBuffs()
+local function OpenBuffPicker(scope, anchor, OnPick)
+    Drawer.Open(L["Tracker.Custom.GrabTitle"], nil, anchor, function(layout, body, width)
+        local buffs = CollectNewPlayerBuffs(scope)
 
         if not buffs[1] then
             local empty = body:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
             empty:SetWidth(width)
             empty:SetJustifyH("LEFT")
-            empty:SetText(L["Externals.Custom.GrabEmpty"])
+            empty:SetText(L["Tracker.Custom.GrabEmpty"])
             layout:AddText(empty, ceil(empty:GetStringHeight()), 0)
             return
         end
@@ -739,7 +741,7 @@ local function OpenBuffPicker(anchor, OnPick)
             label:SetText(buff.name)
 
             row:SetScript("OnClick", function()
-                BuffPanel.HideDrawer()
+                Drawer.Hide()
                 OnPick(buff.spellID)
             end)
 
@@ -750,40 +752,42 @@ local function OpenBuffPicker(anchor, OnPick)
             local more = body:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
             more:SetWidth(width)
             more:SetJustifyH("LEFT")
-            more:SetText(format(L["Externals.Custom.GrabMore"], #buffs - shown))
+            more:SetText(format(L["Tracker.Custom.GrabMore"], #buffs - shown))
             layout:AddText(more, LINK_HEIGHT, 0)
         end
     end)
 end
 
 ---Drop one of the player's entries, and everything keyed to it.
+---@param scope AuraTrackerScope
 ---@param key string
 ---@param OnChanged function
-local function DeleteEntry(key, OnChanged)
-    local settings = Settings()
+local function DeleteEntry(scope, key, OnChanged)
+    local settings = BR.GetTrackerSettings(scope)
     if settings.custom then
         settings.custom[key] = nil
     end
     if settings.entries then
         settings.entries[key] = nil
     end
-    if settings.sounds then
-        settings.sounds[key] = nil
+    -- A scope without sounds has no sounds table.
+    local sounds = settings.sounds
+    if sounds then
+        sounds[key] = nil
     end
     OnChanged()
 end
 
----One spell ID an entry already holds: its icon, its name, its number, and a remove
----button. Static text, not a field. The number identifies the row, and a column of
----edit boxes reads as a form rather than a list. A wrong ID is corrected by adding
----the right one and removing this one.
+---One spell ID of an entry: its icon, its name, its number, and a remove button. The
+---number is static text, because a column of edit boxes reads as a form, not a list.
+---@param scope AuraTrackerScope
 ---@param body table Card body
 ---@param width number
 ---@param spellID number
 ---@param exceptKey string Entry being edited, so it never reports itself as owner
 ---@param OnRemove function|nil nil hides the remove button
 ---@return table
-local function CreateEntryIDRow(body, width, spellID, exceptKey, OnRemove)
+local function CreateEntryIDRow(scope, body, width, spellID, exceptKey, OnRemove)
     local row = CreateFrame("Frame", nil, body)
     row:SetSize(width, EDITOR_ROW_HEIGHT)
 
@@ -808,7 +812,7 @@ local function CreateEntryIDRow(body, width, spellID, exceptKey, OnRemove)
 
         remove:SetScript("OnEnter", function(self)
             cross:SetTextColor(1, 0.45, 0.45)
-            BR.ShowTooltip(self, L["Externals.Custom.RemoveID"], nil, "ANCHOR_RIGHT")
+            BR.ShowTooltip(self, L["Tracker.Custom.RemoveID"], nil, "ANCHOR_RIGHT")
         end)
         remove:SetScript("OnLeave", function()
             cross:SetTextColor(GLYPH_IDLE[1], GLYPH_IDLE[2], GLYPH_IDLE[3])
@@ -822,7 +826,7 @@ local function CreateEntryIDRow(body, width, spellID, exceptKey, OnRemove)
     local idText = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     idText:SetPoint("RIGHT", rightEdge, rightPoint, rightGap, 0)
     idText:SetJustifyH("RIGHT")
-    idText:SetText(spellID)
+    idText:SetText(tostring(spellID))
 
     local nameText = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     nameText:SetPoint("LEFT", icon, "RIGHT", 6, 0)
@@ -833,12 +837,9 @@ local function CreateEntryIDRow(body, width, spellID, exceptKey, OnRemove)
     if not valid then
         nameText:SetText("|cffff4d4d" .. L["CustomBuff.NotFound"] .. "|r")
     else
-        local owner = BR.FindExternalBySpellID(spellID, exceptKey)
+        local owner = BR.FindTrackerEntryBySpellID(scope, spellID, exceptKey)
         if owner then
-            name = name
-                .. " |cff808080("
-                .. format(L["Externals.Custom.AlreadyIn"], BR.GetExternalLabel(owner))
-                .. ")|r"
+            name = name .. " |cff808080(" .. format(L["Tracker.Custom.AlreadyIn"], BR.GetTrackerLabel(owner)) .. ")|r"
         end
         nameText:SetText(name)
     end
@@ -924,101 +925,98 @@ end
 
 ---The card for one of the player's entries: a row per spell ID, then name, sound and
 ---delete. Anchored to the row that opened it, so the list never moves under the
----pointer. Every field applies on Enter and on focus loss, like the rest of the
----panel - there is no Save button to leave unpressed.
----
----A card sizes itself once per open, so a change to the number of rows reopens it.
+---pointer. Every field applies on Enter and on focus loss, like the rest of the panel.
+---A card sizes itself one time per open, so a change to the number of rows reopens it.
+---@param scope AuraTrackerScope
 ---@param key string
 ---@param anchor table Row widget the card opens beside
 ---@param OnChanged function
 ---@param withBlankRow? boolean Draw the empty row the add button asks for
-local function OpenEntryDrawer(key, anchor, OnChanged, withBlankRow)
-    local def = Settings().custom and Settings().custom[key]
+local function OpenEntryDrawer(scope, key, anchor, OnChanged, withBlankRow)
+    local def = BR.GetTrackerSettings(scope).custom[key]
     if not def then
         return
     end
 
     local function Reopen(blank)
         OnChanged()
-        OpenEntryDrawer(key, anchor, OnChanged, blank)
+        OpenEntryDrawer(scope, key, anchor, OnChanged, blank)
     end
 
-    BuffPanel.OpenDrawer(
-        BR.GetExternalLabel(def),
-        C_Spell.GetSpellTexture(def.spellIDs[1]),
-        anchor,
-        function(layout, body, width)
-            local caption = body:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-            caption:SetText(L["Externals.Custom.SpellIDs"])
-            layout:AddText(caption, LINK_HEIGHT, ENTRY_ROW_GAP)
+    Drawer.Open(BR.GetTrackerLabel(def), C_Spell.GetSpellTexture(def.spellIDs[1]), anchor, function(layout, body, width)
+        local caption = body:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        caption:SetText(L["Common.SpellIDs"])
+        layout:AddText(caption, LINK_HEIGHT, ENTRY_ROW_GAP)
 
-            -- The last ID is what makes the entry an entry, so it keeps no remove
-            -- button. Delete removes the whole entry instead.
-            local removable = #def.spellIDs > 1
-            for index, spellID in ipairs(def.spellIDs) do
-                local row = CreateEntryIDRow(body, width, spellID, key, removable and function()
-                    table.remove(def.spellIDs, index)
-                    BuffPanel.HideDrawer()
-                    Reopen(false)
-                end or nil)
-                layout:Add(row, EDITOR_ROW_HEIGHT, ENTRY_ROW_GAP)
-            end
+        -- The last ID is what makes the entry an entry, so it keeps no remove
+        -- button. Delete removes the whole entry instead.
+        local removable = #def.spellIDs > 1
+        for index, spellID in ipairs(def.spellIDs) do
+            local row = CreateEntryIDRow(scope, body, width, spellID, key, removable and function()
+                table.remove(def.spellIDs, index)
+                Drawer.Hide()
+                Reopen(false)
+            end or nil)
+            layout:Add(row, EDITOR_ROW_HEIGHT, ENTRY_ROW_GAP)
+        end
 
-            if withBlankRow then
-                local row = CreateEntryIDInput(body, width, function(spellID, reopen)
-                    def.spellIDs[#def.spellIDs + 1] = spellID
-                    if not reopen then
-                        -- Focus left the field without Enter. The ID is saved, and
-                        -- the card catches up the next time it opens.
-                        OnChanged()
-                        return
-                    end
-                    BuffPanel.HideDrawer()
-                    Reopen(true)
-                end)
-                layout:Add(row, EDITOR_ROW_HEIGHT, ENTRY_ROW_GAP)
-            else
-                local addBtn = CreateButton(body, L["CustomBuff.AddSpellID"], function()
-                    BuffPanel.HideDrawer()
-                    OpenEntryDrawer(key, anchor, OnChanged, true)
-                end)
-                addBtn:SetSize(ENTRY_ID_WIDTH + 60, EDITOR_ROW_HEIGHT)
-                layout:Add(addBtn, EDITOR_ROW_HEIGHT, COMPONENT_GAP)
-            end
-
-            local nameHolder = Components.TextInput(body, {
-                label = L["Externals.Custom.Name"],
-                labelWidth = BuffPanel.LABEL_WIDTH,
-                width = BuffPanel.FIELD_WIDTH,
-                value = def.name or "",
-                onChange = function(text)
-                    local name = strtrim(text or "")
-                    name = name ~= "" and name or nil
-                    if def.name == name then
-                        return
-                    end
-                    def.name = name
+        if withBlankRow then
+            local row = CreateEntryIDInput(body, width, function(spellID, reopen)
+                def.spellIDs[#def.spellIDs + 1] = spellID
+                if not reopen then
+                    -- Focus left the field without Enter. The ID is saved, and
+                    -- the card catches up the next time it opens.
                     OnChanged()
-                end,
-            })
-            layout:Add(nameHolder, 20, COMPONENT_GAP)
+                    return
+                end
+                Drawer.Hide()
+                Reopen(true)
+            end)
+            layout:Add(row, EDITOR_ROW_HEIGHT, ENTRY_ROW_GAP)
+        else
+            local addBtn = CreateButton(body, L["CustomBuff.AddSpellID"], function()
+                Drawer.Hide()
+                OpenEntryDrawer(scope, key, anchor, OnChanged, true)
+            end)
+            addBtn:SetSize(ENTRY_ID_WIDTH + 60, EDITOR_ROW_HEIGHT)
+            layout:Add(addBtn, EDITOR_ROW_HEIGHT, COMPONENT_GAP)
+        end
 
+        local nameHolder = Components.TextInput(body, {
+            label = L["Common.Name"],
+            labelWidth = Drawer.LABEL_WIDTH,
+            width = Drawer.FIELD_WIDTH,
+            value = def.name or "",
+            onChange = function(text)
+                local name = strtrim(text or "") ---@type string?
+                name = name ~= "" and name or nil
+                if def.name == name then
+                    return
+                end
+                def.name = name
+                OnChanged()
+            end,
+        })
+        layout:Add(nameHolder, 20, COMPONENT_GAP)
+
+        if BR.AURA_TRACKER_SCOPES[scope].sounds then
             BuffPanel.AddSoundRow(
                 layout,
+                body,
+                width,
                 BuildSoundModel(function()
                     return { key = key, spellIDs = def.spellIDs, name = def.name, custom = true }
                 end)
             )
+        end
 
-            local deleteBtn = CreateButton(body, L["Externals.Custom.Delete"], function()
-                BuffPanel.HideDrawer()
-                DeleteEntry(key, OnChanged)
-            end)
-            deleteBtn:SetSize(width, DRAWER_BUTTON_HEIGHT)
-            layout:Add(deleteBtn, DRAWER_BUTTON_HEIGHT, 0)
-        end,
-        ENTRY_CARD_WIDTH
-    )
+        local deleteBtn = CreateButton(body, L["Tracker.Custom.Delete"], function()
+            Drawer.Hide()
+            DeleteEntry(scope, key, OnChanged)
+        end)
+        deleteBtn:SetSize(width, DRAWER_BUTTON_HEIGHT)
+        layout:Add(deleteBtn, DRAWER_BUTTON_HEIGHT, 0)
+    end, ENTRY_CARD_WIDTH)
 end
 
 ---The player's own entries: the add field, the shortcut list and the rows. Every
@@ -1029,9 +1027,11 @@ end
 ---@param topY number
 ---@param colWidth number
 ---@param ctx table
+---@param scope AuraTrackerScope
 ---@return table
-local function CreateCustomSection(parent, x, topY, colWidth, ctx)
+local function CreateCustomSection(parent, x, topY, colWidth, ctx, scope)
     local rowWidth = colWidth - ROW_INDENT
+    local hasSounds = BR.AURA_TRACKER_SCOPES[scope].sounds
 
     local frame = CreateFrame("Frame", nil, parent)
     frame:SetPoint("TOPLEFT", x, topY)
@@ -1042,22 +1042,22 @@ local function CreateCustomSection(parent, x, topY, colWidth, ctx)
     local function EntriesChanged()
         Render()
         ctx.Repaint()
-        BR.CallbackRegistry:TriggerEvent("ExternalsRefresh")
+        BR.CallbackRegistry:TriggerEvent("AuraTrackersRefresh")
     end
 
     local header = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     header:SetPoint("TOPLEFT", 0, 0)
     header:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
-    header:SetText(L["Externals.Custom"])
+    header:SetText(L["Tracker.Custom"])
 
     local idInput = Components.TextInput(frame, {
-        label = L["Externals.Custom.SpellID"],
+        label = L["Common.SpellID"],
         labelWidth = EDITOR_LABEL_WIDTH,
         width = EDITOR_INPUT_WIDTH,
     })
     local idBox = idInput.editBox
 
-    local actionBtn = CreateButton(frame, L["Externals.Custom.Add"], function()
+    local actionBtn = CreateButton(frame, L["Common.Add"], function()
         Commit()
     end)
     actionBtn:SetSize(ACTION_BUTTON_WIDTH, EDITOR_ROW_HEIGHT)
@@ -1065,12 +1065,12 @@ local function CreateCustomSection(parent, x, topY, colWidth, ctx)
     -- Beside the field it fills, not beside the section header: the picker is an
     -- alternative way to answer the field, so it belongs on the same row.
     local grabLink = CreateLink(frame, GLYPH_IDLE, function(self)
-        OpenBuffPicker(self, function(spellID)
+        OpenBuffPicker(scope, self, function(spellID)
             AppendSpellID(spellID)
         end)
     end)
-    grabLink:SetLabel(L["Externals.Custom.Grab"])
-    grabLink:SetTooltip(L["Externals.Custom.Grab"], L["Externals.Custom.Grab.Tooltip"])
+    grabLink:SetLabel(L["Tracker.Custom.Grab"])
+    grabLink:SetTooltip(L["Tracker.Custom.Grab"], L["Tracker.Custom.Grab.Tooltip"])
 
     local strip = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     strip:SetWidth(rowWidth)
@@ -1079,12 +1079,12 @@ local function CreateCustomSection(parent, x, topY, colWidth, ctx)
     local hint = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     hint:SetWidth(rowWidth)
     hint:SetJustifyH("LEFT")
-    hint:SetText(L["Externals.Custom.Hint"])
+    hint:SetText(L["Tracker.Custom.Hint"])
 
     local emptyText = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     emptyText:SetWidth(rowWidth)
     emptyText:SetJustifyH("LEFT")
-    emptyText:SetText(L["Externals.Custom.Empty"])
+    emptyText:SetText(L["Tracker.Custom.Empty"])
 
     -- ------------------------------------------------------------------
     -- Rows
@@ -1097,21 +1097,25 @@ local function CreateCustomSection(parent, x, topY, colWidth, ctx)
         row:SetSize(rowWidth, ITEM_HEIGHT)
         AddRowHover(row)
 
-        -- The card holds the name, the spell IDs and the sound, so the sound has no
-        -- link of its own here: Edit is the row's one door.
-        local glyph = CreateSoundControls(row, function()
-            return row.entry
-        end)
-        row.glyph = glyph
-
         local editLink = CreateLink(row, GOLD, function(self)
             if row.entry then
-                OpenEntryDrawer(row.entry.key, self, EntriesChanged)
+                OpenEntryDrawer(scope, row.entry.key, self, EntriesChanged)
             end
         end)
-        editLink:SetLabel(L["Externals.Custom.Edit"])
-        glyph:SetPoint("RIGHT", 0, 0)
-        editLink:SetPoint("RIGHT", glyph, "LEFT", -GLYPH_TO_LINK_GAP, 0)
+        editLink:SetLabel(L["Common.Edit"])
+
+        if hasSounds then
+            -- The card holds the name, the spell IDs and the sound, so the sound has no
+            -- link of its own here: Edit is the row's one door.
+            local glyph = CreateSoundControls(row, function()
+                return row.entry
+            end)
+            row.glyph = glyph
+            glyph:SetPoint("RIGHT", 0, 0)
+            editLink:SetPoint("RIGHT", glyph, "LEFT", -GLYPH_TO_LINK_GAP, 0)
+        else
+            editLink:SetPoint("RIGHT", 0, 0)
+        end
 
         local checkbox = Components.Checkbox(row, {
             label = "",
@@ -1121,20 +1125,19 @@ local function CreateCustomSection(parent, x, topY, colWidth, ctx)
                 if not entry then
                     return false
                 end
-                local enabled = Settings().entries
-                return enabled ~= nil and enabled[entry.key] == true
+                return BR.GetTrackerSettings(scope).entries[entry.key] == true
             end,
             onChange = function(checked)
                 local entry = row.entry
                 if not entry then
                     return
                 end
-                local settings = Settings()
+                local settings = BR.GetTrackerSettings(scope)
                 settings.entries = settings.entries or {}
-                -- nil rather than false: keeps SavedVariables free of dead keys.
+                -- nil, not false, keeps dead keys out of the SavedVariables.
                 settings.entries[entry.key] = checked or nil
                 ctx.Repaint()
-                BR.CallbackRegistry:TriggerEvent("ExternalsRefresh")
+                BR.CallbackRegistry:TriggerEvent("AuraTrackersRefresh")
             end,
         })
         checkbox:SetPoint("LEFT", 0, 0)
@@ -1157,8 +1160,8 @@ local function CreateCustomSection(parent, x, topY, colWidth, ctx)
             end
             BR.ShowTooltip(
                 self,
-                BR.GetExternalLabel(entry),
-                format(L["Externals.Custom.RowTooltip"], table.concat(entry.spellIDs, ", ")),
+                BR.GetTrackerLabel(entry),
+                format(L["Tracker.Custom.RowTooltip"], table.concat(entry.spellIDs, ", ")),
                 "ANCHOR_RIGHT"
             )
         end
@@ -1166,9 +1169,11 @@ local function CreateCustomSection(parent, x, topY, colWidth, ctx)
         function row.Fill(entry)
             row.entry = entry
             icon:SetTexture(C_Spell.GetSpellTexture(entry.spellIDs[1]) or FALLBACK_ICON)
-            label:SetText(BR.GetExternalLabel(entry))
+            label:SetText(BR.GetTrackerLabel(entry))
             checkbox:Refresh()
-            glyph.Update()
+            if row.glyph then
+                row.glyph.Update()
+            end
         end
 
         return row
@@ -1207,11 +1212,11 @@ local function CreateCustomSection(parent, x, topY, colWidth, ctx)
             return
         end
 
-        local settings = Settings()
+        local settings = BR.GetTrackerSettings(scope)
         settings.custom = settings.custom or {}
         settings.entries = settings.entries or {}
 
-        local key = BR.NewExternalKey(valid[1])
+        local key = BR.NewTrackerKey(valid[1])
         settings.custom[key] = { spellIDs = valid }
         -- A new buff arrives tracked: adding it is the act of asking for it.
         settings.entries[key] = true
@@ -1236,7 +1241,7 @@ local function CreateCustomSection(parent, x, topY, colWidth, ctx)
         ClearCursor()
     end)
 
-    InsertLinkedSpellID = function(link)
+    linkTargets[#linkTargets + 1] = function(link)
         if not idBox:HasFocus() then
             return
         end
@@ -1251,7 +1256,7 @@ local function CreateCustomSection(parent, x, topY, colWidth, ctx)
     if not linkHooked and type(ChatEdit_InsertLink) == "function" then
         linkHooked = true
         hooksecurefunc("ChatEdit_InsertLink", function(link)
-            if InsertLinkedSpellID then
+            for _, InsertLinkedSpellID in ipairs(linkTargets) do
                 InsertLinkedSpellID(link)
             end
         end)
@@ -1275,7 +1280,7 @@ local function CreateCustomSection(parent, x, topY, colWidth, ctx)
         local ids = ParseSpellIDs(idBox:GetText())
         strip:SetShown(ids[1] ~= nil)
         if ids[1] then
-            strip:SetText(DescribeSpellIDs(ids, nil))
+            strip:SetText(DescribeSpellIDs(scope, ids, nil))
             strip:ClearAllPoints()
             strip:SetPoint("TOPLEFT", ROW_INDENT, y)
             y = y - ceil(strip:GetStringHeight()) - EDITOR_ROW_GAP
@@ -1286,7 +1291,7 @@ local function CreateCustomSection(parent, x, topY, colWidth, ctx)
         y = y - ceil(hint:GetStringHeight()) - INTER_SECTION_GAP
 
         local entries = {}
-        for _, entry in ipairs(BR.GetExternalEntries()) do
+        for _, entry in ipairs(BR.GetTrackerEntries(scope)) do
             if entry.custom then
                 entries[#entries + 1] = entry
             end
@@ -1310,7 +1315,9 @@ local function CreateCustomSection(parent, x, topY, colWidth, ctx)
                 local row = Acquire(rowPool, index, CreateEntryRow)
                 row:SetPoint("TOPLEFT", frame, "TOPLEFT", ROW_INDENT, y)
                 row.Fill(entry)
-                ctx.customUpdaters[#ctx.customUpdaters + 1] = row.glyph.Update
+                if row.glyph then
+                    ctx.customUpdaters[#ctx.customUpdaters + 1] = row.glyph.Update
+                end
                 y = y - ITEM_HEIGHT
             end
         end
@@ -1387,7 +1394,12 @@ local function Build(content, scrollFrame)
 
     -- Last in the right column: the section grows with every buff the player adds,
     -- and from here that growth only extends the page instead of moving a row above.
-    local custom = CreateCustomSection(content, rightX, rightEndY - INTER_SECTION_GAP, colWidth, ctx)
+    -- With no curated entries, it takes the top of the left column.
+    local customX, customY = rightX, rightEndY - INTER_SECTION_GAP
+    if next(entriesBySection) == nil then
+        customX, customY = COL_PADDING, startY
+    end
+    local custom = CreateCustomSection(content, customX, customY, colWidth, ctx, "externals")
 
     -- Persistent hook rather than per-widget `enabled`: a glyph is a plain button,
     -- not a component holder, so RefreshAll never reaches it. A re-render of the
@@ -1405,7 +1417,36 @@ BR.Options.Pages.externals = {
     Build = Build,
 }
 
--- Cohort 6.4.0 marks the page itself, 6.7.0 the player's own entries. Static
--- Register (not a provider) because nothing here finishes populating later.
-BR.Options.WhatsNew.Register({ cohort = "6.4.0", pageId = "externals" })
-BR.Options.WhatsNew.Register({ cohort = "6.7.0", pageId = "externals" })
+---The Combat Buffs page: the custom section alone, at the column width of the Externals page.
+local function BuildCombatBuffs(content, scrollFrame)
+    local contentWidth = scrollFrame:GetContentWidth()
+    local layout = Components.VerticalLayout(content, { x = COL_PADDING, y = PAGE_TOP_PADDING })
+    BR.Options.Helpers.LayoutSectionNote(layout, content, L["CombatBuffs.Note"])
+
+    local ctx = { customUpdaters = {} }
+    function ctx.Repaint()
+        for _, Update in ipairs(ctx.customUpdaters) do
+            Update()
+        end
+    end
+    function ctx.SetCustomExtent(bottom)
+        content:SetHeight(bottom + 16)
+    end
+
+    local colWidth = math.floor((contentWidth - COL_PADDING * 3) / 2)
+    local custom = CreateCustomSection(content, COL_PADDING, layout:GetY(), colWidth, ctx, "combatBuffs")
+
+    -- A profile switch replaces the entry list, and RefreshAll reaches the section only here.
+    table.insert(BR.RefreshableComponents, {
+        Refresh = function()
+            custom.Render()
+        end,
+    })
+end
+
+BR.Options.Pages.combatBuffs = {
+    title = L["CombatBuffs.Title"],
+    Build = BuildCombatBuffs,
+}
+
+BR.Options.WhatsNew.Register({ pageId = "combatBuffs", expires = "2027-01-13" })

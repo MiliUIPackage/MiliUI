@@ -1,4 +1,6 @@
-local _, BR = ...
+local _, ns = ...
+---@class BR
+local BR = ns
 
 -- ============================================================================
 -- PROFILES PAGE
@@ -18,8 +20,26 @@ local SECTION_GAP = BR.Options.Constants.SECTION_GAP
 local COL_PADDING = BR.Options.Constants.COL_PADDING
 local PAGE_TOP_PADDING = BR.Options.Constants.PAGE_TOP_PADDING
 
+local FIELD_W = 150
+
+---@param contentWidth number
+---@return ColumnGrid
+local function Columns(contentWidth)
+    local names = { L["Options.Profile"], L["Options.CopyFrom"], L["Options.Delete"] }
+    for _, spec in ipairs(BR.Client.ListPlayerSpecs()) do
+        tinsert(names, spec.name)
+    end
+    return BR.Options.Helpers.PageColumns(
+        contentWidth,
+        { name = Components.MeasureSharedLabelWidth(names), field = FIELD_W }
+    )
+end
+
 local function Build(content, scrollFrame)
     local contentWidth = scrollFrame:GetContentWidth()
+    local columns = Columns(contentWidth)
+    local labelWidth = columns:LabelWidth()
+    local fieldWidth = columns:FieldWidth()
     local layout = Components.VerticalLayout(content, { x = COL_PADDING, y = PAGE_TOP_PADDING })
     local RefreshProfileDropdown
 
@@ -47,16 +67,13 @@ local function Build(content, scrollFrame)
         return options
     end
 
-    local PROF_LABEL_WIDTH = 70
-    local PROF_DROPDOWN_WIDTH = 150
-
     local profileRow = CreateFrame("Frame", nil, content)
     profileRow:SetSize(contentWidth - COL_PADDING * 2, 26)
 
     local profileDropdown = Components.Dropdown(profileRow, {
         label = L["Options.Profile"],
-        labelWidth = PROF_LABEL_WIDTH,
-        width = PROF_DROPDOWN_WIDTH,
+        labelWidth = labelWidth,
+        width = fieldWidth,
         options = GetProfileOptions(),
         get = function()
             return BR.Profiles.GetActiveProfileName()
@@ -69,26 +86,24 @@ local function Build(content, scrollFrame)
     })
     profileDropdown:SetPoint("LEFT", 0, 0)
 
-    local btnX = PROF_LABEL_WIDTH + PROF_DROPDOWN_WIDTH + 10
-
     local newProfileBtn = CreateButton(profileRow, L["Options.New"], function()
         StaticPopup_Show("BUFFREMINDERS_NEW_PROFILE")
     end)
     newProfileBtn:SetSize(50, 22)
-    newProfileBtn:SetPoint("LEFT", btnX, 0)
+    newProfileBtn:SetPoint("LEFT", profileDropdown, "RIGHT", 0, 0)
 
     local resetProfileBtn = CreateButton(profileRow, L["Dialog.Reset"], function()
         StaticPopup_Show("BUFFREMINDERS_RESET_DEFAULTS")
     end)
     resetProfileBtn:SetSize(50, 22)
-    resetProfileBtn:SetPoint("LEFT", btnX + 54, 0)
+    resetProfileBtn:SetPoint("LEFT", newProfileBtn, "RIGHT", 4, 0)
 
     layout:Add(profileRow, 26, COMPONENT_GAP)
 
     local copyDropdown = Components.Dropdown(content, {
         label = L["Options.CopyFrom"],
-        labelWidth = PROF_LABEL_WIDTH,
-        width = PROF_DROPDOWN_WIDTH,
+        labelWidth = labelWidth,
+        width = fieldWidth,
         options = GetOtherProfileOptions(),
         get = function()
             return ""
@@ -105,8 +120,8 @@ local function Build(content, scrollFrame)
 
     local deleteDropdown = Components.Dropdown(content, {
         label = L["Options.Delete"],
-        labelWidth = PROF_LABEL_WIDTH,
-        width = PROF_DROPDOWN_WIDTH,
+        labelWidth = labelWidth,
+        width = fieldWidth,
         options = GetOtherProfileOptions(),
         get = function()
             return ""
@@ -115,8 +130,11 @@ local function Build(content, scrollFrame)
             if value == "" then
                 return
             end
-            BR.Profiles.DeleteProfile(value)
             RefreshProfileDropdown()
+            StaticPopup_Show("BUFFREMINDERS_DELETE_PROFILE", value, nil, {
+                name = value,
+                onDeleted = RefreshProfileDropdown,
+            })
         end,
     })
     layout:Add(deleteDropdown, 26, SECTION_GAP)
@@ -133,7 +151,6 @@ local function Build(content, scrollFrame)
     end
 
     LayoutSectionHeader(layout, content, L["Options.PerSpecProfiles"])
-    LayoutSectionNote(layout, content, L["Options.PerSpecProfiles.Desc"])
 
     local specEnabled = Components.Checkbox(content, {
         label = L["Options.PerSpecProfiles.Enable"],
@@ -147,29 +164,27 @@ local function Build(content, scrollFrame)
     })
     layout:Add(specEnabled, 20, COMPONENT_GAP)
 
-    local numSpecs = GetNumSpecializations() or 0
     local specDropdowns = {}
-    for i = 1, numSpecs do
-        local _, specName = GetSpecializationInfo(i)
-        if specName then
-            local specDropdown = Components.Dropdown(content, {
-                label = specName,
-                labelWidth = 100,
-                width = 150,
-                options = GetProfileOptions(),
-                get = function()
-                    return BR.Profiles.GetSpecProfile(i)
-                end,
-                enabled = function()
-                    return BR.Profiles.IsPerSpecEnabled()
-                end,
-                onChange = function(value)
-                    BR.Profiles.SetSpecProfile(i, value)
-                end,
-            })
-            layout:Add(specDropdown, 26, COMPONENT_GAP)
-            specDropdowns[i] = specDropdown
-        end
+    for _, spec in ipairs(BR.Client.ListPlayerSpecs()) do
+        local i = spec.index
+        local specDropdown = Components.Dropdown(content, {
+            label = spec.name,
+            labelWidth = labelWidth,
+            width = fieldWidth,
+            options = GetProfileOptions(),
+            get = function()
+                return BR.Profiles.GetSpecProfile(i)
+            end,
+            enabled = function()
+                return BR.Profiles.IsPerSpecEnabled()
+            end,
+            disabledReason = L["DisabledReason.PerSpecProfiles"],
+            onChange = function(value)
+                BR.Profiles.SetSpecProfile(i, value)
+            end,
+        })
+        layout:Add(specDropdown, 26, COMPONENT_GAP)
+        specDropdowns[i] = specDropdown
     end
 
     local baseRefreshProfileDropdown = RefreshProfileDropdown
@@ -194,7 +209,7 @@ local function Build(content, scrollFrame)
     })
     layout:Add(exportTextArea, 50, COMPONENT_GAP)
 
-    local exportButton = CreateButton(content, L["Options.Export"], function()
+    local exportButton = CreateButton(content, L["Common.Export"], function()
         local exportString, err = BuffReminders:Export()
         if exportString then
             exportTextArea:SetText(exportString)
@@ -207,11 +222,6 @@ local function Build(content, scrollFrame)
     layout:Add(exportButton, 22, SECTION_GAP)
 
     LayoutSectionHeader(layout, content, L["Options.ImportSettings"])
-    LayoutSectionNote(
-        layout,
-        content,
-        L["Options.ImportSettings.DescPlain"] .. " |cffff6600" .. L["Options.ImportSettings.Overwrite"] .. "|r"
-    )
 
     local importTextArea = Components.TextArea(content, {
         width = contentWidth - COL_PADDING * 2,
@@ -224,12 +234,12 @@ local function Build(content, scrollFrame)
     importStatus:SetJustifyH("LEFT")
     importStatus:SetText("")
 
-    local importButton = CreateButton(content, L["Options.Import"], function()
+    local importButton = CreateButton(content, L["Common.Import"], function()
         local importString = importTextArea:GetText()
-        local success, err = BuffReminders:Import(importString)
-        if success then
-            importStatus:SetText("|cff00ff00" .. L["Options.ImportSuccess"] .. "|r")
-            StaticPopup_Show("BUFFREMINDERS_RELOAD_UI")
+        local data, err = BR.ImportExport.DecodeProfile(importString)
+        if data then
+            importStatus:SetText("")
+            BR.Options.Dialogs.ProfileImport.Show(importString)
         else
             importStatus:SetText(
                 "|cffff0000" .. L["CustomBuff.Error"] .. " " .. (err or L["Options.UnknownError"]) .. "|r"

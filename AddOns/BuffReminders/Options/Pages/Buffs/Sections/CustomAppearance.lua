@@ -1,294 +1,67 @@
-local _, BR = ...
+local _, ns = ...
+---@class BR
+local BR = ns
 
 -- ============================================================================
--- BUFF PAGE SECTION: Appearance & Glow overrides
+-- BUFF PAGE SECTION: Appearance
 -- ============================================================================
--- Two independently-overridable sections, each headed by an Override checkbox
--- with a live state label. While a section inherits, its controls stay VISIBLE
--- and show the live global default values, dimmed - never blank, never stale.
--- If Override goes on, the addon snapshots the current effective values into
--- the category, so the display does not jump. If Override goes off, the stored
--- values stay dormant for a later re-enable.
---
--- Appearance override = useCustomAppearance; Glow override = useCustomGlow.
--- The two flags are independent (Core.lua GetCategorySetting).
+-- The icon grid of a category, or of All categories, which the categories follow.
 
 local L = BR.L
 local Components = BR.Components
-local CreateButton = BR.CreateButton
 
-local GetCategorySettings = BR.Helpers.GetCategorySettings
-local IsCategorySplit = BR.Helpers.IsCategorySplit
+local Helpers = BR.Options.Helpers
+local LayoutSectionHeader = Helpers.LayoutSectionHeader
 
-local LayoutSectionHeader = BR.Options.Helpers.LayoutSectionHeader
-
-local IsMasqueActive = BR.Masque and BR.Masque.IsActive or function()
-    return false
-end
-
-local COMPONENT_GAP = BR.Options.Constants.COMPONENT_GAP
-local DROPDOWN_EXTRA = BR.Options.Constants.DROPDOWN_EXTRA
-local COL_PADDING = BR.Options.Constants.COL_PADDING
-
-local APPEARANCE_KEYS = {
-    "iconSize",
-    "iconWidth",
-    "textSize",
-    "spacing",
-    "iconZoom",
-    "borderSize",
-    "iconAlpha",
-    "textAlpha",
-    "growDirection",
-}
-
-local GLOW_SNAPSHOT_KEYS = {
-    "showExpirationGlow",
-    "showMissingGlow",
-    "glowType",
-    "glowSize",
-    "glowPixelLines",
-    "glowPixelFrequency",
-    "glowPixelLength",
-    "glowAutocastParticles",
-    "glowAutocastFrequency",
-    "glowAutocastScale",
-    "glowBorderFrequency",
-    "glowProcDuration",
-    "glowProcStartAnim",
-    "glowProcUseCustomColor",
-    "glowXOffset",
-    "glowYOffset",
-    "missingGlowType",
-    "missingGlowSize",
-    "missingGlowPixelLines",
-    "missingGlowPixelFrequency",
-    "missingGlowPixelLength",
-    "missingGlowAutocastParticles",
-    "missingGlowAutocastFrequency",
-    "missingGlowAutocastScale",
-    "missingGlowBorderFrequency",
-    "missingGlowProcDuration",
-    "missingGlowProcStartAnim",
-    "missingGlowProcUseCustomColor",
-    "missingGlowXOffset",
-    "missingGlowYOffset",
-}
-
-local function Build(ctx, layout)
-    local category = ctx.category
+---@param ctx table The section context. ctx.category nil is All categories
+---@param layout table
+local function BuildAppearance(ctx, layout)
+    local category = ctx.category ---@type CategoryName?
     local parent = ctx.content
-    local db = BR.profile
+    local scope = Helpers.SectionScope(category)
+    local path, read = scope.path, scope.read
 
-    local function isOverridingAppearance()
-        local cs = db.categorySettings and db.categorySettings[category]
-        return (cs and cs.useCustomAppearance == true) or false
-    end
-
-    local function isOverridingGlow()
-        local cs = db.categorySettings and db.categorySettings[category]
-        return (cs and cs.useCustomGlow == true) or false
-    end
-
-    ---Effective value for a key: the category override when its section
-    ---overrides, else the live global default (BR.Config.GetCategorySetting
-    ---resolves the gate).
-    local function getEffectiveValue(key, default)
-        local val = BR.Config.GetCategorySetting(category, key)
-        if val ~= nil then
-            return val
-        end
-        return default
-    end
-
-    -- ========================================================================
-    -- APPEARANCE
-    -- ========================================================================
     LayoutSectionHeader(layout, parent, L["Options.Appearance"])
 
-    BR.Options.Helpers.AddOverrideRow(parent, layout, {
-        get = isOverridingAppearance,
-        desc = L["Options.Override.Appearance.Desc"],
-        onChange = function(checked)
-            if checked then
-                -- Snapshot the current effective values, so the override does
-                -- not change the display.
-                local effective = GetCategorySettings(category)
-                if not db.categorySettings then
-                    db.categorySettings = {}
-                end
-                if not db.categorySettings[category] then
-                    db.categorySettings[category] = {}
-                end
-                local cs = db.categorySettings[category]
-                for _, key in ipairs(APPEARANCE_KEYS) do
-                    if cs[key] == nil and effective[key] ~= nil then
-                        cs[key] = effective[key]
-                    end
-                end
-                if cs.textColor == nil and effective.textColor then
-                    local tc = effective.textColor
-                    cs.textColor = { tc[1], tc[2], tc[3] }
-                end
-            end
-            BR.Config.Set("categorySettings." .. category .. ".useCustomAppearance", checked)
-            Components.RefreshAll()
-        end,
-    })
-
-    local dirHolder = Components.DirectionButtons(parent, {
-        get = function()
-            return getEffectiveValue("growDirection", "CENTER")
-        end,
-        enabled = function()
-            return isOverridingAppearance() and IsCategorySplit(category)
-        end,
-        disabledReason = function()
-            if not isOverridingAppearance() then
-                return L["DisabledReason.OverrideSection"]
-            end
-            return L["DisabledReason.GrowDirection"]
-        end,
-        onChange = function(dir)
-            BR.Config.Set("categorySettings." .. category .. ".growDirection", dir)
-        end,
-    })
-    layout:Add(dirHolder, nil, COMPONENT_GAP + DROPDOWN_EXTRA)
-
-    local function isDimensionsLinked()
-        return getEffectiveValue("iconWidth", nil) == nil
-    end
-
+    Helpers.LayoutSubsectionHeader(layout, parent, L["Options.Icons"])
     local appFrame = CreateFrame("Frame", nil, parent)
     layout:Add(appFrame, 0)
-
-    -- Shared by the geometry grid and the text size/color row below it: both are
-    -- covered by this category's single appearance override.
-    local catAccess = {
-        get = getEffectiveValue,
+    local grid = Components.AppearanceGrid(appFrame, {
+        get = read,
         set = function(key, value)
-            BR.Config.Set("categorySettings." .. category .. "." .. key, value)
+            BR.Config.Set(path(key), value)
         end,
         setMulti = function(changes)
             local prefixed = {}
             for k, v in pairs(changes) do
-                prefixed["categorySettings." .. category .. "." .. k] = v
+                prefixed[path(k)] = v
             end
             BR.Config.SetMulti(prefixed)
         end,
-        enabled = isOverridingAppearance,
-    }
-
-    local catGrid = Components.AppearanceGrid(appFrame, {
-        get = catAccess.get,
-        set = catAccess.set,
-        setMulti = catAccess.setMulti,
-        isLinked = isDimensionsLinked,
+        isLinked = function()
+            return read("squareIcon") == true
+        end,
+        mark = scope.mark,
+        labelWidth = ctx.columns:LabelWidth(),
+        column2X = ctx.columns:X(2),
+        column2LabelWidth = ctx.columns:Line2LabelWidth(),
         onLink = function()
-            BR.Config.Set("categorySettings." .. category .. ".iconWidth", nil)
-            Components.RefreshAll()
+            scope.write("squareIcon", true)
         end,
         onUnlink = function()
-            local size = getEffectiveValue("iconSize", 64)
-            BR.Config.Set("categorySettings." .. category .. ".iconWidth", size)
+            BR.Config.SetMulti({
+                [path("squareIcon")] = false,
+                [path("iconWidth")] = read("iconSize"),
+            })
             Components.RefreshAll()
         end,
-        enabled = isOverridingAppearance,
-        masqueCheck = IsMasqueActive,
+        masqueCheck = BR.Masque.IsActive,
+        borderBlocked = BR.IconStyle.UsesBlizzardArt,
+        borderBlockedReason = Helpers.IconStyleBorderReason,
     })
-    appFrame:SetSize(480, catGrid.height)
-    layout:Space(catGrid.height)
-
-    local catTextStyleHolder = Components.TextStyleRow(parent, catAccess)
-    layout:Add(catTextStyleHolder, nil, COMPONENT_GAP)
-
-    -- ========================================================================
-    -- GLOW
-    -- ========================================================================
-    LayoutSectionHeader(layout, parent, L["Options.Glow"])
-
-    BR.Options.Helpers.AddOverrideRow(parent, layout, {
-        get = isOverridingGlow,
-        desc = L["Options.Override.Glow.Desc"],
-        onChange = function(checked)
-            if checked then
-                -- Snapshot the effective glow config (enable flags + style),
-                -- so the override does not change the display.
-                if not db.categorySettings then
-                    db.categorySettings = {}
-                end
-                if not db.categorySettings[category] then
-                    db.categorySettings[category] = {}
-                end
-                local cs = db.categorySettings[category]
-                local glowDefaults = db.defaults or {}
-                for _, key in ipairs(GLOW_SNAPSHOT_KEYS) do
-                    if cs[key] == nil and glowDefaults[key] ~= nil then
-                        cs[key] = glowDefaults[key]
-                    end
-                end
-                for _, colorKey in ipairs({ "glowColor", "missingGlowColor" }) do
-                    if cs[colorKey] == nil and glowDefaults[colorKey] then
-                        local gc = glowDefaults[colorKey]
-                        cs[colorKey] = { gc[1], gc[2], gc[3], gc[4] }
-                    end
-                end
-            end
-            BR.Config.Set("categorySettings." .. category .. ".useCustomGlow", checked)
-            Components.RefreshAll()
-        end,
-    })
-
-    -- Shared label column so the Customize button lines up across the two glow
-    -- rows regardless of which labels this category shows (their widths differ).
-    local glowLabelWidth = Components.MeasureSharedLabelWidth({
-        L["Options.ExpiringGlow"],
-        L["Options.MissingGlow"],
-        L["Options.GlowMissingPets"],
-    }, "GameFontHighlightSmall", 0)
-
-    ---One glow row: enable checkbox + Customize button that opens the Glow
-    ---dialog for that kind. Pet reminders have no expiration, so the pet
-    ---category gets only the missing row.
-    local function AddGlowRow(labelText, enableKey, kind)
-        local rowHolder = Components.Checkbox(parent, {
-            label = labelText,
-            get = function()
-                return getEffectiveValue(enableKey, true) ~= false
-            end,
-            enabled = isOverridingGlow,
-            disabledReason = L["DisabledReason.OverrideSection"],
-            onChange = function(checked)
-                BR.Config.Set("categorySettings." .. category .. "." .. enableKey, checked)
-                Components.RefreshAll()
-            end,
-        })
-
-        local customizeBtn = CreateButton(parent, L["Options.Customize"], function()
-            BR.Options.Dialogs.Glow.Show(category, kind)
-        end)
-        customizeBtn:SetPoint("LEFT", rowHolder, "LEFT", rowHolder.labelOffset + glowLabelWidth + 8, 0)
-        customizeBtn:SetFrameLevel(rowHolder:GetFrameLevel() + 5)
-        customizeBtn:BindEnabled(isOverridingGlow)
-        customizeBtn:SetDisabledReason(L["DisabledReason.OverrideSection"])
-
-        layout:Add(rowHolder, nil, COMPONENT_GAP)
-    end
-
-    if category == "pet" then
-        AddGlowRow(L["Options.GlowMissingPets"], "showMissingGlow", "missing")
-    else
-        AddGlowRow(L["Options.ExpiringGlow"], "showExpirationGlow", "expiring")
-        AddGlowRow(L["Options.MissingGlow"], "showMissingGlow", "missing")
-    end
-
-    layout:SetX(COL_PADDING)
-
-    -- This section is last on the page and owns the parent's final height.
-    parent:SetHeight(math.abs(layout:GetY()) + (ctx.appearancePadding or 30))
-    if ctx.onAppearanceResize then
-        ctx.onAppearanceResize()
-    end
+    appFrame:SetSize(grid.frame:GetWidth(), grid.height)
+    layout:Space(grid.height)
 end
 
-BR.Options.BuffSections.CustomAppearance = Build
+BR.Options.BuffSections.Appearance = BuildAppearance
+BR.Options.BuffSections.AppearanceColumns = Components.AppearanceGridColumns

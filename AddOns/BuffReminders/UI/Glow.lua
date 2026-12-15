@@ -1,10 +1,11 @@
-local _, BR = ...
+local _, ns = ...
+---@class BR
+local BR = ns
 
 -- ============================================================================
 -- GLOW MODULE
 -- ============================================================================
--- Shared glow primitives for expiration warnings and consumable rebuff borders.
--- Uses LibCustomGlow for Pixel/AutoCast effects and a custom pulsing border.
+-- Glow primitives for expiration warnings and consumable rebuff borders.
 
 local LCG = LibStub("LibCustomGlow-1.0")
 
@@ -19,18 +20,15 @@ BR.Glow.Type = {
 
 local GlowType = BR.Glow.Type
 
--- Default glow color (yellow, matches LibCustomGlow default)
+-- Matches the LibCustomGlow default color.
 BR.Glow.DEFAULT_COLOR = { 0.95, 0.95, 0.32, 1 }
 
--- Forward-declared so the OnSizeChanged retry below can sync the high-level
--- expiration-glow state when a deferred dispatch fires.
 local EXPIRATION_KEY = "BR_expiration"
 local GLOW_STATE_KEY = "_brGlowState"
 
--- All LCG and pulsing-border state lives on a dedicated child frame whose parent
--- never changes. LCG's FramePoolResetter clears parent[frame.name] via GetParent()
--- on release. A stable parent prevents "doesn't belong to this pool" errors when
--- a target frame changes parent between Start and Stop.
+-- All glow state lives on a child frame with a fixed parent. On release, the LCG pool clears
+-- GetParent()[frame.name], so a target that changes parent between Start and Stop throws
+-- "doesn't belong to this pool".
 local function GetHost(frame)
     local host = frame._brGlowHost
     if not host then
@@ -44,16 +42,15 @@ end
 -- ============================================================================
 -- PULSING BORDER (shared primitive)
 -- ============================================================================
--- Creates a 4-edge colored border with a bounce alpha animation.
 
 ---@param frame table
----@param key string Unique key to namespace this border's state on the frame
----@param color number[]|nil {r, g, b [, a]} or nil for default color
----@param thickness? number Border thickness in pixels (default 2)
----@param xOffset? number Extra horizontal outward offset (default 0)
----@param yOffset? number Extra vertical outward offset (default 0)
----@param animDuration? number Pulse animation duration in seconds (default 0.6)
-function BR.Glow.PulsingBorderStart(frame, key, color, thickness, xOffset, yOffset, animDuration)
+---@param key string Namespaces the border state on the frame
+---@param color RGBA|nil nil for DEFAULT_COLOR
+---@param thickness? number In pixels
+---@param xOffset? number Outward offset on each side
+---@param yOffset? number Outward offset on each side
+---@param animDuration? number Pulse duration in seconds
+local function PulsingBorderStart(frame, key, color, thickness, xOffset, yOffset, animDuration)
     color = color or BR.Glow.DEFAULT_COLOR
     local cr, cg, cb, ca = color[1] or 1, color[2] or 1, color[3] or 1, color[4] or 1
     local host = GetHost(frame)
@@ -119,10 +116,10 @@ function BR.Glow.PulsingBorderStart(frame, key, color, thickness, xOffset, yOffs
         if state.thickness ~= thickness or state.xOffset ~= xOffset or state.yOffset ~= yOffset then
             state.holder:SetPoint("TOPLEFT", -xOffset, yOffset)
             state.holder:SetPoint("BOTTOMRIGHT", xOffset, -yOffset)
-            state.edges[1]:SetHeight(thickness) -- top
-            state.edges[2]:SetHeight(thickness) -- bottom
-            state.edges[3]:SetWidth(thickness) -- left
-            state.edges[4]:SetWidth(thickness) -- right
+            state.edges[1]:SetHeight(thickness)
+            state.edges[2]:SetHeight(thickness)
+            state.edges[3]:SetWidth(thickness)
+            state.edges[4]:SetWidth(thickness)
             state.thickness = thickness
             state.xOffset = xOffset
             state.yOffset = yOffset
@@ -130,7 +127,6 @@ function BR.Glow.PulsingBorderStart(frame, key, color, thickness, xOffset, yOffs
         if state.animDuration ~= animDuration then
             state.fade:SetDuration(animDuration)
             state.animDuration = animDuration
-            -- Restart animation with new duration
             state.anim:Stop()
             state.anim:Play()
         end
@@ -143,7 +139,7 @@ end
 
 ---@param frame table
 ---@param key string Must match the key used in PulsingBorderStart
-function BR.Glow.PulsingBorderStop(frame, key)
+local function PulsingBorderStop(frame, key)
     local host = frame._brGlowHost
     if not host then
         return
@@ -158,22 +154,14 @@ end
 -- ============================================================================
 -- GLOW TYPES (Pixel, AutoCast, Border, Proc)
 -- ============================================================================
--- One record per type, keyed by the BR.Glow.Type value the profile stores.
---
--- Start and Stop both look LCG up at call time. A direct reference binds at
--- file-load time. If another addon loads a higher-minor LCG copy, LibStub
--- mutates the shared lib table in place. Then LCG.PixelGlow_Start (call-time
--- lookup) uses the new pool, but a load-time LCG.PixelGlow_Stop still holds the
--- old pool's upvalue. The glow comes from one pool and goes back to another
--- ("doesn't belong to this pool" error). A call-time lookup keeps Start and
--- Stop on the same lib.
---
--- lcgFrameKey is where LCG stores the acquired pool frame on the parent, as
--- this prefix plus the caller's key. Border draws its own frames and has none.
+-- The profile stores the BR.Glow.Type value that keys each record.
+-- Start and Stop look up LCG at call time. If another addon loads a newer LCG, LibStub upgrades
+-- the shared table in place, and a load-time reference would stop a glow on the old pool.
+-- lcgFrameKey plus the glow key is the parent field where LCG stores its pool frame.
 
 local L = BR.L
 
--- Shared read-only fallback so a nil params does not allocate a throwaway table
+-- Read-only, shared by every Start call.
 local EMPTY_PARAMS = {}
 
 local Types = {
@@ -203,10 +191,10 @@ local Types = {
         name = L["Glow.Border"],
         Start = function(f, color, key, size, xOff, yOff, params)
             local p = params or EMPTY_PARAMS
-            BR.Glow.PulsingBorderStart(f, key, color, size, xOff, yOff, p.frequency)
+            PulsingBorderStart(f, key, color, size, xOff, yOff, p.frequency)
         end,
         Stop = function(f, key)
-            BR.Glow.PulsingBorderStop(f, key)
+            PulsingBorderStop(f, key)
         end,
     },
     [GlowType.Proc] = {
@@ -231,11 +219,26 @@ local Types = {
 
 BR.Glow.Types = Types
 
--- Deferred-dispatch retry: if Glow.Start runs before the host's rect resolves
--- (the frame is shown, but PositionMainContainer did not anchor it yet), LCG
--- sizes all glow textures to 0×0. Glow.Start stashes the request on the host.
--- OnSizeChanged then dispatches it when the layout pass settles, with no wait
--- for the throttled UpdateDisplay tick.
+---The glow type of a kind, its color, and whether the type draws its own art in place of the color.
+---@param read fun(key: string): any The value of a glow key, nil where unset
+---@param prefix GlowKeyPrefix
+---@return integer typeIndex A BR.Glow.Type value
+---@return RGBA? color Nil while the type draws its own art, or while no color is set
+---@return boolean ownArt
+function BR.Glow.ResolveLook(read, prefix)
+    local typeFallback = prefix == "missingGlow" and GlowType.Pixel or BR.defaults.defaults.glowType
+    local typeIndex = read(prefix .. "Type") or typeFallback
+    if not Types[typeIndex] then
+        typeIndex = typeFallback
+    end
+    if typeIndex == GlowType.Proc and not read(prefix .. "ProcUseCustomColor") then
+        return typeIndex, nil, true
+    end
+    return typeIndex, read(prefix .. "Color"), false
+end
+
+-- If Glow.Start runs before the host rect resolves, LCG sizes every glow texture to 0x0.
+-- Glow.Start then stores the request on the host, and OnSizeChanged dispatches it.
 local function FlushPending(host)
     if host:GetWidth() < 1 or host:GetHeight() < 1 then
         return
@@ -248,9 +251,7 @@ local function FlushPending(host)
         local def = Types[req.typeIndex]
         if def then
             def.Start(host, req.color, key, req.size, req.xOff, req.yOff, req.params)
-            -- Sync caller state for the high-level expiration glow. SetExpiration
-            -- gates on state.started. Without this flip it dispatches again on
-            -- the next render.
+            -- SetExpiration dispatches again on the next render until state.started is true.
             if key == EXPIRATION_KEY then
                 local owner = host:GetParent()
                 local state = owner and owner[GLOW_STATE_KEY]
@@ -271,16 +272,15 @@ local function EnsureSizeRetry(host)
     host:HookScript("OnSizeChanged", FlushPending)
 end
 
----Start a glow by type index
 ---@param frame table
----@param typeIndex number BR.Glow.Type value (Pixel, AutoCast, Border, Proc)
----@param color number[]|nil {r, g, b, a} or nil for native library color
----@param key string Unique key for this glow instance
----@param size? number Glow thickness/scale (default 2)
----@param xOffset? number Extra horizontal outward offset (default 0)
----@param yOffset? number Extra vertical outward offset (default 0)
----@param params? table Advanced glow params (type-specific: lines, frequency, length, particles, scale, duration, startAnim)
----@return boolean started true if the glow was dispatched, false if unknown type or host not sized (deferred)
+---@param typeIndex number A BR.Glow.Type value
+---@param color RGBA|nil nil for the library color
+---@param key string Unique per glow instance on the frame
+---@param size? number Thickness or scale, by type
+---@param xOffset? number Outward offset on each side
+---@param yOffset? number Outward offset on each side
+---@param params? table From BuildAdvancedParams
+---@return boolean started False for an unknown type, or when the host has no size and the start waits
 function BR.Glow.Start(frame, typeIndex, color, key, size, xOffset, yOffset, params)
     size = size or 2
     xOffset = xOffset or 0
@@ -290,7 +290,7 @@ function BR.Glow.Start(frame, typeIndex, color, key, size, xOffset, yOffset, par
         return false
     end
     local host = GetHost(frame)
-    -- Force WoW to resolve the host's rect so LCG sizes its glow correctly.
+    -- GetWidth forces the client to resolve the rect.
     if not host:IsRectValid() then
         host:GetWidth()
     end
@@ -318,9 +318,8 @@ function BR.Glow.Start(frame, typeIndex, color, key, size, xOffset, yOffset, par
     return true
 end
 
----Stop a specific glow type on a frame
 ---@param frame table
----@param typeIndex number BR.Glow.Type value (Pixel, AutoCast, Border, Proc)
+---@param typeIndex number A BR.Glow.Type value
 ---@param key string Must match the key used in Start
 function BR.Glow.Stop(frame, typeIndex, key)
     local host = frame._brGlowHost
@@ -332,9 +331,7 @@ function BR.Glow.Stop(frame, typeIndex, key)
     end
     local def = Types[typeIndex]
     if def then
-        -- pcall: a stale pool reference (cross-version LCG load) or an externally
-        -- reclaimed frame raises "doesn't belong to this pool" from Blizzard's
-        -- ObjectPoolMixin:Release. Swallow that error.
+        -- A stale LCG pool or a frame reclaimed elsewhere throws "doesn't belong to this pool".
         pcall(def.Stop, host, key)
         local lcgKey = def.lcgFrameKey
         if lcgKey then
@@ -343,7 +340,7 @@ function BR.Glow.Stop(frame, typeIndex, key)
     end
 end
 
----Stop all glow types on a frame for a given key (use when the active type is unknown)
+---For a caller that does not know the active glow type.
 ---@param frame table
 ---@param key string Must match the key used in Start
 function BR.Glow.StopAll(frame, key)
@@ -356,9 +353,8 @@ end
 -- HIGH-LEVEL GLOW FUNCTIONS
 -- ============================================================================
 
----Compare two color tables {r, g, b, a} for equality
----@param a number[]|nil
----@param b number[]|nil
+---@param a RGBA|nil
+---@param b RGBA|nil
 ---@return boolean
 local function ColorsEqual(a, b)
     if a == b then
@@ -370,7 +366,6 @@ local function ColorsEqual(a, b)
     return a[1] == b[1] and a[2] == b[2] and a[3] == b[3] and a[4] == b[4]
 end
 
----Shallow-compare two tables (or nil) for key/value equality
 ---@param a table|nil
 ---@param b table|nil
 ---@return boolean
@@ -394,88 +389,107 @@ local function ShallowEqual(a, b)
     return true
 end
 
----Build advanced glow params table from a settings table.
----Accepts both short names (pixelLines) and glow-prefixed names (glowPixelLines).
----When keyPrefix is provided, reads keys as e.g. missingGlowPixelLines instead of glowPixelLines.
----@param t table Settings table (cached glow settings or db.defaults)
----@param typeIndex number Current glow type index
----@param keyPrefix? string Key prefix for DB keys (default "glow", use "missingGlow" for missing glow)
----@return table? params Advanced params or nil if all defaults
-function BR.Glow.BuildAdvancedParams(t, typeIndex, keyPrefix)
-    keyPrefix = keyPrefix or "glow"
-    if typeIndex == GlowType.Pixel then
-        local lines = t.pixelLines or t[keyPrefix .. "PixelLines"]
-        local freq = t.pixelFrequency or t[keyPrefix .. "PixelFrequency"]
-        local len = t.pixelLength or t[keyPrefix .. "PixelLength"]
-        if lines or freq or len then
-            return { lines = lines, frequency = freq, length = len }
+-- Per glow type: the param name that the Types starters read, mapped to the setting key suffix.
+local ADVANCED_PARAM_SUFFIXES = {
+    [GlowType.Pixel] = { lines = "PixelLines", frequency = "PixelFrequency", length = "PixelLength" },
+    [GlowType.AutoCast] = { particles = "AutocastParticles", frequency = "AutocastFrequency", scale = "AutocastScale" },
+    [GlowType.Border] = { frequency = "BorderFrequency" },
+    [GlowType.Proc] = { duration = "ProcDuration", startAnim = "ProcStartAnim" },
+}
+
+---@type table<GlowKeyPrefix, table<number, table<string, string>>>
+local ADVANCED_PARAM_KEYS = { glow = {}, missingGlow = {} }
+for prefix, byType in pairs(ADVANCED_PARAM_KEYS) do
+    for typeIndex, suffixes in pairs(ADVANCED_PARAM_SUFFIXES) do
+        local keys = {}
+        for param, suffix in pairs(suffixes) do
+            keys[param] = prefix .. suffix
         end
-    elseif typeIndex == GlowType.AutoCast then
-        local particles = t.autocastParticles or t[keyPrefix .. "AutocastParticles"]
-        local freq = t.autocastFrequency or t[keyPrefix .. "AutocastFrequency"]
-        local scale = t.autocastScale or t[keyPrefix .. "AutocastScale"]
-        if particles or freq or scale then
-            return { particles = particles, frequency = freq, scale = scale }
-        end
-    elseif typeIndex == GlowType.Border then
-        local freq = t.borderFrequency or t[keyPrefix .. "BorderFrequency"]
-        if freq then
-            return { frequency = freq }
-        end
-    elseif typeIndex == GlowType.Proc then
-        local dur = t.procDuration or t[keyPrefix .. "ProcDuration"]
-        local startAnim = t.procStartAnim
-        if startAnim == nil then
-            startAnim = t[keyPrefix .. "ProcStartAnim"]
-        end
-        if dur or startAnim then
-            return { duration = dur, startAnim = startAnim }
-        end
+        byType[typeIndex] = keys
     end
-    return nil
 end
 
----Show/hide expiration glow on a buff frame (reads type + color from DB or cached settings)
+-- The keys that style one glow kind, after its enable key: type, color, size, the advanced
+-- params of every type, and the offsets.
+---@type table<GlowKeyPrefix, string[]>
+local STYLE_KEYS = {}
+for prefix in pairs(ADVANCED_PARAM_KEYS) do
+    local keys = { prefix .. "Type", prefix .. "Color", prefix .. "Size" }
+    for _, suffixes in pairs(ADVANCED_PARAM_SUFFIXES) do
+        for _, suffix in pairs(suffixes) do
+            keys[#keys + 1] = prefix .. suffix
+        end
+    end
+    keys[#keys + 1] = prefix .. "ProcUseCustomColor"
+    keys[#keys + 1] = prefix .. "XOffset"
+    keys[#keys + 1] = prefix .. "YOffset"
+    STYLE_KEYS[prefix] = keys
+end
+
+---The setting keys that style one glow kind. The caller must not change the list.
+---@param keyPrefix GlowKeyPrefix
+---@return string[]
+function BR.Glow.GetStyleKeys(keyPrefix)
+    return STYLE_KEYS[keyPrefix]
+end
+
+---The setting key of each advanced param of a glow type, by param name.
+---@param typeIndex number
+---@param keyPrefix? GlowKeyPrefix
+---@return table<string, string>? keys Nil for an unknown type
+function BR.Glow.GetAdvancedKeys(typeIndex, keyPrefix)
+    return ADVANCED_PARAM_KEYS[keyPrefix or "glow"][typeIndex]
+end
+
+---@param t table Glow settings with prefixed keys, for example db.defaults
+---@param typeIndex number
+---@param keyPrefix? GlowKeyPrefix
+---@return table? params Nil when no advanced setting is set
+function BR.Glow.BuildAdvancedParams(t, typeIndex, keyPrefix)
+    local keys = ADVANCED_PARAM_KEYS[keyPrefix or "glow"][typeIndex]
+    if not keys then
+        return nil
+    end
+    local params
+    for param, key in pairs(keys) do
+        local value = t[key]
+        if value ~= nil then
+            params = params or {}
+            params[param] = value
+        end
+    end
+    return params
+end
+
 ---@param frame table
 ---@param show boolean
----@param category? string Category name for per-category glow settings (nil = use global defaults)
----@param cachedSettings? table Pre-fetched glow settings to avoid DB reads
-function BR.Glow.SetExpiration(frame, show, category, cachedSettings)
+---@param cachedSettings? table Nil reads the glow settings from db.defaults
+function BR.Glow.SetExpiration(frame, show, cachedSettings)
     local state = frame[GLOW_STATE_KEY]
 
     if show then
-        local typeIndex, color, size, borderOffset, params, glowXOff, glowYOff
+        local typeIndex, color, size, params, xOff, yOff
         if cachedSettings then
             typeIndex = cachedSettings.typeIndex
             color = cachedSettings.color
             size = cachedSettings.size
-            borderOffset = cachedSettings.borderSize or BR.DEFAULT_BORDER_SIZE
             params = cachedSettings.params
-            glowXOff = cachedSettings.glowXOffset or 0
-            glowYOff = cachedSettings.glowYOffset or 0
+            xOff = cachedSettings.glowXOffset or 0
+            yOff = cachedSettings.glowYOffset or 0
         else
             local db = BR.profile
             local d = db and db.defaults or {}
-            typeIndex = d.glowType or GlowType.AutoCast
-            color = d.glowColor
-            if typeIndex == GlowType.Proc and not d.glowProcUseCustomColor then
-                color = nil
-            end
+            typeIndex, color = BR.Glow.ResolveLook(function(key)
+                return d[key]
+            end, "glow")
             size = d.glowSize or 2
-            borderOffset = (category and BR.Config.GetCategorySetting(category, "borderSize"))
-                or d.borderSize
-                or BR.DEFAULT_BORDER_SIZE
             params = BR.Glow.BuildAdvancedParams(d, typeIndex)
-            glowXOff = d.glowXOffset or 0
-            glowYOff = d.glowYOffset or 0
+            xOff = d.glowXOffset or 0
+            yOff = d.glowYOffset or 0
         end
 
-        local xOff = borderOffset + glowXOff
-        local yOff = borderOffset + glowYOff
-
-        -- Do not restart an identical glow: a restart resets the animation state.
-        -- state.started gates the short-circuit. A deferred request keeps
-        -- started=false, so the host's OnSizeChanged retry owns the dispatch.
+        -- A restart resets the animation. A deferred request keeps started false, and the host
+        -- OnSizeChanged retry owns its dispatch.
         if
             state
             and state.showing
@@ -490,7 +504,6 @@ function BR.Glow.SetExpiration(frame, show, category, cachedSettings)
             return
         end
 
-        -- Stop previous glow (or pending request) if any parameter changed
         if state and state.showing then
             BR.Glow.Stop(frame, state.typeIndex, EXPIRATION_KEY)
         end

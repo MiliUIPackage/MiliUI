@@ -1,189 +1,296 @@
-local _, BR = ...
+local _, ns = ...
+---@class BR
+local BR = ns
 
 -- ============================================================================
 -- TEXT POSITIONS
 -- ============================================================================
--- Resolves per-text-item placement on buff icons. A "zone" is one of fifteen
--- semantic positions (5 vertical bands x 3 horizontal columns), plus an
--- optional pixel nudge. Display sites must call Apply() instead of SetPoint,
--- so the user can re-arrange overlapping text from Options.
---
--- Icon-overlay items also carry an optional size, stored as a percentage of the
--- icon size in defaults.textSizes[item].
---
--- Storage is global only. Each item has exactly one realistic consumer, so
--- there is no per-category override.
+-- The labels of a buff icon, and the stored placement of each label in a scope:
+-- a zone plus a pixel nudge.
+
+---Saved format of the `<label>Zone` settings.
+---@alias TextZone
+---| "INSIDE_TL"
+---| "INSIDE_T"
+---| "INSIDE_TR"
+---| "INSIDE_L"
+---| "INSIDE_C"
+---| "INSIDE_R"
+---| "INSIDE_BL"
+---| "INSIDE_B"
+---| "INSIDE_BR"
+---| "ABOVE_L"
+---| "ABOVE_C"
+---| "ABOVE_R"
+---| "BELOW_L"
+---| "BELOW_C"
+---| "BELOW_R"
+
+---@alias IconLabel
+---| "count" # A count like 17/20
+---| "timer" # The countdown of a buff that runs out
+---| "statusWord" # A word like NO PET
+---| "caption" # A name, or BUFF! on a raid buff of the player
+---| "stackCount" # A bag stack or a progress like 1/3
+---| "itemDetails" # The stat label of an item
+---| "badge" # The colored quality letter of an item, like H for Hearty
+
+---@alias CaptionContent
+---| "name"
+---| "ownBuff" # BUFF! on a raid buff that the player gives
 
 BR.TextPositions = {}
 
--- Each zone holds the SetPoint args plus a baseline nudge that keeps the text
--- off the icon edge. The user offset adds to that nudge.
-local ZONES = {
-    -- INSIDE: anchored to a point of the icon itself (inset by a few pixels)
-    INSIDE_TL = { point = "TOPLEFT", relPoint = "TOPLEFT", dx = 2, dy = -2 },
-    INSIDE_T = { point = "TOP", relPoint = "TOP", dx = 0, dy = -2 },
-    INSIDE_TR = { point = "TOPRIGHT", relPoint = "TOPRIGHT", dx = -2, dy = -2 },
-    INSIDE_L = { point = "LEFT", relPoint = "LEFT", dx = 2, dy = 0 },
-    INSIDE_C = { point = "CENTER", relPoint = "CENTER", dx = 0, dy = 0 },
-    INSIDE_R = { point = "RIGHT", relPoint = "RIGHT", dx = -2, dy = 0 },
-    INSIDE_BL = { point = "BOTTOMLEFT", relPoint = "BOTTOMLEFT", dx = 2, dy = 2 },
-    INSIDE_B = { point = "BOTTOM", relPoint = "BOTTOM", dx = 0, dy = 2 },
-    INSIDE_BR = { point = "BOTTOMRIGHT", relPoint = "BOTTOMRIGHT", dx = -2, dy = 2 },
-    -- ABOVE: text's bottom edge anchored to icon's top
-    ABOVE_L = { point = "BOTTOMLEFT", relPoint = "TOPLEFT", dx = 0, dy = 4 },
-    ABOVE_C = { point = "BOTTOM", relPoint = "TOP", dx = 0, dy = 4 },
-    ABOVE_R = { point = "BOTTOMRIGHT", relPoint = "TOPRIGHT", dx = 0, dy = 4 },
-    -- BELOW: text's top edge anchored to icon's bottom
-    BELOW_L = { point = "TOPLEFT", relPoint = "BOTTOMLEFT", dx = 0, dy = -4 },
-    BELOW_C = { point = "TOP", relPoint = "BOTTOM", dx = 0, dy = -4 },
-    BELOW_R = { point = "TOPRIGHT", relPoint = "BOTTOMRIGHT", dx = 0, dy = -4 },
+-- Outside labels of one side stack outward in this order.
+---@type IconLabel[]
+BR.TextPositions.LABELS = { "count", "timer", "statusWord", "stackCount", "itemDetails", "badge", "caption" }
+
+---The setting keys of a label, the same in every scope.
+---@class IconLabelKeys
+---@field show string
+---@field size string
+---@field zone string
+---@field x string
+---@field y string
+
+---@param prefix string The prefix of the zone and offset keys
+---@param show string
+---@param size string
+---@return IconLabelKeys
+local function LabelKeys(prefix, show, size)
+    return { show = show, size = size, zone = prefix .. "Zone", x = prefix .. "X", y = prefix .. "Y" }
+end
+
+---@type table<IconLabel, IconLabelKeys>
+BR.TextPositions.KEYS = {
+    count = LabelKeys("count", "showCount", "countTextSize"),
+    timer = LabelKeys("timer", "showTimer", "timerTextSize"),
+    statusWord = LabelKeys("statusWord", "showStatusWord", "statusWordTextSize"),
+    caption = LabelKeys("caption", "showCaption", "captionTextSize"),
+    stackCount = LabelKeys("stackCount", "showStackCount", "stackCountTextSize"),
+    itemDetails = LabelKeys("itemDetails", "showItemDetails", "itemDetailsTextSize"),
+    badge = LabelKeys("badge", "showBadge", "badgeTextSize"),
 }
-BR.TextPositions.Zones = ZONES
+local KEYS = BR.TextPositions.KEYS
 
--- Repositionable text items the UI exposes, in display order. The `count` key
--- name is too narrow: the region also carries countdowns and "NO FLASK"-style
--- labels. The UI calls it "Main text".
-BR.TextPositions.Items = {
-    "count",
-    "buffReminder",
-    "statLabel",
-    "badge",
-    "stackCount",
-    "petLabel", -- anchors the pet name; the family and extra stack sit below it
-}
+---@alias SubIconLabel "stackCount"|"badge"
 
--- Two-axis decomposition of zone names. The UI presents "Vertical" and
--- "Align" dropdowns instead of a 5x3 picker widget. The zone strings are
--- asymmetric ("INSIDE_T" = top-center, "INSIDE_TL" = top-left); the maps below
--- hide that from callers.
-
-BR.TextPositions.VERTICAL_OPTIONS = {
-    { value = "ABOVE", labelKey = "Options.TextPositions.Vertical.Above" },
-    { value = "INSIDE_T", labelKey = "Options.TextPositions.Vertical.InsideTop" },
-    { value = "INSIDE_M", labelKey = "Options.TextPositions.Vertical.InsideMiddle" },
-    { value = "INSIDE_B", labelKey = "Options.TextPositions.Vertical.InsideBottom" },
-    { value = "BELOW", labelKey = "Options.TextPositions.Vertical.Below" },
+-- The labels that the sub-icons of a consumable draw. Their keys are category keys of consumable.
+---@type table<SubIconLabel, IconLabelKeys>
+BR.TextPositions.SUB_KEYS = {
+    stackCount = LabelKeys("subStackCount", "showSubStackCount", "subStackCountTextSize"),
+    badge = LabelKeys("subBadge", "showSubBadge", "subBadgeTextSize"),
 }
 
-BR.TextPositions.ALIGN_OPTIONS = {
-    { value = "L", labelKey = "Options.TextPositions.Align.Left" },
-    { value = "C", labelKey = "Options.TextPositions.Align.Center" },
-    { value = "R", labelKey = "Options.TextPositions.Align.Right" },
-}
-
-local ZONE_FROM_VA = {
-    ABOVE = { L = "ABOVE_L", C = "ABOVE_C", R = "ABOVE_R" },
-    INSIDE_T = { L = "INSIDE_TL", C = "INSIDE_T", R = "INSIDE_TR" },
-    INSIDE_M = { L = "INSIDE_L", C = "INSIDE_C", R = "INSIDE_R" },
-    INSIDE_B = { L = "INSIDE_BL", C = "INSIDE_B", R = "INSIDE_BR" },
-    BELOW = { L = "BELOW_L", C = "BELOW_C", R = "BELOW_R" },
-}
-
-local VA_FROM_ZONE = {}
-for v, row in pairs(ZONE_FROM_VA) do
-    for a, z in pairs(row) do
-        VA_FROM_ZONE[z] = { vertical = v, align = a }
+---@type table<string, IconLabel>
+local LABEL_OF_KEY = {}
+for label, keys in pairs(KEYS) do
+    for _, key in pairs(keys) do
+        LABEL_OF_KEY[key] = label
     end
 end
 
----Decompose a zone string into (vertical, align). Falls back to INSIDE_C
----components for unknown zones.
----@param zone string?
----@return string vertical
----@return string align
-function BR.TextPositions.ToVA(zone)
-    local va = VA_FROM_ZONE[zone] or VA_FROM_ZONE.INSIDE_C
-    return va.vertical, va.align
+-- The labels that only some categories draw, with those categories. Each of them stores the
+-- label itself, so All categories stores no value of it.
+---@type table<IconLabel, table<CategoryName, true>>
+BR.TextPositions.CATEGORY_LABELS = {
+    count = { raid = true, consumable = true },
+    stackCount = { consumable = true, utility = true, custom = true },
+    itemDetails = { consumable = true },
+    badge = { consumable = true },
+}
+local CATEGORY_LABELS = BR.TextPositions.CATEGORY_LABELS
+
+---@type CaptionContent[]
+local RAID_CAPTION_CHOICES = { "name", "ownBuff" }
+
+---Whether the icons of a scope can draw a label. All categories has every label but the labels
+---that only some categories draw.
+---@param category? string nil is All categories
+---@param label IconLabel
+---@return boolean
+function BR.TextPositions.HasLabel(category, label)
+    if label == "badge" and not BR.ConsumableData.features.itemVariants then
+        return false
+    end
+    -- A consumable counts only its charges.
+    if label == "count" and category == "consumable" and not BR.CHARGED_CONSUMABLE then
+        return false
+    end
+    local categories = CATEGORY_LABELS[label]
+    if categories then
+        return category ~= nil and categories[category] == true
+    end
+    if label == "statusWord" then
+        return category ~= "raid"
+    end
+    if label == "timer" then
+        -- A loadout icon shows only its status word.
+        return category ~= "loadout"
+    end
+    return true
 end
 
----Recompose a zone string from (vertical, align). Falls back to INSIDE_C on
----missing/unknown axis values.
----@param vertical string
----@param align string
----@return string zone
-function BR.TextPositions.FromVA(vertical, align)
-    local row = ZONE_FROM_VA[vertical] or ZONE_FROM_VA.INSIDE_M
-    return row[align] or row.C or "INSIDE_C"
+---Whether a scope uses a setting key. A key of a label that the scope lacks is unused.
+---@param category? string nil is All categories
+---@param key string
+---@return boolean
+function BR.TextPositions.UsesKey(category, key)
+    local label = LABEL_OF_KEY[key]
+    return not label or BR.TextPositions.HasLabel(category, label)
 end
 
-local DEFAULT_ZONES = {
-    count = "INSIDE_C",
-    stackCount = "INSIDE_BR",
-    statLabel = "INSIDE_TL",
-    badge = "INSIDE_L",
-    buffReminder = "BELOW_C",
-    petLabel = "BELOW_C",
-}
-BR.TextPositions.DefaultZones = DEFAULT_ZONES
+---The caption contents that a category lets the user choose from. Callers must not change the list.
+---@param category? string nil is All categories
+---@return CaptionContent[]? nil where the caption always shows the name
+function BR.TextPositions.CaptionChoices(category)
+    if category == "raid" then
+        return RAID_CAPTION_CHOICES
+    end
+    return nil
+end
 
--- Icon-overlay text items that carry an independent size. The stored value is a
--- percentage of the icon size. An absent value follows consumableTextScale.
-local SIZED_ITEMS = {
-    statLabel = true,
-    badge = true,
-    stackCount = true,
-}
-BR.TextPositions.SizedItems = SIZED_ITEMS
+---What the caption of a category shows. Only raid stores a choice.
+---@param category? string nil is All categories
+---@return CaptionContent
+function BR.TextPositions.CaptionContent(category)
+    if category == "raid" then
+        return BR.profile.categorySettings.raid.captionContent
+    end
+    return "name"
+end
 
----Stored size override for an item, or nil while the item follows the base.
----@param item string? A key from BR.TextPositions.SizedItems
----@return number?
-function BR.TextPositions.GetSizeOverride(item)
-    if not item or not SIZED_ITEMS[item] then
+---What the caption of a category shows on its icons.
+---@param category? string nil is All categories
+---@return CaptionContent? nil when the caption is off
+function BR.TextPositions.ShownCaption(category)
+    if not BR.TextPositions.IsShown(category, "caption") then
         return nil
     end
-    local defaults = BR.profile and BR.profile.defaults
-    local sizes = defaults and defaults.textSizes
-    return sizes and sizes[item]
+    return BR.TextPositions.CaptionContent(category)
 end
 
----Effective size percentage for an icon-overlay text item.
----@param item string? nil returns the shared base
----@return number percent
-function BR.TextPositions.GetSizePercent(item)
-    local own = BR.TextPositions.GetSizeOverride(item)
-    if own then
-        return own
-    end
-    local defaults = BR.profile and BR.profile.defaults
-    return (defaults and defaults.consumableTextScale) or BR.defaults.defaults.consumableTextScale
+---@type table<TextZone, IconSide>
+local OUTSIDE_SIDES = {
+    ABOVE_L = "TOP",
+    ABOVE_C = "TOP",
+    ABOVE_R = "TOP",
+    BELOW_L = "BOTTOM",
+    BELOW_C = "BOTTOM",
+    BELOW_R = "BOTTOM",
+}
+
+---The side of the icon that a zone outside the icon lies on.
+---@param zone TextZone
+---@return IconSide? side nil for a zone inside the icon
+function BR.TextPositions.Side(zone)
+    return OUTSIDE_SIDES[zone]
 end
 
----Resolve a zone name to its SetPoint descriptor. Falls back to INSIDE_C.
----@param zone string?
----@return table {point, relPoint, dx, dy}
-function BR.TextPositions.Resolve(zone)
-    return ZONES[zone] or ZONES.INSIDE_C
+-- The point of the icon that each zone anchors to.
+---@type table<TextZone, string>
+local ANCHOR_POINTS = {
+    INSIDE_TL = "TOPLEFT",
+    INSIDE_T = "TOP",
+    INSIDE_TR = "TOPRIGHT",
+    INSIDE_L = "LEFT",
+    INSIDE_C = "CENTER",
+    INSIDE_R = "RIGHT",
+    INSIDE_BL = "BOTTOMLEFT",
+    INSIDE_B = "BOTTOM",
+    INSIDE_BR = "BOTTOMRIGHT",
+    ABOVE_L = "TOPLEFT",
+    ABOVE_C = "TOP",
+    ABOVE_R = "TOPRIGHT",
+    BELOW_L = "BOTTOMLEFT",
+    BELOW_C = "BOTTOM",
+    BELOW_R = "BOTTOMRIGHT",
+}
+
+---A stored zone, or the center of the icon for a value that no control writes, for example
+---from an import.
+---@param zone any
+---@return TextZone
+function BR.TextPositions.KnownZone(zone)
+    return ANCHOR_POINTS[zone] and zone or "INSIDE_C"
 end
 
----Look up the effective text-position config for an item.
----@param item string A key from BR.TextPositions.Items
----@return string zone
+---A stored zone on the icon, or the center for any other value. A sub-icon draws no label outside
+---itself, because the next sub-icon or the host sits there.
+---@param zone any
+---@return TextZone
+function BR.TextPositions.KnownInsideZone(zone)
+    local known = BR.TextPositions.KnownZone(zone)
+    return OUTSIDE_SIDES[known] and "INSIDE_C" or known
+end
+
+---The point of the icon that a zone anchors to, for example "BOTTOMRIGHT".
+---@param zone TextZone
+---@return string
+function BR.TextPositions.AnchorPoint(zone)
+    return ANCHOR_POINTS[BR.TextPositions.KnownZone(zone)]
+end
+
+---The placement of a label in a scope.
+---@param category? string nil is All categories
+---@param label IconLabel
+---@return TextZone zone
 ---@return number offsetX
 ---@return number offsetY
-function BR.TextPositions.Get(item)
-    local db = BR.profile
-    if not db then
-        return DEFAULT_ZONES[item] or "INSIDE_C", 0, 0
-    end
-
-    local defaults = db.defaults
-    if defaults and defaults.textPositions and defaults.textPositions[item] then
-        local cfg = defaults.textPositions[item]
-        return cfg.zone or DEFAULT_ZONES[item] or "INSIDE_C", cfg.offsetX or 0, cfg.offsetY or 0
-    end
-
-    return DEFAULT_ZONES[item] or "INSIDE_C", 0, 0
+function BR.TextPositions.Get(category, label)
+    local keys = KEYS[label]
+    local Read = BR.Config.GetScopeSetting
+    return BR.TextPositions.KnownZone(Read(category, keys.zone)), Read(category, keys.x), Read(category, keys.y)
 end
 
----Anchor a FontString (or texture) using a zone + user nudge.
----@param region table The Region (FontString/Texture) to anchor
----@param frame table The parent icon frame
----@param zone string Zone name (see ZONES)
----@param offsetX number?
----@param offsetY number?
-function BR.TextPositions.Apply(region, frame, zone, offsetX, offsetY)
-    local z = ZONES[zone] or ZONES.INSIDE_C
-    region:ClearAllPoints()
-    region:SetPoint(z.point, frame, z.relPoint, z.dx + (offsetX or 0), z.dy + (offsetY or 0))
+---The font size of a label in a scope.
+---@param category? string nil is All categories
+---@param label IconLabel
+---@return number size
+function BR.TextPositions.Size(category, label)
+    return BR.Config.GetScopeSetting(category, KEYS[label].size)
+end
+
+---Whether the settings of a scope show a label. The label still needs content on the icon.
+---@param category? string nil is All categories
+---@param label IconLabel
+---@return boolean
+function BR.TextPositions.IsShown(category, label)
+    if not BR.TextPositions.HasLabel(category, label) then
+        return false
+    end
+    return BR.Config.GetScopeSetting(category, KEYS[label].show) == true
+end
+
+---The placement, size and toggle of a label on the sub-icons of a category. Only consumable
+---draws labels on its sub-icons, so any other category shows none.
+---@param category CategoryName
+---@param label SubIconLabel
+---@return TextZone zone
+---@return number offsetX
+---@return number offsetY
+---@return number? size
+---@return boolean shown
+function BR.TextPositions.GetSub(category, label)
+    if category ~= "consumable" then
+        return "INSIDE_C", 0, 0, nil, false
+    end
+    local keys = BR.TextPositions.SUB_KEYS[label]
+    local Read = BR.Config.GetCategorySetting
+    local shown = BR.TextPositions.IsShown(category, label) and Read(category, keys.show) == true
+    return BR.TextPositions.KnownInsideZone(Read(category, keys.zone)),
+        Read(category, keys.x),
+        Read(category, keys.y),
+        Read(category, keys.size),
+        shown
+end
+
+---Whether an open row of sub-icons draws over a zone. The row opens on the side that the
+---subIconSide setting of the category names.
+---@param category string
+---@param zone TextZone
+---@return boolean
+function BR.TextPositions.RowCovers(category, zone)
+    local side = OUTSIDE_SIDES[zone]
+    return side ~= nil and side == BR.profile.categorySettings[category].subIconSide
 end

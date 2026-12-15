@@ -1,21 +1,20 @@
-local _, BR = ...
+local _, ns = ...
+---@class BR
+local BR = ns
+
+if BR.CLIENT ~= BR.ClientType.Retail then
+    return
+end
 
 -- ============================================================================
 -- RUNEFORGE EDITOR (inline section)
 -- ============================================================================
 -- A 4-tab strip (Blood / Frost 2H / Frost Dual-Wield / Unholy) of accepted
 -- runeforge checkboxes, stored per spec.
---
--- BuildInline(parent, opts) draws the editor into `parent` at (opts.x, opts.y)
--- within opts.width and returns the vertical space it consumed. The buff panel
--- rebuilds its body (and this editor) on every open, so the editor holds no
--- widget state between builds. Checkbox holders go to opts.registerHolder, so the
--- panel can unregister them on teardown.
 
 local L = BR.L
 local Components = BR.Components
-
-local UpdateDisplay = BR.Display.Update
+local Spec = BR.Spec
 
 local CHECKBOX_HEIGHT = 22
 local CHECKBOX_GAP = 3
@@ -25,14 +24,13 @@ local TABS_TO_CONTENT_GAP = 10
 local DW_LABEL_HEIGHT = 18
 local RUNE_LABEL_FONT = "GameFontHighlight"
 
--- Rune icon textures resolved once (cached across builds).
 local cachedRuneIcons = nil
 local function GetRuneIcons()
     if cachedRuneIcons then
         return cachedRuneIcons
     end
     cachedRuneIcons = {}
-    for _, rune in ipairs(BR.DK_RUNEFORGES) do
+    for _, rune in ipairs(BR.BuffData.dkRuneforges) do
         local texture = C_Spell.GetSpellTexture(rune.spellID)
         cachedRuneIcons[rune.enchantID] = texture and { texture } or nil
     end
@@ -53,10 +51,10 @@ end
 -- Tab to open on each build: the player's current spec. Frost splits into
 -- dual-wield and two-handed.
 local function DefaultTabKey()
-    local specId = BR.StateHelpers.GetPlayerSpecId()
-    if specId == 251 then
-        return BR.BuffState.HasOffHandWeapon() and "frostdw" or "frost2h"
-    elseif specId == 252 then
+    local specId = BR.GameContext.GetPlayerSpecId()
+    if specId == Spec.DeathKnightFrost then
+        return BR.GameContext.Equipment.HasOffHandWeapon() and "frostdw" or "frost2h"
+    elseif specId == Spec.DeathKnightUnholy then
         return "unholy"
     end
     return "blood"
@@ -64,17 +62,17 @@ end
 
 ---Render the runeforge editor into `parent`. Returns the height consumed (px).
 ---@param parent table Frame to parent the editor into
----@param opts table { x, y, width, registerHolder? }
+---@param opts InlineEditorOpts
 ---@return number height
 local function BuildInline(parent, opts)
     local x, y, width = opts.x, opts.y, opts.width
-    local register = opts.registerHolder or function(_) end
+    local register = opts.registerHolder
     local runeIcons = GetRuneIcons()
-    local numRunes = #BR.DK_RUNEFORGES
+    local numRunes = #BR.BuffData.dkRuneforges
 
     local function CreateRuneCheckboxes(content, specId, slot, cx, startY, maxLabelWidth)
         local cy = startY
-        for _, rune in ipairs(BR.DK_RUNEFORGES) do
+        for _, rune in ipairs(BR.BuffData.dkRuneforges) do
             local enchantID = rune.enchantID
             local holder = Components.Checkbox(content, {
                 label = BR.GetSpellName(rune.spellID) or rune.key,
@@ -90,7 +88,7 @@ local function BuildInline(parent, opts)
                         prefs[slot] = {}
                     end
                     prefs[slot][enchantID] = checked or nil
-                    UpdateDisplay()
+                    BR.CallbackRegistry:TriggerEvent("DisplayRefresh")
                 end,
             })
             if maxLabelWidth and holder.label then
@@ -104,14 +102,22 @@ local function BuildInline(parent, opts)
         return cy
     end
 
-    local _, bloodName = GetSpecializationInfoByID(250)
-    local _, frostName = GetSpecializationInfoByID(251)
-    local _, unholyName = GetSpecializationInfoByID(252)
+    local _, bloodName = GetSpecializationInfoByID(Spec.DeathKnightBlood)
+    local _, frostName = GetSpecializationInfoByID(Spec.DeathKnightFrost)
+    local _, unholyName = GetSpecializationInfoByID(Spec.DeathKnightUnholy)
     local DK_TABS = {
-        { key = "blood", specId = 250, label = bloodName or "Blood" },
-        { key = "frost2h", specId = 251, label = (frostName or "Frost") .. " " .. L["Options.RuneTwoHanded"] },
-        { key = "frostdw", specId = 251, label = (frostName or "Frost") .. " " .. L["Options.RuneDualWield"] },
-        { key = "unholy", specId = 252, label = unholyName or "Unholy" },
+        { key = "blood", specId = Spec.DeathKnightBlood, label = bloodName or "Blood" },
+        {
+            key = "frost2h",
+            specId = Spec.DeathKnightFrost,
+            label = (frostName or "Frost") .. " " .. L["Options.RuneTwoHanded"],
+        },
+        {
+            key = "frostdw",
+            specId = Spec.DeathKnightFrost,
+            label = (frostName or "Frost") .. " " .. L["Options.RuneDualWield"],
+        },
+        { key = "unholy", specId = Spec.DeathKnightUnholy, label = unholyName or "Unholy" },
     }
 
     local tabButtons = {}
@@ -161,10 +167,10 @@ local function BuildInline(parent, opts)
             local colWidth = width / 2
             local mhLabel = content:CreateFontString(nil, "OVERLAY", RUNE_LABEL_FONT)
             mhLabel:SetPoint("TOPLEFT", 0, -2)
-            mhLabel:SetText("|cffffcc00" .. L["Options.RuneMainHand"] .. "|r")
+            mhLabel:SetText("|cffffcc00" .. L["Common.MainHand"] .. "|r")
             local ohLabel = content:CreateFontString(nil, "OVERLAY", RUNE_LABEL_FONT)
             ohLabel:SetPoint("TOPLEFT", colWidth, -2)
-            ohLabel:SetText("|cffffcc00" .. L["Options.RuneOffHand"] .. "|r")
+            ohLabel:SetText("|cffffcc00" .. L["Common.OffHand"] .. "|r")
 
             local dwLabelWidth = colWidth - 46
             CreateRuneCheckboxes(content, tabDef.specId, "dw_mainhand", 6, -DW_LABEL_HEIGHT, dwLabelWidth)

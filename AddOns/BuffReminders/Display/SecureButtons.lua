@@ -1,4 +1,6 @@
-local _, BR = ...
+local _, ns = ...
+---@class BR
+local BR = ns
 local L = BR.L
 
 -- ============================================================================
@@ -8,173 +10,144 @@ local L = BR.L
 -- restricts.
 -- ============================================================================
 
--- Lua stdlib locals (avoid repeated global lookups in hot paths)
-local floor, max, min = math.floor, math.max, math.min
-local tsort = table.sort
 local wipe = wipe
 
-local _, playerClass = UnitClass("player")
+local playerClass = BR.GameContext.PLAYER_CLASS
 local GetCategorySettings = BR.Helpers.GetCategorySettings
 local IsCategorySplit = BR.Helpers.IsCategorySplit
+local HandSlot = BR.HandSlot
+local ClassColor = BR.Classes.Color
+local GetCategorySetting = BR.Config.GetCategorySetting
 
 local ChatRequest = BR.ChatRequest
 
 local GetTime = GetTime
 local Plain = BR.Secret.Plain
+local IsCountdownEntry = BR.Reminders.IsCountdownEntry
+local ClickActions = BR.ClickActions
+local GetCastableSpell = ClickActions.GetCastableSpell
+local KeepsClickWhenCastOff = ClickActions.KeepsClickWhenCastOff
+local SubIcons = BR.SubIcons
+local Pixels = BR.Pixels
+
+---@param category string?
+---@return boolean
+local function IsCategoryClickable(category)
+    return category ~= nil and GetCategorySetting(category, "clickable") == true
+end
+
+---Whether the frames of a category can resolve a click action. A category with click-to-cast
+---off still resolves when it can host a chat request: only the resolver knows whether a given
+---frame lands on one. A custom buff resolves its own click action.
+---@param category CategoryName
+---@return boolean
+local function MayResolveAction(category)
+    return IsCategoryClickable(category) or category == "custom" or ChatRequest.WantsCategory(category)
+end
 
 -- ============================================================================
 -- SPELL HELPERS
 -- ============================================================================
 
----Given one or more spell IDs, return the first that the player knows.
----@param spellIDs number|number[]|nil
----@return number?
-local function GetCastableSpellID(spellIDs)
-    if spellIDs == nil then
-        return nil
-    end
-    if type(spellIDs) ~= "table" then
-        return IsPlayerSpell(spellIDs) and spellIDs or nil
-    end
-    for _, id in ipairs(spellIDs) do
-        if IsPlayerSpell(id) then
-            return id
-        end
-    end
-    return nil
-end
-
-local FEL_DOMINATION_ID = 333889
-
 -- Spell names never change once the client resolves them. An unresolved name at
 -- login is not cached, so the next display cycle retries it.
 local felDomMacroCache = {}
 
-local function GetFelDomPetMacro(petSpellID)
-    local cached = felDomMacroCache[petSpellID]
+local function GetFelDomPetMacro(petSpell)
+    local cached = felDomMacroCache[petSpell]
     if cached then
         return cached
     end
-    local felDomName = C_Spell.GetSpellName(FEL_DOMINATION_ID)
-    local spellName = BR.GetSpellName(petSpellID)
+    local felDomName = C_Spell.GetSpellName(ClickActions.FEL_DOMINATION_ID)
+    local spellName = BR.GetSpellName(petSpell)
     if not felDomName or not spellName then
         return nil
     end
     local macro = "/cast " .. felDomName .. "\n/cast " .. spellName
-    felDomMacroCache[petSpellID] = macro
+    felDomMacroCache[petSpell] = macro
     return macro
 end
 
----@param buff table The buff definition table
----@return number?
-local function GetActionSpellID(buff)
-    if buff.excludeSpellID and IsPlayerSpell(buff.excludeSpellID) then
-        return nil
-    end
-    if buff.requiresSpellID and not IsPlayerSpell(buff.requiresSpellID) then
-        return nil
-    end
-    if buff.requireSpecId then
-        local spec = GetSpecialization()
-        if spec then
-            local specId = GetSpecializationInfo(spec)
-            if specId ~= buff.requireSpecId then
-                return nil
-            end
-        end
-    end
-    -- Prefer the role spell so the cast matches the icon the player sees.
-    if not buff.castSpellID and buff.icons and buff.icons.byRole then
-        local role = BR.BuffState.GetPlayerRole()
-        local roleSpell = role and buff.icons.byRole[role]
-        if roleSpell and IsPlayerSpell(roleSpell) then
-            return roleSpell
-        end
-    end
-    return GetCastableSpellID(buff.castSpellID or buff.spellID)
-end
-
----Priority: castMacro > castItemID > castSpellID > spellID[1] that the player knows.
----@param buff table The custom buff definition
----@return string? actionType "spell"|"item"|"macro" or nil
----@return any actionValue The spell ID, item string, or macro text
-local function ResolveCustomClickAction(buff)
-    if not buff then
-        return nil, nil
-    end
-    if buff.castMacro and buff.castMacro ~= "" then
-        return "macro", buff.castMacro
-    end
-    if buff.castItemID then
-        return "item", buff.castItemID
-    end
-    if buff.castSpellID then
-        if IsPlayerSpell(buff.castSpellID) then
-            return "spell", buff.castSpellID
-        end
-        return nil, nil
-    end
-    local spellID = buff.spellID
-    if type(spellID) == "table" then
-        spellID = spellID[1]
-    end
-    if spellID and IsPlayerSpell(spellID) then
-        return "spell", spellID
-    end
-    return nil, nil
-end
-
----@param def table? Buff definition from the custom buff table
----@return boolean
-local function HasCustomClickAction(def)
-    if not def then
-        return false
-    end
-    return def.castSpellID ~= nil or def.castItemID ~= nil or (def.castMacro ~= nil and def.castMacro ~= "")
-end
-
 -- ============================================================================
--- LAST TARGET TOOLTIP
+-- INFO TOOLTIPS
 -- ============================================================================
--- Shows the last known target name for targeted buffs.
+-- Addon info about a cast: the last target of a targeted buff and the next pick.
+-- The description tooltip setting never gates them. A theme with a native tooltip
+-- uses GameTooltip, which that client skins.
+
+local TARGET_TIP = BR.Theme.targetTooltip
+local CHOICE_SPELL_FMT = L["Tooltip.ChoiceSpell"]
+
+local SPELL_ESCAPE = BR.ColorCode(TARGET_TIP.spell)
 
 local lastTargetTooltip
+local nativeOwner
 
 ---@param anchor table Frame to anchor to
 ---@param name string Character name
 ---@param class? string English class token
 ---@param hint? string Gray text shown after the name, such as "(not in group)"
-local function ShowLastTargetTooltip(anchor, name, class, hint)
+---@param lead? string Gray text shown before the name
+---@param above? boolean Place the tooltip above the anchor
+---@param spellID? number Spell shown after the name
+local function ShowLastTargetTooltip(anchor, name, class, hint, lead, above, spellID)
+    local c = class and ClassColor(class)
+    local spellName = spellID and BR.GetSpellName(spellID)
+    if TARGET_TIP.native then
+        local line = (lead and (lead .. " ") or "") .. (c and ("|c" .. c.colorStr) or "|cffffffff") .. name .. "|r"
+        if spellName then
+            local icon = BR.Icons.GetBuffTexture(spellID)
+            local spell = (icon and ("|T" .. icon .. ":0|t ") or "") .. SPELL_ESCAPE .. spellName .. "|r"
+            line = line .. " " .. CHOICE_SPELL_FMT:format(spell)
+        end
+        if hint then
+            line = line .. " " .. hint
+        end
+        GameTooltip:SetOwner(anchor, above and "ANCHOR_TOP" or "ANCHOR_BOTTOM")
+        -- The line color paints the lead, the separator and the hint.
+        local n = TARGET_TIP.note
+        GameTooltip:AddLine(line, n[1], n[2], n[3])
+        GameTooltip:Show()
+        nativeOwner = anchor
+        return
+    end
+    if spellName then
+        hint = CHOICE_SPELL_FMT:format(spellName)
+    end
     if not lastTargetTooltip then
         local tip = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
         tip:SetFrameStrata("TOOLTIP")
-        tip:SetBackdrop({
+        BR.SetThemeBackdrop(tip, {
             bgFile = "Interface\\Buttons\\WHITE8x8",
             edgeFile = "Interface\\Buttons\\WHITE8x8",
             edgeSize = 1,
         })
-        tip:SetBackdropColor(0.08, 0.08, 0.08, 0.95)
-        tip:SetBackdropBorderColor(0.25, 0.25, 0.25, 1)
+        local bg, edge = TARGET_TIP.bg, TARGET_TIP.edge
+        tip:SetBackdropColor(bg[1], bg[2], bg[3], bg[4] or 1)
+        tip:SetBackdropBorderColor(edge[1], edge[2], edge[3], edge[4] or 1)
         tip.name = tip:CreateFontString(nil, "OVERLAY")
         tip.name:SetPoint("CENTER", 0, 0)
+        BR.RegisterScaledFrame(tip)
         lastTargetTooltip = tip
     end
     local tip = lastTargetTooltip
     BR.DisplayFonts.Apply(tip.name, 13)
     local r, g, b = 1, 1, 1
-    if class then
-        local c = RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
-        if c then
-            r, g, b = c.r, c.g, c.b
-        end
+    if c then
+        r, g, b = c.r, c.g, c.b
     end
     -- A color escape in the hint overrides SetTextColor for that part only.
-    tip.name:SetText(hint and (name .. " |cff888888" .. hint .. "|r") or name)
+    local text = hint and (name .. " |cff888888" .. hint .. "|r") or name
+    tip.name:SetText(lead and ("|cff888888" .. lead .. "|r " .. text) or text)
     tip.name:SetTextColor(r, g, b)
     local textWidth, textHeight = BR.DisplayFonts.GetStringSize(tip.name)
     tip:SetSize(textWidth + 24, textHeight + 16)
     tip:ClearAllPoints()
-    tip:SetPoint("TOP", anchor, "BOTTOM", 0, -4)
+    if above then
+        tip:SetPoint("BOTTOM", anchor, "TOP", 0, 4)
+    else
+        tip:SetPoint("TOP", anchor, "BOTTOM", 0, -4)
+    end
     tip:Show()
 end
 
@@ -182,42 +155,151 @@ local function HideLastTargetTooltip()
     if lastTargetTooltip then
         lastTargetTooltip:Hide()
     end
+    if nativeOwner and GameTooltip:IsOwned(nativeOwner) then
+        GameTooltip:Hide()
+    end
+    nativeOwner = nil
+end
+
+---@class HoverTip
+---@field owner table The hovered frame
+---@field frame BuffFrame The buff frame that the tooltip describes
+---@field show fun() Draws the tooltip from the current state
+---@field ticker? FunctionContainer
+
+---@type HoverTip?
+local hoverTip
+
+---@param owner table
+local function HideHoverTip(owner)
+    HideLastTargetTooltip()
+    BR.Display.EndHoverTooltip(owner)
+    if GameTooltip:IsOwned(owner) then
+        GameTooltip:Hide()
+    end
+end
+
+local function ForgetHoverTip()
+    local ticker = hoverTip and hoverTip.ticker
+    if ticker then
+        ticker:Cancel()
+    end
+    hoverTip = nil
+end
+
+---@param owner table The frame that the cursor left
+local function EndHoverTip(owner)
+    if hoverTip and hoverTip.owner == owner then
+        ForgetHoverTip()
+    end
+    HideHoverTip(owner)
+end
+
+---Draw the tooltip of the current hover again. Safe to call in combat.
+local function RefreshHoverTip()
+    local tip = hoverTip
+    if not tip or InCombatLockdown() then
+        return
+    end
+    local owner = tip.owner
+    -- A frame that hides under the cursor can send no OnLeave.
+    if not (tip.frame:IsVisible() and owner:IsVisible() and owner:IsMouseOver()) then
+        ClickActions.ReleasePick(tip.frame.key)
+        EndHoverTip(owner)
+        return
+    end
+    HideHoverTip(owner)
+    tip.show()
+end
+
+---Draw the tooltip of a hover. Pair every call with EndHoverTip on leave.
+---@param owner table The hovered frame
+---@param frame BuffFrame The buff frame that the tooltip describes
+---@param show fun() Draws the tooltip from the current state
+local function StartHoverTip(owner, frame, show)
+    ForgetHoverTip()
+    -- The range picks the member of a castOnMissing buff, and a change of range fires no event.
+    local def = frame.buffDef
+    local ticker = def and def.castOnMissing and C_Timer.NewTicker(1, RefreshHoverTip) or nil
+    hoverTip = { owner = owner, frame = frame, show = show, ticker = ticker }
+    show()
 end
 
 -- ============================================================================
 -- CLICK-TO-CAST OVERLAY
 -- ============================================================================
 
+-- An empty `type<button>` resolves to no handler. A nil one can fall back to the bare `type`.
+---@param kind SecureActionKind?
+---@return string
+local function TypeAttribute(kind)
+    return kind and kind ~= "none" and kind or ""
+end
+
 -- The secure resolver reads `type<button>` for the mouse button that was clicked.
 -- It does not reliably fall back to the bare `type`, so a click resolves to no
 -- action unless every variant carries the type. This overwrites type2, so it
--- clears the snooze tracker and the next SetRightClickSnooze re-applies.
+-- clears the right-click mode and the next SetRightClickMode re-applies.
 ---@param button table Secure button (click overlay or consumable action button)
----@param actionType string "macro" | "item" | "spell"
-local function SetActionType(button, actionType)
-    button._br_action_type = actionType
-    button:SetAttribute("type", actionType)
+---@param kind SecureActionKind
+local function SetActionType(button, kind)
+    button._br_action_type = kind
+    local attr = TypeAttribute(kind)
+    button:SetAttribute("type", attr)
     for i = 1, 5 do
-        button:SetAttribute("type" .. i, actionType)
+        button:SetAttribute("type" .. i, attr)
     end
-    button._br_snoozeRightClick = nil
+    button._br_rightClick = nil
 end
 
--- Neutralise the right button with an empty type2, which resolves to no handler.
--- PostClick reads the flag and snoozes instead. `on == false` gives the button's
--- own action back to the right click. Call it after SetActionType, which
--- overwrites type2. Self-gated, so callers can re-apply on every display cycle.
--- Must run out of combat.
-local function SetRightClickSnooze(button, on)
-    if not button then
+-- On hover, the game highlights the unit of the `unit` attribute, so a cast with no
+-- range gets no unit. Always write unit, because nil clears a unit that a previous
+-- action left, and a stale unit retargets the cast.
+
+---@param button table Secure button
+---@param spellID number?
+---@param unit string?
+local function WriteSpellCast(button, spellID, unit)
+    button:SetAttribute("spell", spellID)
+    button:SetAttribute("unit", spellID and unit and C_Spell.SpellHasRange(spellID) and unit or nil)
+end
+
+---@param button table Secure button
+---@param itemID number
+---@param unit string?
+local function WriteItemUse(button, itemID, unit)
+    button:SetAttribute("item", "item:" .. itemID)
+    button:SetAttribute("unit", unit and C_Item.ItemHasRange(itemID) and unit or nil)
+end
+
+-- "menu" gives the right button no action, and PostClick opens the reminder menu.
+-- "own" gives the button's own action to the right click.
+-- Call it after SetActionType, which overwrites type2. Self-gated, so callers can
+-- re-apply on every display cycle. Must run out of combat.
+---@param button table
+local function SetRightClickMode(button)
+    local mode = BR.profile.defaults.rightClickMenu == false and "own" or "menu"
+    if button._br_rightClick == mode then
         return
     end
-    on = on == true and BR.profile.defaults.rightClickSnooze ~= false
-    if button._br_snoozeRightClick == on then
-        return
+    button._br_rightClick = mode
+    button:SetAttribute("type2", TypeAttribute(mode == "own" and button._br_action_type or nil))
+end
+
+---Open the reminder menu on a right-click up event of a button in "menu" mode.
+---@param button table The secure button
+---@param mouseButton string
+---@param down boolean
+---@param frame BuffFrame? The buff frame of the button
+---@return boolean handled true when the click belongs to the menu
+local function HandleMenuClick(button, mouseButton, down, frame)
+    if mouseButton ~= "RightButton" or button._br_rightClick ~= "menu" then
+        return false
     end
-    button._br_snoozeRightClick = on
-    button:SetAttribute("type2", on and "" or button._br_action_type)
+    if not down and frame then
+        BR.Display.OpenReminderMenu(frame)
+    end
+    return true
 end
 
 -- ============================================================================
@@ -227,30 +309,65 @@ end
 -- only place that writes secure attributes. A new attribute concern belongs in
 -- ApplyAction, never at a call site.
 
+---@alias SecureActionKind "macro"|"item"|"spell"|"none"
+
+---@class SecureActionButton: Button
+---@field itemID? number
+---@field _br_action? BRSecureAction
+---@field _br_action_type? SecureActionKind
+---@field _br_rightClick? "menu"|"own"
+---@field _br_has_action? boolean
+---@field _br_clickMacroFn? function
+---@field _br_clickMacroSpellID? number
+---@field _br_pickDef? RaidBuff
+---@field _br_clickSpellFn? fun(): number?
+---@field _br_chatRequestKey? string
+---@field _br_chatRequestMsg? string
+---@field _br_chatRequestCooldownUntil? number
+
+---@class ClickOverlay: SecureActionButton
+---@field highlight Texture
+---@field _br_hostFrame BuffFrame
+---@field _br_chatRequestCooldown? Cooldown
+---@field _br_pet_hover_hooked? boolean
+---@field _br_pet_hovering? boolean
+---@field _br_pet_real_icon? number|string
+---@field _br_spellCleared? boolean
+---@field _br_left? number
+---@field _br_bottom? number
+---@field _br_width? number
+---@field _br_height? number
+---@field _br_driver_active? boolean The combat driver shows the overlay
+
 ---@class BRSecureAction
----@field kind "macro"|"item"|"spell" Secure action type
+---@field kind SecureActionKind "none": the left click does nothing
 ---@field tag string Namespace for the dirty gate. Two actions of one kind from
 ---different sources must not compare equal.
 ---@field id any Identity within the tag
 ---@field macrotext string? Macro text, when it does not depend on live state
 ---@field itemID number? Item behind the action, also for tooltips and click memory
----@field slot number? Weapon slot the macro applies the item to
+---@field slot HandSlot? Weapon slot the macro applies the item to
 ---@field atPlayer boolean? The macro uses the item at the player location
+---@field before string? Macro lines that run before the item use
+---@field after string? Macro lines that run after the item use
 ---@field spellID number? kind == "spell"
 ---@field unit string? Cast target (nil = default targeting)
----@field snooze boolean? Right-click snoozes reminders instead of running the action
 ---@field macroFn function? Builds the macro text, also re-run by PreClick
 ---@field macroSpellID number? Argument for macroFn
 ---@field prefix string? Chat channel command in front of chatMsg
 ---@field chatKey string? Buff key when the action is a chat request
 ---@field chatMsg string? Request text without the channel prefix
+---@field pickDef RaidBuff? PreClick picks the spell and the unit for this buff
+---@field spellFn (fun(): number?)? PreClick writes the spell that this function returns
+---@field tipSpellID number? Spell that the hover tooltip names, for a macro
+---@field tipItemID number? Item that the hover tooltip names, for a macro. With tipSpellID: the item indoors
 
 -- Every resolver fills this one table, and ApplyAction copies what it needs before
 -- the next fill. A resolve runs for every frame on every display cycle, so it must
 -- not allocate.
 local scratchAction = {}
 
----@param kind "macro"|"item"|"spell"
+---@param kind SecureActionKind
 ---@param tag string
 ---@param id any
 ---@return BRSecureAction
@@ -274,6 +391,8 @@ local function SameAction(a, b)
         and a.unit == b.unit
         and a.slot == b.slot
         and a.prefix == b.prefix
+        and a.before == b.before
+        and a.after == b.after
 end
 
 ---A macro action that depends on live state carries its inputs, not its text, so a
@@ -287,17 +406,27 @@ local function MacroText(action)
     if action.prefix then
         return action.prefix .. action.chatMsg
     end
+    local use
     if action.slot then
-        return "/use item:" .. action.itemID .. "\n/use " .. action.slot
+        use = "/use item:" .. action.itemID .. "\n/use " .. action.slot
+    elseif action.atPlayer then
+        use = "/use [@player] item:" .. action.itemID
+    elseif action.before or action.after then
+        use = "/use item:" .. action.itemID
+    else
+        return action.macrotext
     end
-    if action.atPlayer then
-        return "/use [@player] item:" .. action.itemID
+    if action.before then
+        use = action.before .. "\n" .. use
     end
-    return action.macrotext
+    if action.after then
+        use = use .. "\n" .. action.after
+    end
+    return use
 end
 
 ---Copy the scratch action into the button's own table, which SameAction reads on
----the next cycle. The table is created once per button and reused.
+---the next cycle.
 ---@param button table
 ---@param action BRSecureAction
 local function StoreAction(button, action)
@@ -313,10 +442,24 @@ local function StoreAction(button, action)
     end
 end
 
+---@return SubIconReveal
+local function RowRevealMode()
+    local defaults = BR.profile.defaults
+    return defaults and defaults.subIconReveal == "always" and "always" or "hover"
+end
+
+---@param frame BuffFrame The buff frame
+---@return boolean
+local function HasRow(frame)
+    local category = frame.buffCategory
+    return frame._br_rowItems ~= nil
+        or (ClickActions.RowOf(frame.buffDef) ~= nil and category ~= nil and BR.Config.CanOpenRow(category))
+end
+
 ---Wire an action onto a secure button. UpdateActionButtons resolves every frame on
 ---every display cycle, but the action rarely changes, so SameAction gates the
----attribute writes. The snooze write stays outside that gate, because the option
----can change while the action does not.
+---attribute writes. The right-click write stays outside that gate, because the
+---right-click option can change while the action does not.
 ---@param button table Secure button (click overlay or consumable action button)
 ---@param action BRSecureAction
 local function ApplyAction(button, action)
@@ -324,6 +467,8 @@ local function ApplyAction(button, action)
     button.itemID = action.itemID
     button._br_clickMacroFn = action.macroFn
     button._br_clickMacroSpellID = action.macroSpellID
+    button._br_pickDef = action.pickDef
+    button._br_clickSpellFn = action.spellFn
     button._br_chatRequestKey = action.chatKey
     button._br_chatRequestMsg = action.chatMsg
     if not action.chatKey then
@@ -331,43 +476,46 @@ local function ApplyAction(button, action)
     end
     if not SameAction(button._br_action, action) then
         SetActionType(button, action.kind)
-        if action.kind == "macro" then
-            button:SetAttribute("macrotext", MacroText(action))
-        elseif action.kind == "item" then
-            button:SetAttribute("item", "item:" .. action.itemID)
+        if action.kind == "item" then
+            WriteItemUse(button, action.itemID, action.unit)
+        elseif action.kind == "spell" then
+            WriteSpellCast(button, action.spellID, action.unit)
         else
-            button:SetAttribute("spell", action.spellID)
-            -- Always write unit, because nil clears it. A stale "player" from a
-            -- previous action retargets the cast onto the player.
-            button:SetAttribute("unit", action.unit)
+            button:SetAttribute("unit", nil)
+            if action.kind == "macro" then
+                button:SetAttribute("macrotext", MacroText(action))
+            end
         end
         StoreAction(button, action)
     end
-    SetRightClickSnooze(button, action.snooze)
+    SetRightClickMode(button)
 end
 
----@param itemID number
----@param slot number? 16 or 17 for a weapon buff, nil otherwise
----@param snooze boolean Right-click snoozes instead of using the item
+---@param itemID number? nil gives an item action that uses nothing
+---@param slot HandSlot? nil for a buff that is not a weapon buff
 ---@param tag string? Overrides the dirty-gate namespace
+---@param unit string? Use target (nil = default targeting)
+---@param before string? Macro lines that run before the item use
+---@param after string? Macro lines that run after the item use
 ---@return BRSecureAction
-local function ItemAction(itemID, slot, snooze, tag)
-    local action = NewAction(slot and "macro" or "item", tag or (slot and "weaponitem" or "item"), itemID)
+local function ItemAction(itemID, slot, tag, unit, before, after)
+    local asMacro = slot or before or after
+    local action = NewAction(asMacro and "macro" or "item", tag or (asMacro and "macroitem" or "item"), itemID)
     action.itemID = itemID
     action.slot = slot
-    action.snooze = snooze
+    action.unit = unit
+    action.before = before
+    action.after = after
     return action
 end
 
 ---@param spellID number
 ---@param unit string? Cast target (nil = default targeting)
----@param snooze boolean? Right-click snoozes instead of casting
 ---@return BRSecureAction
-local function SpellAction(spellID, unit, snooze)
+local function SpellAction(spellID, unit)
     local action = NewAction("spell", "spell", spellID)
     action.spellID = spellID
     action.unit = unit
-    action.snooze = snooze
     return action
 end
 
@@ -383,32 +531,46 @@ local function MacroAction(tag, macrotext, id)
     return action
 end
 
----@param frame table The buff frame
----@return number? slot 16 (main hand) or 17 (off hand), or nil
+---@param frame BuffFrame The buff frame
+---@return HandSlot?
 local function GetWeaponSlot(frame)
     if frame.key == "weaponBuff" then
-        return 16
+        return HandSlot.MainHand
     end
     if frame.key == "weaponBuffOH" then
-        return 17
+        return HandSlot.OffHand
     end
     return nil
 end
 
----A bag item from the consumable scan. A feast drops at the player location when
----the feastAtPlayer setting is on, because a ground target needs a second click.
----@param item table Scan entry with itemID and feast
----@param frame table The buff frame
+---A bag item from the consumable scan. A feast or cauldron drops at the player location when
+---the placeAtPlayer setting is on, because a ground target needs a second click.
+---@param item table Scan entry with itemID and placed
+---@param frame BuffFrame The buff frame
 ---@return BRSecureAction
 local function ConsumableItemAction(item, frame)
-    if item.feast and BR.profile.defaults.feastAtPlayer ~= false then
-        local action = NewAction("macro", "feastitem", item.itemID)
+    local before, after = ClickActions.GetItemMacroLines(frame.key)
+    if item.placed and BR.profile.defaults.placeAtPlayer then
+        local action = NewAction("macro", "placeditem", item.itemID)
         action.itemID = item.itemID
         action.atPlayer = true
-        action.snooze = true
+        action.before = before
+        action.after = after
         return action
     end
-    return ItemAction(item.itemID, GetWeaponSlot(frame), true)
+    return ItemAction(item.itemID, GetWeaponSlot(frame), nil, nil, before, after)
+end
+
+---Summon a pet, wrapped in Fel Domination when the warlock has the option on.
+---@param spell string Pet summon spell name
+---@return BRSecureAction
+local function PetAction(spell)
+    local felMacro = ClickActions.UsesFelDomination() and GetFelDomPetMacro(spell)
+    if felMacro then
+        return MacroAction("petmacro", felMacro)
+    end
+    -- The spell attribute also takes a name.
+    return SpellAction(spell --[[@as number]])
 end
 
 -- Buff frames that own a secure child. Most frames never get one, so the sync
@@ -418,10 +580,31 @@ end
 -- registered on purpose, so the next sync hides its orphaned overlay.
 local secureHostFrames = setmetatable({}, { __mode = "k" })
 
+---The overlays sit on UIParent, so they follow a host only through a sync. A host can
+---show or hide with no render, for example through a parent, so its visibility syncs.
+---@param host BuffFrame
+local function SyncOnVisibilityChange(host)
+    if host._br_visibility_hooked then
+        return
+    end
+    host._br_visibility_hooked = true
+    host:HookScript("OnShow", function()
+        if not InCombatLockdown() then
+            BR.SecureButtons.ScheduleSecureSync("hostShown")
+        end
+    end)
+    host:HookScript("OnHide", function()
+        if not InCombatLockdown() then
+            BR.SecureButtons.ScheduleSecureSync("hostHidden")
+        end
+    end)
+end
+
 ---An extra frame registers its main frame, which is what SyncSecureButtons iterates.
----@param frame table The frame a secure child was created for
+---@param frame BuffFrame The frame a secure child was created for
 local function RegisterSecureHost(frame)
     secureHostFrames[frame.isExtraFrame and frame.mainFrame or frame] = true
+    SyncOnVisibilityChange(frame)
 end
 
 ---@param frame table
@@ -429,17 +612,288 @@ local function UnregisterSecureHost(frame)
     secureHostFrames[frame] = nil
 end
 
+---@param fn fun(frame: BuffFrame)
+local function EachHostFrame(fn)
+    for frame in pairs(secureHostFrames) do
+        fn(frame)
+    end
+end
+
+local ICON_HOVER_ATLAS = "UI-HUD-ActionBar-IconFrame-Mouseover"
+
+---Match the hover highlight of a click overlay to the icon style. The Blizzard
+---style gets the action-button hover art over its frame art. The flat style, or
+---a missing atlas, keeps the square highlight.
+local function StyleOverlayHighlight(overlay)
+    local highlight = overlay.highlight
+    local IconStyle = BR.IconStyle
+    if IconStyle.UsesBlizzardArt() and BR.HasThemeAtlas(ICON_HOVER_ATLAS) then
+        if not highlight._br_actionArt then
+            highlight:ClearAllPoints()
+            highlight:SetPoint("TOPLEFT", 0, 0)
+            -- SetAtlas keeps an earlier SetTexCoord crop.
+            highlight:SetTexCoord(0, 1, 0, 1)
+            highlight:SetAtlas(ICON_HOVER_ATLAS)
+            highlight:SetBlendMode("BLEND")
+            highlight._br_actionArt = true
+        end
+        local width, height = overlay:GetSize()
+        highlight:SetSize(width, height)
+    elseif highlight._br_actionArt then
+        highlight:ClearAllPoints()
+        highlight:SetAllPoints()
+        highlight:SetBlendMode("BLEND")
+        highlight:SetColorTexture(1, 1, 1, 0.2)
+        highlight:SetTexCoord(BR.TEXCOORD_INSET, 1 - BR.TEXCOORD_INSET, BR.TEXCOORD_INSET, 1 - BR.TEXCOORD_INSET)
+        highlight._br_actionArt = false
+    end
+end
+
+-- ============================================================================
+-- CHOICE PICK AND CHOICE ROW
+-- ============================================================================
+-- A subChoices reminder names its next cast and its person on hover. The click and
+-- the choice row act on that person while the pick stays valid.
+
+local NEXT_LEAD = L["Tooltip.Next"]
+
+-- Frames whose row is open in "hover" mode.
+local openRows = setmetatable({}, { __mode = "k" })
+
+---Shown above the anchor, because the choice row can open below it.
+---@param anchor table
+---@param unit string
+---@param spellID number
+---@param lead? string
+local function ShowPickTooltip(anchor, unit, spellID, lead)
+    local _, class = UnitClass(unit)
+    local name = Plain(UnitName(unit)) or unit
+    ShowLastTargetTooltip(anchor, name, Plain(class), nil, lead, true, spellID)
+end
+
+---Show the pick of a subChoices buff. Out of combat only.
+---@param overlay ClickOverlay
+---@param frame BuffFrame The buff frame
+---@return boolean shown false when the click casts nothing
+local function ShowNextPick(overlay, frame)
+    local entry = BR.Reminders.entries[frame.key]
+    if InCombatLockdown() or (entry and entry.noClick) then
+        return false
+    end
+    local def = frame.buffDef
+    if not def then
+        return false
+    end
+    local spellID, unit = ClickActions.CurrentPick(def)
+    if not spellID or not unit then
+        return false
+    end
+    if unit ~= "player" then
+        ShowPickTooltip(overlay, unit, spellID, NEXT_LEAD)
+        return true
+    end
+    -- A self pick names no person, so only the description tooltip shows it.
+    BR.SecureButtons.ShowDescriptionTooltip(overlay, frame, { spellID = spellID })
+    return true
+end
+
+local SetRowCover = BR.TextAnchors.SetRowCover
+
+---@param frame BuffFrame The buff frame
+local function FinishCloseRow(frame)
+    SetRowCover(frame, false)
+    BR.SecureButtons.ScheduleSecureSync("rowClose")
+end
+
+---Close the row. The secure sync does not run in combat, so the covered texts
+---come back here.
+---@param frame BuffFrame The buff frame
+---@param instant? boolean Skip the fade-out
+local function CloseRow(frame, instant)
+    openRows[frame] = nil
+    local fading = false
+    if not instant and not InCombatLockdown() and RowRevealMode() == "hover" then
+        for _, btn in ipairs(frame.actionButtons or {}) do
+            if btn:IsVisible() then
+                btn._br_fadeIn:Stop()
+                -- A fading button must not cast.
+                btn:EnableMouse(false)
+                btn._br_fadeOut:Play()
+                fading = true
+            end
+        end
+    end
+    if not fading then
+        FinishCloseRow(frame)
+        return
+    end
+    C_Timer.After(SubIcons.FADE_OUT_DURATION, function()
+        if not openRows[frame] then
+            FinishCloseRow(frame)
+        end
+    end)
+end
+
+local HOVER_GRACE = 0.3
+
+---Release the pick and close the row when the cursor leaves both the icon and its
+---row. The delay covers the gap between them.
+---@param frame BuffFrame The buff frame
+local function EndHoverSoon(frame)
+    C_Timer.After(HOVER_GRACE, function()
+        -- IsMouseOver ignores the mouse state, so it also covers an icon with no overlay.
+        if frame:IsVisible() and frame:IsMouseOver() then
+            return
+        end
+        local overlay = frame.clickOverlay
+        if overlay and overlay:IsVisible() and overlay:IsMouseOver() then
+            return
+        end
+        for _, btn in ipairs(frame.actionButtons or {}) do
+            if btn:IsVisible() and btn:IsMouseOver() then
+                -- A button with the mouse off gets no OnLeave to end the hover.
+                if not btn:IsMouseEnabled() then
+                    EndHoverSoon(frame)
+                end
+                return
+            end
+        end
+        ClickActions.ReleasePick(frame.key)
+        -- An "always" row never closes, and a close shows the covered texts for one frame.
+        if RowRevealMode() == "hover" then
+            CloseRow(frame)
+        end
+    end)
+end
+
+---In "hover" mode, show the row while the cursor is on the icon or the row.
+---@param frame BuffFrame The buff frame
+local function OpenRow(frame)
+    if InCombatLockdown() or RowRevealMode() ~= "hover" or openRows[frame] then
+        return
+    end
+    openRows[frame] = true
+    -- The fill gives the mouse back to the buttons that a fade-out took it from.
+    if frame._br_rowItems then
+        frame._br_rowDirty = true
+    end
+    -- A faded button can stay on its driver until the sync parks it: undo the fade.
+    -- The sync takes the mouse back.
+    for _, btn in ipairs(frame.actionButtons or {}) do
+        btn._br_fadeOut:Stop()
+        btn:SetAlpha(btn._br_alpha)
+    end
+    BR.SecureButtons.ScheduleSecureSync("rowOpen")
+end
+
+---Draw the 5 s swipe of the chat-request lockout over a click overlay.
+---@param overlay ClickOverlay
+---@param frame BuffFrame The buff frame of the overlay
+local function ShowRequestLockout(overlay, frame)
+    if not overlay._br_chatRequestCooldown then
+        local cd = CreateFrame("Cooldown", nil, overlay, "CooldownFrameTemplate") --[[@as Cooldown]]
+        cd:SetDrawBling(false)
+        cd:SetHideCountdownNumbers(true)
+        cd.noCooldownCount = true
+        overlay._br_chatRequestCooldown = cd
+    end
+    BR.IconStyle.AnchorCooldown(overlay._br_chatRequestCooldown, overlay, frame)
+    overlay._br_chatRequestCooldown:SetCooldown(GetTime(), 5)
+end
+
+---Draw the hover tooltip of a click overlay from the current state.
+---@param overlay ClickOverlay
+---@param frame BuffFrame The buff frame of the overlay
+local function ShowOverlayTooltip(overlay, frame)
+    if
+        frame.buffDef
+        and frame.buffDef.subChoices
+        and IsCategoryClickable(frame.buffCategory)
+        and ShowNextPick(overlay, frame)
+    then
+        return
+    end
+    -- The tooltip names the unit that the click casts on. Only the caster class
+    -- casts, and a self cast names nobody unless the user pinned it.
+    local def = frame.buffDef
+    local pickDef = overlay._br_pickDef
+    local name, class, hint
+    if def and ClickActions.PicksMember(def, frame.buffCategory) and not (def.class and def.class ~= playerClass) then
+        local pinned = def.pinnedTarget and def.pinnedTarget()
+        local unit, blocked = ClickActions.GetTarget(def, frame.buffCategory)
+        if blocked then
+            name, hint = pinned, L["Tooltip.PinNotInGroup"]
+        elseif overlay._br_action_type ~= "none" and unit and (pinned or Plain(UnitIsUnit(unit, "player")) ~= true) then
+            local _, unitClass = UnitClass(unit)
+            name, class, hint = Plain(GetUnitName(unit, true)), Plain(unitClass), def.targetHint
+        end
+    elseif pickDef and overlay._br_action_type ~= "none" then
+        local stored = overlay._br_action
+        local _, unit, blocked, group = ClickActions.PickDefCast(pickDef, stored and stored.spellID)
+        if blocked then
+            name = L["Tooltip.NoneInRange"]
+        elseif unit and (group or Plain(UnitIsUnit(unit, "player")) ~= true) then
+            -- In a raid, a group rank names its target also when it is the player, so the subgroup shows.
+            local _, unitClass = UnitClass(unit)
+            name, class = Plain(GetUnitName(unit, true)), Plain(unitClass)
+            hint = group and L["Tooltip.Subgroup"]:format(group)
+        end
+    end
+    -- The anchor is the overlay: the cursor is over the overlay, not over the
+    -- buff frame below it.
+    if name then
+        local function showTargetInfo()
+            ShowLastTargetTooltip(overlay, name, class, hint)
+        end
+        -- The target joins the description as a line. While the tooltip key is
+        -- up, and where the description is off, the target info shows alone.
+        local shown = BR.SecureButtons.ShowDescriptionTooltip(overlay, frame, {
+            addLines = function(tooltip)
+                -- The description owns GameTooltip by now, so only the own frame hides.
+                if lastTargetTooltip then
+                    lastTargetTooltip:Hide()
+                end
+                local c = class and ClassColor(class)
+                local text = hint and (name .. " |cff888888" .. hint .. "|r") or name
+                tooltip:AddLine(" ")
+                tooltip:AddLine(L["Tooltip.TargetLine"]:format(text), c and c.r or 1, c and c.g or 1, c and c.b or 1)
+            end,
+            fallback = showTargetInfo,
+        })
+        if not shown then
+            showTargetInfo()
+        end
+        return
+    end
+    BR.SecureButtons.ShowDescriptionTooltip(overlay, frame)
+end
+
+---Hide an overlay until the next sync places it. A plain Hide() does not hold: the
+---combat driver shows the overlay again out of combat, with its mouse still off.
+---Out of combat only.
+---@param overlay ClickOverlay
+local function ParkOverlay(overlay)
+    overlay:EnableMouse(false)
+    if overlay._br_driver_active == false then
+        return
+    end
+    RegisterStateDriver(overlay, "visibility", "hide")
+    overlay._br_driver_active = false
+    overlay._br_left = nil
+end
+
 -- The overlay is parented to UIParent with NO anchor to the buff frame hierarchy:
 -- a layout dependency on that hierarchy makes the hierarchy protected.
 -- SyncSecureButtons positions it after each layout pass.
----@param frame table The parent buff frame
+---@param frame BuffFrame The parent buff frame
+---@return ClickOverlay
 local function CreateClickOverlay(frame)
     RegisterSecureHost(frame)
-    local overlay = CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate")
+    local overlay = CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate") --[[@as ClickOverlay]]
     overlay:RegisterForClicks("AnyDown", "AnyUp")
-    overlay:EnableMouse(false)
     overlay:Hide()
-    RegisterStateDriver(overlay, "visibility", "[combat] hide; show")
+    ParkOverlay(overlay)
+    overlay._br_hostFrame = frame
     -- IsVisible(), not IsShown(): the frame's own shown state can be true while
     -- its parent container is hidden.
     overlay:SetScript("OnShow", function(self)
@@ -450,39 +904,62 @@ local function CreateClickOverlay(frame)
     -- Never write macrotext for a chat-request overlay here. The secure dispatcher
     -- can read the attribute snapshot before the write propagates, which sends a
     -- stale channel prefix. RefreshChatRequestMacros rewires those overlays instead.
-    overlay:SetScript("PreClick", function(self)
+    overlay:SetScript("PreClick", function(self, button)
+        if button == "RightButton" and self._br_rightClick == "menu" then
+            return
+        end
+        -- A spell action with no spell casts nothing. PostClick writes the spell back.
+        local entry = BR.Reminders.entries[frame.key]
+        if entry and entry.noClick and self._br_action_type == "spell" and not InCombatLockdown() then
+            self:SetAttribute("spell", nil)
+            self._br_spellCleared = true
+            return
+        end
         if self._br_clickMacroFn and not self._br_chatRequestKey then
-            self:SetAttribute("macrotext", self._br_clickMacroFn(self._br_clickMacroSpellID))
+            local noClick = entry and entry.noClick
+            self:SetAttribute("macrotext", noClick and "" or self._br_clickMacroFn(self._br_clickMacroSpellID))
+        end
+        local pickDef = self._br_pickDef
+        if pickDef and not InCombatLockdown() then
+            -- With no pick, the click casts nothing, and PostClick writes the spell back.
+            local castID, castUnit = ClickActions.PickDefCast(pickDef, self._br_action.spellID)
+            WriteSpellCast(self, castID, castUnit or "player")
+            self._br_spellCleared = castID == nil or nil
+        end
+        local spellFn = self._br_clickSpellFn
+        if spellFn and not InCombatLockdown() then
+            self:SetAttribute("spell", spellFn())
         end
     end)
     overlay:SetScript("PostClick", function(self, button, down)
-        -- Fire the snooze once, on the up event, and skip the refresh below.
-        if button == "RightButton" and not down and self._br_snoozeRightClick then
-            BR.SnoozeConsumables()
+        if self._br_spellCleared then
+            self._br_spellCleared = nil
+            if not InCombatLockdown() then
+                WriteSpellCast(self, self._br_action.spellID, self._br_action.unit)
+            end
+        end
+        if HandleMenuClick(self, button, down, frame) then
+            return
+        end
+        -- The down event can carry the cast, so the up event drops the pick. The
+        -- refresh after the cast fills the row for the next pick.
+        if not down then
+            ClickActions.ForgetPick(frame.key)
+        end
+        if self._br_action_type == "none" then
             return
         end
         if self._br_chatRequestKey then
-            -- Anti-spam gate. Some players report that it stops the chat dispatch
-            -- in restricted contexts. The cause is not known, so the Chat Requests
-            -- page can turn it off.
+            -- Anti-spam gate. It can stop the chat dispatch in restricted contexts for an
+            -- unknown cause, so a setting turns it off.
             if BR.profile.chatRequestCooldown ~= false then
                 self._br_chatRequestCooldownUntil = GetTime() + 5
                 self:EnableMouse(false)
-                if not self._br_chatRequestCooldown then
-                    local cd = CreateFrame("Cooldown", nil, self, "CooldownFrameTemplate")
-                    cd:SetAllPoints(self)
-                    cd:SetDrawBling(false)
-                    cd:SetHideCountdownNumbers(true)
-                    cd.noCooldownCount = true
-                    self._br_chatRequestCooldown = cd
-                end
-                self._br_chatRequestCooldown:SetCooldown(GetTime(), 5)
+                ShowRequestLockout(self, frame)
                 C_Timer.After(5, function()
-                    -- ApplyAction and DisableOverlay clear the flag, so a stale
-                    -- fire after a role change does nothing.
-                    -- If combat started inside the window, skip EnableMouse: it is
-                    -- protected during lockdown. UpdateActionButtons re-enables the
-                    -- mouse after combat.
+                    -- A cleared flag makes a stale fire after a role change do nothing.
+                    -- EnableMouse is protected during lockdown. The post-combat button
+                    -- update restores the mouse.
                     if self._br_chatRequestKey then
                         self._br_chatRequestCooldownUntil = nil
                         if not InCombatLockdown() then
@@ -496,18 +973,18 @@ local function CreateClickOverlay(frame)
         BR.ConsumableMemory.RememberChoice(self.itemID, frame)
         C_Timer.After(0.3, function()
             if not InCombatLockdown() then
-                BR.BuffState.InvalidateItemCache()
-                BR.SecureButtons.InvalidateConsumableCache()
-                BR.Display.Update()
+                BR.GameContext.Invalidate("item")
+                BR.GameContext.Invalidate("consumables")
+                BR.CallbackRegistry:TriggerEvent("RenderRequested", true)
             end
         end)
         -- Second refresh for spells with a cast time, such as rogue poisons.
         if self._br_clickMacroFn then
             C_Timer.After(2, function()
                 if not InCombatLockdown() then
-                    BR.BuffState.InvalidateItemCache()
-                    BR.SecureButtons.InvalidateConsumableCache()
-                    BR.Display.Update()
+                    BR.GameContext.Invalidate("item")
+                    BR.GameContext.Invalidate("consumables")
+                    BR.CallbackRegistry:TriggerEvent("RenderRequested", true)
                 end
             end)
         end
@@ -516,61 +993,24 @@ local function CreateClickOverlay(frame)
     overlay.highlight:SetAllPoints()
     overlay.highlight:SetTexCoord(BR.TEXCOORD_INSET, 1 - BR.TEXCOORD_INSET, BR.TEXCOORD_INSET, 1 - BR.TEXCOORD_INSET)
     overlay.highlight:SetColorTexture(1, 1, 1, 0.2)
+    overlay:HookScript("OnEnter", StyleOverlayHighlight)
     overlay:HookScript("OnEnter", function()
-        if frame.buffDef and (frame.buffCategory == "targeted" or frame.buffDef.castOnOthers) then
-            -- Only the caster class has a meaningful last target.
-            if frame.buffDef.class and frame.buffDef.class ~= playerClass then
-                return
-            end
-            local name, class = BR.TargetMemory.Get(frame.buffDef.key)
-            -- A pinned target overrides the automatic memory. The class color is
-            -- known only when the pin matches the remembered player. If the pinned
-            -- player is not in the group, the click macro does nothing.
-            local hint
-            local pinned = frame.buffDef.pinnedTarget and frame.buffDef.pinnedTarget()
-            if pinned then
-                if pinned ~= name then
-                    class = nil
-                end
-                name = pinned
-                local ok, inGroup = pcall(UnitExists, pinned)
-                if not (ok and inGroup) then
-                    hint = L["Tooltip.PinNotInGroup"]
-                end
-            end
-            if name then
-                ShowLastTargetTooltip(overlay, name, class, hint)
-            end
-            return
+        if HasRow(frame) then
+            ClickActions.HoldPick(frame.key)
+            OpenRow(frame)
         end
-        if frame.buffCategory == "consumable" then
-            local db = BR.profile
-            if not db or not db.defaults or db.defaults.showConsumableTooltips ~= true then
-                return
-            end
-            local itemID = overlay.itemID
-            if itemID then
-                GameTooltip:SetOwner(overlay, "ANCHOR_RIGHT")
-                GameTooltip:SetItemByID(itemID)
-                GameTooltip:Show()
-            end
-            return
-        end
-        -- The anchor is the overlay: the cursor is over the overlay, not over the
-        -- buff frame below it.
-        if frame.buffCategory == "raid" or frame.buffCategory == "presence" then
-            if BR.Display.ShowBuffSpellTooltip then
-                BR.Display.ShowBuffSpellTooltip(frame, overlay)
-            end
-        end
+        StartHoverTip(overlay, frame, function()
+            ShowOverlayTooltip(overlay, frame)
+        end)
     end)
     overlay:HookScript("OnLeave", function()
-        HideLastTargetTooltip()
-        if frame.buffCategory == "consumable" or frame.buffCategory == "raid" or frame.buffCategory == "presence" then
-            GameTooltip:Hide()
+        if HasRow(frame) then
+            EndHoverSoon(frame)
         end
+        EndHoverTip(overlay)
     end)
     frame.clickOverlay = overlay
+    return overlay
 end
 
 -- ============================================================================
@@ -580,8 +1020,8 @@ end
 -- The event handler reads the spec icon from the buff frame, so it stays current
 -- across display updates.
 
----@param overlay table SecureActionButton overlay
----@param frame table The buff frame whose icon to swap
+---@param overlay ClickOverlay
+---@param frame BuffFrame The buff frame whose icon to swap
 local function HookPetSpecIconHover(overlay, frame)
     if overlay._br_pet_hover_hooked then
         return
@@ -591,7 +1031,7 @@ local function HookPetSpecIconHover(overlay, frame)
         if not (BR.profile.defaults or {}).petSpecIconOnHover then
             return
         end
-        local specIcon = frame._br_pet_spec_icon
+        local specIcon = frame._br_pet_action and frame._br_pet_action.petSpecIcon
         if specIcon then
             overlay._br_pet_hovering = true
             overlay._br_pet_real_icon = frame.icon:GetTexture()
@@ -610,13 +1050,13 @@ end
 
 --- Call after a display update: it saves the icon the update applied, then puts the
 --- spec icon back if the cursor is still on the overlay.
----@param frame table The buff frame to check
+---@param frame BuffFrame The buff frame to check
 local function ReapplyPetSpecIconIfHovered(frame)
     local overlay = frame.clickOverlay
     if not overlay or not overlay._br_pet_hovering then
         return
     end
-    local specIcon = frame._br_pet_spec_icon
+    local specIcon = frame._br_pet_action and frame._br_pet_action.petSpecIcon
     if specIcon and (BR.profile.defaults or {}).petSpecIconOnHover then
         overlay._br_pet_real_icon = frame.icon:GetTexture()
         frame.icon:SetTexture(specIcon)
@@ -627,117 +1067,44 @@ end
 -- CONSUMABLE ACTION BUTTONS
 -- ============================================================================
 
-local ACTION_ICON_SCALE = 0.45
-local ACTION_ICON_MIN = 18
-local ACTION_ICON_OFFSET = -6
-
-local BADGE_COLORS = {
-    [L["Badge.Hearty"]] = { r = 0.4, g = 0.7, b = 1 },
-    [L["Badge.Fleeting"]] = { r = 0.4, g = 0.7, b = 1 },
-}
-
----@param mainIconSize number The consumable category's main icon size
----@param item string? A BR.TextPositions.SizedItems key; nil uses the shared base
----@return number fontSize
-local function ComputeConsumableFontSize(mainIconSize, item)
-    return max(6, floor(mainIconSize * BR.TextPositions.GetSizePercent(item) / 100))
+---@param owner table An item row button
+local function ShowItemRowTooltip(owner)
+    local frame = owner._br_buff_frame
+    if not frame then
+        return
+    end
+    if owner.itemID then
+        BR.SecureButtons.ShowDescriptionTooltip(owner, frame, { itemID = owner.itemID })
+    elseif owner._br_petSpellID then
+        BR.SecureButtons.ShowDescriptionTooltip(owner, frame, { spellID = owner._br_petSpellID })
+    end
 end
 
----Parented to UIParent with NO anchor to a buff frame: an anchor taints it.
----SyncSecureButtons positions it.
 ---@return table btn The created button
 local function CreateActionButton()
-    local btn = CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate")
-    btn:RegisterForClicks("AnyDown", "AnyUp")
-    btn:Hide()
-    -- Starts hidden. SyncSecureButtons swaps in the combat driver after it positions
-    -- the button.
-    RegisterStateDriver(btn, "visibility", "hide")
-    btn:SetScript("OnShow", function(self)
-        local bf = self._br_buff_frame
-        if not bf or not bf:IsVisible() then
-            self:Hide()
-        end
-    end)
+    local btn = SubIcons.CreateButton()
     -- The refresh runs shortly after the click so the consumed buff disappears fast.
     btn:SetScript("PostClick", function(self, button, down)
-        if button == "RightButton" and not down and self._br_snoozeRightClick then
-            BR.SnoozeConsumables()
+        if HandleMenuClick(self, button, down, self._br_buff_frame) or not self.itemID then
             return
         end
         BR.ConsumableMemory.RememberChoice(self.itemID, self._br_buff_frame)
         C_Timer.After(0.3, function()
             if not InCombatLockdown() then
-                BR.BuffState.InvalidateItemCache()
-                BR.SecureButtons.InvalidateConsumableCache()
-                BR.Display.Update()
+                BR.GameContext.Invalidate("item")
+                BR.GameContext.Invalidate("consumables")
+                BR.CallbackRegistry:TriggerEvent("RenderRequested", true)
             end
         end)
     end)
-
-    btn.icon = btn:CreateTexture(nil, "ARTWORK")
-    btn.icon:SetAllPoints()
-    btn.icon:SetTexCoord(BR.TEXCOORD_INSET, 1 - BR.TEXCOORD_INSET, BR.TEXCOORD_INSET, 1 - BR.TEXCOORD_INSET)
-
-    btn.count = btn:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
-    btn.count:SetPoint("BOTTOMRIGHT", -1, 1)
-
-    btn.highlight = btn:CreateTexture(nil, "HIGHLIGHT")
-    btn.highlight:SetAllPoints()
-    btn.highlight:SetTexCoord(BR.TEXCOORD_INSET, 1 - BR.TEXCOORD_INSET, BR.TEXCOORD_INSET, 1 - BR.TEXCOORD_INSET)
-    btn.highlight:SetColorTexture(1, 1, 1, 0.2)
-
-    btn:SetScript("OnEnter", function(self)
-        if not BR.profile or not BR.profile.defaults then
-            return
-        end
-        if BR.profile.defaults.showConsumableTooltips ~= true then
-            return
-        end
-        if not self.itemID then
-            return
-        end
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetItemByID(self.itemID)
-        GameTooltip:Show()
-    end)
-    btn:SetScript("OnLeave", function()
+    btn:SetScript("OnEnter", ShowItemRowTooltip)
+    btn:SetScript("OnLeave", function(self)
+        BR.Display.EndHoverTooltip(self)
         GameTooltip:Hide()
+        EndHoverSoon(self._br_buff_frame)
     end)
 
     return btn
-end
-
--- The bags are rescanned only when BAG_UPDATE_DELAYED fires.
-local consumableCache = {}
-local consumableCacheDirty = true
-
-local function InvalidateConsumableCache()
-    consumableCacheDirty = true
-end
-
--- The item filters change the cached arrays, not the bag scan. Invalidate them so
--- the next render rebuilds them with the new filter.
-BR.CallbackRegistry:RegisterCallback("SettingChanged", function(_, path)
-    if path == "defaults.hideLegacyConsumables" or path == "defaults.preferReusableRunes" then
-        consumableCacheDirty = true
-    end
-end)
-
--- The sort reads the running aura, and a world-entry resolve can build the arrays
--- before the first state refresh reports it.
-BR.CallbackRegistry:RegisterCallback("ActiveConsumableChanged", function()
-    consumableCacheDirty = true
-end)
-
----Stack count text for a bag item. A permanent item shows none.
----@param item table?
----@return string
-local function FormatStackCount(item)
-    if not item or item.permanent then
-        return ""
-    end
-    return tostring(item.count)
 end
 
 ---Cooldown of a bag item, or nil when it has none. C_Item.GetItemCooldown throws
@@ -764,229 +1131,292 @@ local function GetItemCooldown(itemID)
     return start, duration
 end
 
-local function RefreshConsumableCache()
-    if not consumableCacheDirty then
-        return
-    end
-    consumableCacheDirty = false
+---@alias RowEntry BagItem|PetAction
+---@alias RowKind "item"|"pet"
 
-    if not C_Container or not C_Container.GetContainerNumSlots then
-        wipe(consumableCache)
-        return
-    end
-
-    local specId = BR.StateHelpers and BR.StateHelpers.GetPlayerSpecId()
-    local itemSets = BR.CONSUMABLE_ITEMS or {}
-    local defs = BR.profile and BR.profile.defaults or {}
-    local hideLegacy = defs.hideLegacyConsumables ~= false
-    local preferReusableRunes = defs.preferReusableRunes == true
-    local buckets = {}
-    for bag = 0, (NUM_BAG_SLOTS or 4) do
-        for slot = 1, C_Container.GetContainerNumSlots(bag) do
-            local itemID = C_Container.GetContainerItemID(bag, slot)
-            if itemID then
-                for category, allowedSet in pairs(itemSets) do
-                    local allowedEntry = allowedSet[itemID]
-                    if allowedEntry and not (buckets[category] and buckets[category][itemID]) then
-                        if not buckets[category] then
-                            buckets[category] = {}
-                        end
-                        -- A failed count skips the item until the next bag scan.
-                        local ok, count = pcall(C_Item.GetItemCount, itemID, false, true)
-                        count = (ok and count) or 0
-                        if count > 0 then
-                            local info = C_Container.GetContainerItemInfo(bag, slot)
-                            local icon = info and info.iconFileID or nil
-                            local bucket = {
-                                itemID = itemID,
-                                count = count,
-                                icon = icon,
-                            }
-                            if type(allowedEntry) == "table" then
-                                bucket.statLabel = allowedEntry.label
-                                bucket.badge = allowedEntry.badge
-                            end
-                            -- The item link carries the crafted quality tier.
-                            local hyperlink = info and info.hyperlink
-                            if hyperlink then
-                                local suffix = hyperlink:match("Quality%-[%w%-]*Tier%d")
-                                if suffix then
-                                    bucket.qualityAtlas = "Professions-Icon-" .. suffix
-                                end
-                            end
-                            -- ConsumableMemory looks the item up by the spell it casts.
-                            local okSpell, _, useSpellID = pcall(C_Item.GetItemSpell, itemID)
-                            if okSpell and useSpellID then
-                                bucket.useSpellID = useSpellID
-                            end
-                            buckets[category][itemID] = bucket
-                        end
-                    end
-                end
-            end
-        end
-    end
-
-    BR.ConsumableMemory.DetectConsumedItems(buckets, specId)
-
-    -- The legacy filter runs here, not during the bag scan: ConsumableMemory must
-    -- see unfiltered data or its consumption counts go wrong.
-    wipe(consumableCache)
-    for category, entries in pairs(buckets) do
-        local items = {}
-        local allowedSet = itemSets[category]
-        local runeFallback = preferReusableRunes and category == "rune" and {} or nil
-        for itemID, item in pairs(entries) do
-            local entry = allowedSet and allowedSet[itemID]
-            item.permanent = type(entry) == "table" and entry.permanent or nil
-            item.feast = type(entry) == "table" and entry.feast or nil
-            if not (hideLegacy and type(entry) == "table" and entry.legacy) then
-                if runeFallback and not item.permanent then
-                    runeFallback[#runeFallback + 1] = item
-                else
-                    items[#items + 1] = item
-                end
-            end
-        end
-        -- The preference must never leave the player with nothing to click. With no
-        -- reusable rune in the bags, the consumed runes come back.
-        if runeFallback and #items == 0 then
-            items = runeFallback
-        end
-        if #items > 0 then
-            local rememberedSpell = BR.ConsumableMemory.GetRemembered(specId, category)
-            -- A drink fires BAG_UPDATE_DELAYED after its aura lands, so a scan-time read is current.
-            local activeSpell = BR.BuffState.GetActiveConsumableSpell(category)
-            -- The stat label spans the regular and fleeting forms of one consumable. An
-            -- unlabeled category, such as runes, keeps its priority order: every rune
-            -- grants the same effect, so no item is "the same" one to refresh.
-            local activeLabel
-            if activeSpell then
-                for _, item in ipairs(items) do
-                    if item.useSpellID == activeSpell then
-                        activeLabel = item.statLabel
-                        break
-                    end
-                end
-            end
-            tsort(items, function(a, b)
-                -- The stat of the running aura sorts first, so a refresh keeps the stat
-                -- and the main icon shows the aura it extends.
-                if activeLabel then
-                    local aAct = a.statLabel == activeLabel
-                    local bAct = b.statLabel == activeLabel
-                    if aAct ~= bAct then
-                        return aAct
-                    end
-                end
-                -- A lower priority value sorts first.
-                local aPri = allowedSet and allowedSet[a.itemID]
-                local bPri = allowedSet and allowedSet[b.itemID]
-                local aNum = type(aPri) == "number" and aPri or (type(aPri) == "table" and aPri.priority) or nil
-                local bNum = type(bPri) == "number" and bPri or (type(bPri) == "table" and bPri.priority) or nil
-                if (aNum ~= nil) ~= (bNum ~= nil) then
-                    return aNum ~= nil
-                end
-                if aNum and bNum and aNum ~= bNum then
-                    return aNum < bNum
-                end
-                if rememberedSpell then
-                    local aRem = a.useSpellID == rememberedSpell
-                    local bRem = b.useSpellID == rememberedSpell
-                    if aRem ~= bRem then
-                        return aRem
-                    end
-                end
-                if a.count == b.count then
-                    return a.itemID < b.itemID
-                end
-                return a.count > b.count
-            end)
-            consumableCache[category] = items
-        end
-    end
-    BR.ConsumableMemory.SnapshotCounts(buckets)
-end
-
-local BUFF_KEY_TO_CATEGORY = BR.BUFF_KEY_TO_CATEGORY
-
----@param buff table The buff definition table
----@return table[]? items Array of { itemID, count, icon } sorted by count desc, or nil
-local function GetConsumableActionItems(buff)
-    if not buff then
-        return nil
-    end
-    local category = BUFF_KEY_TO_CATEGORY[buff.key]
-    if not category then
-        return nil
-    end
-    RefreshConsumableCache()
-    local items = consumableCache[category]
-    return items and #items > 0 and items or nil
-end
-
----Create or update the item icons for a consumable buff frame. SyncSecureButtons
----positions them.
----@param frame table The buff frame
----@param actionItems table[]? Array of { itemID, count, icon }
----@param clickable boolean? True when the buttons accept mouse input
+---Set the item row of a buff frame to actionItems[startIndex..]: the bag items of a
+---consumable or the summons of a pet. If no entry is at or after startIndex, the row
+---clears. SyncSecureButtons builds and positions the buttons.
+---@param frame BuffFrame The buff frame
+---@param actionItems RowEntry[]|false|nil
 ---@param startIndex? number First index in actionItems to show (default 1)
-local function UpdateConsumableButtons(frame, actionItems, clickable, startIndex)
-    if InCombatLockdown() then
-        return
-    end
+---@param kind? RowKind Required with actionItems
+local function SetItemRow(frame, actionItems, startIndex, kind)
     startIndex = startIndex or 1
-    if not actionItems or #actionItems < startIndex then
-        if frame.actionButtons then
-            for _, btn in ipairs(frame.actionButtons) do
-                btn._br_visible = false
-                btn:Hide()
-            end
-        end
+    if actionItems and #actionItems >= startIndex then
+        frame._br_rowItems = actionItems
+        frame._br_rowKind = kind
+        frame._br_rowStart = startIndex
+        frame._br_rowDirty = true
+        RegisterSecureHost(frame)
         return
     end
-
+    frame._br_rowItems = nil
+    openRows[frame] = nil
+    SetRowCover(frame, false)
     if not frame.actionButtons then
-        frame.actionButtons = {}
-        RegisterSecureHost(frame)
+        return
     end
+    local inCombat = InCombatLockdown()
+    for _, btn in ipairs(frame.actionButtons) do
+        -- A plain field: the next sync parks the button.
+        btn._br_visible = false
+        if not inCombat then
+            btn:Hide()
+        end
+    end
+end
 
-    local btnIndex = 0
-    for i = startIndex, #actionItems do
-        btnIndex = btnIndex + 1
-        local item = actionItems[i]
-        local btn = frame.actionButtons[btnIndex]
+---Fill the item row buttons from the items that SetItemRow stored. Out of combat only.
+---@param frame BuffFrame The buff frame
+local function FillItemRow(frame)
+    local items, start = frame._br_rowItems, frame._br_rowStart
+    if not (items and start) then
+        return
+    end
+    local buttons = frame.actionButtons
+    if not buttons then
+        buttons = {}
+        frame.actionButtons = buttons
+    end
+    local clickable = IsCategoryClickable(frame.buffCategory)
+    local showHighlight = clickable and GetCategorySetting(frame.buffCategory, "clickableHighlight") ~= false
+    frame._br_rowDirty = nil
+    local count = 0
+    for i = start, #items do
+        count = count + 1
+        local item = items[i]
+        local btn = buttons[count]
         if not btn then
             btn = CreateActionButton()
             btn._br_buff_frame = frame
-            frame.actionButtons[btnIndex] = btn
+            buttons[count] = btn
         end
 
         btn.icon:SetTexture(item.icon or 134400)
-        ApplyAction(btn, ConsumableItemAction(item, frame))
+        if frame._br_rowKind == "pet" then
+            ---@cast item PetAction
+            ApplyAction(btn, PetAction(item.spellName))
+            btn._br_petSpellID = item.spellID
+            btn._br_item = nil
+        else
+            ApplyAction(btn, ConsumableItemAction(item, frame))
+            btn._br_petSpellID = nil
+            btn._br_item = item
+        end
 
-        btn:EnableMouse(clickable == true)
-        btn._br_visible = true
-        btn._br_count = item.count
-        btn._br_permanent = item.permanent
-        btn._br_qualityAtlas = item.qualityAtlas
-        btn._br_badge = item.badge
+        btn:EnableMouse(clickable)
+        btn.highlight:SetShown(showHighlight)
         btn._br_needs_sync = true
     end
-
-    for i = btnIndex + 1, #frame.actionButtons do
-        frame.actionButtons[i]._br_visible = false
-        frame.actionButtons[i]:Hide()
+    frame._br_rowCount = count
+    for i = count + 1, #buttons do
+        buttons[i]._br_visible = false
+        buttons[i]:Hide()
     end
 end
+
+---Fill the item row if its items or settings changed, then show or hide it. Out of combat only.
+---@param frame BuffFrame The buff frame
+---@param shown boolean The row is open
+local function ShowItemRow(frame, shown)
+    if frame._br_rowDirty then
+        FillItemRow(frame)
+    end
+    local count = shown and frame._br_rowCount or 0
+    for i, btn in ipairs(frame.actionButtons) do
+        btn._br_visible = i <= count
+    end
+    SetRowCover(frame, count > 0)
+end
+
+---A click-through hover area over an icon whose item row has no overlay to open it.
+---@param frame BuffFrame The buff frame
+---@param on boolean
+local function SetHoverCatcher(frame, on)
+    local catcher = frame._br_hoverCatcher
+    if not on then
+        if catcher then
+            catcher:Hide()
+        end
+        return
+    end
+    if not catcher then
+        catcher = CreateFrame("Frame", nil, frame)
+        catcher:SetAllPoints()
+        -- The catcher covers the icon, so it passes the hover on to the icon scripts.
+        catcher:SetScript("OnEnter", function()
+            OpenRow(frame)
+            local onEnter = frame:GetScript("OnEnter")
+            if onEnter then
+                onEnter(frame)
+            end
+        end)
+        catcher:SetScript("OnLeave", function()
+            EndHoverSoon(frame)
+            local onLeave = frame:GetScript("OnLeave")
+            if onLeave then
+                onLeave(frame)
+            end
+        end)
+        -- After the scripts, because an OnEnter script turns the whole mouse on.
+        -- Motion only, so a click reaches the world.
+        catcher:SetMouseClickEnabled(false)
+        catcher:SetMouseMotionEnabled(true)
+        frame._br_hoverCatcher = catcher
+    end
+    catcher:Show()
+end
+
+---@param btn table A choice button
+---@param unit string
+---@return number? spellID
+local function ChoiceCast(btn, unit)
+    return btn._br_spell or (btn._br_ranks and BR.Reach.FitRank(btn._br_ranks, unit))
+end
+
+---A consumable action button that casts one choice of a choice row, or uses the
+---item of an item choice.
+---@param frame BuffFrame The buff frame
+---@return table btn
+local function CreateChoiceButton(frame)
+    local btn = CreateActionButton()
+    btn._br_buff_frame = frame
+    btn._br_choice = true
+    btn:SetScript("PreClick", function(self, button)
+        local def = frame.buffDef
+        if
+            InCombatLockdown()
+            or not def
+            or not (self._br_ranks or self._br_spell)
+            or (button == "RightButton" and self._br_rightClick == "menu")
+        then
+            return
+        end
+        local unit = ClickActions.ChoiceUnit(def) or "player"
+        local castID = ChoiceCast(self, unit)
+        WriteSpellCast(self, castID, unit)
+    end)
+    btn:SetScript("PostClick", function(self, button, down)
+        HandleMenuClick(self, button, down, frame)
+    end)
+    local function showTip()
+        if InCombatLockdown() then
+            return
+        end
+        local itemID = btn.itemID
+        if itemID then
+            BR.SecureButtons.ShowDescriptionTooltip(btn, frame, { itemID = itemID })
+            return
+        end
+        local def = frame.buffDef
+        if not def or not (btn._br_ranks or btn._br_spell) then
+            return
+        end
+        local pickSpellID, pickUnit = ClickActions.CurrentPick(def)
+        if not pickSpellID or not pickUnit then
+            return
+        end
+        local unit = ClickActions.ChoiceUnit(def)
+        local castID = unit and ChoiceCast(btn, unit)
+        if unit and castID then
+            ShowPickTooltip(btn, unit, castID)
+        end
+    end
+    btn:SetScript("OnEnter", function()
+        ClickActions.HoldPick(frame.key)
+        StartHoverTip(btn, frame, showTip)
+    end)
+    btn:SetScript("OnLeave", function()
+        EndHoverTip(btn)
+        EndHoverSoon(frame)
+    end)
+    return btn
+end
+
+---Fill the choice row of a buff frame with the other choices for the
+---person of the main icon. SyncSecureButtons positions the row. Out of combat only.
+---@param frame BuffFrame The buff frame
+---@param active boolean The click overlay shows
+---@param shown boolean The row is open
+local function UpdateChoiceRow(frame, active, shown)
+    local buttons = frame.actionButtons
+    local others, unit
+    local def = frame.buffDef
+    if active and def then
+        local spellID, pickUnit = ClickActions.CurrentPick(def)
+        others = spellID and pickUnit and ClickActions.RowOf(def).others(def, pickUnit, spellID)
+        unit = others and ClickActions.ChoiceUnit(def)
+    end
+    local valid, count = 0, 0
+    if others and unit then
+        local showHighlight = GetCategorySetting(frame.buffCategory, "clickableHighlight") ~= false
+        for _, choice in ipairs(others) do
+            local itemID = choice.itemID
+            local fixedID = choice.spellID
+            local ranks = not itemID and not fixedID and choice or nil
+            local castID = fixedID or (ranks and BR.Reach.FitRank(ranks, unit))
+            local usable = itemID ~= nil or castID ~= nil
+            if usable then
+                valid = valid + 1
+            end
+            if shown and usable then
+                if not buttons then
+                    buttons = {}
+                    frame.actionButtons = buttons
+                end
+                count = count + 1
+                local btn = buttons[count]
+                if not btn then
+                    btn = CreateChoiceButton(frame)
+                    buttons[count] = btn
+                end
+                btn._br_ranks = ranks
+                btn._br_spell = fixedID
+                local action = btn._br_action
+                if itemID then
+                    if not action or action.itemID ~= itemID then
+                        btn.icon:SetTexture(C_Item.GetItemIconByID(itemID) or 134400)
+                        ApplyAction(btn, ItemAction(itemID))
+                    end
+                elseif castID and (not action or action.spellID ~= castID or action.unit ~= unit) then
+                    btn.icon:SetTexture(BR.Icons.GetBuffTexture(castID))
+                    ApplyAction(btn, SpellAction(castID, unit))
+                end
+                -- ApplyAction runs only when the choice changes, and the setting can change alone.
+                SetRightClickMode(btn)
+                btn.highlight:SetShown(showHighlight)
+                btn:EnableMouse(true)
+                btn._br_visible = true
+            end
+        end
+    end
+    frame._br_rowHasChoices = valid > 0
+    if buttons then
+        for i = count + 1, #buttons do
+            buttons[i]._br_visible = false
+        end
+    end
+    SetRowCover(frame, count > 0)
+end
+
+-- An open row closes on combat start.
+local rowEvents = CreateFrame("Frame")
+BR.Client.RegisterEvent(rowEvents, "PLAYER_REGEN_DISABLED")
+rowEvents:SetScript("OnEvent", function()
+    for frame in pairs(openRows) do
+        CloseRow(frame, true)
+    end
+end)
 
 -- ============================================================================
 -- SECURE FRAME SYNC
 -- ============================================================================
 
+---@param frame BuffFrame
 ---@return string category The frame's own category when it is split, else "main"
 local function GetEffectiveCategory(frame)
-    if frame.buffCategory and IsCategorySplit(frame.buffCategory) then
+    if IsCategorySplit(frame.buffCategory) then
         return frame.buffCategory
     end
     return "main"
@@ -998,33 +1428,27 @@ local function HideSecureFramesForCatKey(catKey)
         return
     end
     for frame in pairs(secureHostFrames) do
-        -- A detached icon matches on its own buff key - or its groupId, since
-        -- grouped buffs store detach state under the group key.
+        -- A detached icon matches on its buff key or its groupId, because a grouped
+        -- buff stores its detach state under the group key.
         local effectiveCat = GetEffectiveCategory(frame)
         local groupId = frame.buffDef and frame.buffDef.groupId
         if effectiveCat == catKey or frame.key == catKey or groupId == catKey then
+            openRows[frame] = nil
+            if frame._br_hoverCatcher then
+                frame._br_hoverCatcher:Hide()
+            end
             if frame.actionButtons then
                 for _, btn in ipairs(frame.actionButtons) do
-                    if btn._br_driver_active then
-                        RegisterStateDriver(btn, "visibility", "hide")
-                        btn._br_driver_active = false
-                        btn._br_x = nil
-                    else
-                        btn:Hide()
-                    end
+                    SubIcons.Park(btn)
                 end
             end
             if frame.clickOverlay then
-                frame.clickOverlay:EnableMouse(false)
-                frame.clickOverlay:Hide()
-                frame.clickOverlay._br_left = nil
+                ParkOverlay(frame.clickOverlay)
             end
             if frame.extraFrames then
                 for _, extra in ipairs(frame.extraFrames) do
                     if extra.clickOverlay then
-                        extra.clickOverlay:EnableMouse(false)
-                        extra.clickOverlay:Hide()
-                        extra.clickOverlay._br_left = nil
+                        ParkOverlay(extra.clickOverlay)
                     end
                 end
             end
@@ -1039,116 +1463,210 @@ local function HideAllSecureFrames()
     end
     for frame in pairs(secureHostFrames) do
         if frame.clickOverlay then
-            frame.clickOverlay:EnableMouse(false)
-            frame.clickOverlay:Hide()
-            frame.clickOverlay._br_left = nil
+            ParkOverlay(frame.clickOverlay)
+        end
+        openRows[frame] = nil
+        if frame._br_hoverCatcher then
+            frame._br_hoverCatcher:Hide()
         end
         if frame.actionButtons then
             for _, btn in ipairs(frame.actionButtons) do
-                if btn._br_driver_active then
-                    RegisterStateDriver(btn, "visibility", "hide")
-                    btn._br_driver_active = false
-                    btn._br_x = nil
-                else
-                    btn:Hide()
-                end
+                SubIcons.Park(btn)
             end
         end
+        SetRowCover(frame, false)
         if frame.extraFrames then
             for _, extra in ipairs(frame.extraFrames) do
                 if extra.clickOverlay then
-                    extra.clickOverlay:EnableMouse(false)
-                    extra.clickOverlay:Hide()
-                    extra.clickOverlay._br_left = nil
+                    ParkOverlay(extra.clickOverlay)
                 end
             end
         end
     end
 end
 
+---@alias OverlaySyncResult
+---| "placed" # The overlay shows over the host
+---| "hidden"
+---| "noRect" # The host has no rect yet on the frame after a layout pass, so the sync retries
+
+---Place a click overlay over its host and show it, or hide it. On a shown overlay,
+---the caller sets the mouse.
+---@param overlay ClickOverlay
+---@param host table The frame that the overlay covers
+---@param active boolean The overlay takes clicks
+---@return OverlaySyncResult
+local function SyncOverlay(overlay, host, active)
+    if not active or not host:IsVisible() then
+        if overlay._br_driver_active then
+            ParkOverlay(overlay)
+        end
+        return "hidden"
+    end
+    local left, bottom, width, height = host:GetRect()
+    if not left then
+        return "noRect"
+    end
+    if
+        overlay._br_left ~= left
+        or overlay._br_bottom ~= bottom
+        or overlay._br_width ~= width
+        or overlay._br_height ~= height
+    then
+        overlay:ClearAllPoints()
+        overlay:SetSize(width, height)
+        overlay:SetFrameStrata(host:GetFrameStrata())
+        overlay:SetFrameLevel(host:GetFrameLevel() + 5)
+        overlay:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", left, bottom)
+        overlay._br_left = left
+        overlay._br_bottom = bottom
+        overlay._br_width = width
+        overlay._br_height = height
+    end
+    if not overlay._br_driver_active then
+        RegisterStateDriver(overlay, "visibility", "[combat] hide; show")
+        overlay._br_driver_active = true
+    end
+    if not overlay:IsShown() then
+        overlay:Show()
+    end
+    return "placed"
+end
+
+---@alias SecureSyncReason
+---| "render"
+---| "hostShown"
+---| "hostHidden"
+---| "frameLock"
+---| "clickPick"
+---| "rowOpen"
+---| "rowClose"
+---| "actions"
+---| "mover"
+---| "editMode"
+---| "retry"
+
+---@alias SecureSyncEnd "combat"|"testOrUnlocked"|"ran"
+
+---@alias OverlayHiddenReason "noOverlay"|"notClickable"|"noAction"
+
+---@class SecureSyncHost
+---@field key string?
+---@field result OverlaySyncResult? nil when the host has no overlay
+---@field why OverlayHiddenReason?
+
+---A ring slot that the next runs overwrite in place.
+---@class SecureSyncEntry
+---@field time number
+---@field reasons SecureSyncReason[]
+---@field ending SecureSyncEnd?
+---@field hosts SecureSyncHost[] Only the first numHosts records belong to this run
+---@field numHosts integer
+---@field error string?
+
+local SYNC_LOG_SIZE = 10
+---@type SecureSyncEntry[]
+local syncLog = {}
+local syncLogHead = 0
+
+---@param entry SecureSyncEntry
+---@param frame BuffFrame
+---@param result OverlaySyncResult?
+---@param why OverlayHiddenReason?
+local function RecordSyncHost(entry, frame, result, why)
+    local n = entry.numHosts + 1
+    entry.numHosts = n
+    local record = entry.hosts[n]
+    if not record then
+        entry.hosts[n] = { key = frame.key, result = result, why = why }
+        return
+    end
+    record.key = frame.key
+    record.result = result
+    record.why = why
+end
+
 -- Secure buttons are placed in screen coordinates, never anchored, so they cannot
 -- taint the buff frame hierarchy. Safe to call at any time. It does nothing during
 -- combat lockdown.
-local function SyncSecureButtons()
+---@param entry SecureSyncEntry The log entry of this run
+---@return boolean complete false when a host had no rect to place its buttons on
+local function SyncSecureButtons(entry)
     if InCombatLockdown() then
-        return
+        entry.ending = "combat"
+        return true
     end
-    -- Test mode shows frames that no real buff state backs.
-    if BR.Display.IsTestMode() then
+    -- Test mode shows frames that no real buff state backs. Unlock mode moves the frames, so a click must not cast.
+    if BR.Display.IsTestMode() or not BR.Display.IsFrameLocked() then
+        entry.ending = "testOrUnlocked"
         HideAllSecureFrames()
-        return
+        return true
     end
+    entry.ending = "ran"
+    local rectMissing = false
     local outlineFlag = BR.DisplayFonts.GetOutline()
-    local ApplyFont = BR.DisplayFonts.Apply
     for frame in pairs(secureHostFrames) do
-        -- Sync click overlay
         local overlay = frame.clickOverlay
+        local hostVisible = frame:IsVisible()
         if overlay then
-            local cs = frame.buffCategory
-                and BR.profile.categorySettings
-                and BR.profile.categorySettings[frame.buffCategory]
-            local clickable = cs and cs.clickable == true
-            -- Click to cast governs casting. A chat request answers its own toggle
-            -- on the Chat Requests page, and a custom buff its own click action, so
-            -- both stay clickable where the category turned click-to-cast off.
-            if not clickable then
-                clickable = overlay._br_chatRequestKey ~= nil
-                    or (frame.buffCategory == "custom" and HasCustomClickAction(frame.buffDef))
+            local clickable = IsCategoryClickable(frame.buffCategory)
+                or KeepsClickWhenCastOff(frame.buffCategory, frame.buffDef, overlay._br_chatRequestKey ~= nil)
+            local hasAction = overlay._br_has_action == true
+            local result = SyncOverlay(overlay, frame, clickable and hasAction)
+            rectMissing = rectMissing or result == "noRect"
+            if result == "placed" then
+                -- The cooldown timer clears the timestamp when it expires.
+                -- The next sync run then re-enables the mouse.
+                local cdEnabled = BR.profile.chatRequestCooldown ~= false
+                local cdUntil = cdEnabled and overlay._br_chatRequestCooldownUntil
+                overlay:EnableMouse(not (cdUntil and cdUntil > GetTime()))
             end
-            if frame:IsVisible() then
-                if not clickable or not overlay._br_has_action then
-                    overlay:EnableMouse(false)
-                    overlay:Hide()
-                    overlay._br_left = nil
-                else
-                    local left, bottom, width, height = frame:GetRect()
-                    if left then
-                        if
-                            overlay._br_left ~= left
-                            or overlay._br_bottom ~= bottom
-                            or overlay._br_width ~= width
-                            or overlay._br_height ~= height
-                        then
-                            overlay:ClearAllPoints()
-                            overlay:SetSize(width, height)
-                            overlay:SetFrameStrata(frame:GetFrameStrata())
-                            overlay:SetFrameLevel(frame:GetFrameLevel() + 5)
-                            overlay:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", left, bottom)
-                            overlay._br_left = left
-                            overlay._br_bottom = bottom
-                            overlay._br_width = width
-                            overlay._br_height = height
-                        end
-                        -- The cooldown timer clears the timestamp when it expires.
-                        -- The next sync run then re-enables the mouse.
-                        local cdEnabled = BR.profile.chatRequestCooldown ~= false
-                        local cdUntil = cdEnabled and overlay._br_chatRequestCooldownUntil
-                        if cdUntil and cdUntil > GetTime() then
-                            overlay:EnableMouse(false)
-                        else
-                            overlay:EnableMouse(true)
-                        end
-                        if not overlay:IsShown() then
-                            overlay:Show()
-                        end
-                    end
+            if hostVisible or result == "noRect" then
+                ---@type OverlayHiddenReason?
+                local why
+                if result == "hidden" then
+                    why = not clickable and "notClickable" or "noAction"
                 end
+                RecordSyncHost(entry, frame, result, why)
+            end
+        elseif hostVisible then
+            RecordSyncHost(entry, frame, nil, "noOverlay")
+        end
+        local itemRow = frame._br_rowItems ~= nil
+        local overlayShown = overlay ~= nil and overlay:IsShown()
+        if itemRow or (overlay and ClickActions.RowOf(frame.buffDef)) then
+            if not frame:IsVisible() then
+                openRows[frame] = nil
+            end
+            local revealed = openRows[frame] or RowRevealMode() == "always"
+            if itemRow then
+                ShowItemRow(frame, revealed)
             else
-                overlay:Hide()
-                overlay:EnableMouse(false)
-                overlay._br_left = nil
+                -- A choice only casts, so a row opens only with click-to-cast on.
+                local active = overlayShown and IsCategoryClickable(frame.buffCategory)
+                UpdateChoiceRow(frame, active, active and revealed)
+                if not frame._br_rowHasChoices then
+                    openRows[frame] = nil
+                end
             end
         end
-        -- Sync action buttons (consumable item row)
+        SetHoverCatcher(frame, itemRow and not overlayShown and RowRevealMode() == "hover")
+        -- Sync action buttons (consumable item row or choice row)
         if frame.actionButtons then
             if frame:IsVisible() then
                 local left, bottom, width, height = frame:GetRect()
+                rectMissing = rectMissing or not left
                 if left then
-                    local effectiveCat = GetEffectiveCategory(frame)
-                    local catSettings = GetCategorySettings(effectiveCat)
-                    local size = max(ACTION_ICON_MIN, floor((catSettings.iconSize or 64) * ACTION_ICON_SCALE))
-                    local btnSpacing = max(2, floor(size * 0.2))
-                    local subIconSide = GetCategorySettings("consumable").subIconSide or "BOTTOM"
+                    -- The row and its metrics follow the icon art, inside the border.
+                    local hostInset = frame._br_borderInset or 0
+                    left, bottom = left + hostInset, bottom + hostInset
+                    width, height = width - 2 * hostInset, height - 2 * hostInset
+                    local catSettings = GetCategorySettings(frame.buffCategory or "main")
+                    local baseIconSize = catSettings.iconSize - 2 * (frame._br_artBorder or 0)
+                    local size, btnSpacing = SubIcons.Metrics(baseIconSize)
+                    size = Pixels.Snap(size, frame)
+                    btnSpacing = Pixels.Snap(btnSpacing, frame)
+                    local subIconSide = catSettings.subIconSide
                     local visibleCount = 0
                     for _, btn in ipairs(frame.actionButtons) do
                         if btn._br_visible then
@@ -1156,42 +1674,28 @@ local function SyncSecureButtons()
                         end
                     end
                     if visibleCount > 0 then
-                        local baseIconSize = catSettings.iconSize or 64
-                        local stackFontSize = ComputeConsumableFontSize(baseIconSize, "stackCount")
-                        local badgeFontSize = ComputeConsumableFontSize(baseIconSize, "badge")
-                        local showSubIconBadge = BR.Config.Get("defaults.consumableBadgeOnSubIcons") == true
+                        local subLabels = catSettings.subLabels
+                        local stack, badge = subLabels.stackCount, subLabels.badge
+                        local showQuality = catSettings.showQualityIcon
+                        local blizzardArt = BR.IconStyle.UsesBlizzardArt()
+                        -- The buttons already inherit the UIParent alpha.
+                        local uiAlpha = UIParent:GetEffectiveAlpha()
+                        local hostAlpha = uiAlpha > 0 and frame:GetEffectiveAlpha() / uiAlpha or 1
                         local idx = 0
                         for _, btn in ipairs(frame.actionButtons) do
                             if btn._br_visible then
-                                local btnX, btnY
-                                local isSideways = subIconSide == "LEFT" or subIconSide == "RIGHT"
-                                if isSideways then
-                                    local maxPerCol = max(1, floor((height + btnSpacing) / (size + btnSpacing)))
-                                    local row = idx % maxPerCol
-                                    local col = floor(idx / maxPerCol)
-                                    local thisColCount = min(maxPerCol, visibleCount - col * maxPerCol)
-                                    local thisColHeight = thisColCount * size + (thisColCount - 1) * btnSpacing
-                                    local thisColStartY = bottom + (height - thisColHeight) / 2
-                                    if subIconSide == "LEFT" then
-                                        btnX = left + ACTION_ICON_OFFSET - size - col * (size + btnSpacing)
-                                    else
-                                        btnX = left + width - ACTION_ICON_OFFSET + col * (size + btnSpacing)
-                                    end
-                                    btnY = thisColStartY + row * (size + btnSpacing)
-                                else
-                                    local maxPerRow = max(1, floor((width + btnSpacing) / (size + btnSpacing)))
-                                    local col = idx % maxPerRow
-                                    local row = floor(idx / maxPerRow)
-                                    local thisRowCount = min(maxPerRow, visibleCount - row * maxPerRow)
-                                    local thisRowWidth = thisRowCount * size + (thisRowCount - 1) * btnSpacing
-                                    local thisRowStartX = left + (width - thisRowWidth) / 2
-                                    btnX = thisRowStartX + col * (size + btnSpacing)
-                                    if subIconSide == "TOP" then
-                                        btnY = bottom + height - ACTION_ICON_OFFSET + row * (size + btnSpacing)
-                                    else
-                                        btnY = bottom + ACTION_ICON_OFFSET - size - row * (size + btnSpacing)
-                                    end
-                                end
+                                local btnX, btnY = SubIcons.Position(
+                                    idx,
+                                    visibleCount,
+                                    subIconSide,
+                                    left,
+                                    bottom,
+                                    width,
+                                    height,
+                                    size,
+                                    btnSpacing
+                                )
+                                btnX, btnY = Pixels.Round(btnX, frame), Pixels.Round(btnY, frame)
                                 -- The size and outline stamps let the dirty check see
                                 -- a font setting change. A face change needs no stamp:
                                 -- linked fontstrings follow the shared font object.
@@ -1199,81 +1703,68 @@ local function SyncSecureButtons()
                                     or btn._br_x ~= btnX
                                     or btn._br_y ~= btnY
                                     or btn._br_size ~= size
-                                    or btn._br_font_size ~= stackFontSize
-                                    or btn._br_badge_font_size ~= badgeFontSize
+                                    or btn._br_font_size ~= stack.size
+                                    or btn._br_stack_shown ~= stack.shown
+                                    or btn._br_stack_zone ~= stack.zone
+                                    or btn._br_stack_x ~= stack.x
+                                    or btn._br_stack_y ~= stack.y
+                                    or btn._br_badge_font_size ~= badge.size
+                                    or btn._br_badge_shown ~= badge.shown
+                                    or btn._br_badge_zone ~= badge.zone
+                                    or btn._br_badge_x ~= badge.x
+                                    or btn._br_badge_y ~= badge.y
+                                    or btn._br_quality_shown ~= showQuality
                                     or btn._br_font_outline ~= outlineFlag
+                                    or btn._br_blizzardArt ~= blizzardArt
                                 if needsUpdate then
                                     btn:ClearAllPoints()
                                     btn:SetSize(size, size)
-                                    btn:SetFrameStrata(frame:GetFrameStrata())
+                                    SubIcons.ApplyStyle(btn, blizzardArt)
+                                    StyleOverlayHighlight(btn)
+                                    local strata = frame:GetFrameStrata()
+                                    btn:SetFrameStrata(btn._br_choice and SubIcons.STRATA_ABOVE[strata] or strata)
                                     btn:SetFrameLevel(frame:GetFrameLevel() + 4)
                                     btn:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", btnX, btnY)
                                     btn._br_x = btnX
                                     btn._br_y = btnY
                                     btn._br_size = size
-                                    btn.count:SetText(
-                                        (btn._br_count and not btn._br_permanent) and tostring(btn._br_count) or ""
-                                    )
-                                    ApplyFont(btn.count, stackFontSize)
-                                    -- The holder sits at +10 to draw above borders and glows.
-                                    if btn._br_qualityAtlas then
-                                        if not btn._br_qualityIcon then
-                                            local qHolder = CreateFrame("Frame", nil, btn)
-                                            qHolder:SetAllPoints()
-                                            qHolder:SetFrameLevel(btn:GetFrameLevel() + 10)
-                                            btn._br_qualityIcon = qHolder:CreateTexture(nil, "OVERLAY", nil, 7)
-                                        end
-                                        local qOffset = -floor(size * 0.125)
-                                        local qSize = max(10, floor(size * 0.45))
-                                        btn._br_qualityIcon:ClearAllPoints()
-                                        btn._br_qualityIcon:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", qOffset, qOffset)
-                                        btn._br_qualityIcon:SetSize(qSize, qSize)
-                                        btn._br_qualityIcon:SetAtlas(btn._br_qualityAtlas)
-                                        btn._br_qualityIcon:Show()
-                                    elseif btn._br_qualityIcon then
-                                        btn._br_qualityIcon:Hide()
-                                    end
-                                    local bc = showSubIconBadge and btn._br_badge and BADGE_COLORS[btn._br_badge]
-                                    if bc then
-                                        if not btn._br_badgeLabel then
-                                            btn._br_badgeLabel = btn:CreateFontString(nil, "OVERLAY", nil, 7)
-                                        end
-                                        btn._br_badgeLabel:ClearAllPoints()
-                                        btn._br_badgeLabel:SetPoint("TOPLEFT", btn, "TOPLEFT", 1, -1)
-                                        ApplyFont(btn._br_badgeLabel, badgeFontSize)
-                                        btn._br_badgeLabel:SetTextColor(bc.r, bc.g, bc.b, 1)
-                                        btn._br_badgeLabel:SetText(btn._br_badge)
-                                        btn._br_badgeLabel:Show()
-                                    elseif btn._br_badgeLabel then
-                                        btn._br_badgeLabel:Hide()
-                                    end
-                                    btn._br_font_size = stackFontSize
-                                    btn._br_badge_font_size = badgeFontSize
+                                    SubIcons.ApplyItemLabels(btn, btn.count, btn._br_item, size, subLabels, showQuality)
+                                    btn._br_font_size = stack.size
+                                    btn._br_stack_shown = stack.shown
+                                    btn._br_stack_zone = stack.zone
+                                    btn._br_stack_x = stack.x
+                                    btn._br_stack_y = stack.y
+                                    btn._br_badge_font_size = badge.size
+                                    btn._br_badge_shown = badge.shown
+                                    btn._br_badge_zone = badge.zone
+                                    btn._br_badge_x = badge.x
+                                    btn._br_badge_y = badge.y
+                                    btn._br_quality_shown = showQuality
                                     btn._br_font_outline = outlineFlag
                                     btn._br_needs_sync = false
                                 end
                                 do
                                     local cdStart, cdDuration
-                                    if btn._br_permanent then
+                                    if btn._br_item and btn._br_item.permanent then
                                         cdStart, cdDuration = GetItemCooldown(btn.itemID)
                                     end
-                                    if cdStart then
+                                    if cdStart and cdDuration then
                                         if not btn._br_cooldown then
-                                            local cd = CreateFrame("Cooldown", nil, btn, "CooldownFrameTemplate")
-                                            cd:SetAllPoints()
-                                            cd:SetDrawEdge(true)
+                                            local cd = CreateFrame("Cooldown", nil, btn, "CooldownFrameTemplate") --[[@as Cooldown]]
                                             cd:EnableMouse(false)
                                             btn._br_cooldown = cd
                                         end
+                                        BR.IconStyle.AnchorCooldown(btn._br_cooldown, btn, btn)
+                                        BR.IconStyle.StyleItemCooldown(btn._br_cooldown, btn)
                                         btn._br_cooldown:SetCooldown(cdStart, cdDuration)
                                     elseif btn._br_cooldown then
                                         btn._br_cooldown:Clear()
                                     end
                                 end
+                                SubIcons.SetAlpha(btn, hostAlpha)
                                 -- A new button starts on the "hide" driver.
-                                if not btn._br_driver_active then
-                                    RegisterStateDriver(btn, "visibility", "[combat] hide; show")
-                                    btn._br_driver_active = true
+                                if SubIcons.Activate(btn) and RowRevealMode() == "hover" then
+                                    btn._br_fadeIn:Play()
                                 end
                                 if not btn:IsShown() then
                                     btn:Show()
@@ -1284,113 +1775,160 @@ local function SyncSecureButtons()
                     end
                     for _, btn in ipairs(frame.actionButtons) do
                         if not btn._br_visible and btn._br_driver_active then
-                            RegisterStateDriver(btn, "visibility", "hide")
-                            btn._br_driver_active = false
-                            btn._br_x = nil
+                            SubIcons.Park(btn)
                         end
                     end
                 end
             else
                 for _, btn in ipairs(frame.actionButtons) do
-                    if btn._br_driver_active then
-                        RegisterStateDriver(btn, "visibility", "hide")
-                        btn._br_driver_active = false
-                        btn._br_x = nil
-                    else
-                        btn:Hide()
-                    end
+                    SubIcons.Park(btn)
                 end
             end
         end
-        -- Sync extra frame click overlays (expanded consumable display mode)
+        -- Extra frame click overlays (expanded consumables, pet actions)
         if frame.extraFrames then
+            local clickable = IsCategoryClickable(frame.buffCategory)
             for _, extra in ipairs(frame.extraFrames) do
                 local extraOverlay = extra.clickOverlay
                 if extraOverlay then
-                    if extra:IsVisible() then
-                        local extraCs = frame.buffCategory
-                            and BR.profile.categorySettings
-                            and BR.profile.categorySettings[frame.buffCategory]
-                        local extraClickable = extraCs and extraCs.clickable == true
-                        if not extraClickable then
-                            extraOverlay:EnableMouse(false)
-                            extraOverlay:Hide()
-                            extraOverlay._br_left = nil
-                        else
-                            local eLeft, eBottom, eWidth, eHeight = extra:GetRect()
-                            if eLeft then
-                                if
-                                    extraOverlay._br_left ~= eLeft
-                                    or extraOverlay._br_bottom ~= eBottom
-                                    or extraOverlay._br_width ~= eWidth
-                                    or extraOverlay._br_height ~= eHeight
-                                then
-                                    extraOverlay:ClearAllPoints()
-                                    extraOverlay:SetSize(eWidth, eHeight)
-                                    extraOverlay:SetFrameStrata(extra:GetFrameStrata())
-                                    extraOverlay:SetFrameLevel(extra:GetFrameLevel() + 5)
-                                    extraOverlay:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", eLeft, eBottom)
-                                    extraOverlay._br_left = eLeft
-                                    extraOverlay._br_bottom = eBottom
-                                    extraOverlay._br_width = eWidth
-                                    extraOverlay._br_height = eHeight
-                                end
-                                extraOverlay:EnableMouse(true)
-                                if not extraOverlay:IsShown() then
-                                    extraOverlay:Show()
-                                end
-                            end
-                        end
-                    else
-                        extraOverlay:Hide()
-                        extraOverlay:EnableMouse(false)
-                        extraOverlay._br_left = nil
+                    local result = SyncOverlay(extraOverlay, extra, clickable and extraOverlay._br_has_action == true)
+                    rectMissing = rectMissing or result == "noRect"
+                    if result == "placed" then
+                        extraOverlay:EnableMouse(true)
                     end
                 end
             end
         end
     end
+    return not rectMissing
+end
+
+---Merges the requests of one frame into one call of fn on a later frame.
+---@param fn fun()
+---@return fun(): boolean request false when a run already waits
+---@return fun(): boolean, number status Whether a run waits, and the GetTime() of its first request
+local function NewNextFrameRunner(fn)
+    -- No parent, so that a hidden UIParent does not stop the runs.
+    local runner = CreateFrame("Frame")
+    runner:Hide()
+    local requestedAt = 0
+    runner:SetScript("OnUpdate", function(self)
+        -- XXX: A request inside another OnUpdate can reach this OnUpdate in the same frame.
+        if GetTime() == requestedAt then
+            return
+        end
+        self:Hide()
+        fn()
+    end)
+    local function Request()
+        if runner:IsShown() then
+            return false
+        end
+        requestedAt = GetTime()
+        runner:Show()
+        return true
+    end
+    local function Status()
+        return runner:IsShown(), requestedAt
+    end
+    return Request, Status
 end
 
 -- The sync runs on the next frame, after the layout pass calculates the rects.
-local syncPending = false
-local function ScheduleSecureSync()
-    if syncPending then
-        return
-    end
-    syncPending = true
-    C_Timer.After(0, function()
-        syncPending = false
-        SyncSecureButtons()
-    end)
+local MAX_SYNC_RETRIES = 5
+local syncDropped = 0
+local syncRetries = 0
+---@type table<SecureSyncReason, true>
+local pendingReasons = {}
+
+local function OnSyncError(err)
+    syncLog[syncLogHead].error = tostring(err)
+    geterrorhandler()(err)
 end
 
----@param overlay table SecureActionButton overlay
+---@return boolean complete true also when the run threw, so that an error does not retry
+local function RunSecureSync()
+    syncLogHead = syncLogHead % SYNC_LOG_SIZE + 1
+    local entry = syncLog[syncLogHead]
+    if not entry then
+        entry = { time = 0, reasons = {}, hosts = {}, numHosts = 0 }
+        syncLog[syncLogHead] = entry
+    end
+    entry.time = GetTime()
+    entry.ending = nil
+    entry.error = nil
+    entry.numHosts = 0
+    local reasons = entry.reasons
+    wipe(reasons)
+    for reason in pairs(pendingReasons) do
+        reasons[#reasons + 1] = reason
+    end
+    wipe(pendingReasons)
+    -- Unlike Lua 5.1, the xpcall of WoW passes the extra arguments to the function.
+    local ok, complete = xpcall(SyncSecureButtons, OnSyncError, entry)
+    return not ok or complete
+end
+
+local ScheduleSecureSync
+
+local RequestSync, GetSyncStatus = NewNextFrameRunner(function()
+    syncDropped = 0
+    if RunSecureSync() or syncRetries >= MAX_SYNC_RETRIES then
+        syncRetries = 0
+        return
+    end
+    syncRetries = syncRetries + 1
+    ScheduleSecureSync("retry")
+end)
+
+---@param reason SecureSyncReason
+ScheduleSecureSync = function(reason)
+    pendingReasons[reason] = true
+    if not RequestSync() then
+        syncDropped = syncDropped + 1
+    end
+end
+
+---@return SecureSyncEntry[] entries The logged sync runs, newest first
+local function GetSyncLog()
+    local entries = {}
+    for i = 0, SYNC_LOG_SIZE - 1 do
+        local entry = syncLog[(syncLogHead - 1 - i) % SYNC_LOG_SIZE + 1]
+        if entry then
+            entries[#entries + 1] = entry
+        end
+    end
+    return entries
+end
+
+---@return boolean pending A sync waits for the next frame
+---@return number since GetTime() when the waiting sync was scheduled
+---@return integer dropped Requests merged into the waiting sync
+local function GetSyncLatch()
+    local pending, since = GetSyncStatus()
+    return pending, since, syncDropped
+end
+
+BR.CallbackRegistry:RegisterCallback("FrameLockChanged", function()
+    ScheduleSecureSync("frameLock")
+end)
+-- The choice row holds the choices for the picked person.
+BR.CallbackRegistry:RegisterCallback("ClickPickChanged", function()
+    ScheduleSecureSync("clickPick")
+end)
+
+---@param overlay ClickOverlay
 local function DisableOverlay(overlay)
     overlay._br_has_action = false
     overlay._br_clickMacroFn = nil
     overlay._br_clickMacroSpellID = nil
+    overlay._br_pickDef = nil
+    overlay._br_clickSpellFn = nil
     overlay._br_chatRequestKey = nil
     overlay._br_chatRequestMsg = nil
     overlay._br_chatRequestCooldownUntil = nil
     overlay.itemID = nil
-    overlay:EnableMouse(false)
-    overlay:Hide()
-    overlay._br_left = nil
-end
-
----Summon a pet, wrapped in Fel Domination when the warlock has the option on.
----@param spellID number Pet summon spell ID
----@param db table The profile database
----@return BRSecureAction
-local function PetAction(spellID, db)
-    local felMacro = (db.defaults or {}).useFelDomination
-        and IsPlayerSpell(FEL_DOMINATION_ID)
-        and GetFelDomPetMacro(spellID)
-    if felMacro then
-        return MacroAction("petmacro", felMacro)
-    end
-    return SpellAction(spellID)
+    ParkOverlay(overlay)
 end
 
 ---Run a macro whose text depends on state that PreClick reads at click time, such
@@ -1398,18 +1936,16 @@ end
 ---PreClick rebuilds the text on every click.
 ---@param macroFn function Builds the macro text from a spell ID
 ---@param spellID number
----@param snooze boolean Right-click snoozes instead of running the macro
 ---@return BRSecureAction
-local function ClickMacroAction(macroFn, spellID, snooze)
+local function ClickMacroAction(macroFn, spellID)
     local action = NewAction("macro", "clickmacro", spellID)
     action.macroFn = macroFn
     action.macroSpellID = spellID
-    action.snooze = snooze
     return action
 end
 
 ---Ask the group for a buff the player cannot cast.
----@param frame table The buff frame
+---@param frame BuffFrame The buff frame
 ---@return BRSecureAction? action nil when the buff resolves no request text
 local function ChatAction(frame)
     local msg = ChatRequest.ResolveMessage(frame.key, frame.displayName)
@@ -1425,50 +1961,28 @@ local function ChatAction(frame)
     return action
 end
 
--- A custom macro body stores its line breaks as a literal backslash-n. The
--- resolver runs on every display cycle, but the bodies do not change. The cache
--- holds every body the profile has used this session: weak keys release nothing,
--- because Lua 5.1 never removes strings from a weak table.
-local expandedCustomMacros = {}
-local function ExpandCustomMacro(raw)
-    local text = expandedCustomMacros[raw]
-    if not text then
-        text = (raw:gsub("\\n", "\n"))
-        expandedCustomMacros[raw] = text
-    end
-    return text
-end
-
 -- ============================================================================
 -- SUB-ELEMENT HANDLERS
 -- ============================================================================
 
----@param frame table The buff frame
+---@param frame BuffFrame The buff frame
 ---@param actionItems table[]? Cached consumable items
----@param showHighlight boolean Category-level highlight setting
----@param frameHighlight boolean Per-frame highlight (same as showHighlight for consumables)
----@param db table The profile database
-local function UpdateConsumableSubElements(frame, actionItems, showHighlight, frameHighlight, db)
+---@param frameHighlight boolean Per-frame highlight
+---@param db BRProfile
+local function UpdateConsumableSubElements(frame, actionItems, frameHighlight, db)
     local displayMode = (db.defaults or {}).consumableDisplayMode or "sub_icons"
 
-    if displayMode == "sub_icons" and frame.actionButtons then
-        for _, btn in ipairs(frame.actionButtons) do
-            btn:EnableMouse(true)
-            if btn.highlight then
-                btn.highlight:SetShown(showHighlight)
-            end
-        end
+    -- The sync applies the click settings to the item row.
+    if frame._br_rowItems then
+        frame._br_rowDirty = true
     end
 
     if displayMode == "expanded" and frame.extraFrames and actionItems then
-        for idx, extra in ipairs(frame.extraFrames) do
-            local itemIdx = idx + 1 -- The main frame owns items[1].
-            if extra:IsShown() and actionItems[itemIdx] then
-                if not extra.clickOverlay then
-                    CreateClickOverlay(extra)
-                end
-                local eOverlay = extra.clickOverlay
-                ApplyAction(eOverlay, ConsumableItemAction(actionItems[itemIdx], frame))
+        for _, extra in ipairs(frame.extraFrames) do
+            -- Display sets _br_item: an expiring buff shows a subset of actionItems.
+            if extra:IsShown() and extra._br_item then
+                local eOverlay = extra.clickOverlay or CreateClickOverlay(extra)
+                ApplyAction(eOverlay, ConsumableItemAction(extra._br_item, frame))
                 eOverlay:EnableMouse(true)
                 if eOverlay.highlight then
                     eOverlay.highlight:SetShown(frameHighlight)
@@ -1488,25 +2002,22 @@ end
 
 ---Each pet extra frame has its own summon spell. A frame with no extra frames is
 ---safe to pass: the function does nothing.
----@param frame table The main buff frame
+---@param frame BuffFrame The main buff frame
 ---@param frameHighlight boolean Whether to show the highlight texture
----@param db table The profile database
-local function UpdateExtraFrameOverlays(frame, frameHighlight, db)
+local function UpdateExtraFrameOverlays(frame, frameHighlight)
     if not frame.extraFrames then
         return
     end
     for _, extra in ipairs(frame.extraFrames) do
-        if extra:IsShown() and extra._br_pet_spell then
-            if not extra.clickOverlay then
-                CreateClickOverlay(extra)
-            end
-            local eOverlay = extra.clickOverlay
-            ApplyAction(eOverlay, PetAction(extra._br_pet_spell, db))
+        local petSpell = extra._br_pet_action and extra._br_pet_action.spellName
+        if extra:IsShown() and petSpell then
+            local eOverlay = extra.clickOverlay or CreateClickOverlay(extra)
+            ApplyAction(eOverlay, PetAction(petSpell))
             eOverlay:EnableMouse(true)
             if eOverlay.highlight then
                 eOverlay.highlight:SetShown(frameHighlight)
             end
-            if extra._br_pet_spec_icon then
+            if extra._br_pet_action.petSpecIcon then
                 HookPetSpecIconHover(eOverlay, extra)
             end
         elseif extra.clickOverlay then
@@ -1515,26 +2026,15 @@ local function UpdateExtraFrameOverlays(frame, frameHighlight, db)
     end
 end
 
----@param frame table The buff frame
----@param db table The profile database
-local function DisableFrameAndChildren(frame, db)
+---@param frame BuffFrame The buff frame
+local function DisableFrameAndChildren(frame)
     if frame.clickOverlay then
         DisableOverlay(frame.clickOverlay)
     end
-    -- Sub-icons stay on screen in sub_icons mode. Only the mouse goes off.
+    -- An item row stays on screen with the mouse off. A choice row closes with its overlay.
     if frame.actionButtons then
-        local displayMode = (db.defaults or {}).consumableDisplayMode or "sub_icons"
         for _, btn in ipairs(frame.actionButtons) do
             btn:EnableMouse(false)
-            if displayMode ~= "sub_icons" then
-                if btn._br_driver_active then
-                    RegisterStateDriver(btn, "visibility", "hide")
-                    btn._br_driver_active = false
-                    btn._br_x = nil
-                else
-                    btn:Hide()
-                end
-            end
         end
     end
     if frame.extraFrames then
@@ -1550,40 +2050,48 @@ end
 -- UPDATE ACTION BUTTONS (CLICK-TO-CAST WIRING)
 -- ============================================================================
 
----Resolve the click action for a buff frame. Reads buff data and config only:
----no frame writes, no secure API. The branch order is the action priority.
----@param frame table The buff frame
----@param category string
----@param db table The profile database
+---The cast of a resolved spell, else a chat request. The branch order is the action priority.
+---@param frame BuffFrame The buff frame
+---@param def BuffDef
+---@param category CategoryName
+---@param db BRProfile
+---@param castableID number?
+---@param petSpell string? Pet summon spell name, in place of castableID
 ---@return BRSecureAction? action nil when the frame has no click action
----@return table[]? actionItems Consumable items behind the action (consumable category only)
-local function ResolveAction(frame, category, db)
-    local def = frame.buffDef
-
-    if category == "consumable" then
-        local actionItems = GetConsumableActionItems(def)
-        if actionItems then
-            return ConsumableItemAction(actionItems[1], frame), actionItems
+local function ResolveCastAction(frame, def, category, db, castableID, petSpell)
+    if (castableID or petSpell) and not def.noClickToCast then
+        if petSpell then
+            return PetAction(petSpell)
         end
-        -- Nothing in the bags. Cast the creation spell if the player knows one.
-        if def and (not def.casterClass or def.casterClass == playerClass) then
-            local castableID = def.castSpellID or def.spellID
+        if castableID then
             if def.clickMacro then
-                return ClickMacroAction(def.clickMacro, castableID, true), actionItems
+                return ClickMacroAction(def.clickMacro, castableID)
             end
-            if def.castSpellID then
-                return SpellAction(def.castSpellID, nil, true), actionItems
+            if def.clickSpell then
+                local action = SpellAction(castableID, def.castUnit)
+                action.spellFn = def.clickSpell
+                return action
             end
+            -- A pin blocks only a cast that takes a target, so Create Soulstone still casts.
+            local unit, blocked = ClickActions.GetTarget(def, category)
+            if blocked and C_Spell.SpellHasRange(castableID) then
+                return NewAction("none", "pinblocked", true)
+            end
+            return SpellAction(castableID, unit)
         end
-        -- The player cannot create the consumable and carries none. Ask the
-        -- provider class in chat, as raid and presence buffs do. The right click
-        -- sends the request here instead of a snooze.
-        if def and def.chatRequestable and db.requestBuffInChat then
-            return ChatAction(frame), actionItems
-        end
-        return nil, actionItems
     end
 
+    if db.requestBuffInChat and def.chatRequestable and not frame.isPlayerBuff then
+        return ChatAction(frame)
+    end
+    return nil
+end
+
+---@alias ClickResolver fun(frame: BuffFrame, def: BuffDef, category: CategoryName, db: BRProfile): BRSecureAction?, BagItem[]?
+
+---The click resolver of a category with no entry in CLICK_RESOLVERS.
+---@type ClickResolver
+local function ResolveBuffAction(frame, def, category, db)
     if frame.key == "petPassive" then
         return MacroAction("petassist", "/petassist")
     end
@@ -1592,62 +2100,291 @@ local function ResolveAction(frame, category, db)
         -- The macro summons the vendor mount where it can be summoned, and uses the
         -- repair item everywhere else. The conditions exclude each other, so one
         -- click never spends both. A player who owns neither gets an inert icon.
-        local sources = BR.BuffState.GetRepairSources()
+        local sources = BR.GameContext.Equipment.GetRepairSources()
         local mountName = sources.mountSpellID and BR.GetSpellName(sources.mountSpellID)
         local itemID = sources.itemID
-        local macro
+        local macro, tipSpellID, tipItemID
         if mountName and itemID then
             -- Where the mount is blocked, the item takes the whole macro: an area
             -- can block mounts and still read as outdoors, and the conditional
             -- would send the click to a cast that fails.
-            if BR.BuffState.IsRepairMountUsable() then
+            tipItemID = itemID
+            if BR.GameContext.Equipment.IsRepairMountUsable() then
                 macro = "/use [indoors] item:" .. itemID .. "\n/cast [outdoors] " .. mountName
+                tipSpellID = sources.mountSpellID
             else
                 macro = "/use item:" .. itemID
             end
         elseif mountName then
             macro = "/cast " .. mountName
+            tipSpellID = sources.mountSpellID
         elseif itemID then
             macro = "/use item:" .. itemID
+            tipItemID = itemID
         else
             return nil
         end
-        return MacroAction("repair", macro)
+        local action = MacroAction("repair", macro)
+        action.tipSpellID = tipSpellID
+        action.tipItemID = tipItemID
+        return action
     end
 
-    local castableID
-    if frame._br_pet_spell then
-        castableID = frame._br_pet_spell
-    elseif category == "custom" then
-        local customType, customValue = ResolveCustomClickAction(def)
-        if customType == "spell" then
-            castableID = customValue
-        elseif customType == "macro" then
-            return MacroAction("custommacro", ExpandCustomMacro(customValue), customValue)
-        elseif customType == "item" then
-            return ItemAction(customValue, nil, false, "customitem")
-        end
-    else
-        castableID = GetActionSpellID(def)
+    if def.clickMacroText then
+        local macrotext = def.clickMacroText()
+        return macrotext and MacroAction("clickmacrotext", macrotext) or nil
     end
 
-    if castableID and not (def and def.noClickToCast) then
-        if def and def.clickMacro then
-            return ClickMacroAction(def.clickMacro, castableID, false)
+    local clickItem = def.clickItem
+    if clickItem then
+        local itemID = clickItem()
+        if itemID then
+            local unit, blocked = ClickActions.GetTarget(def, category)
+            if blocked then
+                return NewAction("none", "pinblocked", true)
+            end
+            return ItemAction(itemID, nil, nil, unit)
         end
-        if frame._br_pet_spell then
-            return PetAction(castableID, db)
-        end
-        return SpellAction(castableID, category == "raid" and "player" or nil)
     end
 
-    if db.requestBuffInChat and def and def.chatRequestable and not frame.isPlayerBuff then
-        return ChatAction(frame)
+    local petSpell = frame._br_pet_action and frame._br_pet_action.spellName
+    if petSpell then
+        return ResolveCastAction(frame, def, category, db, nil, petSpell)
+    end
+    return ResolveCastAction(frame, def, category, db, GetCastableSpell(def))
+end
+
+---@type table<CategoryName, ClickResolver>
+local CLICK_RESOLVERS = {
+    ---@param def ConsumableBuff
+    consumable = function(frame, def, _, db)
+        local actionItems = ClickActions.GetConsumableItems(def)
+        if actionItems then
+            return ConsumableItemAction(actionItems[1], frame), actionItems
+        end
+        -- Nothing in the bags. Cast the creation spell if the player knows one.
+        if not def.casterClass or def.casterClass == playerClass then
+            if def.clickMacro then
+                return ClickMacroAction(def.clickMacro, def.castSpellID)
+            end
+            if def.castSpellID then
+                return SpellAction(def.castSpellID)
+            end
+        end
+        -- The player cannot create the consumable and carries none. Ask the
+        -- provider class in chat, as raid and presence buffs do.
+        if def.chatRequestable and db.requestBuffInChat then
+            return ChatAction(frame)
+        end
+        return nil
+    end,
+    ---@param def CustomBuff
+    custom = function(frame, def, category, db)
+        local clickAction = def.clickAction
+        if clickAction == "macro" then
+            local castMacro = def.castMacro
+            if castMacro and castMacro ~= "" then
+                return MacroAction("custommacro", castMacro)
+            end
+            return nil
+        end
+        if clickAction == "item" then
+            if def.itemIDs then
+                return ItemAction(ClickActions.GetCustomItem(def), nil, "customitem")
+            end
+            return nil
+        end
+        return ResolveCastAction(frame, def, category, db, ClickActions.GetCustomSpell(def))
+    end,
+    ---@param def RaidBuff
+    raid = function(frame, def, category, db)
+        local castableID = GetCastableSpell(def)
+        -- The stored unit is the current pick, for the hover highlight. PreClick
+        -- picks again at click time, because the group can change in between.
+        if castableID and def.castOnMissing then
+            local _, pickUnit, blocked = ClickActions.RaidPickCast(def)
+            local action = SpellAction(castableID, not blocked and (pickUnit or "player") or nil)
+            action.pickDef = def
+            return action
+        end
+        return ResolveCastAction(frame, def, category, db, castableID)
+    end,
+}
+
+---Resolve the click action for a buff frame. Reads buff data and config only:
+---no frame writes, no secure API.
+---@param frame BuffFrame The buff frame
+---@param category CategoryName
+---@param db BRProfile
+---@return BRSecureAction? action nil when the frame has no click action
+---@return BagItem[]? actionItems Consumable items behind the action (consumable category only)
+local function ResolveAction(frame, category, db)
+    -- A click must not spend again the item that started the countdown.
+    local entry = BR.Reminders.entries[frame.key]
+    if entry and IsCountdownEntry(entry) then
+        return nil
+    end
+    local def = frame.buffDef
+    if not def then
+        return nil
+    end
+    return (CLICK_RESOLVERS[category] or ResolveBuffAction)(frame, def, category, db)
+end
+
+-- ============================================================================
+-- DESCRIPTION TOOLTIPS
+-- ============================================================================
+-- The game tooltip of the spell or item that an icon uses. The tooltip setting of
+-- the category gates it, and it never shows in combat. Info tooltips (the last
+-- target and the next pick) are separate: the setting never gates them.
+
+---@alias TooltipSubjectKind "spell"|"item"
+
+---@class DescriptionTooltipOpts
+---@field spellID? number Spell to show in place of the resolved subject
+---@field itemID? number Item to show in place of the resolved subject
+---@field addLines? fun(tooltip: table) Adds lines at the end, before the tooltip shows
+---@field fallback? fun() Draws a short tooltip while the tooltip key is up
+
+---The spell or item that a click on the frame uses, read at hover time. Where no
+---click resolves, the spell that the icon shows. Out of combat only: the click
+---resolvers read unit state, which combat can make secret.
+---@param frame BuffFrame The hovered buff frame or extra frame
+---@return TooltipSubjectKind? kind
+---@return number? id
+local function ResolveDescriptionSubject(frame)
+    if frame._br_item then
+        return "item", frame._br_item.itemID
+    end
+    if frame._br_pet_action then
+        return "spell", frame._br_pet_action.spellID
+    end
+    local def = frame.buffDef
+    if not def then
+        return nil
+    end
+    local tooltipItemID = def.tooltipItemID and def.tooltipItemID()
+    if tooltipItemID then
+        return "item", tooltipItemID
+    end
+    -- ResolveAction fills the shared scratch action. A hover never runs inside a resolve.
+    local action = ResolveAction(frame, frame.buffCategory, BR.profile)
+    -- A chat request asks for the buff, so the buff spell describes it.
+    if action and not action.chatKey then
+        -- The repair macro uses the item indoors and the mount outdoors.
+        if action.tipSpellID and not (action.tipItemID and IsIndoors()) then
+            return "spell", action.tipSpellID
+        end
+        local itemID = action.tipItemID or action.itemID
+        if itemID then
+            return "item", itemID
+        end
+        local spellID = action.macroSpellID or action.spellID
+        if action.pickDef then
+            spellID = ClickActions.PickDefCast(action.pickDef, spellID)
+        elseif action.spellFn then
+            spellID = action.spellFn()
+        end
+        if spellID then
+            return "spell", spellID
+        end
+    end
+    local spellID = GetCastableSpell(def)
+    if not spellID then
+        local shown = def.spellID
+        if type(shown) == "table" then
+            spellID = shown[1]
+        else
+            spellID = shown
+        end
+    end
+    if spellID then
+        return "spell", spellID
     end
     return nil
 end
 
----@param category string
+---@param owner table
+---@param def BuffDef? For the provider line
+---@param kind TooltipSubjectKind? nil shows only the name
+---@param id number?
+---@param name string?
+---@param addLines (fun(tooltip: table))?
+local function DrawDescriptionTooltip(owner, def, kind, id, name, addLines)
+    -- The tooltip key can redraw after combat starts.
+    if InCombatLockdown() then
+        return
+    end
+    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+    if kind == "item" then
+        GameTooltip:SetItemByID(id)
+    elseif kind == "spell" then
+        GameTooltip:SetSpellByID(id)
+        -- The provider line helps only when another class gives the buff.
+        if def and def.class and def.class ~= playerClass then
+            local className = BR.Classes.Name(def.class)
+            local c = ClassColor(def.class)
+            GameTooltip:AddLine(
+                L["BuffTooltip.ProvidedBy"]:format(className),
+                c and c.r or 1,
+                c and c.g or 1,
+                c and c.b or 1
+            )
+        end
+    else
+        -- The color arguments of GameTooltip:SetText are optional in game.
+        ---@diagnostic disable-next-line: missing-parameter
+        GameTooltip:SetText(name or "")
+    end
+    if addLines then
+        addLines(GameTooltip)
+    end
+    GameTooltip:Show()
+end
+
+---Show the description tooltip of a frame. The single gate for description tooltips:
+---callers do not check the setting.
+---@param owner table The hovered frame, which anchors the tooltip
+---@param frame BuffFrame The buff frame or extra frame that the tooltip describes
+---@param opts DescriptionTooltipOpts?
+---@return boolean shown false when the setting or combat blocks the tooltip, or when nothing describes the frame
+local function ShowDescriptionTooltip(owner, frame, opts)
+    if InCombatLockdown() or not BR.Display.IsDescriptionTooltipOn(frame.buffCategory) then
+        return false
+    end
+    ---@type TooltipSubjectKind?, number?
+    local kind, id
+    if opts and opts.itemID then
+        kind, id = "item", opts.itemID
+    elseif opts and opts.spellID then
+        kind, id = "spell", opts.spellID
+    else
+        kind, id = ResolveDescriptionSubject(frame)
+    end
+    local host = frame.isExtraFrame and frame.mainFrame or frame
+    local def = host.buffDef
+    local name = host.displayName or (def and def.name)
+    if not kind and not name then
+        return false
+    end
+    local optLines = opts and opts.addLines
+    local defLines = def and def.tooltipLines
+    local addLines = optLines
+    if defLines then
+        addLines = function(tooltip)
+            defLines(tooltip)
+            if optLines then
+                optLines(tooltip)
+            end
+        end
+    end
+    BR.Display.ShowHoverTooltip(owner, function()
+        DrawDescriptionTooltip(owner, def, kind, id, name, addLines)
+    end, opts and opts.fallback)
+    return true
+end
+
+---@param category CategoryName
 local function UpdateActionButtons(category)
     if InCombatLockdown() or BR.Display.IsTestMode() then
         return
@@ -1660,13 +2397,10 @@ local function UpdateActionButtons(category)
     end
 
     local db = BR.profile
-    local cs = db.categorySettings and db.categorySettings[category]
-    local enabled = cs and cs.clickable == true
-    local showHighlight = enabled and (cs.clickableHighlight ~= false)
+    local enabled = IsCategoryClickable(category)
+    local showHighlight = enabled and GetCategorySetting(category, "clickableHighlight") ~= false
 
-    -- A category with click-to-cast off still resolves its frames when it can host
-    -- a chat request: only the resolver knows whether a given frame lands on one.
-    local mayOverride = enabled or category == "custom" or ChatRequest.WantsCategory(category)
+    local mayOverride = MayResolveAction(category)
 
     for _, frame in pairs(frames) do
         if frame.buffCategory == category then
@@ -1674,31 +2408,34 @@ local function UpdateActionButtons(category)
             if mayOverride then
                 action, actionItems = ResolveAction(frame, category, db)
             end
+            -- The right-click menu needs an overlay also where the left click does
+            -- nothing. A loadout frame takes its own clicks, so no overlay covers it.
+            if not action and enabled and category ~= "loadout" and db.defaults.rightClickMenu ~= false then
+                action = NewAction("none", "none", true)
+            end
 
             local frameEnabled = enabled
             local frameHighlight = showHighlight
-            -- Click to cast governs casting. A chat request answers its own toggle
-            -- on the Chat Requests page, and a custom buff its own click action, so
-            -- both stay clickable where the category turned click-to-cast off.
-            if not frameEnabled and action and (action.chatKey or category == "custom") then
+            if
+                not frameEnabled
+                and action
+                and KeepsClickWhenCastOff(category, frame.buffDef, action.chatKey ~= nil)
+            then
                 frameEnabled = true
                 frameHighlight = true
             end
 
             if not frameEnabled then
-                DisableFrameAndChildren(frame, db)
+                DisableFrameAndChildren(frame)
             else
                 if action then
-                    if not frame.clickOverlay then
-                        CreateClickOverlay(frame)
-                    end
-                    local overlay = frame.clickOverlay
+                    local overlay = frame.clickOverlay or CreateClickOverlay(frame)
                     ApplyAction(overlay, action)
                     overlay:EnableMouse(true)
                     if overlay.highlight then
-                        overlay.highlight:SetShown(frameHighlight)
+                        overlay.highlight:SetShown(frameHighlight and action.kind ~= "none")
                     end
-                    if frame._br_pet_spec_icon then
+                    if frame._br_pet_action and frame._br_pet_action.petSpecIcon then
                         HookPetSpecIconHover(overlay, frame)
                     end
                 elseif frame.clickOverlay then
@@ -1706,14 +2443,14 @@ local function UpdateActionButtons(category)
                 end
 
                 if category == "consumable" then
-                    UpdateConsumableSubElements(frame, actionItems, showHighlight, frameHighlight, db)
+                    UpdateConsumableSubElements(frame, actionItems, frameHighlight, db)
                 else
-                    UpdateExtraFrameOverlays(frame, frameHighlight, db)
+                    UpdateExtraFrameOverlays(frame, frameHighlight)
                 end
             end
         end
     end
-    ScheduleSecureSync()
+    ScheduleSecureSync("actions")
 end
 
 -- ChatAction puts the channel prefix inside the macrotext, and PreClick cannot
@@ -1725,6 +2462,25 @@ local function RefreshChatRequestMacros()
     end
 end
 
+---Rewire every category, also the ones whose click to cast just turned off.
+local function UpdateAllActionButtons()
+    for _, cat in ipairs(BR.CATEGORY_ORDER) do
+        UpdateActionButtons(cat)
+    end
+end
+
+-- The registry maps a path to one refresh event, and some of these paths already have one.
+local CLICK_SETTING_KEYS = { clickable = true, clickableHighlight = true }
+local CHAT_SETTING_ROOTS = { requestBuffInChat = true, chatRequestMessages = true }
+local RequestRewire = NewNextFrameRunner(UpdateAllActionButtons)
+
+-- Deferred, so that one SetMulti rewires once, after every cache wipe of the write.
+BR.CallbackRegistry:RegisterCallback("SettingChanged", function(_, path)
+    if CLICK_SETTING_KEYS[path:match("[^.]+$")] or CHAT_SETTING_ROOTS[path:match("^[^.]+")] then
+        RequestRewire()
+    end
+end)
+
 local function RefreshOverlaySpells()
     if InCombatLockdown() or BR.Display.IsTestMode() then
         return
@@ -1735,10 +2491,8 @@ local function RefreshOverlaySpells()
     if not framesByCategory then
         return
     end
-    local db = BR.profile
     for cat in pairs(framesByCategory) do
-        local cs = db.categorySettings and db.categorySettings[cat]
-        if (cs and cs.clickable == true) or cat == "custom" or ChatRequest.WantsCategory(cat) then
+        if MayResolveAction(cat) then
             UpdateActionButtons(cat)
         end
     end
@@ -1746,20 +2500,18 @@ end
 
 BR.SecureButtons = {
     UpdateActionButtons = UpdateActionButtons,
+    ShowDescriptionTooltip = ShowDescriptionTooltip,
     UnregisterSecureHost = UnregisterSecureHost,
+    EachHostFrame = EachHostFrame,
     RefreshOverlaySpells = RefreshOverlaySpells,
     RefreshChatRequestMacros = RefreshChatRequestMacros,
-    GetConsumableActionItems = GetConsumableActionItems,
-    UpdateConsumableButtons = UpdateConsumableButtons,
-    InvalidateConsumableCache = InvalidateConsumableCache,
+    SetItemRow = SetItemRow,
     HideAllSecureFrames = HideAllSecureFrames,
     HideSecureFramesForCatKey = HideSecureFramesForCatKey,
     ScheduleSecureSync = ScheduleSecureSync,
-    ComputeConsumableFontSize = ComputeConsumableFontSize,
-    FormatStackCount = FormatStackCount,
+    GetSyncLog = GetSyncLog,
+    GetSyncLatch = GetSyncLatch,
     GetItemCooldown = GetItemCooldown,
-    BADGE_COLORS = BADGE_COLORS,
     ReapplyPetSpecIconIfHovered = ReapplyPetSpecIconIfHovered,
+    RefreshHoverTip = RefreshHoverTip,
 }
-
-BR.GameContext.RegisterCache("consumables", InvalidateConsumableCache)

@@ -1,52 +1,33 @@
-local addonName, BR = ...
+local addonName, ns = ...
+---@class BR
+local BR = ns
 
 local L = BR.L
 
 -- ============================================================================
 -- ADDON BOOTSTRAP
 -- ============================================================================
--- Runs once on ADDON_LOADED: SavedVariables/AceDB setup, versioned migrations,
--- default seeding, and options/minimap registration. Owns its own event frame,
--- because each module owns the events it consumes. Loads after Display.lua, so
--- the BR.Display.* builder and registration helpers exist.
 
 local defaults = BR.defaults
-local CATEGORIES = BR.CATEGORY_ORDER
 
 local bootstrapFrame = CreateFrame("Frame")
-bootstrapFrame:RegisterEvent("ADDON_LOADED")
+BR.Client.RegisterEvent(bootstrapFrame, "ADDON_LOADED")
 bootstrapFrame:SetScript("OnEvent", function(_, event, arg1)
     if event ~= "ADDON_LOADED" or arg1 ~= addonName then
         return
     end
     bootstrapFrame:UnregisterEvent("ADDON_LOADED")
 
-    BR.Display.SetPlayerClass((select(2, UnitClass("player"))))
-    local isFirstInstall = not BuffRemindersDB
+    -- A database without profiles and global predates AceDB and starts fresh.
+    local isFirstInstall = not BuffRemindersDB or (not BuffRemindersDB.profiles and not BuffRemindersDB.global)
     if not BuffRemindersDB then
         BuffRemindersDB = {}
+    elseif isFirstInstall then
+        wipe(BuffRemindersDB)
     end
 
-    -- ====================================================================
-    -- Pre-AceDB migration: wrap the old flat SavedVariables layout (root-level
-    -- iconSize/categorySettings/etc., no profiles) into the AceDB structure so
-    -- AceDB:New() adopts the existing data and does not report a fresh install.
-    -- On first install the table is empty, so this block seeds an empty profile.
-    -- ====================================================================
-    if not rawget(BuffRemindersDB, "profiles") then
-        local profileData, globalData = {}, {}
-        for k, v in pairs(BuffRemindersDB) do
-            if k == "minimap" then
-                globalData[k] = v
-            else
-                profileData[k] = v
-            end
-        end
-        wipe(BuffRemindersDB)
-        rawset(BuffRemindersDB, "profiles", { ["Default"] = profileData })
-        rawset(BuffRemindersDB, "profileKeys", {})
-        rawset(BuffRemindersDB, "global", globalData)
-    end
+    BR.Migrations.StampUnversionedProfiles(BuffRemindersDB.profiles)
+    BR.Migrations.RunAllProfiles(BuffRemindersDB.profiles)
 
     local aceDefaults = {
         profile = {},
@@ -62,57 +43,20 @@ bootstrapFrame:SetScript("OnEvent", function(_, event, arg1)
 
     local db = BR.profile
 
-    -- ====================================================================
-    -- Versioned migrations - dbVersion makes each migration run exactly once.
-    -- Core/Migrations.lua is append-only. Never delete or renumber a migration:
-    -- an old profile can return from any version.
-    -- ====================================================================
-    BR.Migrations.Run(db, defaults, { CATEGORIES = CATEGORIES })
-
-    BR.Profiles.DeepCopyDefault(defaults, db)
-
     if not db.customBuffs then
         db.customBuffs = {}
     end
-    BR.Display.BuildCustomBuffArray()
+    BR.UserBuffs.RebuildCustom()
 
     if not db.loadoutReminders then
         db.loadoutReminders = {}
     end
-    BR.Display.BuildLoadoutRulesArray()
+    BR.UserBuffs.RebuildLoadout()
 
-    -- A fresh install acknowledges every current what's-new cohort, because
-    -- nothing is new to a new user. An upgrade starts with an empty set, so the
-    -- additions of this release light up.
-    if isFirstInstall then
-        BR.Options.WhatsNew.MarkSeen()
-    end
+    BR.Options.WhatsNew.Initialize(isFirstInstall)
 
     -- The glow registry reads the profile and the custom-buff array, so it must build after both.
     BR.GameContext.RebuildGlowRegistry()
-
-    if not db.defaults then
-        db.defaults = {}
-    end
-    setmetatable(db.defaults, { __index = defaults.defaults })
-
-    if not db.categoryVisibility then
-        db.categoryVisibility = {}
-    end
-    for _, category in ipairs(CATEGORIES) do
-        if not db.categoryVisibility[category] then
-            local defaultVis = defaults.categoryVisibility[category]
-            db.categoryVisibility[category] = {
-                openWorld = defaultVis and defaultVis.openWorld ~= false,
-                housing = defaultVis and defaultVis.housing == true,
-                dungeon = defaultVis and defaultVis.dungeon ~= false,
-                scenario = defaultVis and defaultVis.scenario ~= false,
-                raid = defaultVis and defaultVis.raid ~= false,
-                pvp = defaultVis and defaultVis.pvp ~= false,
-                hideInPvPMatch = defaultVis and defaultVis.hideInPvPMatch == true,
-            }
-        end
-    end
 
     local settingsPanel = CreateFrame("Frame")
     settingsPanel.name = "BuffReminders"
@@ -120,6 +64,7 @@ bootstrapFrame:SetScript("OnEvent", function(_, event, arg1)
     local title = settingsPanel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
     title:SetPoint("TOPLEFT", 16, -16)
     title:SetText("BuffReminders")
+    BR.ApplyTitleColor(title)
 
     local desc = settingsPanel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     desc:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
@@ -156,6 +101,7 @@ bootstrapFrame:SetScript("OnEvent", function(_, event, arg1)
                     BR.Options.Toggle()
                 elseif button == "RightButton" then
                     BR.Display.ToggleTestMode()
+                    BR.Components.RefreshAll()
                 end
             end,
             OnTooltipShow = function(tooltip)
@@ -176,16 +122,39 @@ bootstrapFrame:SetScript("OnEvent", function(_, event, arg1)
     C_Timer.After(5, function()
         local glob = BR.aceDB.global
         if isFirstInstall then
-            -- A fresh install never had the dismiss button. Skip the transition notice.
-            glob.snoozeNoticeShown = true
             print("|cff00ccffBuffReminders:|r " .. L["Display.LoginFirstInstall"])
+        end
+        -- Dead keys: nothing reads them.
+        glob.snoozeNoticeShown = nil
+        glob.seenVersions = nil
+        -- A change notice shows once per account. A nil text skips it on this client.
+        local notices = {
+            { flag = "casterNameNoticeShown", text = L["Display.LoginCasterName"] },
+            { flag = "reminderMenuNoticeShown", text = L["Display.LoginSnooze"] },
+            {
+                flag = "smartModeNoticeShown",
+                text = BR.ByClient({ retail = BR.NONE, forever = L["Display.LoginSmartMode"] }),
+            },
+        }
+        if isFirstInstall then
+            -- A fresh install has no earlier behavior to explain. Skip the change notices.
+            for _, notice in ipairs(notices) do
+                glob[notice.flag] = true
+            end
             return
         end
-        -- Right-click and /br snooze replace the consumable dismiss button.
-        -- An existing user gets this notice one time only.
-        if BR.profile.showLoginMessages ~= false and not glob.snoozeNoticeShown then
-            glob.snoozeNoticeShown = true
-            print("|cff00ccffBuffReminders:|r " .. L["Display.LoginSnooze"])
+        if not BR.profile.showLoginMessages then
+            return
+        end
+        for _, notice in ipairs(notices) do
+            if notice.text and not glob[notice.flag] then
+                glob[notice.flag] = true
+                print("|cff00ccffBuffReminders:|r " .. notice.text)
+            end
         end
     end)
+
+    -- Last, so that a missing registration cannot stop the setup above.
+    BR.GameContext.AssertCachesRegistered()
+    BR.Reminders.AssertCategoriesRegistered()
 end)

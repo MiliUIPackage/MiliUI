@@ -1,14 +1,12 @@
-local _, BR = ...
+local _, ns = ...
+---@class BR
+local BR = ns
 
 -- ============================================================================
 -- OPTIONS PANEL SHELL
 -- ============================================================================
--- Builds the panel chrome and a sidebar nav that lazily builds and swaps page
--- content.
---
--- Each page is registered as BR.Options.Pages.<id> = { title, Build = fn(content), showMasqueBanner = bool }.
-
-local max, min = math.max, math.min
+-- The panel chrome and a sidebar nav that builds a page on its first visit.
+-- The header search box filters the SEARCH_PAGE_ID page through its Search(text) function.
 
 local L = BR.L
 local Components = BR.Components
@@ -17,10 +15,6 @@ local CreatePanel = BR.CreatePanel
 local PANEL_ZOOM = BR.PANEL_ZOOM
 
 local ToggleTestMode = BR.Display.ToggleTestMode
-
-local IsMasqueActive = BR.Masque and BR.Masque.IsActive or function()
-    return false
-end
 
 local C = BR.Options.Constants
 local PANEL_WIDTH = C.PANEL_WIDTH
@@ -31,15 +25,34 @@ local CONTENT_TOP_OFFSET = C.CONTENT_TOP_OFFSET
 local PANEL_BOTTOM_MARGIN = C.PANEL_BOTTOM_MARGIN
 local SCROLLBAR_WIDTH = C.SCROLLBAR_WIDTH
 local COL_PADDING = C.COL_PADDING
+-- Top of the content: the header divider, and the bottom of the header band.
+local HEADER_HEIGHT = CONTENT_TOP_OFFSET - 4
 
-local BORDER_R, BORDER_G, BORDER_B = unpack(BR.Colors.Border)
-local ACCENT_R, ACCENT_G, ACCENT_B = unpack(BR.Colors.Accent)
+local Theme = BR.Theme
+local SetTextColor = BR.SetThemeTextColor
+local SetColorTexture = BR.SetThemeColorTexture
+local PaintGradient = BR.PaintGradient
 
 local optionsPanel = nil
 
 -- ============================================================================
 -- POPUP DIALOGS
 -- ============================================================================
+
+StaticPopupDialogs["BUFFREMINDERS_DELETE_PROFILE"] = {
+    text = L["Dialog.DeleteProfile"],
+    button1 = L["Options.Delete"],
+    button2 = L["Dialog.Cancel"],
+    OnAccept = function(_, data)
+        BR.Profiles.DeleteProfile(data.name)
+        data.onDeleted()
+    end,
+    showAlert = true,
+    timeout = 0,
+    whileDead = true,
+    hideOnEscape = true,
+    preferredIndex = 3,
+}
 
 StaticPopupDialogs["BUFFREMINDERS_RESET_DEFAULTS"] = {
     text = L["Dialog.ResetProfile"],
@@ -56,26 +69,12 @@ StaticPopupDialogs["BUFFREMINDERS_RESET_DEFAULTS"] = {
     preferredIndex = 3,
 }
 
-StaticPopupDialogs["BUFFREMINDERS_RELOAD_UI"] = {
-    text = L["Dialog.ReloadPrompt"],
-    button1 = L["Dialog.Reload"],
-    button2 = L["Dialog.Cancel"],
-    OnAccept = function()
-        ReloadUI()
-    end,
-    timeout = 0,
-    whileDead = true,
-    hideOnEscape = true,
-    preferredIndex = 3,
-}
-
 local function CreateNewProfile(name)
     if name == "" then
         return
     end
-    -- New profiles start blank: SetProfile on a fresh name creates an empty
-    -- profile and fires OnProfileChanged -> RefreshAfterProfileChange, which
-    -- fills in defaults. No CopyProfile, so it does not clone the current one.
+    -- SetProfile on a new name creates an empty profile, which the defaults fill.
+    -- The new profile does not copy the current one.
     BR.aceDB:SetProfile(name)
     if BR.Options.RefreshProfileDropdown then
         BR.Options.RefreshProfileDropdown()
@@ -88,8 +87,7 @@ StaticPopupDialogs["BUFFREMINDERS_NEW_PROFILE"] = {
     button2 = L["Dialog.Cancel"],
     hasEditBox = true,
     editBoxWidth = 200,
-    -- AceDB rejects a profile name longer than 50 characters.
-    maxLetters = 50,
+    maxLetters = BR.Profiles.MAX_NAME_LENGTH,
     OnAccept = function(self)
         CreateNewProfile(self.EditBox:GetText():trim())
     end,
@@ -112,7 +110,7 @@ StaticPopupDialogs["BUFFREMINDERS_DISCORD_URL"] = {
     hasEditBox = true,
     editBoxWidth = 250,
     OnShow = function(self)
-        self.EditBox:SetText("https://discord.gg/qezQ2hXJJ7")
+        self.EditBox:SetText(BR.DISCORD_URL)
         self.EditBox:HighlightText()
         self.EditBox:SetFocus()
     end,
@@ -149,70 +147,49 @@ StaticPopupDialogs["BUFFREMINDERS_KOFI_URL"] = {
 -- ============================================================================
 
 local function CreateSidebarGroupHeader(parent, text)
+    local colors = Theme.sidebarGroup
     local header = CreateFrame("Frame", nil, parent)
     header:SetSize(SIDEBAR_WIDTH, 22)
 
     local fs = header:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     fs:SetPoint("LEFT", 8, 0)
-    fs:SetText("|cffffcc00" .. text:upper() .. "|r")
     fs:SetJustifyH("LEFT")
+    fs:SetText(text:upper())
+    SetTextColor(fs, colors.text)
     header.label = fs
 
     local sep = header:CreateTexture(nil, "ARTWORK")
     sep:SetHeight(1)
     sep:SetPoint("BOTTOMLEFT", 4, 1)
     sep:SetPoint("BOTTOMRIGHT", -4, 1)
-    sep:SetColorTexture(0.4, 0.32, 0.05, 0.6)
+    PaintGradient(sep, "HORIZONTAL", colors.left, colors.right)
 
     return header
 end
 
--- A small red notification dot pinned to the right of a sidebar label (page
--- button or group header). It stays hidden until unacknowledged new features
--- exist.
-local NOTIFY_DOT_TEXTURE = "Interface\\AddOns\\BuffReminders\\Media\\dot.tga"
-local NOTIFY_DOT_COLOR = { 0.88, 0.42, 0.40 }
-local function AttachNotificationDot(anchorLabel)
-    local dot = anchorLabel:GetParent():CreateTexture(nil, "OVERLAY")
-    dot:SetTexture(NOTIFY_DOT_TEXTURE)
-    dot:SetVertexColor(NOTIFY_DOT_COLOR[1], NOTIFY_DOT_COLOR[2], NOTIFY_DOT_COLOR[3])
-    dot:SetSize(10, 10)
-    dot:SetPoint("LEFT", anchorLabel, "RIGHT", 6, 0)
-    dot:Hide()
-    return dot
-end
-
--- A toggle for the sidebar footer (Lock / Test). When active, its fill, border
--- and text take the given accent.
+-- A toggle for the sidebar footer (Lock / Test).
 -- opts: { accent = {r,g,b}, tooltip = {title, desc}, onClick = fn(self) }.
 local function CreateFooterToggle(parent, opts)
-    local accent = opts.accent
-    local btn = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    local btn = CreateFrame("Button", nil, parent)
     btn:SetHeight(24)
-    btn:SetBackdrop({
-        bgFile = "Interface\\Buttons\\WHITE8x8",
-        edgeFile = "Interface\\Buttons\\WHITE8x8",
-        edgeSize = 1,
-    })
+    local surface = BR.CreateSurface(btn)
     local label = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     label:SetPoint("CENTER", 0, 0)
     btn.label = label
 
+    local styles = Theme.footer
+    local normalStyle = BR.ResolveStyle(styles.normal, opts.accent)
+    local hoverStyle = BR.ResolveStyle(styles.hover, opts.accent)
+    local activeStyle = BR.ResolveStyle(styles.active, opts.accent)
     local isHovered, isActive = false, false
     local function Update()
+        local style = normalStyle
         if isActive then
-            btn:SetBackdropColor(accent[1], accent[2], accent[3], 0.22)
-            btn:SetBackdropBorderColor(accent[1], accent[2], accent[3], 1)
-            label:SetTextColor(1, 1, 1)
+            style = activeStyle
         elseif isHovered then
-            btn:SetBackdropColor(1, 1, 1, 0.06)
-            btn:SetBackdropBorderColor(accent[1], accent[2], accent[3], 0.8)
-            label:SetTextColor(1, 1, 1)
-        else
-            btn:SetBackdropColor(0, 0, 0, 0)
-            btn:SetBackdropBorderColor(BORDER_R, BORDER_G, BORDER_B, 1)
-            label:SetTextColor(0.85, 0.85, 0.85)
+            style = hoverStyle
         end
+        BR.PaintStyled(surface, label, style)
     end
 
     btn:SetScript("OnEnter", function()
@@ -244,19 +221,33 @@ local function CreateFooterToggle(parent, opts)
     return btn
 end
 
+---@param btn table
+---@param hovered boolean
+local function PaintSidebarButton(btn, hovered)
+    local nav = Theme.nav
+    local style = nav.idle
+    if btn.isActive then
+        style = nav.active
+    elseif hovered then
+        style = nav.hover
+    end
+    PaintGradient(btn.bg, "HORIZONTAL", style.left, style.right)
+    SetTextColor(btn.label, style.text)
+    btn.accent:SetShown(btn.isActive)
+end
+
 local function CreateSidebarButton(parent, text)
     local btn = CreateFrame("Button", nil, parent)
     btn:SetSize(SIDEBAR_WIDTH, 24)
 
     local bg = btn:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
-    bg:SetColorTexture(1, 1, 1, 0)
     btn.bg = bg
 
     local accent = btn:CreateTexture(nil, "ARTWORK")
-    accent:SetSize(2, 18)
+    accent:SetSize(2, Theme.nav.barHeight)
     accent:SetPoint("LEFT", 0, 0)
-    accent:SetColorTexture(ACCENT_R, ACCENT_G, ACCENT_B, 1)
+    SetColorTexture(accent, Theme.nav.bar)
     accent:Hide()
     btn.accent = accent
 
@@ -267,29 +258,15 @@ local function CreateSidebarButton(parent, text)
     btn.label = fs
 
     btn:SetScript("OnEnter", function(self)
-        if not self.isActive then
-            self.bg:SetColorTexture(1, 1, 1, 0.06)
-        end
+        PaintSidebarButton(self, true)
     end)
     btn:SetScript("OnLeave", function(self)
-        if not self.isActive then
-            self.bg:SetColorTexture(1, 1, 1, 0)
-        end
+        PaintSidebarButton(self, false)
     end)
-
     function btn:SetActive(active)
         self.isActive = active
-        if active then
-            self.bg:SetColorTexture(ACCENT_R, ACCENT_G, ACCENT_B, 0.12)
-            self.accent:Show()
-            self.label:SetTextColor(1, 1, 1)
-        else
-            self.bg:SetColorTexture(1, 1, 1, 0)
-            self.accent:Hide()
-            self.label:SetTextColor(0.85, 0.85, 0.85)
-        end
+        PaintSidebarButton(self, self:IsVisible() and self:IsMouseOver())
     end
-
     btn:SetActive(false)
     return btn
 end
@@ -298,20 +275,48 @@ end
 -- PANEL BUILDER
 -- ============================================================================
 
+local SEARCH_PAGE_ID = "allBuffs"
+local SEARCH_WIDTH = 200
+
+---@return SearchBox holder
+---@return fun(matches: integer, searching: boolean) update Syncs the box and the match count
+local function CreateSearchBar(parent)
+    local holder = Components.SearchBox(parent, {
+        width = SEARCH_WIDTH,
+        placeholder = L["Options.SearchReminders"],
+        tooltip = { title = L["Options.SearchReminders"], desc = L["Options.SearchReminders.Desc"] },
+    })
+    holder.editBox:HookScript("OnEscapePressed", function(self)
+        self:SetText("")
+    end)
+
+    local count = holder.box:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    BR.ApplyNoteColor(count)
+    count:SetPoint("RIGHT", holder.clear, "LEFT", -2, 0)
+
+    local function Update(matches, searching)
+        count:SetShown(searching)
+        count:SetFormattedText(L["Options.SearchCount"], matches)
+        holder:SetRightInset(searching and count:GetStringWidth() + 4 or 0)
+    end
+    Update(0, false)
+    return holder, Update
+end
+
 local function CreateOptionsPanel()
-    local panel = CreatePanel("BuffRemindersOptions", PANEL_WIDTH, PANEL_HEIGHT, { escClose = true })
+    local panel = CreatePanel("BuffRemindersOptions", PANEL_WIDTH, PANEL_HEIGHT, {
+        escClose = true,
+        header = HEADER_HEIGHT,
+        brackets = true,
+    })
     panel:Hide()
 
-    -- EditBox tracker so panel-wide hide clears focus. Components owns the
-    -- pruning; every edit box a factory builds lands here, dialogs included.
+    -- Every edit box that a factory builds lands here, in dialogs too, so a panel hide clears focus.
     local panelEditBoxes = {}
     Components.SetEditBoxesRef(panelEditBoxes)
     panel:SetScript("OnHide", function()
         Components.ClearEditBoxFocus()
-        -- A panel close acknowledges this release's additions. Persist first,
-        -- then recompute the snapshot, so the next open shows no dots.
-        BR.Options.WhatsNew.MarkSeen()
-        BR.Options.WhatsNew.Refresh()
+        BR.HideOptionsTooltip()
     end)
 
     -- ====================================================================
@@ -319,16 +324,31 @@ local function CreateOptionsPanel()
     -- ====================================================================
     local title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     title:SetPoint("TOPLEFT", COL_PADDING, -14)
-    title:SetText("|cffffffffBuff|r|cffffcc00Reminders|r")
+    local brand = Theme.headerBrand
+    title:SetText(BR.ColorCode(brand[1]) .. "Buff|r" .. BR.ColorCode(brand[2]) .. "Reminders|r")
+    local headerDot = BR.ColorCode(Theme.headerDot) .. "\194\183|r"
 
     local version = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     version:SetPoint("LEFT", title, "RIGHT", 6, 0)
     local addonVersion = C_AddOns.GetAddOnMetadata("BuffReminders", "Version") or ""
     version:SetText(addonVersion)
+    SetTextColor(version, Theme.version)
+
+    local discordAnchor = version
+    local logoWidth = Theme.headerLogoWidth
+    local expansionInfo = logoWidth > 0 and GetExpansionDisplayInfo(GetClientDisplayExpansionLevel())
+    if expansionInfo and expansionInfo.logo then
+        local logo = panel:CreateTexture(nil, "ARTWORK")
+        logo:SetTexture(expansionInfo.logo)
+        -- The client logo texture is 256x128.
+        logo:SetSize(logoWidth, logoWidth / 2)
+        logo:SetPoint("LEFT", version, "RIGHT", 2, 0)
+        discordAnchor = logo
+    end
 
     local discordSep = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    discordSep:SetPoint("LEFT", version, "RIGHT", 6, 0)
-    discordSep:SetText("|cff555555·|r")
+    discordSep:SetPoint("LEFT", discordAnchor, "RIGHT", 6, 0)
+    discordSep:SetText(headerDot)
 
     local discordLink = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     discordLink:SetPoint("LEFT", discordSep, "RIGHT", 6, 0)
@@ -341,7 +361,7 @@ local function CreateOptionsPanel()
     end)
     discordHit:SetScript("OnEnter", function()
         discordLink:SetText("|cff99aaff" .. L["Options.JoinDiscord"] .. "|r")
-        BR.ShowTooltip(discordHit, L["Options.JoinDiscord.Title"], L["Options.JoinDiscord.Desc"], "ANCHOR_BOTTOM")
+        BR.ShowTooltip(discordHit, L["Options.JoinDiscord"], L["Options.JoinDiscord.Desc"], "ANCHOR_BOTTOM")
     end)
     discordHit:SetScript("OnLeave", function()
         discordLink:SetText("|cff7289da" .. L["Options.JoinDiscord"] .. "|r")
@@ -350,7 +370,7 @@ local function CreateOptionsPanel()
 
     local kofiSep = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     kofiSep:SetPoint("LEFT", discordLink, "RIGHT", 6, 0)
-    kofiSep:SetText("|cff555555·|r")
+    kofiSep:SetText(headerDot)
 
     local kofiLink = panel:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     kofiLink:SetPoint("LEFT", kofiSep, "RIGHT", 6, 0)
@@ -363,22 +383,21 @@ local function CreateOptionsPanel()
     end)
     kofiHit:SetScript("OnEnter", function()
         kofiLink:SetText("|cffff8a88" .. L["Options.SupportKofi"] .. "|r")
-        BR.ShowTooltip(kofiHit, L["Options.SupportKofi.Title"], L["Options.SupportKofi.Desc"], "ANCHOR_BOTTOM")
     end)
     kofiHit:SetScript("OnLeave", function()
         kofiLink:SetText("|cffff5e5b" .. L["Options.SupportKofi"] .. "|r")
-        BR.HideTooltip()
     end)
 
     -- ====================================================================
-    -- TOP BAR: scale stepper + close button
+    -- TOP BAR: zoom control + close button
     -- ====================================================================
     local MIN_PCT, MAX_PCT = PANEL_ZOOM.MIN, PANEL_ZOOM.MAX
 
-    local closeBtn = BR.Options.Helpers.AddCloseButton(panel)
+    BR.AddCloseButton(panel)
 
     local scaleHolder = CreateFrame("Frame", nil, panel)
-    scaleHolder:SetPoint("RIGHT", closeBtn, "LEFT", -8, 0)
+    -- The controls center on the header band, as the title does. The close button keeps the corner.
+    scaleHolder:SetPoint("RIGHT", panel, "TOPRIGHT", -BR.CLOSE_BUTTON_EXTENT - 8, -HEADER_HEIGHT / 2)
     scaleHolder:SetSize(60, 16)
 
     local scaleDown = scaleHolder:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -393,17 +412,23 @@ local function CreateOptionsPanel()
     scaleUp:SetPoint("LEFT", scaleValue, "RIGHT", 4, 0)
     scaleUp:SetText(">")
 
+    local zoomIdle, zoomLimit, zoomHover = Theme.zoom.idle, Theme.zoom.limit, Theme.zoom.hover
+
+    -- The panel shrinks to fit the screen, so a higher zoom past the fit draws nothing larger.
+    local function CanZoomIn()
+        return BR.GetPanelZoom() < MAX_PCT and panel:GetScale() >= BR.PanelScale() - 0.0001
+    end
+
     local function UpdateScaleText()
         local pct = BR.GetPanelZoom()
         scaleValue:SetText(pct .. "%")
-        scaleDown:SetTextColor(pct > MIN_PCT and 1 or 0.4, pct > MIN_PCT and 1 or 0.4, pct > MIN_PCT and 1 or 0.4)
-        scaleUp:SetTextColor(pct < MAX_PCT and 1 or 0.4, pct < MAX_PCT and 1 or 0.4, pct < MAX_PCT and 1 or 0.4)
+        SetTextColor(scaleDown, pct > MIN_PCT and zoomIdle or zoomLimit)
+        SetTextColor(scaleUp, CanZoomIn() and zoomIdle or zoomLimit)
     end
 
     local function UpdateScale(delta)
-        BR.profile.optionsPanelZoom = max(MIN_PCT, min(MAX_PCT, BR.GetPanelZoom() + delta))
-        panel:SetScale(BR.PanelScale())
-        BR.RefreshDialogScales()
+        BR.SetPanelZoom(BR.GetPanelZoom() + delta)
+        BR.RefreshScaledFrames()
         UpdateScaleText()
     end
 
@@ -414,7 +439,7 @@ local function CreateOptionsPanel()
     end)
     downBtn:SetScript("OnEnter", function()
         if BR.GetPanelZoom() > MIN_PCT then
-            scaleDown:SetTextColor(ACCENT_R, ACCENT_G, ACCENT_B)
+            SetTextColor(scaleDown, zoomHover)
         end
     end)
     downBtn:SetScript("OnLeave", function()
@@ -424,11 +449,13 @@ local function CreateOptionsPanel()
     local upBtn = CreateFrame("Button", nil, scaleHolder)
     upBtn:SetAllPoints(scaleUp)
     upBtn:SetScript("OnClick", function()
-        UpdateScale(PANEL_ZOOM.STEP)
+        if CanZoomIn() then
+            UpdateScale(PANEL_ZOOM.STEP)
+        end
     end)
     upBtn:SetScript("OnEnter", function()
-        if BR.GetPanelZoom() < MAX_PCT then
-            scaleUp:SetTextColor(ACCENT_R, ACCENT_G, ACCENT_B)
+        if CanZoomIn() then
+            SetTextColor(scaleUp, zoomHover)
         end
     end)
     upBtn:SetScript("OnLeave", function()
@@ -437,15 +464,25 @@ local function CreateOptionsPanel()
 
     UpdateScaleText()
 
-    panel:SetScale(BR.PanelScale())
+    local searchHolder, UpdateSearchBar = CreateSearchBar(panel)
+    local searchEdit = searchHolder.editBox
+    searchHolder:SetPoint("RIGHT", scaleHolder, "LEFT", -16, 0)
+
+    BR.CallbackRegistry:RegisterCallback("PixelGridChanged", function()
+        if panel:IsShown() then
+            -- The zoom limit reads the fitted scale, and the order of two listeners is undefined.
+            BR.RefreshScaledFrames()
+            UpdateScaleText()
+        end
+    end)
 
     -- The header divider is the top layout primitive: the sidebar and the
     -- content area hang from it and run to the panel's bottom margin.
     local headerSep = panel:CreateTexture(nil, "ARTWORK")
     headerSep:SetHeight(1)
-    headerSep:SetPoint("TOPLEFT", SIDEBAR_X, -CONTENT_TOP_OFFSET + 4)
-    headerSep:SetPoint("TOPRIGHT", -COL_PADDING, -CONTENT_TOP_OFFSET + 4)
-    headerSep:SetColorTexture(BORDER_R, BORDER_G, BORDER_B, 1)
+    headerSep:SetPoint("TOPLEFT", SIDEBAR_X, -HEADER_HEIGHT)
+    headerSep:SetPoint("TOPRIGHT", -COL_PADDING, -HEADER_HEIGHT)
+    BR.AddGroove(headerSep, Theme.groove.header)
 
     -- ====================================================================
     -- SIDEBAR
@@ -455,21 +492,24 @@ local function CreateOptionsPanel()
     sidebar:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", SIDEBAR_X, PANEL_BOTTOM_MARGIN)
     sidebar:SetWidth(SIDEBAR_WIDTH)
 
+    -- The inset keeps the recess clear of the shade line under the header groove.
+    local sidebarColors = Theme.sidebar
+    local sidebarTop = -sidebarColors.inset
+
     local sidebarBg = sidebar:CreateTexture(nil, "BACKGROUND")
-    sidebarBg:SetAllPoints()
-    sidebarBg:SetColorTexture(0, 0, 0.04, 0.35)
+    sidebarBg:SetPoint("TOPLEFT", 0, sidebarTop)
+    sidebarBg:SetPoint("BOTTOMRIGHT", 0, 0)
 
     local sidebarBorder = sidebar:CreateTexture(nil, "BORDER")
     sidebarBorder:SetWidth(1)
-    sidebarBorder:SetPoint("TOPRIGHT", 0, 0)
+    sidebarBorder:SetPoint("TOPRIGHT", 0, sidebarTop)
     sidebarBorder:SetPoint("BOTTOMRIGHT", 0, 0)
-    sidebarBorder:SetColorTexture(BORDER_R, BORDER_G, BORDER_B, 1)
+    PaintGradient(sidebarBg, "VERTICAL", sidebarColors.bottom, sidebarColors.top)
+    SetColorTexture(sidebarBorder, sidebarColors.edge)
 
     -- ====================================================================
     -- CONTENT AREA
     -- ====================================================================
-    -- Each page gets its own ScrollableContainer. The page content is built
-    -- lazily, on the first navigation to that page.
     local contentArea = CreateFrame("Frame", nil, panel)
     contentArea:SetPoint("TOPLEFT", headerSep, "BOTTOMLEFT", SIDEBAR_WIDTH + 6, 0)
     contentArea:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -COL_PADDING + 4, PANEL_BOTTOM_MARGIN)
@@ -477,10 +517,6 @@ local function CreateOptionsPanel()
     local pageContainers = {} -- pageId -> scrollFrame
     local pageBuilt = {} -- pageId -> bool
     local activePageId = nil
-
-    -- Banner (Masque) - only visible on pages that flag showMasqueBanner.
-    local masqueBanner
-    local UpdateBannerLayout
 
     local function CreatePageContainer(pageId)
         local scrollFrame, content = Components.ScrollableContainer(contentArea, {
@@ -515,24 +551,15 @@ local function CreateOptionsPanel()
     end
 
     local sidebarButtons = {} -- pageId -> button
-    local pageDots = {} -- pageId -> what's-new dot on that sidebar button
-    local groupDots = {} -- { dot, group } per sidebar group header (bubble-up)
-
-    local function UpdateWhatsNewDots()
-        local WhatsNew = BR.Options.WhatsNew
-        for pageId, dot in pairs(pageDots) do
-            dot:SetShown(WhatsNew.IsPageNew(pageId))
-        end
-        for _, gd in ipairs(groupDots) do
-            gd.dot:SetShown(WhatsNew.IsGroupNew(gd.group))
-        end
-    end
-
     local function ActivatePage(pageId)
         if activePageId == pageId then
             return
         end
         activePageId = pageId
+        -- The search filters one page, so a kept query would hide rows on the next visit with no visible reason.
+        if pageId ~= SEARCH_PAGE_ID and searchEdit:GetText() ~= "" then
+            searchEdit:SetText("")
+        end
         for id, scrollFrame in pairs(pageContainers) do
             if id == pageId then
                 BuildPageIfNeeded(id)
@@ -544,9 +571,9 @@ local function CreateOptionsPanel()
         for id, btn in pairs(sidebarButtons) do
             btn:SetActive(id == pageId)
         end
-        if masqueBanner then
-            masqueBanner:Refresh()
-            UpdateBannerLayout()
+        -- The first activation runs while the panel builds, before the OnShow session starts.
+        if panel:IsShown() then
+            BR.Options.WhatsNew.VisitPage(pageId)
         end
         Components.RefreshAll()
     end
@@ -568,7 +595,6 @@ local function CreateOptionsPanel()
             local header = CreateSidebarGroupHeader(sidebar, L[group.titleKey] or group.titleKey)
             header:SetPoint("TOPLEFT", 0, sidebarY)
             sidebarY = sidebarY - 22
-            groupDots[#groupDots + 1] = { dot = AttachNotificationDot(header.label), group = group }
 
             for _, pageId in ipairs(group.pages) do
                 local page = BR.Options.Pages[pageId]
@@ -579,74 +605,48 @@ local function CreateOptionsPanel()
                         ActivatePage(pageId)
                     end)
                     sidebarButtons[pageId] = btn
-                    pageDots[pageId] = AttachNotificationDot(btn.label)
+                    BR.Options.WhatsNew.AttachPageTag(btn, pageId)
                     sidebarY = sidebarY - 24
-                    -- Pre-create the page container so masque banner refresh / page-show events work.
+                    -- ActivatePage shows and builds only pages that have a container.
                     CreatePageContainer(pageId)
                     if not firstPageId then
                         firstPageId = pageId
                     end
                 end
             end
-            sidebarY = sidebarY - 6 -- group gap
-        end
-    end
-
-    -- ====================================================================
-    -- BANNERS (Masque, Anchor unlock)
-    -- ====================================================================
-    masqueBanner = Components.Banner(panel, {
-        text = L["Options.MasqueNote"],
-        icon = "QuestNormal",
-        color = "orange",
-        visible = function()
-            if not IsMasqueActive() then
-                return false
-            end
-            local page = activePageId and BR.Options.Pages[activePageId]
-            return page and page.showMasqueBanner == true
-        end,
-    })
-
-    local BANNER_GAP = 6
-
-    UpdateBannerLayout = function()
-        contentArea:ClearAllPoints()
-        contentArea:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -COL_PADDING + 4, PANEL_BOTTOM_MARGIN)
-        if masqueBanner:IsShown() then
-            masqueBanner:ClearAllPoints()
-            masqueBanner:SetPoint("TOPLEFT", headerSep, "BOTTOMLEFT", SIDEBAR_WIDTH + 6, -BANNER_GAP)
-            masqueBanner:SetPoint("RIGHT", panel, "RIGHT", -COL_PADDING + 4, 0)
-            masqueBanner:FitHeight()
-            contentArea:SetPoint("TOPLEFT", masqueBanner, "BOTTOMLEFT", 0, -BANNER_GAP)
-        else
-            contentArea:SetPoint("TOPLEFT", headerSep, "BOTTOMLEFT", SIDEBAR_WIDTH + 6, 0)
+            sidebarY = sidebarY - 6
         end
     end
 
     panel:SetScript("OnShow", function()
+        BR.Options.WhatsNew.BeginSession()
+        -- A caller can switch the page right after the show, so the visit waits for the page that stays.
+        C_Timer.After(0, function()
+            if panel:IsShown() and activePageId then
+                BR.Options.WhatsNew.VisitPage(activePageId)
+                Components.RefreshAll()
+            end
+        end)
         Components.RefreshAll()
-        if masqueBanner then
-            masqueBanner:Refresh()
-        end
-        UpdateBannerLayout()
-        UpdateWhatsNewDots()
     end)
+    -- After SetScript, which drops the hooks of an earlier script. The label hook runs after the
+    -- scale hook, because the zoom limit reads the fitted scale.
+    BR.RegisterScaledFrame(panel)
+    panel:HookScript("OnShow", UpdateScaleText)
 
     -- ====================================================================
     -- SIDEBAR FOOTER (global tools: Lock + Test)
     -- ====================================================================
     -- Both are global mode toggles, so they stay reachable from every page.
     local FOOTER_WIDTH = SIDEBAR_WIDTH - 24
-    local FOOTER_PAD = 10 -- symmetric gap above the cluster (below the divider) and below it (to the sidebar edge)
-    local UNLOCK_ACCENT = { 0.95, 0.55, 0.2 } -- orange = "edit mode", matching the anchor hint banner
+    local FOOTER_PAD = 10 -- gap from the toggles up to the divider and down to the sidebar edge
+    local UNLOCK_ACCENT = { 0.95, 0.55, 0.2 } -- the orange of the anchor hint banner
 
     local testToggle = CreateFooterToggle(sidebar, {
-        accent = { ACCENT_R, ACCENT_G, ACCENT_B },
-        tooltip = { title = L["Options.TestAppearance"], desc = L["Options.TestAppearance.Desc"] },
+        accent = BR.Colors.Accent,
+        tooltip = { title = L["Options.Test"], desc = L["Options.TestAppearance.Desc"] },
         onClick = function(self)
             ToggleTestMode()
-            self:Refresh()
         end,
     })
     testToggle:SetWidth(FOOTER_WIDTH)
@@ -658,6 +658,9 @@ local function CreateOptionsPanel()
     end
     testToggle:Refresh()
     table.insert(BR.RefreshableComponents, testToggle)
+    BR.CallbackRegistry:RegisterCallback("TestModeChanged", function()
+        testToggle:Refresh()
+    end)
     panel.testToggle = testToggle
 
     local lockToggle = CreateFooterToggle(sidebar, {
@@ -678,11 +681,11 @@ local function CreateOptionsPanel()
     lockToggle:Refresh()
     table.insert(BR.RefreshableComponents, lockToggle)
 
-    local footerSep = sidebar:CreateTexture(nil, "ARTWORK")
-    footerSep:SetHeight(1)
-    footerSep:SetPoint("BOTTOMLEFT", lockToggle, "TOPLEFT", 0, FOOTER_PAD)
-    footerSep:SetPoint("BOTTOMRIGHT", lockToggle, "TOPRIGHT", 0, FOOTER_PAD)
-    footerSep:SetColorTexture(BORDER_R, BORDER_G, BORDER_B, 0.7)
+    local footerSepLeft, footerSepRight = BR.CreateRule(sidebar, "ARTWORK", Theme.footerRule)
+    footerSepLeft:SetPoint("BOTTOMLEFT", lockToggle, "TOPLEFT", 0, FOOTER_PAD)
+    footerSepLeft:SetPoint("BOTTOMRIGHT", lockToggle, "TOP", 0, FOOTER_PAD)
+    footerSepRight:SetPoint("BOTTOMLEFT", lockToggle, "TOP", 0, FOOTER_PAD)
+    footerSepRight:SetPoint("BOTTOMRIGHT", lockToggle, "TOPRIGHT", 0, FOOTER_PAD)
 
     local unlockBanner = Components.Banner(panel, {
         text = L["Options.AnchorHint"],
@@ -696,9 +699,21 @@ local function CreateOptionsPanel()
     unlockBanner:SetPoint("TOPLEFT", panel, "BOTTOMLEFT", 0, 0)
     unlockBanner:SetPoint("TOPRIGHT", panel, "BOTTOMRIGHT", 0, 0)
 
-    -- Snapshot the unacknowledged what's-new entries before the first page
-    -- builds. The row dots and the sidebar bubble-up read that snapshot.
-    BR.Options.WhatsNew.Refresh()
+    -- A query typed on another page opens the search page first.
+    searchEdit:HookScript("OnTextChanged", function(self)
+        local text = self:GetText()
+        if text ~= "" and activePageId ~= SEARCH_PAGE_ID and BR.Options.Pages[SEARCH_PAGE_ID] then
+            ActivatePage(SEARCH_PAGE_ID)
+        end
+        local matches, searching = 0, false
+        if pageBuilt[SEARCH_PAGE_ID] then
+            matches, searching = BR.Options.Pages[SEARCH_PAGE_ID].Search(text)
+        end
+        UpdateSearchBar(matches, searching)
+    end)
+    panel:HookScript("OnHide", function()
+        searchEdit:SetText("")
+    end)
 
     if firstPageId then
         ActivatePage(firstPageId)
@@ -706,6 +721,10 @@ local function CreateOptionsPanel()
 
     panel.ActivatePage = ActivatePage
     BR.Options.ActivatePage = ActivatePage
+    ---@param text string
+    BR.Options.SetSearch = function(text)
+        searchEdit:SetText(text)
+    end
 
     return panel
 end
@@ -719,8 +738,6 @@ local function ShowOptions()
         optionsPanel = CreateOptionsPanel()
     end
     if not optionsPanel:IsShown() then
-        -- The panel's OnShow calls Components.RefreshAll(), which re-syncs the
-        -- Lock and Test footer toggles. No explicit refresh is needed here.
         optionsPanel:Show()
     end
 end
@@ -739,6 +756,35 @@ local function ToggleOptions()
     end
 end
 
+---Open the settings of one reminder: its drawer on the All Buffs page, or the
+---editor of a custom or a loadout reminder.
+---@param def BuffDef
+---@param category CategoryName
+local function OpenReminderSettings(def, category)
+    ShowOptions()
+    local refresh = BR.Components.RefreshAll
+    if category == "custom" then
+        BR.Options.ActivatePage("custom")
+        BR.Options.Dialogs.CustomBuff.Show(def.key, refresh)
+        return
+    end
+    if category == "loadout" then
+        local dialog = BR.Options.Dialogs.LoadoutReminder
+        if dialog then
+            BR.Options.ActivatePage("loadout")
+            dialog.Show(def.key, refresh)
+        end
+        return
+    end
+    local group = def.groupId and BR.BuffGroups[def.groupId]
+    BR.Options.SetSearch(group and group.displayName or def.name)
+    -- The drawer anchors to the row, which the filter places on the next layout pass.
+    C_Timer.After(0, function()
+        BR.Options.BuffRow.OpenSettings(def.groupId or def.key)
+    end)
+end
+
 BR.Options.Toggle = ToggleOptions
+BR.Options.OpenReminderSettings = OpenReminderSettings
 BR.Options.Show = ShowOptions
 BR.Options.Hide = HideOptions
