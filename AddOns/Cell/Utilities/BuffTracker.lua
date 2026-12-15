@@ -40,6 +40,7 @@ if Cell.isForever then
             tag = ITEM_MOD_STAMINA_SHORT, -- Stamina
             icon = 135987,
             order = 1,
+            auras = {1243, 1244, 1245, 2791, 10937, 10938, 21562, 21564}, -- 各階＋禱言
             provider = {
                 PRIEST = {id = {1243, 21562}, level = 1}, -- 真言術：韌（第一階）／堅韌禱言 - Power Word: Fortitude / Prayer of Fortitude
             }
@@ -48,6 +49,7 @@ if Cell.isForever then
             tag = RAID_BUFF_1, -- Stats
             icon = 136078,
             order = 2,
+            auras = {1126, 5232, 6756, 5234, 8907, 9884, 9885, 21849, 21850}, -- 各階＋賜福
             provider = {
                 DRUID = {id = {1126, 21849}, level = 1}, -- 野性印記／野性賜福 - Mark of the Wild / Gift of the Wild
             }
@@ -56,6 +58,7 @@ if Cell.isForever then
             tag = ITEM_MOD_INTELLECT_SHORT, -- Intellect
             icon = 135932,
             order = 3,
+            auras = {1459, 1460, 1461, 10156, 10157, 23028}, -- 各階＋光輝
             provider = {
                 MAGE = {id = {1459, 23028}, level = 1}, -- 秘法智慧／秘法光輝 - Arcane Intellect / Arcane Brilliance
             }
@@ -64,6 +67,7 @@ if Cell.isForever then
             tag = RAID_BUFF_3, -- Attack Power
             icon = 132333,
             order = 4,
+            auras = {6673, 5242, 6192, 11549, 11550, 11551, 25289}, -- 各階
             provider = {
                 WARRIOR = {id = 6673, level = 1}, -- 戰鬥怒吼 - Battle Shout
             }
@@ -94,11 +98,14 @@ if Cell.isForever then
     }
 
 elseif Cell.isRetail then
+    -- fix from MiliUI: auras／aurasByClass＝實際掛在身上的光環 ID（provider.id 是施放 ID，青銅龍祝福兩者不同，
+    -- 光環依「受益者的職業」各一個）。為什麼要用 ID 查，見下面的 UnitBuffExists。
     buffs = {
         stamina = {
             tag = ITEM_MOD_STAMINA_SHORT, -- Stamina
             icon = 135987,
             order = 1,
+            auras = {21562},
             provider = {
                 PRIEST = {id = 21562, level = 6}, -- Power Word: Fortitude - 真言术：韧
             }
@@ -107,6 +114,7 @@ elseif Cell.isRetail then
             tag = STAT_VERSATILITY, -- Versatility
             icon = 136078,
             order = 2,
+            auras = {1126},
             provider = {
                 DRUID = {id = 1126, level = 9}, -- Mark of the Wild - 野性印记
             }
@@ -115,6 +123,7 @@ elseif Cell.isRetail then
             tag = STAT_MASTERY, -- Mastery
             icon = 4630367,
             order = 3,
+            auras = {462854},
             provider = {
                 SHAMAN = {id = 462854, level = 16}, -- Skyfury - 天怒
             }
@@ -123,6 +132,7 @@ elseif Cell.isRetail then
             tag = ITEM_MOD_INTELLECT_SHORT, -- Intellect
             icon = 135932,
             order = 4,
+            auras = {1459},
             provider = {
                 MAGE = {id = 1459, level = 8}, -- Arcane Brilliance - 奥术智慧
             }
@@ -131,6 +141,7 @@ elseif Cell.isRetail then
             tag = RAID_BUFF_3, -- Attack Power
             icon = 132333,
             order = 5,
+            auras = {6673},
             provider = {
                 WARRIOR = {id = 6673, level = 10}, -- Battle Shout - 战斗怒吼
             }
@@ -139,6 +150,21 @@ elseif Cell.isRetail then
             tag = TUTORIAL_TITLE2, -- Movement
             icon = 4622448,
             order = 6,
+            aurasByClass = {
+                DEATHKNIGHT = {381732},
+                DEMONHUNTER = {381741},
+                DRUID = {381746},
+                EVOKER = {381748},
+                HUNTER = {381749},
+                MAGE = {381750},
+                MONK = {381751},
+                PALADIN = {381752},
+                PRIEST = {381753},
+                ROGUE = {381754},
+                SHAMAN = {381756},
+                WARLOCK = {381757},
+                WARRIOR = {381758},
+            },
             provider = {
                 EVOKER = {id = 364342, level = 30}, -- Blessing of the Bronze - 青铜龙的祝福
             }
@@ -760,23 +786,55 @@ end, unpack(fadeOuts))
 -- find aura
 ---------------------------------------------------------------------
 local GetAuraDataBySpellName = C_UnitAuras.GetAuraDataBySpellName
+local GetUnitAuraBySpellID = C_UnitAuras.GetUnitAuraBySpellID
 
+-- 隊伍裡有沒有 NPC（追隨者地城、探究）；IterateAllUnits 更新
+local groupHasNPC = false
+
+local function IsAuraFromMe(aura)
+    if F.IsSecretTable(aura) then return false end
+    local source = aura.sourceUnit
+    return F.IsValueNonSecret(source) and source == "player"
+end
+
+-- fix from MiliUI: 回傳三態 —— true 有／false 確定沒有／nil 查不出來（呼叫端不准當成「缺少」）。
+-- 光環受限時（戰鬥、首領戰、整趟鑰石、PvP）「查不到」不等於「沒有」：GetAuraDataBySpellName 與
+-- GetUnitAuraBySpellID 都標 RequiresNonSecretAura，遇到秘密光環一律回空。原本只用名字查，受限時全隊
+-- 明明都有野性印記卻整排亮「缺少」。團隊增益的「玩家版」ID 不會是秘密，用 ID 查受限時照樣讀得到；
+-- 名字查詢留給不受限的時候（涵蓋 NPC 施放的同名版本）。
 local function UnitBuffExists(unit, buff)
-    local names = buffs[buff]["names"]
-    local aura
-    for _, name in next, names do
-        aura = GetAuraDataBySpellName(unit, name, "HELPFUL")
-        if aura then
-            -- Midnight 12.0.0+: raid buff spell IDs (1459, 6673, 21562, 462854, etc.) are flagged
-            -- non-secret by Blizzard, so their aura fields (including sourceUnit) are real values.
-            -- For any unexpected secret aura, treat as present but not provided by player.
-            if F.IsAuraNonSecret(aura) then
-                return true, aura.sourceUnit == "player"
-            else
-                return true
+    local data = buffs[buff]
+
+    local ids = data.auras
+    if data.aurasByClass then
+        ids = data.aurasByClass[UnitClassBase(unit)]
+    end
+
+    if ids and GetUnitAuraBySpellID then
+        for _, id in ipairs(ids) do
+            local aura = GetUnitAuraBySpellID(unit, id)
+            if aura then
+                return true, IsAuraFromMe(aura)
             end
         end
     end
+
+    if not (Cell.isMidnight and F.IsAuraRestricted()) then
+        for _, name in ipairs(data.names) do
+            local aura = GetAuraDataBySpellName(unit, name, "HELPFUL")
+            if aura then
+                return true, IsAuraFromMe(aura)
+            end
+        end
+        return false
+    end
+
+    -- 受限中：NPC 施放的版本（野性印記 432661、秘法智力 432778…）是秘密光環，查不到不代表沒有
+    if groupHasNPC or not ids then return nil end
+    for _, id in ipairs(ids) do
+        if not F.IsSpellAuraNonSecret(id) then return nil end
+    end
+    return false
 end
 
 ---------------------------------------------------------------------
@@ -824,8 +882,8 @@ local function CheckUnit(unit, updateBtn)
     if UnitIsConnected(unit) and UnitIsVisible(unit) and not UnitIsDeadOrGhost(unit) then
         local guid = UnitGUID(unit)
         -- LGI indexes its cache by GUID; a secret GUID would throw on the table lookup.
-        if Cell.isMidnight and F.IsSecretValue and F.IsSecretValue(guid) then return end
-        local info = LGI:GetCachedInfo(guid)
+        -- fix from MiliUI: 秘密 GUID 只代表查不到專精，不能整個 return —— 那會把舊的「缺少」圖示留在框上
+        local info = guid and not F.IsSecretValue(guid) and LGI:GetCachedInfo(guid)
         local spec = info and info.specId
         local required = spec and requiredBuffs[spec]
 
@@ -838,11 +896,13 @@ local function CheckUnit(unit, updateBtn)
                         if providedByMe then
                             hasBuffFromMe[unit] = true
                         end
-                    else
+                    elseif exists == false then
                         unaffected[buff][unit] = true
                         if buffsProvidedByMe[buff] then
                             UpdateMissingBuffs(unit, buff)
                         end
+                    else -- 查不出來：不算缺少
+                        unaffected[buff][unit] = nil
                     end
                 end
             else
@@ -863,10 +923,15 @@ end
 local function IterateAllUnits()
     Reset("available")
     myUnit = ""
+    groupHasNPC = false
 
     local class, level
     for unit in F.IterateGroupMembers() do
         if UnitIsConnected(unit) and UnitIsVisible(unit) then
+            if not UnitIsPlayer(unit) then
+                groupHasNPC = true
+            end
+
             class = UnitClassBase(unit)
             level = UnitLevel(unit)
             if classBuffs[class] then

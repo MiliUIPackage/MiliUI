@@ -297,6 +297,12 @@ while execution tainted by 'MiliUI_AuraEnhance')`。錯誤指向的檔案跟我�
   `ShouldUnitIdentityBeSecret(unit)`，以及逐型別的 `C_RestrictedActions.IsAddOnRestrictionActive(Enum.AddOnRestrictionType.Combat|Encounter|ChallengeMode|PvPMatch|Map|Chat)`
   （文件 `RestrictedActionsDocumentation.lua`）。**`GetRestrictedActionStatus` 與 `Enum.RestrictedActionType` 不存在**——
   Cell 上游留下的假 API，`if GetRestrictedActionStatus and …` 守衛讓它永遠回「不受限」（2026-10-30，喝水狀態整場掛著的根因）。
-- **按名字／ID 查光環的 API（`C_UnitAuras.GetAuraDataBySpellName` 等，標 `SecretWhenUnitAuraRestricted`）受限時回的是秘密 table，不是 nil**：
-  「有拿到東西」不等於「有找到」，秘密值又 truthy，`if aura then` 對每個名字都成立。拿回傳當存在性判斷前先閘
-  `ShouldAurasBeSecret()`，再過 `issecrettable`／spellId 秘密就當查不到。
+- **按名字／ID 查光環（`C_UnitAuras.GetAuraDataBySpellName`／`GetUnitAuraBySpellID`）受限時兩個方向都不能信**：
+  - 「有拿到東西」不等於「有找到」：2026-10-30 喝水狀態那次的判讀是回了秘密 table（秘密值 truthy，`if aura then` 對每個名字都成立）。
+    拿回傳當存在性判斷前先閘 `ShouldAurasBeSecret()`，再過 `issecrettable`。
+  - 「沒拿到」也不等於「沒有」：暴雪文件（2026-12-16 查 live）兩支都標 `RequiresNonSecretAura`＝光環是秘密就**什麼都不回**，跟身上沒有長得一樣。
+    Cell「缺少增益」因此在受限時整隊亮「缺少野性印記」（玩家回報；離線模擬重現，未實機）。
+  - 做「有沒有某個團隊增益」：用**光環 ID** 查（1126／1459／6673／21562／462854，青銅龍祝福依受益者職業各一個 3817xx），
+    查不到再問 `C_Secrets.ShouldSpellAuraBeSecret(id)`，false 才能說「確定沒有」；其餘回三態的「查不出來」，呼叫端不准當成缺少。
+    NPC 施放的版本（野性印記 432661、秘法智力 432778）是秘密，隊裡有 NPC 時受限中一律算查不出來。
+    名字查詢只留給不受限的時候（同名法術很多，叫 Mark of the Wild 的就有 9 個）。
