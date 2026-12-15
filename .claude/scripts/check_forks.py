@@ -67,6 +67,12 @@ PATCHES = [
       "TOC 晚載入", regex=True),
     P("YUI_AuctionHelper", "YUI_AuctionHelper.toc", r"^## LoadWith:\s*Blizzard_AuctionHouseUI\s*$",
       "TOC 晚載入（拍賣場開啟時載入）", regex=True),
+    #   TOC 結尾的 MiliUI 區塊（同 key 後面那行生效，上游原始行留著）。洗掉不報錯：標題掉回沒有標籤的
+    #   「購物助手 · 言工坊」，說明掉回上游的「輸入 /yui2 開啟設定」—— /yui2 是它的元件實驗室，設定是 /yah。
+    P("YUI_AuctionHelper", "YUI_AuctionHelper.toc", r"^## Title-zhTW:\s*\|cff[0-9A-Fa-f]{6}\[拍賣\]\|r",
+      "TOC 標題 [拍賣] 標籤", regex=True),
+    P("YUI_AuctionHelper", "YUI_AuctionHelper.toc", r"^## Notes-zhTW:.*/yah",
+      "TOC 說明寫 /yah（不是上游的 /yui2）", regex=True),
 
     # ── !BugGrabber／BugSack：TOC 加 16001，永恆（WoW Forever）不勾「載入過期插件」也載得起來 ──
     #   洗掉不報錯，症狀是永恆上 Lua 錯誤完全看不到（遊戲預設 scriptErrors 關）。
