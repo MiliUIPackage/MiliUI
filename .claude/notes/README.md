@@ -152,6 +152,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-miliui-uf-visual-bounds.md](project-miliui-uf-visual-bounds.md) | 視覺框體不等於框架 —— 魔力條露出去那截才是對齊基準，上下兩排光環 x 本來就不同；露出框外的元件各自要有 ping 接收器與遮罩 |
 | [project-121-addon-migration.md](project-121-addon-migration.md) | 12.1 各插件修了什麼、放棄了什麼 |
 | [project-cell-auracontainer-rewrite.md](project-cell-auracontainer-rewrite.md) | Cell 光環指示器改 AuraContainer：現況架構、通則教訓、待辦；重要減益的短時效／持續時間上限兩選項 |
+| [project-cell-party-targets.md](project-cell-party-targets.md) | Cell「隊伍目標」框的尺寸／位移／箭頭與設定頁：幾何與擺放各一支函式、寵物與 NPC 框錨在 slot、矮框的單行文字；未實機 |
 | [project-cell-fork-license-decision.md](project-cell-fork-license-decision.md) | Cell 沿用原名不另立：不自己重寫團隊框架、約 83% 仍是原版程式，原版授權禁止改名、修改限自用 |
 | [project-cell-unitbutton-local-ceiling.md](project-cell-unitbutton-local-ceiling.md) | Cell 貼著 Lua 兩個硬上限：UnitButton.lua 主 chunk 200 個 local（餘裕 43）、函式 60 upvalue；`check_cell.py` 已進 check-all／CI |
 | [wow-cell-fork-comm.md](wow-cell-fork-comm.md) | Cell 改版的 comm 處理 |
@@ -283,7 +284,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-tinyinspect-secret-guid.md](project-tinyinspect-secret-guid.md) | TinyInspect 秘密 GUID —— 讀不到就退回比對 unit token |
 
 <!-- notes-index:start -->
-## 全部筆記（自動產生，共 213 篇）
+## 全部筆記（自動產生，共 214 篇）
 
 由 `python3 .claude/scripts/notes-index.py` 從各篇 frontmatter 的 `description` 產生；`sync-notes.sh` 匯出後會自動重寫。上面的分組索引是人手整理的，這裡保證不漏篇。
 
@@ -416,6 +417,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-cell-fork-license-decision.md](project-cell-fork-license-decision.md) | Cell 維持沿用原名、不另立自製團隊框架的決定；原版授權限制與分歧程度量測 |
 | [project-cell-libgroupinfo-secret-guid.md](project-cell-libgroupinfo-secret-guid.md) | Cell LibGroupInfo 秘密 GUID 當 table key 報錯的就地修補（Cell 已不追上游，不需重套） |
 | [project-cell-no-update-notice.md](project-cell-no-update-notice.md) | Cell 的更新提示現況——不對原版廣播、改走 MiliUI 私有前綴互相提醒；更新日誌換成維護者公告 |
+| [project-cell-party-targets.md](project-cell-party-targets.md) | Cell「隊伍目標」框的尺寸／位移／箭頭與設定頁（樣式卡＋可拖預覽＋滑桿，使用者選 B 加 C 的拖曳）：哪支函式管什麼、寵物與 NPC 框為什麼錨在 slot、矮框的單行文字；2026-12-15 完成，未實機 |
 | [project-cell-unitbutton-local-ceiling.md](project-cell-unitbutton-local-ceiling.md) | Cell 的兩個 Lua 硬上限——主 chunk 200 個 local（UnitButton 餘裕 43、全檔都量）、函式 upvalue 60（Appearance.lua 最高 56，check_cell.py 實測全部 < 60）；check_cell.py 全檔擋；檔尾 return 會讓量法誤報 0 |
 | [project-cell-vehicle-secret.md](project-cell-vehicle-secret.md) | Cell 載具名稱位置在 Midnight 秘密值下報錯的就地修補（Cell 已不追上游，不需重套） |
 | [project-charframe-taint.md](project-charframe-taint.md) | 掛在暴雪角色面板(CharacterFrame)上的 taint 規則——戰鬥中按 C 打不開的成因與禁止清單；套組本體已不碰它，現在唯一的接觸面是 MiliUI_Skin 的角色面板配方 |

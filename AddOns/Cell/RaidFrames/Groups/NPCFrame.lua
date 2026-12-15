@@ -13,9 +13,10 @@ local anchors = {
     ["solo"] = CellSoloFramePlayer,
     ["party"] = CellPartyFrameHeaderUnitButton1Pet,
     ["raid"] = CellNPCFrameAnchor,
-    -- fix from MiliUI: the first row's party-target button -- what this frame hangs off
-    -- when that column sits on this side and nobody has a pet (see PartyAnchor below)
-    ["partyTarget"] = CellPartyFrameHeaderUnitButton1Target,
+    -- fix from MiliUI: the space the first row's party-target button takes -- what this frame
+    -- hangs off when that column sits on this side and nobody has a pet (see PartyAnchor
+    -- below). The slot and not the button: the button can be moved along the edge
+    ["partyTarget"] = CellPartyFrameHeaderUnitButton1TargetSlot,
 }
 
 for k, v in pairs(anchors) do
@@ -458,7 +459,7 @@ Cell.RegisterCallback("UpdateMenu", "NPCFrame_UpdateMenu", UpdateMenu)
 -- is right whenever anyone has a pet. The two cases that used to land on the first member
 -- are the ones to catch: nobody has a pet ("nopet" -> the solo frame, which sits where
 -- the first member is), and pets switched off in the layout (the "party" ref is the first
--- member itself). Both go to the first row's TARGET button instead.
+-- member itself). Both go to the first row's target SLOT instead.
 --
 -- The choice lives in the "partyTargets" attribute so the secure state handlers above --
 -- the only thing that re-anchors while in combat -- make the same one.
@@ -554,7 +555,7 @@ local function NPCFrame_UpdateLayout(layout, which)
         if layout["pet"]["partyEnabled"] and not layout["pet"]["partyDetached"] then
             partyRef = CellPartyFrameHeaderUnitButton1Pet
         elseif targetsOnSide then
-            partyRef = CellPartyFrameHeaderUnitButton1Target
+            partyRef = CellPartyFrameHeaderUnitButton1TargetSlot
         else
             partyRef = CellPartyFrameHeaderUnitButton1
         end

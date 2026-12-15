@@ -116,7 +116,7 @@ local utilityHeight = {
     -- "my anchor point" dropdown they replaced. The pane leaves 13 between its last edit
     -- box and the "restore defaults" button; that is what this number keeps.
     ["clickCastingHints"] = 492,
-    ["partyTargets"] = 330,
+    ["partyTargets"] = 520, -- fix from MiliUI: preview + style cards above the sliders
 }
 
 local init

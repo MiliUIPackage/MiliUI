@@ -30,7 +30,7 @@ repo 是**公開的**（github.com/MiliUIPackage/MiliUI），玩家會整包 clo
 |---|---|
 | [.claude/skills/](.claude/skills/) | 技能，會依情境自動觸發，附帶的腳本放各自的 `scripts/` |
 | [.claude/notes/](.claude/notes/) | API 規則與各插件現況，索引在 [notes/README.md](.claude/notes/README.md) |
-| [.claude/scripts/](.claude/scripts/) | 不屬於任何單一技能的工具：`check-all.sh`（提交前檢查，底下是 `check_lua.py`／`check_cell.py`／`check_toc.py`／`check_locales.py`／`check_skin.py`／`check_forks.py`／`run_tests.sh`，以及 `third-party-manifest.py --check`、`notes-index.py --check`）、`sync-notes.sh`（把 memory 匯出成 notes，順手重寫索引）、`sync-widgets.py`（把共用層從本體同步到各插件）、`third-party-manifest.py`（產生根目錄的 `THIRD_PARTY.md`：第三方插件的上游／版本／最近同步，`update:` 之後要重跑）、`prune-merged-branches.sh`（合併後清掉已合進 master 的 `claude/*` 分支）、`release-notes.sh`（給 `miliui-release-notes` 技能用）、`cell-mouse-icons.py` |
+| [.claude/scripts/](.claude/scripts/) | 不屬於任何單一技能的工具：`check-all.sh`（提交前檢查，底下是 `check_lua.py`／`check_cell.py`／`check_toc.py`／`check_locales.py`／`check_skin.py`／`check_forks.py`／`run_tests.sh`，以及 `third-party-manifest.py --check`、`notes-index.py --check`）、`sync-notes.sh`（把 memory 匯出成 notes，順手重寫索引）、`sync-widgets.py`（把共用層從本體同步到各插件）、`third-party-manifest.py`（產生根目錄的 `THIRD_PARTY.md`：第三方插件的上游／版本／最近同步，`update:` 之後要重跑）、`prune-merged-branches.sh`（合併後清掉已合進 master 的 `claude/*` 分支）、`release-notes.sh`（給 `miliui-release-notes` 技能用）、`cell-mouse-icons.py`／`cell-target-arrow.py`（Cell 的圖示，用腳本畫） |
 | [.claude/patches/](.claude/patches/) | 第三方插件本地修補的**重套腳本**（上游更新洗掉後跑一下就回來），慣例見裡面的 README |
 
 `.claude/*.local.json` 是個人設定，不進版控。

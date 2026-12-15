@@ -135,6 +135,10 @@ for i, playerButton in ipairs(header) do
     playerButton.targetButton = targetButton
     SecureHandlerSetFrameRef(playerButton, "targetButton", targetButton)
 
+    -- the space the target column takes, for the pets and the NPC frame to hang off (see
+    -- F.PlacePartyTarget). Protected, because the NPC frame's secure handlers anchor to it.
+    playerButton.targetSlot = CreateFrame("Frame", playerButton:GetName().."TargetSlot", playerButton, "SecureFrameTemplate")
+
     -- for IterateAllUnitButtons
     Cell.unitButtons.party["player"..i] = playerButton
     Cell.unitButtons.party["pet"..i] = petButton
@@ -157,7 +161,7 @@ end
 
 --! Which side of a member the target column hangs on, in screen terms, or nil while the
 --! tool is off: "left" / "right" when the party frame runs down the screen, "top" /
---! "bottom" when it runs across -- the setting rotated the way SetPartyTargetPoint rotates
+--! "bottom" when it runs across -- the setting rotated the way F.PlacePartyTarget rotates
 --! it. Read by the NPC frame, which has to step over the column when it shares the side.
 function F.GetPartyTargetsSide(layout)
     local db = GetPartyTargetsDB()
@@ -169,48 +173,130 @@ function F.GetPartyTargetsSide(layout)
     return side == "left" and "top" or "bottom"
 end
 
-local function SetPartyTargetSize(b, layout)
-    local db = GetPartyTargetsDB()
-    local width, height = unpack(layout["main"]["size"])
-    -- 0 means "same as the main button"; height always follows the main button, so a
-    -- target sits level with the member it belongs to whatever the width is set to
-    local w = db and db["width"] or 0
-    P.Size(b, w > 0 and w or width, height)
+--! Where a target button goes, as plain numbers: nothing here touches a frame. Read by the
+--! code below and by the settings page (Utilities/PartyTargets.lua) for its sliders, its
+--! snapping and its preview, so all of them mean the same thing by the same setting.
+--!   width / height  0 in the database = whatever the main button has, and follows it
+--!   spacing         distance from the member, away from it; negative overlaps
+--!   offset          along the member's edge, 0 = centred on it: up is positive beside a
+--!                   member, right is positive above / below one
+--!   inset           what centring costs, measured from the member's top (left) edge
+function F.GetPartyTargetGeometry(layout, db)
+    db = db or GetPartyTargetsDB() or Cell.defaults.partyTargets
+    local mainWidth, mainHeight = unpack(layout["main"]["size"])
+    local g = {
+        mainWidth = mainWidth, mainHeight = mainHeight,
+        width = (db["width"] or 0) > 0 and db["width"] or mainWidth,
+        height = (db["height"] or 0) > 0 and db["height"] or mainHeight,
+        spacing = db["spacing"] or 3,
+        offset = db["offset"] or 0,
+        vertical = layout["main"]["orientation"] == "vertical",
+        before = (db["side"] or "right") == "left", -- left of / above the member
+    }
+    g.fitted = g.width ~= mainWidth or g.height ~= mainHeight
+    if g.vertical then
+        g.inset = floor((mainHeight - g.height) / 2)
+    else
+        g.inset = floor((mainWidth - g.width) / 2)
+    end
+    return g
 end
 
-local function SetPartyTargetPoint(b, playerButton, orientation)
-    local db = GetPartyTargetsDB()
-    local spacing = P.Scale(db and db["spacing"] or 3)
-    local side = db and db["side"] or "right"
+--! The arrow in the gap, pointing from the member to the target. Same size as the main button
+--! is the case it is for: without it, nothing says which column is the team.
+--! The glyph fills 42 of the texture's 64 pixels along its direction, hence ARROW_GLYPH.
+local ARROW_SIZE, ARROW_MIN_GAP, ARROW_GLYPH = 14, 5, 42 / 64
+F.PARTY_TARGET_ARROW_MIN_GAP = ARROW_MIN_GAP
 
+local function UpdatePartyTargetArrow(b, g, shown)
+    local arrow = b.partyTargetArrow
+    if not (shown and g.spacing >= ARROW_MIN_GAP) then
+        if arrow then arrow:Hide() end
+        return
+    end
+
+    if not arrow then
+        -- on the target button: no target, no arrow
+        arrow = b:CreateTexture(nil, "OVERLAY")
+        arrow:SetTexture("Interface\\AddOns\\Cell\\Media\\Icons\\target-arrow.png")
+        b.partyTargetArrow = arrow
+    end
+
+    local size = min(ARROW_SIZE, g.spacing / ARROW_GLYPH)
+    arrow:SetSize(size, size)
+    arrow:ClearAllPoints()
+    -- centred in the gap, level with the TARGET (the member may be a lot taller)
+    local half = P.Scale(g.spacing) / 2
+    if g.vertical then
+        arrow:SetPoint("CENTER", b, g.before and "RIGHT" or "LEFT", g.before and half or -half, 0)
+        arrow:SetRotation(g.before and math.pi or 0)
+    else
+        arrow:SetPoint("CENTER", b, g.before and "BOTTOM" or "TOP", 0, g.before and -half or half)
+        arrow:SetRotation(g.before and math.pi / 2 or -math.pi / 2)
+    end
+    arrow:Show()
+end
+
+--! Size, point, arrow and text of one target button, plus its slot. Protected frames on the
+--! real row: out of combat only, which is the callers' business.
+--!
+--! `slot` is an invisible stand-in for the space the target column takes beside a member:
+--! level with the member, reaching out to the target's far edge. The pets and the friendly
+--! NPC frame hang off THAT and not off the target button, so they stay lined up with the
+--! member however far the target is moved along the edge or however low it is.
+--! nil in the settings preview, which has neither.
+function F.PlacePartyTarget(b, playerButton, layout, slot)
+    local db = GetPartyTargetsDB()
+    local g = F.GetPartyTargetGeometry(layout, db)
+    local away = P.Scale(g.spacing)
+
+    P.Size(b, g.width, g.height)
     b:ClearAllPoints()
-    if orientation == "vertical" then
-        if side == "left" then
-            b:SetPoint("TOPRIGHT", playerButton, "TOPLEFT", -spacing, 0)
+    if g.vertical then
+        local y = P.Scale(g.offset - g.inset)
+        if g.before then
+            b:SetPoint("TOPRIGHT", playerButton, "TOPLEFT", -away, y)
         else
-            b:SetPoint("TOPLEFT", playerButton, "TOPRIGHT", spacing, 0)
+            b:SetPoint("TOPLEFT", playerButton, "TOPRIGHT", away, y)
         end
     else
         --! the party frame itself runs sideways here, so left/right would land on the
         --! neighbouring slot. Same setting, rotated: "left" reads as above, "right" as below.
-        if side == "left" then
-            b:SetPoint("BOTTOMLEFT", playerButton, "TOPLEFT", 0, spacing)
+        local x = P.Scale(g.inset + g.offset)
+        if g.before then
+            b:SetPoint("BOTTOMLEFT", playerButton, "TOPLEFT", x, away)
         else
-            b:SetPoint("TOPLEFT", playerButton, "BOTTOMLEFT", 0, -spacing)
+            b:SetPoint("TOPLEFT", playerButton, "BOTTOMLEFT", x, -away)
         end
     end
+
+    if slot then
+        slot:ClearAllPoints()
+        if g.vertical then
+            slot:SetSize(max(away + P.Scale(g.width), 1), P.Scale(g.mainHeight))
+            slot:SetPoint(g.before and "TOPRIGHT" or "TOPLEFT", playerButton, g.before and "TOPLEFT" or "TOPRIGHT")
+        else
+            slot:SetSize(P.Scale(g.mainWidth), max(away + P.Scale(g.height), 1))
+            slot:SetPoint(g.before and "BOTTOMLEFT" or "TOPLEFT", playerButton, g.before and "TOPLEFT" or "BOTTOMLEFT")
+        end
+    end
+
+    UpdatePartyTargetArrow(b, g, db and db["arrow"])
+
+    b._ptFitted = g.fitted
+    B.LayoutPartyTargetText(b)
 end
 
 --! The pet button and the target button both hang off the side of a member. When the
 --! target column takes the side the layout anchor hands to the pets, the pets step
---! OUTWARD and hang off the target instead: member | target | pet. The target stays next
---! to the member it belongs to, and the other side of the party frame stays free.
+--! OUTWARD and hang off the target's slot instead: member | target | pet. The target stays
+--! next to the member it belongs to, and the other side of the party frame stays free.
 --!
 --! ⚠ Not the other way round -- the first version of this tool flipped the pets over to
 --! the free side, and that side is exactly where the click-casting hints park by default
 --! (ClickCastingHints.lua: to the left of the raid frames), so a hunter joining put a pet
 --! on top of the hints. The NPC frame chains behind the pets the same way (NPCFrame.lua).
---! Returns true when the pets are to hang off the targets.
+--! Returns true when the pets are to hang off the target slots.
 local function WantPetChain(layout)
     local side = F.GetPartyTargetsSide(layout)
     if not side then return false end
@@ -244,7 +330,8 @@ end)
 --!
 --! Exported rather than reached through Cell.Fire("UpdateLayout", ..., "partyTargets"):
 --! three of the UpdateLayout listeners ignore `which` and rebuild their preview button on
---! every fire, and the spacing/width sliders fire once per step while being dragged.
+--! every fire, and the sliders and the preview on the settings page fire once per step
+--! while being dragged.
 function F.UpdatePartyTargets()
     local layout = Cell.vars.currentLayoutTable
     if not layout then return end
@@ -257,12 +344,10 @@ function F.UpdatePartyTargets()
 
     local db = GetPartyTargetsDB()
     local enabled = db and db["enabled"] and true or false
-    local orientation = layout["main"]["orientation"]
 
     for _, playerButton in ipairs(header) do
         local b = playerButton.targetButton
-        SetPartyTargetSize(b, layout)
-        SetPartyTargetPoint(b, playerButton, orientation)
+        F.PlacePartyTarget(b, playerButton, layout, playerButton.targetSlot)
         -- NOTE: SetOrientation BEFORE SetPowerSize
         B.SetOrientation(b, layout["barOrientation"][1], layout["barOrientation"][2])
         --! no power bar: this row is health and nothing else (see PARTY_TARGET_INDICATORS
@@ -386,7 +471,7 @@ function PartyFrame_UpdateLayout(layout, which)
 
         --! force update unitbutton's point
         -- fix from MiliUI: when the target column took the pets' side, the pet hangs off
-        -- the TARGET button (member | target | pet) -- same point, same spacing, one frame
+        -- the TARGET's slot (member | target | pet) -- same point, same spacing, one frame
         -- further out. See WantPetChain.
         petChainApplied = WantPetChain(layout)
 
@@ -394,14 +479,14 @@ function PartyFrame_UpdateLayout(layout, which)
             header[j]:ClearAllPoints()
             -- update petButton's point
             header[j].petButton:ClearAllPoints()
-            local petRel = petChainApplied and header[j].targetButton or header[j]
+            local petRel = petChainApplied and header[j].targetSlot or header[j]
             if orientation == "vertical" then
                 header[j].petButton:SetPoint(point, petRel, petAnchorPoint, P.Scale(petSpacing), 0)
             else
                 header[j].petButton:SetPoint(point, petRel, petAnchorPoint, 0, P.Scale(petSpacing))
             end
             -- fix from MiliUI: the target button rides the main orientation, not the pet anchor
-            SetPartyTargetPoint(header[j].targetButton, header[j], orientation)
+            F.PlacePartyTarget(header[j].targetButton, header[j], layout, header[j].targetSlot)
         end
         header:SetAttribute("unitsPerColumn", 5)
     end
@@ -423,7 +508,8 @@ function PartyFrame_UpdateLayout(layout, which)
                 else
                     P.Size(petButton, layout["pet"]["size"][1], layout["pet"]["size"][2])
                 end
-                SetPartyTargetSize(targetButton, layout)
+                -- the point goes with the size: a target is centred on its member
+                F.PlacePartyTarget(targetButton, playerButton, layout, playerButton.targetSlot)
             end
 
             -- NOTE: SetOrientation BEFORE SetPowerSize

@@ -143,9 +143,11 @@ select(2, ...).L = setmetatable({
     ["melee"] = "Melee",
     ["trivial"] = "Trivial",
     ["PARTY_TARGETS_TIPS"] = "Show each party member's target next to their frame.",
-    ["PARTY_TARGETS_SIDE_TIPS"] = "Which side of the party button the target sits on. Party pets, when shown, are moved to the other side, so this also decides which of the two gets the right. It rotates with the party frame: when the frame runs horizontally, Left means above and Right means below.",
-    ["PARTY_TARGETS_WIDTH_TIPS"] = "0 = as wide as the main button. The height always follows the main button.",
+    ["PARTY_TARGETS_SIDE_TIPS"] = "Which side of the party button the target sits on. Party pets on the same side line up outside it. The choice turns with the party frame: above or below when it runs horizontally.",
     ["PARTY_TARGETS_PANE_TIPS"] = "Each member's target beside their frame: health and the raid marker only. Coloured by kind inside dungeons and raids, by reaction outside. No target, no button.",
+    ["PARTY_TARGETS_DRAG_TIPS"] = "Drag the framed box to move it, its corner to resize it.",
+    ["PARTY_TARGETS_ARROW_TIPS"] = "A small arrow in the gap, pointing from the member to their target.",
+    ["PARTY_TARGETS_ARROW_NO_ROOM"] = "The gap is too small for the arrow. Increase the spacing to see it.",
 
     ["RAID_DEBUFFS_TIPS"] = "Tips: [Drag & Drop] to change debuff order. [Double-Click] on instance name to open Encounter Journal. [Shift+Left Click] on instance/boss name to share debuffs. [Alt+Left Click] on instance/boss name to reset debuffs. The priority of General Debuffs is higher than Boss Debuffs.",
     ["SNIPPETS_TIPS"] = "[Double-Click] to rename. [Shift-Click] to delete. All checked snippets will be automatically invoked at the end of Cell initialization process (in ADDON_LOADED event).",

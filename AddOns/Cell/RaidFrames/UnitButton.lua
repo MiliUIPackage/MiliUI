@@ -181,12 +181,15 @@ local indicatorNums, indicatorBooleans, indicatorColors, indicatorCustoms = {}, 
 -- raid debuffs, tank mitigation, missing buffs, private auras) are covered twice over --
 -- HandleBuff/HandleDebuff never file anything for these buttons, and the containers
 -- themselves are hidden by UpdateIndicatorParentVisibility below.
---! HEALTH_TEXT_GAP: the gap between the name and the health % under it. NPC_GREEN is what Cell
+--! HEALTH_TEXT_GAP: the gap between the name and the health % under it. TEXT_PAD: what the
+--! text keeps clear of the button's left and right edge once the button has a size of its own.
+--! NPC_GREEN is what Cell
 --! paints a friendly NPC, used as the fallback when a palette key is missing. layoutLoaded
 --! (set by ResetIndicators) holds the allowlist back until a layout exists -- see IsEnabled.
 --! (One table rather than two locals: this file's main chunk is near Lua's 200-local ceiling.)
 local PARTY_TARGET = {
     HEALTH_TEXT_GAP = 2,
+    TEXT_PAD = 4,
     NPC_GREEN = {0, 1, 0.2},
 }
 
@@ -315,6 +318,70 @@ local function ResetIndicators()
             indicatorBooleans[t["indicatorName"]] = t["onlyShowOvershields"]
         end
     end
+end
+
+-- fix from MiliUI: the two texts on a party-target button. Called after the indicators are
+-- configured, whenever the button changes size (PartyFrame.lua), and by the settings preview
+-- (Utilities/PartyTargets.lua) -- the same function, so the preview cannot disagree.
+--! b._ptNameConfig is the layout's nameText entry; nil = not configured yet, nothing to place.
+--! b._ptFitted is set by the geometry code: the button has a width or height of its own.
+--!
+--! Two arrangements:
+--!   * stacked -- the health % sits under the name, anchored to the NAME rather than to the
+--!     button: wherever the layout puts the name, the pair travels together and stays centred
+--!     on it. Anchored to the FONT STRING, not to the frame around it, so the gap is measured
+--!     from the drawn text rather than from whatever box holds it.
+--!   * one line -- name left, % right, for a button too low to hold both lines.
+--!
+--! ⚠ A fitted button fixes the WIDTH of the name's font string and lets the engine truncate.
+--! The usual way (F.UpdateTextWidth: cut a character, measure, repeat) cannot read a secret
+--! name at all, and inside dungeons and raids that is what every mob's name is -- it would
+--! run straight off a narrow button. A button the size of the main one keeps the old way, so
+--! nothing moves for anybody who never touched the size.
+function B.LayoutPartyTargetText(b)
+    local nameText, healthText = b.indicators.nameText, b.indicators.healthText
+    local config = b._ptNameConfig
+    if not (config and config["position"] and healthText and nameText and nameText.name) then return end
+
+    local name = nameText.name
+    local _, nameSize = name:GetFont()
+    local _, healthSize = healthText.text:GetFont()
+    if not (nameSize and healthSize) then return end
+
+    local gap, pad = PARTY_TARGET.HEALTH_TEXT_GAP, PARTY_TARGET.TEXT_PAD
+    local pos = config["position"]
+    local oneLine = b._ptFitted and b.height and b.height < nameSize + healthSize + gap + 6
+    local justify, textWidth
+
+    P.ClearPoints(healthText)
+    P.ClearPoints(nameText)
+    if oneLine then
+        P.Point(healthText, "RIGHT", b, "RIGHT", -pad, 0)
+        P.Point(nameText, "LEFT", b, "LEFT", pad, 0)
+        justify = "LEFT"
+        -- room for "100%": its width is not asked for, the number may be secret
+        textWidth = b.width - pad * 3 - healthSize * 2.6
+    else
+        P.Point(healthText, "TOP", name, "BOTTOM", 0, -gap)
+        --! ...and lift the NAME by half of what the % costs, so the pair ends up centred on
+        --! the button instead of hanging off the name's own centre. The layout's own point and
+        --! offsets are kept -- only Y moves -- so moving the name in the layout moves it here.
+        local relativeTo = pos[2] == "healthBar" and (b.widgets.healthArea or b.widgets.healthBar) or b
+        P.Point(nameText, pos[1], relativeTo, pos[3], pos[4], (pos[5] or 0) + (healthSize + gap) / 2)
+        justify = pos[1]
+        textWidth = b._ptFitted and b.width - pad * 2
+    end
+
+    if b._ptFitted then
+        name:SetWordWrap(false)
+        name:SetWidth(P.Scale(max(textWidth, 1)))
+        I.JustifyText(name, justify)
+        nameText.width = "unlimited" -- the engine truncates
+    else
+        name:SetWidth(0) -- back to its natural width
+        nameText.width = config["textWidth"]
+    end
+    nameText:UpdateName()
 end
 
 local function HandleIndicators(b)
@@ -601,33 +668,10 @@ local function HandleIndicators(b)
             end
         end
 
-        --! The health % sits under the name, anchored to the NAME rather than to the button:
-        --! wherever the layout puts the name, the pair travels together and stays centred on
-        --! it. Anchored to the FONT STRING, not to the frame around it, so the gap is
-        --! measured from the drawn text rather than from whatever box holds it -- which is
-        --! what the layout's own offset could not do, and why the two used to overlap.
         --! Done here, after the config loop, because that loop walks b._config in hash order
         --! -- nameText may not exist yet while healthText is being placed.
-        local healthText, nameText = b.indicators.healthText, b.indicators.nameText
-        if healthText and nameText and nameText.name then
-            P.ClearPoints(healthText)
-            P.Point(healthText, "TOP", nameText.name, "BOTTOM", 0, -PARTY_TARGET.HEALTH_TEXT_GAP)
-
-            --! ...and lift the NAME by half of what the % costs, so the pair ends up centred
-            --! on the button instead of hanging off the name's own centre. Without this the
-            --! block is bottom-heavy by exactly the height of the % plus the gap: empty band
-            --! above the name, none under the number.
-            --! The layout's own point and offsets are kept -- only Y moves -- so moving the
-            --! name in the layout still moves it here.
-            local _, fontSize = healthText.text:GetFont()
-            if nameConfig and nameConfig["position"] and fontSize then
-                local pos = nameConfig["position"]
-                local relativeTo = pos[2] == "healthBar" and (b.widgets.healthArea or b.widgets.healthBar) or b
-                P.ClearPoints(nameText)
-                P.Point(nameText, pos[1], relativeTo, pos[3], pos[4],
-                    (pos[5] or 0) + (fontSize + PARTY_TARGET.HEALTH_TEXT_GAP) / 2)
-            end
-        end
+        b._ptNameConfig = nameConfig
+        B.LayoutPartyTargetText(b)
     end
 
     b._indicatorsReady = true
@@ -1416,6 +1460,14 @@ local function UpdateIndicators(layout, indicatorName, setting, value, value2)
         -- what the first-run "create a Healers indicator?" prompt hit: blank until a /reload
         -- happened to run the HandleIndicators path, which configures containers properly.
         PushContainerConfig(indicatorName)
+
+        -- fix from MiliUI: the branches above place and size the text for every button; a
+        -- party target has its own arrangement, so put that one back
+        if indicatorName == "nameText" or indicatorName == "healthText" then
+            for _, b in pairs(Cell.unitButtons.partyTarget) do
+                B.LayoutPartyTargetText(b)
+            end
+        end
     end
 end
 Cell.RegisterCallback("UpdateIndicators", "UnitButton_UpdateIndicators", UpdateIndicators)
