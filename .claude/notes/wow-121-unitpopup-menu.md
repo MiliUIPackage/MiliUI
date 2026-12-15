@@ -38,8 +38,13 @@ metadata:
    （玩家沒開錯誤顯示就只看到「沒反應」）。MUF 與 Cell 的代理鈕都中，都改了；`EnableMouse(false)`
    放在最後，因為它現在蓋著整個框。誤判補救重開的那份也要帶 `ownerFrame`（手把模式才帶），
    不然貼的是 UIParent、跑到螢幕角落。**通則：自己開暴雪選單，owner 給真的在畫面上、有矩形的框**。
-   ⚠ 同一模式的另一個坑（源碼推的，未實機、未修）：永恆手把列的「觀察目標」鈕呼叫
-   `TargetFrame_OpenMenu(TargetFrame)`，原生目標框被我們藏起來時 owner 不可見，選單的 OnUpdate 會立刻關掉它。
+5. **owner 藏著的安全選單：換錨點＋換 OnUpdate，不要重開**（2026-12-15，未實機）：永恆手把快捷列的
+   「目標選單」鈕直接呼叫 `TargetFrame_OpenMenu(TargetFrame)`，原生目標框被我們藏起來 ⇒ 選單的 OnUpdate
+   看到 owner 不可見，一開就自己關。`Core/HideBlizzard.lua` 的 `HookTargetMenu` 後掛勾**當場**（延一幀就
+   已經關了）把錨點改貼我們的目標框、關閉條件換成「沒有目標」。選單還是暴雪開的那份，保護項目不受影響。
+   ⚠ 對開著的選單框**只能叫引擎方法**（SetPoint／SetScript）：它的 metatable 被 Compositor 換過，讀到框上
+   原有的鍵（mixin 方法 GetOwnerRegion、Close、子框 ScrollBox…）會 `rawset` 進暫存表 ⇒ 那一份是我們的 taint，
+   子選單接著讀到就整份變髒。要關走 `Menu.GetManager():CloseMenu(menu)`。
 
 ## 哪些 token 會被誤判（源碼可查，不用猜）
 

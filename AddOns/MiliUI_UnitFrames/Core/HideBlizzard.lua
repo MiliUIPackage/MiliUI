@@ -168,6 +168,39 @@ local function HookOverlayCastBar()
     end
 end
 
+-- 手把快捷列的「目標選單」鈕（永恆，Blizzard_GamepadActionBars 的 SetupNonBindableInspect）直接呼叫
+-- TargetFrame_OpenMenu(TargetFrame)：選單的 ownerFrame 是原生目標框，而它被我們藏起來了 ⇒
+-- 選單的 OnUpdate 看到 owner 不可見，開出來馬上自己關掉。
+-- 選單本身是暴雪在乾淨執行下開的，要留著用（自己重開的話整份帶 taint，保護項目全壞，見
+-- Core/UnitFrame.lua 的右鍵選單那段）⇒ 只換兩樣畫面端的東西：錨點改貼我們的目標框，OnUpdate 的
+-- 關閉條件從「原生目標框不見了」換成「沒有目標了」（原生框本來就是沒目標才藏，意思一樣）。
+-- 兩樣在選單收回池子時都會被 SetToDefaults 清掉。一定要當場做：延一幀的話 OnUpdate 已經把它關了。
+-- ⚠ 對選單框**只能呼叫引擎的方法**（SetPoint／SetScript 這種），不要碰 mixin 的（GetOwnerRegion、
+--   Close…）：開著的選單框 metatable 被換過，讀到框上原有的鍵會順手抄一份進暫存表
+--   （Blizzard_Menu/Compositor.lua 的 __index）⇒ 那一份是我們的 taint，子選單接著讀到就整份變髒。
+--   要關選單走 Menu.GetManager():CloseMenu(menu)
+local targetMenuHooked = false
+
+local function CloseWithoutTarget(menu)
+    if UnitExists("target") then return end
+    menu:SetScript("OnUpdate", nil)
+    Menu.GetManager():CloseMenu(menu)
+end
+
+local function HookTargetMenu()
+    if targetMenuHooked or type(TargetFrame_OpenMenu) ~= "function" or not (Menu and Menu.GetManager) then return end
+    targetMenuHooked = true
+    hooksecurefunc("TargetFrame_OpenMenu", function(frame)
+        local uf = ns.frames.target
+        if not uf or frame ~= TargetFrame or frame:IsVisible() then return end
+        local menu = Menu.GetManager():GetOpenMenu()
+        if not menu then return end
+        menu:ClearAllPoints()
+        menu:SetPoint("LEFT", uf, "RIGHT")
+        menu:SetScript("OnUpdate", CloseWithoutTarget)
+    end)
+end
+
 -- 戰鬥中 /reload 時 PLAYER_LOGIN 就在戰鬥鎖定裡 —— 以前這裡直接 return、之後再也沒人叫，
 -- 結果整場登入暴雪原生框全都還在、跟我們的框疊在一起，直到下一次脫戰 /reload。
 local loginRetry = CreateFrame("Frame")
@@ -190,6 +223,8 @@ function ns.HideBlizzardFrames()
             HandleFrame(getter())
             if unitKey == "player" then
                 for i = 1, #ALT_POWER_BARS do Unreg(_G[ALT_POWER_BARS[i]]) end
+            elseif unitKey == "target" then
+                HookTargetMenu()
             end
         end
     end
