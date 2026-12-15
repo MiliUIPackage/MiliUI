@@ -17,7 +17,7 @@
 ## X-YUI-CoreMode: embedded
 ## Category-zhTW: 拍賣
 ## Title-zhTW: |cffFFFF99[拍賣]|r 購物助手
-## Notes-zhTW: Auction Helper · YanForge|n|n言工坊出品的拍賣行購物助手，方便快速選購與批次購買。|n|n|cffffd200使用方法: |r第一次開拍賣場時才會載入。在拍賣場的購物面板點齒輪，或開過拍賣場後輸入 /yah 開啟設定。
+## Notes-zhTW: Auction Helper · YanForge|n|n言工坊出品的拍賣行購物助手，方便快速選購與批次購買。|n|n|cffffd200使用方法: |r第一次開拍賣場時才會載入。要調整設定，開拍賣場後在旁邊的購物面板點齒輪。
 ## X-YUI-RequiredCoreVersion: 18
 ## X-YUI-EmbeddedCoreVersion: 51
 

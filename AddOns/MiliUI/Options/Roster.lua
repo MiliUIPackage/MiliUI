@@ -19,6 +19,8 @@
 --            RegisterCanvasLayoutCategory 的第二參數一字不差）
 --   settings true = 沒有指令、分類名也不好寫死，但確定有註冊 Settings 分類：
 --            點擊時拿標題／資料夾名去比對分類清單，找到就跳進暴雪設定頁
+--   noUI     設定不是獨立視窗、從這裡開不起來的：不給「開啟設定」鈕，原位放這句
+--            灰字講去哪裡開（省略就是「無設定介面」）。詳情欄窄，一行約 14 個字
 --
 -- 沒列在這裡的已安裝插件會自動補列，名稱／說明／分組都取自它的 TOC。
 ------------------------------------------------------------
@@ -86,7 +88,9 @@ ns.AddonRoster = {
         { key = "Baganator", folders = { "Baganator", "Syndicator" }, slash = "/bgr",
           desc = "功能強大的整合背包。這一筆連同物品資料庫 Syndicator 一起開關\n（Baganator 依賴它，拆開關會直接不能動）。" },
         { key = "Auctionator", folders = { "Auctionator" }, slash = "/atr" },
-        { key = "YUI_AuctionHelper", folders = { "YUI_AuctionHelper" }, slash = "/yah" },   -- /yui2 是它的元件實驗室，不是設定
+        -- 刻意不給 slash：這個單體版沒帶 YUI 的設定中心（YUI.Settings 是 nil），/yah 有註冊但什麼都不做；
+        -- 設定框是拍賣場旁那塊購物面板的子框，只有面板上的齒輪開得到。
+        { key = "YUI_AuctionHelper", folders = { "YUI_AuctionHelper" }, noUI = "到拍賣場的購物面板點齒輪" },
         { key = "AppearanceTooltip", folders = { "AppearanceTooltip" }, slash = "/aptip" },
         { key = "TinyInspect-Remake", folders = { "TinyInspect-Remake" }, slash = "/ti" },
         { key = "KeystoneLoot", folders = { "KeystoneLoot" }, slash = "/ksl" },

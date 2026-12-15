@@ -100,7 +100,8 @@ SlashCmdList.MILIUIPACK = function(msg)
             if entry.menuKey then bits[#bits + 1] = "選單 " .. entry.menuKey end
             local cat = ns.FindEntryCategory and ns.FindEntryCategory(entry)
             if cat then bits[#bits + 1] = "|cff33ff66分類|r" end
-            local ok = ns.ResolveEntryOpen and ns.ResolveEntryOpen(entry)
+            if entry.noUI then bits[#bits + 1] = "|cff808080" .. entry.noUI .. "|r" end
+            local ok = entry.noUI or (ns.ResolveEntryOpen and ns.ResolveEntryOpen(entry))
             print(("  %s%s|r  %s"):format(ok and "|cff33ff66" or "|cffff5555", entry.key,
                 #bits > 0 and table.concat(bits, "  ") or "|cff808080沒有定義入口|r"))
         end

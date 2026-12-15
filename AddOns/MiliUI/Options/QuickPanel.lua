@@ -541,7 +541,7 @@ function RefreshDetail()
     D.scroll:SetVerticalScroll(0)
 
     -- 底部：能開設定＝primary「開啟設定」；停用中（含待套用）＝按鈕停用＋上方一行灰字；
-    -- 沒有設定入口＝灰字「無設定介面」；套組本體＝設定就在這扇視窗
+    -- 沒有設定入口＝灰字「無設定介面」（名冊有給 noUI 就講去哪裡開）；套組本體＝設定就在這扇視窗
     local canOpen = HasEntry(entry) and true or false
     local ready = canOpen and on and Info.EntryEnabled(entry)
     local note
@@ -550,7 +550,7 @@ function RefreshDetail()
     if entry.locked then
         D.noUI:SetText("設定就在這個視窗的其他分頁")
     elseif not canOpen then
-        D.noUI:SetText("無設定介面")
+        D.noUI:SetText(entry.noUI or "無設定介面")
     else
         D.openBtn:SetEnabled(ready and true or false)
         if not ready then note = "啟用並重載介面後才能開啟設定" end
