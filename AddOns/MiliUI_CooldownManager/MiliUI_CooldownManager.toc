@@ -37,7 +37,7 @@ Locales\koKR.lua [AllowLoadTextLocale koKR]
 Locales\deDE.lua [AllowLoadTextLocale deDE]
 Locales\frFR.lua [AllowLoadTextLocale frFR]
 Locales\ruRU.lua [AllowLoadTextLocale ruRU]
-Locales\esES.lua [AllowLoadTextLocale esES]
+Locales\esES.lua [AllowLoadTextLocale esES, esMX]
 Locales\ptBR.lua [AllowLoadTextLocale ptBR]
 Locales\itIT.lua [AllowLoadTextLocale itIT]
 

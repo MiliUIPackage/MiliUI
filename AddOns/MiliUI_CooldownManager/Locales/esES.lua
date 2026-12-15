@@ -1,9 +1,9 @@
 ------------------------------------------------------------
--- 西班牙文
+-- 西班牙文（esES 與 esMX 共用）
 -- key＝英文原文，改 key 的時候記得同步這裡，不然會退回英文
 ------------------------------------------------------------
 local _, ns = ...
-if GetLocale() ~= "esES" then return end
+if GetLocale() ~= "esES" and GetLocale() ~= "esMX" then return end
 
 local L = ns.L
 
