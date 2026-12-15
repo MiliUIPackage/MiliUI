@@ -10,6 +10,9 @@ metadata:
 
 - **數字只有一處解讀**：`F.GetPartyTargetGeometry(layout, db)`（`RaidFrames/Groups/PartyFrame.lua`，純函式）。`width`／`height` 存 0＝跟著隊伍框，
   設定頁把「剛好等於隊伍框」存回 0；`offset` 0＝對齊隊友中線；橫排時同一組設定轉九十度（左＝上、右＝下）。
+- **預設是「箭頭」樣式**（2026-12-15 使用者拍板，含遷移）：`style` 存**名字**（`Cell.partyTargetStyles`），大小每次照隊伍框比例算，換版面會跟著縮放；
+  動過任何一個數字就把五個數字全寫出來、`style` 變 `"custom"`，數字剛好等於某個樣式又會變回那個樣式。遷移在 `F.MigratePartyTargets`（Core 補預設值之前叫），
+  以「沒有 style 這個鍵」當標記：沒調過的換成箭頭，調過間距或大小的留著自己的數字；左右、開關、顏色一律不動。
 - **擺放只有一處**：`F.PlacePartyTarget(b, playerButton, layout, slot)` 管大小、位置、箭頭、文字。設定頁的預覽也叫它（[[feedback-preview-shares-real-paint-code]]）。
 - **寵物框與 NPC 框錨在 `playerButton.targetSlot`，不是目標框**：slot 是跟隊友等高、外緣到目標框外緣的隱形框，目標框上下移動或變矮都不會拖著它們跑。
 - **文字**：`B.LayoutPartyTargetText`（UnitButton.lua）。放不下兩行就改成名字靠左、血量靠右。框有自己的尺寸時名字用**固定寬度的 FontString 讓引擎截斷**，

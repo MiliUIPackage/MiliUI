@@ -376,6 +376,7 @@ function eventFrame:ADDON_LOADED(arg1)
             end
             local t = CellDB["tools"]["partyTargets"]
             local d = Cell.defaults.partyTargets
+            F.MigratePartyTargets(t) -- before the top-up: it tells an old database by what is missing
             for key, value in pairs(d) do
                 if type(value) ~= "table" and type(t[key]) ~= type(value) then t[key] = value end
             end

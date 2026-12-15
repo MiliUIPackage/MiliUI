@@ -31,9 +31,11 @@ Cell.defaults.partyTargets = {
     -- orientation, because left/right on a sideways party frame lands on the next member:
     -- vertical -> left | right, horizontal -> above | below.
     ["side"] = "right",
-    --! What each of these five means is F.GetPartyTargetGeometry's business (PartyFrame.lua).
-    --! The shipped values are the "Same Size" style, i.e. how the row looked before it could
-    --! be shaped: whoever already had it on sees no difference.
+    --! Which look (Cell.partyTargetStyles below), or "custom" for the five numbers under it.
+    --! A style is kept as its NAME and worked out from the main button every time, so it fits
+    --! a 66x46 layout as well as a 100x50 one; the numbers only count once the player has
+    --! moved something. What they mean is F.GetPartyTargetGeometry's business (PartyFrame.lua).
+    ["style"] = "arrow",
     ["spacing"] = 3, -- away from the member; negative overlaps it
     ["offset"] = 0, -- along the member's edge; 0 = centred on it
     ["width"] = 0, -- 0 = as wide as the main button
@@ -65,6 +67,31 @@ Cell.defaults.partyTargets = {
         ["trivial"]    = {0.4705883, 0.4039216, 0.3254902},
     },
 }
+
+--! The looks, in the order the cards are drawn. width / height are shares of the main button,
+--! 1 = follow it. Every one describes all five numbers (offset is 0 in all of them): a style is
+--! a complete look, not a tweak on the last one.
+Cell.partyTargetStyles = {
+    {id = "beside", label = "Same Size", width = 1, height = 1, spacing = 3},
+    {id = "shorter", label = "Shorter", width = 0.8, height = 0.72, spacing = 6},
+    {id = "arrow", label = "With Arrow", width = 0.8, height = 0.72, spacing = 16, arrow = true},
+    {id = "slim", label = "Slim Bar", width = 1, height = 0.4, spacing = 6},
+}
+for _, style in ipairs(Cell.partyTargetStyles) do
+    Cell.partyTargetStyles[style.id] = style
+end
+
+--! One-time step for a database from before there were styles (no "style" key), called by Core
+--! ahead of its top-up. A row nobody ever shaped moves to the new default look; the side and
+--! the colours are the player's and stay. A row whose spacing or size was changed keeps its
+--! numbers: that was a choice.
+--! The missing key is the marker, so there is nothing to bump and nothing to run twice.
+function F.MigratePartyTargets(t)
+    if type(t["style"]) == "string" then return end
+    local untouched = (t["spacing"] or 3) == 3 and (t["offset"] or 0) == 0
+        and (t["width"] or 0) == 0 and (t["height"] or 0) == 0 and not t["arrow"]
+    t["style"] = untouched and Cell.defaults.partyTargets["style"] or "custom"
+end
 
 --! The palette, grouped the way the settings pane draws it and in the order the colours are
 --! consulted: quest wins over kind, kind wins over reaction.
@@ -127,54 +154,52 @@ local function GetLayout()
     return Cell.vars.currentLayoutTable
 end
 
+local SHAPE_KEYS = {"width", "height", "spacing", "offset", "arrow"}
+
+--! The style a set of numbers amounts to in this layout, if any.
+local function MatchStyle(layout, db)
+    local g = F.GetPartyTargetGeometry(layout, db)
+    for _, style in ipairs(Cell.partyTargetStyles) do
+        local s = F.GetPartyTargetGeometry(layout, {["side"] = db["side"], ["style"] = style.id})
+        local match = true
+        for _, key in ipairs(SHAPE_KEYS) do
+            if s[key] ~= g[key] then match = false break end
+        end
+        if match then return style.id end
+    end
+end
+
 --! One write for a whole gesture: the real row is rebuilt once per Fire.
+--! Touching one number of a style writes out all five first, so the other four stay where they
+--! were on screen. Numbers that land on a style ARE that style again, and follow the layout.
 --! A size equal to the main button's is stored as 0, "follow the main button": that is what
 --! matching it means, and it stays matched when the layout's size changes later.
 local function Apply(changes)
-    local db = GetDB()
-    local width, height = unpack(GetLayout()["main"]["size"])
-    for key, value in pairs(changes) do
-        if (key == "width" and value == width) or (key == "height" and value == height) then value = 0 end
-        db[key] = value
+    local db, layout = GetDB(), GetLayout()
+    local shaped = false
+    for _, key in ipairs(SHAPE_KEYS) do
+        if changes[key] ~= nil then shaped = true end
+    end
+    if shaped then
+        local g = F.GetPartyTargetGeometry(layout)
+        for _, key in ipairs(SHAPE_KEYS) do db[key] = g[key] end
+        db["style"] = "custom"
+    end
+
+    for key, value in pairs(changes) do db[key] = value end
+
+    if shaped then
+        local width, height = unpack(layout["main"]["size"])
+        if db["width"] == width then db["width"] = 0 end
+        if db["height"] == height then db["height"] = 0 end
+        db["style"] = MatchStyle(layout, db) or "custom"
     end
     Cell.Fire("UpdateTools", "partyTargets")
     Refresh()
 end
 
 -- styles ---------------------------------------------------------------------------------
---! Relative to the main button, so a card looks like its picture whatever the layout's size.
---! Every card writes all five keys: a style is a complete look, not a tweak on the last one.
 local function Round(value) return floor(value + 0.5) end
-local STYLES = {
-    {id = "beside", label = "Same Size", width = 1, height = 1, spacing = DEFAULT_SPACING},
-    {id = "shorter", label = "Shorter", width = 0.8, height = 0.72, spacing = 6},
-    {id = "arrow", label = "With Arrow", width = 0.8, height = 0.72, spacing = ARROW_SPACING, arrow = true},
-    {id = "slim", label = "Slim Bar", width = 1, height = 0.4, spacing = 6},
-}
-
-local function StyleValues(style, layout)
-    local width, height = unpack(layout["main"]["size"])
-    local w = style.width < 1 and max(MIN_WIDTH, Round(width * style.width)) or 0
-    local h = style.height < 1 and max(MIN_HEIGHT, Round(height * style.height)) or 0
-    return {
-        ["width"] = w == width and 0 or w,
-        ["height"] = h == height and 0 or h,
-        ["spacing"] = style.spacing,
-        ["offset"] = 0,
-        ["arrow"] = style.arrow or false,
-    }
-end
-
-local function CurrentStyle(layout)
-    local db = GetDB()
-    for _, style in ipairs(STYLES) do
-        local match = true
-        for key, value in pairs(StyleValues(style, layout)) do
-            if db[key] ~= value then match = false break end
-        end
-        if match then return style.id end
-    end
-end
 
 --! the target's rect, x to the right and y up from the member's top left corner
 local function TargetRect(g)
@@ -214,9 +239,7 @@ local function CreateStyleCard(parent, style)
 end
 
 local function UpdateStyleCard(card, layout)
-    local db = StyleValues(card.style, layout)
-    db["side"] = GetDB()["side"]
-    local g = F.GetPartyTargetGeometry(layout, db)
+    local g = F.GetPartyTargetGeometry(layout, {["side"] = GetDB()["side"], ["style"] = card.style.id})
     local x, y = TargetRect(g)
 
     local left, right = min(0, x), max(g.mainWidth, x + g.width)
@@ -235,8 +258,8 @@ local function UpdateStyleCard(card, layout)
     card.member.fill:SetColorTexture(F.GetClassColor(Cell.vars.playerClass))
     card.target.fill:SetColorTexture(unpack(GetDB()["colors"]["caster"]))
 
-    card.arrow:SetShown(db["arrow"])
-    if db["arrow"] then
+    card.arrow:SetShown(g.arrow)
+    if g.arrow then
         card.arrow:ClearAllPoints()
         local half = g.spacing * scale / 2
         if g.vertical then
@@ -575,7 +598,7 @@ function RefreshPreview(repaint)
             L["Width"], g.width, L["Height"], g.height, L["Spacing"], g.spacing,
             g.vertical and L["Up/Down"] or L["Left/Right"], g.offset)
         preview.hint:SetTextColor(1, 1, 1)
-    elseif db["arrow"] and g.spacing < F.PARTY_TARGET_ARROW_MIN_GAP then
+    elseif g.arrow and g.spacing < F.PARTY_TARGET_ARROW_MIN_GAP then
         preview.hint:SetText(L["PARTY_TARGETS_ARROW_NO_ROOM"])
         preview.hint:SetTextColor(1, 0.82, 0)
     else
@@ -616,7 +639,7 @@ local function CreatePane()
     arrowCB = Cell.CreateCheckButton(ptPane, L["Arrow"], function(checked)
         local changes = {["arrow"] = checked}
         -- make room for it, rather than switching on something that cannot be seen
-        if checked and GetDB()["spacing"] < ARROW_SPACING then changes["spacing"] = ARROW_SPACING end
+        if checked and F.GetPartyTargetGeometry(GetLayout()).spacing < ARROW_SPACING then changes["spacing"] = ARROW_SPACING end
         Apply(changes)
     end, L["Arrow"], L["PARTY_TARGETS_ARROW_TIPS"])
     P.Point(arrowCB, "LEFT", sideButtons[2], "RIGHT", 20, 0)
@@ -625,17 +648,18 @@ local function CreatePane()
     P.Point(CreatePreview(ptPane), "TOPLEFT", enabledCB, "BOTTOMLEFT", 0, -9)
 
     -- styles -----------------------------------------------------------------------------
-    for i, style in ipairs(STYLES) do
+    local styles = Cell.partyTargetStyles
+    for i, style in ipairs(styles) do
         local card = CreateStyleCard(ptPane, style)
         if i == 1 then
             P.Point(card, "TOPLEFT", preview, "BOTTOMLEFT", 0, -7)
         else
-            P.Point(card, "TOPLEFT", styleCards[i - 1], "TOPRIGHT", (PREVIEW_WIDTH - 98 * #STYLES) / (#STYLES - 1), 0)
+            P.Point(card, "TOPLEFT", styleCards[i - 1], "TOPRIGHT", (PREVIEW_WIDTH - 98 * #styles) / (#styles - 1), 0)
         end
         styleCards[i] = card
     end
     HighlightStyle = Cell.CreateButtonGroup(styleCards, function(_, card)
-        Apply(StyleValues(card.style, GetLayout()))
+        Apply({["style"] = card.style.id})
     end, function(_, card)
         card:SetBackdropBorderColor(Cell.GetAccentColorRGB())
     end, function(_, card)
@@ -713,7 +737,7 @@ function Refresh(repaint)
     local enabled = db["enabled"]
 
     enabledCB:SetChecked(enabled)
-    arrowCB:SetChecked(db["arrow"])
+    arrowCB:SetChecked(g.arrow)
 
     -- named after where the target ends up, which turns with the party frame
     --! L["LEFT"] / L["RIGHT"], not L["Left"] / L["Right"]: on zhCN the latter pair is
@@ -727,7 +751,7 @@ function Refresh(repaint)
         UpdateStyleCard(card, layout)
         card:SetAlpha(enabled and 1 or 0.4)
     end
-    HighlightStyle(enabled and CurrentStyle(layout))
+    HighlightStyle(enabled and MatchStyle(layout, db))
 
     -- a main button outside the usual range still has to be reachable
     sliders["width"]:UpdateMinMaxValues(min(MIN_WIDTH, g.mainWidth), max(MAX_WIDTH, g.mainWidth))

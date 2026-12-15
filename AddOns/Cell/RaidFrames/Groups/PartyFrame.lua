@@ -180,16 +180,33 @@ end
 --!   spacing         distance from the member, away from it; negative overlaps
 --!   offset          along the member's edge, 0 = centred on it: up is positive beside a
 --!                   member, right is positive above / below one
+--!   arrow           drawn in the gap, if it fits
 --!   inset           what centring costs, measured from the member's top (left) edge
+--! A named style (Cell.partyTargetStyles) replaces the five numbers with shares of the main
+--! button, worked out here every time; "custom" or no style at all means the numbers.
+local STYLE_MIN_WIDTH, STYLE_MIN_HEIGHT = 30, 16 -- what still holds a name and a health %
+
 function F.GetPartyTargetGeometry(layout, db)
     db = db or GetPartyTargetsDB() or Cell.defaults.partyTargets
     local mainWidth, mainHeight = unpack(layout["main"]["size"])
+
+    local width, height, spacing, offset, arrow
+    local style = db["style"] and Cell.partyTargetStyles[db["style"]]
+    if style then
+        width = style.width < 1 and max(STYLE_MIN_WIDTH, floor(mainWidth * style.width + 0.5)) or mainWidth
+        height = style.height < 1 and max(STYLE_MIN_HEIGHT, floor(mainHeight * style.height + 0.5)) or mainHeight
+        spacing, offset, arrow = style.spacing, 0, style.arrow
+    else
+        width = (db["width"] or 0) > 0 and db["width"] or mainWidth
+        height = (db["height"] or 0) > 0 and db["height"] or mainHeight
+        spacing, offset, arrow = db["spacing"] or 3, db["offset"] or 0, db["arrow"]
+    end
+
     local g = {
         mainWidth = mainWidth, mainHeight = mainHeight,
-        width = (db["width"] or 0) > 0 and db["width"] or mainWidth,
-        height = (db["height"] or 0) > 0 and db["height"] or mainHeight,
-        spacing = db["spacing"] or 3,
-        offset = db["offset"] or 0,
+        width = width, height = height,
+        spacing = spacing, offset = offset,
+        arrow = arrow and true or false,
         vertical = layout["main"]["orientation"] == "vertical",
         before = (db["side"] or "right") == "left", -- left of / above the member
     }
@@ -208,9 +225,9 @@ end
 local ARROW_SIZE, ARROW_MIN_GAP, ARROW_GLYPH = 14, 5, 42 / 64
 F.PARTY_TARGET_ARROW_MIN_GAP = ARROW_MIN_GAP
 
-local function UpdatePartyTargetArrow(b, g, shown)
+local function UpdatePartyTargetArrow(b, g)
     local arrow = b.partyTargetArrow
-    if not (shown and g.spacing >= ARROW_MIN_GAP) then
+    if not (g.arrow and g.spacing >= ARROW_MIN_GAP) then
         if arrow then arrow:Hide() end
         return
     end
@@ -246,8 +263,7 @@ end
 --! member however far the target is moved along the edge or however low it is.
 --! nil in the settings preview, which has neither.
 function F.PlacePartyTarget(b, playerButton, layout, slot)
-    local db = GetPartyTargetsDB()
-    local g = F.GetPartyTargetGeometry(layout, db)
+    local g = F.GetPartyTargetGeometry(layout)
     local away = P.Scale(g.spacing)
 
     P.Size(b, g.width, g.height)
@@ -281,7 +297,7 @@ function F.PlacePartyTarget(b, playerButton, layout, slot)
         end
     end
 
-    UpdatePartyTargetArrow(b, g, db and db["arrow"])
+    UpdatePartyTargetArrow(b, g)
 
     b._ptFitted = g.fitted
     B.LayoutPartyTargetText(b)
