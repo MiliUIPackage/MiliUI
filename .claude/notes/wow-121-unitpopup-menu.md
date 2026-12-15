@@ -1,6 +1,6 @@
 ---
 name: wow-121-unitpopup-menu
-description: 12.1 右鍵單位選單的完整地雷圖——togglemenu 誤判、tainted 重開的代價、ClickBindings 閘、CopyToClipboard 是保護函式
+description: 12.1 右鍵單位選單的完整地雷圖——togglemenu 誤判、tainted 重開的代價、ClickBindings 閘、CopyToClipboard 是保護函式、手把介面模式下代理鈕沒錨點選單就不出現
 metadata: 
   node_type: memory
   type: reference
@@ -30,6 +30,16 @@ metadata:
 3. **which 用 GUID 對照隊伍名冊**（離線隊友 GUID 是明文）挑 PARTY/RAID_PLAYER——
    選 PLAYER 的話**踢人項目根本不在選單裡**（踢人＝`C_PartyInfo.UninviteUnit(名字)`，
    不是保護函式，選單開對就能踢）。
+
+4. **代理鈕一定要有錨點（`SetAllPoints(父框)`）**（2026-12-15，玩家回報「只有手把介面模式右鍵沒反應」）：
+   togglemenu 拿執行它的那顆鈕當選單的 `ownerFrame`。鍵鼠模式選單跟游標走、不讀那個框；手把介面
+   模式（`InputUtil.IsGamepadUIEnabled()`）`OpenContextMenu` 改成照 ownerFrame 在螢幕哪一區決定
+   貼哪一邊，`FrameUtil.GetScreenQuadrant` 直接拿 `GetCenter()` 去乘 ⇒ 沒錨點＝nil＝報錯、選單不出現
+   （玩家沒開錯誤顯示就只看到「沒反應」）。MUF 與 Cell 的代理鈕都中，都改了；`EnableMouse(false)`
+   放在最後，因為它現在蓋著整個框。誤判補救重開的那份也要帶 `ownerFrame`（手把模式才帶），
+   不然貼的是 UIParent、跑到螢幕角落。**通則：自己開暴雪選單，owner 給真的在畫面上、有矩形的框**。
+   ⚠ 同一模式的另一個坑（源碼推的，未實機、未修）：永恆手把列的「觀察目標」鈕呼叫
+   `TargetFrame_OpenMenu(TargetFrame)`，原生目標框被我們藏起來時 owner 不可見，選單的 OnUpdate 會立刻關掉它。
 
 ## 哪些 token 會被誤判（源碼可查，不用猜）
 

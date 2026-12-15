@@ -80,8 +80,13 @@ local function EnsureClickProxy(frame)
     if frame.cellClickProxy then return frame.cellClickProxy end
     if InCombatLockdown() then return nil end
     local proxy = CreateFrame("Button", nil, frame, "SecureActionButtonTemplate")
-    proxy:EnableMouse(false)                       -- only clicked programmatically
+    -- The proxy becomes the unit menu's ownerFrame. In gamepad UI mode Blizzard
+    -- anchors the menu to ownerFrame instead of the cursor (Blizzard_Menu
+    -- OpenContextMenu -> FrameUtil.GetScreenQuadrant). Without anchors GetCenter()
+    -- is nil, that errors, and the menu never shows.
+    proxy:SetAllPoints(frame)
     proxy:RegisterForClicks("AnyDown", "AnyUp")    -- match frame's click direction
+    proxy:EnableMouse(false)                       -- only clicked programmatically (it covers the whole frame)
     proxy:SetAttribute("useparent-unit", true)
     proxy:SetAttribute("useOnKeyDown", false)
     frame.cellClickProxy = proxy

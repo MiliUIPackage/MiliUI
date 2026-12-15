@@ -170,6 +170,12 @@ local function InstallMenuClassifierFix()
             ctx.name = (realm and realm ~= "" and (name.."-"..realm)) or name
         end
 
+        -- 手把介面模式的選單貼在 ownerFrame 旁邊，沒給就是 UIParent ⇒ 會跑到螢幕角落。
+        -- 鍵鼠模式跟游標走、用不到，就不帶（這個掛勾是全域的，ownerFrame 可能是暴雪的框）
+        if InputUtil and InputUtil.IsGamepadUIEnabled and InputUtil.IsGamepadUIEnabled() then
+            ctx.ownerFrame = contextData.ownerFrame
+        end
+
         -- ⚠ 重開一定要傳**全新的 context 表**：UnitPopup_OpenMenu 會就地把
         --   playerLocation/accountInfo 塞進去，而入口又斷言那些欄位是 nil ⇒ 重用第一次
         --   那張表會直接 assertion failed。

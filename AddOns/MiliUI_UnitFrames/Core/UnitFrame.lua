@@ -1784,6 +1784,11 @@ local function InstallMenuClassifierFix()
             realm = ns.Desecret(realm)
             ctx.name = (realm and realm ~= "" and (n .. "-" .. realm)) or n
         end
+        -- 手把介面模式的選單貼在 ownerFrame 旁邊，沒給就是 UIParent ⇒ 會跑到螢幕角落。
+        -- 鍵鼠模式跟游標走、用不到，就不帶（這個掛勾是全域的，ownerFrame 可能是暴雪的框）
+        if InputUtil and InputUtil.IsGamepadUIEnabled and InputUtil.IsGamepadUIEnabled() then
+            ctx.ownerFrame = contextData.ownerFrame
+        end
         reopening = true
         reopenUnit = unit
         UnitPopup_OpenMenu(MenuWhichFor(lu, guid), ctx)
@@ -1822,10 +1827,14 @@ end
 ------------------------------------------------------------
 function ns.AttachUnitMenu(frame, proxyName, vehicleSwap)
     local proxy = CreateFrame("Button", proxyName, frame, "SecureActionButtonTemplate")
-    proxy:SetSize(1, 1)
+    -- ⚠ 一定要有錨點，而且要跟父框一樣大：togglemenu 拿代理鈕當選單的 ownerFrame，手把介面模式下選單
+    --   不跟游標、改貼在 ownerFrame 旁邊（Blizzard_Menu 的 OpenContextMenu → FrameUtil.GetScreenQuadrant）。
+    --   沒錨點的框 GetCenter() 是 nil，一算就報錯，選單整個不出現（玩家回報：只有手把模式右鍵沒反應）。
+    --   鍵鼠模式的選單跟游標走，不讀這個框，所以以前看不出來
+    proxy:SetAllPoints(frame)
     proxy:SetAlpha(0)
-    proxy:EnableMouse(false)                  -- 只吃 /click，不吃真滑鼠
     proxy:RegisterForClicks("AnyUp")
+    proxy:EnableMouse(false)                  -- 只吃 /click，不吃真滑鼠（它蓋著整個框，點擊要落到父框）
     -- secure 解析是按「按鈕後綴」查 type（RightButton→type2），裸 type 不保證備援，
     -- 每個後綴都設
     proxy:SetAttribute("type", "togglemenu")
