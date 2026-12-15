@@ -25,8 +25,8 @@ Libs\MiliUIEditMode.lua
 Libs\MiliUIGlow\MiliUIGlow.lua
 Libs\MiliUIDB.lua
 Locales\Locale.lua
-Locales\zhTW.lua
-Locales\zhCN.lua
+Locales\zhTW.lua [AllowLoadTextLocale zhTW]
+Locales\zhCN.lua [AllowLoadTextLocale zhCN]
 
 Core\Init.lua
 Core\Media.lua

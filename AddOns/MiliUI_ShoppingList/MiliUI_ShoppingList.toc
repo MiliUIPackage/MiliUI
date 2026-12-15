@@ -25,8 +25,8 @@ Libs\Callbacks.lua
 Libs\MiliUIDB.lua
 
 Locales\Locale.lua
-Locales\zhTW.lua
-Locales\zhCN.lua
+Locales\zhTW.lua [AllowLoadTextLocale zhTW]
+Locales\zhCN.lua [AllowLoadTextLocale zhCN]
 
 # Init 要在 Media 之前：Media 在檔案層就用 ns.playerClass 算強調色
 Core\Init.lua

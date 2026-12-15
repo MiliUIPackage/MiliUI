@@ -44,15 +44,15 @@ Libs\MiliUIStats.lua
 Libs\Callbacks.lua
 Libs\MiliUIDB.lua
 Locales\Locale.lua
-Locales\zhTW.lua
-Locales\zhCN.lua
-Locales\koKR.lua
-Locales\ruRU.lua
-Locales\deDE.lua
-Locales\frFR.lua
-Locales\esES.lua
-Locales\ptBR.lua
-Locales\itIT.lua
+Locales\zhTW.lua [AllowLoadTextLocale zhTW]
+Locales\zhCN.lua [AllowLoadTextLocale zhCN]
+Locales\koKR.lua [AllowLoadTextLocale koKR]
+Locales\ruRU.lua [AllowLoadTextLocale ruRU]
+Locales\deDE.lua [AllowLoadTextLocale deDE]
+Locales\frFR.lua [AllowLoadTextLocale frFR]
+Locales\esES.lua [AllowLoadTextLocale esES, esMX]
+Locales\ptBR.lua [AllowLoadTextLocale ptBR]
+Locales\itIT.lua [AllowLoadTextLocale itIT]
 
 Core\Init.lua
 Core\DB.lua

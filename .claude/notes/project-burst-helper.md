@@ -5,7 +5,7 @@ metadata:
   node_type: memory
   type: project
   originSessionId: e7321db7-8df6-4ae1-a0e8-59ea5426ae4d
-  modified: 2026-09-13T20:54:22.653Z
+  modified: 2026-12-15T03:09:06.000Z
 ---
 
 `AddOns/MiliUI_BurstPotionHelper/` 是參考 `BurstPotionSwitcher` 重寫的爆發藥水切換插件。SV `MiliUI_BurstPotionHelperDB`。
@@ -33,7 +33,7 @@ metadata:
 
 **「不使用藥水」按鈕**：切換列尾端固定一顆紅色禁止圖示（`Interface\RaidFrame\ReadyCheck-NotReady`），potionref="" → snippet 清空 use button；選中一樣套黃框（`db.disabled` 旗標）。X 圖透明，所以 `slotBg`（不透明近黑、內縮 1px）要畫在黃 `border` 之上（sublevel 2 > border 1），選中時只露出 2~3px 黃框、底維持黑色。
 
-**語系架構**：AceLocale-3.0（`Libs/LibStub`+`Libs/AceLocale-3.0`、`embeds.xml`、`Locales/Locales.xml` 載 `enUS/zhTW/zhCN.lua`）。enUS 為 default(`NewLocale(...,true)`)、其餘 `NewLocale(...,locale); if not L then return end`。Core.lua 頂 `ns.L = LibStub("AceLocale-3.0"):GetLocale(addonName)`（TOC 要先載 embeds+Locales 再載 Core）。新增字串三個語系檔都加（enUS 必加否則 AceLocale 報錯）。⚠ 這支用 AceLocale＋token key，共用層的語系契約**不要擴充**（見 CLAUDE.md）。
+**語系架構**：AceLocale-3.0（`Libs/LibStub`+`Libs/AceLocale-3.0`、`embeds.xml`；`Locales/` 的 `enUS/zhTW/zhCN.lua` 直接列在 TOC，後兩支帶 `[AllowLoadTextLocale …]`，enUS 是底稿不帶，2026-12-15 起不再包 `Locales.xml`）。enUS 為 default(`NewLocale(...,true)`)、其餘 `NewLocale(...,locale); if not L then return end`。Core.lua 頂 `ns.L = LibStub("AceLocale-3.0"):GetLocale(addonName)`（TOC 要先載 embeds+Locales 再載 Core）。新增字串三個語系檔都加（enUS 必加否則 AceLocale 報錯）。⚠ 這支用 AceLocale＋token key，共用層的語系契約**不要擴充**（見 CLAUDE.md）。
 
 **藥水冷卻顯示（`db.showCooldown`，預設開）**：每個 selector 加一個 `CooldownFrameTemplate` 子框（insecure，不繼承保護→戰鬥中更新安全）。`ns.Bar_UpdateCooldowns` 用 `C_Item.GetItemCooldown(itemID)`→`CooldownFrame_Set`；由 `BAG_UPDATE_COOLDOWN`（戰鬥中也照跑）+ `Bar_Refresh` 末尾 + 選項切換觸發。count/badge 在比 cooldown 高 5 級的 overlay 子框。none 鈕無 itemID→不顯示 CD。
 

@@ -13,7 +13,8 @@ local UI_ONLY = {
     ["Libs\\MiliUIWidgets\\Window.lua"] = true, ["Libs\\MiliUIWidgets\\BlizzOptions.lua"] = true,
 }
 local files = {}
-for line in io.lines(Env.ROOT .. "/MiliUI_Flyouts.toc") do
+for raw in io.lines(Env.ROOT .. "/MiliUI_Flyouts.toc") do
+    local line = raw:gsub("%s*%[%w+ [^%]]*%]", "")   -- 語系檔後面的 [AllowLoadTextLocale …]；檔案自己有守衛，測試照載
     -- Secure／Modules 會建保護框、包按鈕，這支的假 frame 撐不住；它們的載入與 TOC 順序由 Layout_test 驗
     if line:match("%.lua$") and not line:match("^#") and not UI_ONLY[line] and not line:match("^Options\\")
         and not line:match("^Secure\\") and not line:match("^Modules\\") then

@@ -38,6 +38,11 @@ ns.L = setmetatable({}, { __index = function(_, k) return k end })
 | 檔案守衛 | `if GetLocale() ~= "deDE"` 的代碼跟檔名對不起來 → 永遠不生效或蓋到別人 |
 | TOC | 沒列到就永遠不載入；`Locale.lua` 要排在其他語系檔之前（它建 `ns.L`），全部要排在 `Core\Init.lua` 之前（那個檔載入時就用 L） |
 
+**TOC 那一行要帶語系條件**：`Locales\koKR.lua [AllowLoadTextLocale koKR]`，別的語言的玩家連解析都不用。
+條件要跟檔案開頭的守衛一致（`esES.lua` 守兩個就寫 `esES, esMX`），守衛本身照留；底稿（`Locale.lua`、
+AceLocale 的 `enUS.lua`）不能帶條件；不要包成 `Locales.xml`，XML 寫不了條件。對不對由
+`.claude/scripts/check_toc.py` 查，這支腳本不重複檢查。
+
 `esES.lua` 同時守 `esES` 與 `esMX`（文字幾乎一樣，共用一份），腳本認得這種一檔多代碼的寫法。
 
 ## 常見修法

@@ -22,7 +22,9 @@ Libs\MiliUISnap.lua
 Libs\MiliUIEditMode.lua
 Libs\MiliUIDB.lua
 embeds.xml
-Locales\Locales.xml
+Locales\enUS.lua
+Locales\zhTW.lua [AllowLoadTextLocale zhTW]
+Locales\zhCN.lua [AllowLoadTextLocale zhCN]
 
 Config.lua
 Libs\Callbacks.lua

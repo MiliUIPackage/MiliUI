@@ -140,7 +140,8 @@ if not toc_paths:
     print("\n共 %d 個問題" % problems)
     sys.exit(1)
 toc = toc_paths[0].read_text(encoding="utf-8")
-lines = [l.strip() for l in toc.splitlines()]
+# 檔名後面的 [AllowLoadTextLocale …] 拿掉再比；條件對不對由 check_toc.py 查
+lines = [re.sub(r"\s*\[\w+ [^\]]*\]", "", l).strip() for l in toc.splitlines()]
 listed = [l for l in lines if l.lower().startswith("locales\\")]
 on_disk = sorted("Locales\\%s.lua" % p.stem for p in locales)
 print("── TOC  列了 %d 個語系檔" % len(listed))

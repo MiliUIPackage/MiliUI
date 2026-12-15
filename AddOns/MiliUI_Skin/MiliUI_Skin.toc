@@ -26,8 +26,8 @@ Libs\MiliUIStats.lua
 Libs\MiliUIDB.lua
 
 Locales\Locale.lua
-Locales\zhTW.lua
-Locales\zhCN.lua
+Locales\zhTW.lua [AllowLoadTextLocale zhTW]
+Locales\zhCN.lua [AllowLoadTextLocale zhCN]
 
 # Tokens 要在 Init 之前：Init 的聊天前綴與 Env 的字型／強調色都從它拿
 Core\Tokens.lua

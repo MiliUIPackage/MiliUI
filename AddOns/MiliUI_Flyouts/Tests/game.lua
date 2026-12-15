@@ -469,7 +469,8 @@ function G.New(opts)
             ["Libs\\MiliUIWidgets\\Window.lua"] = true, ["Libs\\MiliUIWidgets\\BlizzOptions.lua"] = true,
         }
         local files = {}
-        for line in io.lines(Env.ROOT .. "/MiliUI_Flyouts.toc") do
+        for raw in io.lines(Env.ROOT .. "/MiliUI_Flyouts.toc") do
+            local line = raw:gsub("%s*%[%w+ [^%]]*%]", "")   -- 語系檔後面的 [AllowLoadTextLocale …]；檔案自己有守衛，測試照載
             if line:match("%.lua$") and not line:match("^#") and not UI_ONLY[line] and not line:match("^Options\\") then
                 files[#files + 1] = (line:gsub("\\", "/"))
             end

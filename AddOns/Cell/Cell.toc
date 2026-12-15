@@ -15,7 +15,17 @@
 ## X-Wago-ID: qv63LLKb
 ## X-WoWI-ID: 26244
 
-Locales\LoadLocales.xml
+Locales\enUS.lua
+Locales\zhCN.lua [AllowLoadTextLocale zhCN]
+Locales\zhTW.lua [AllowLoadTextLocale zhTW]
+Locales\koKR.lua [AllowLoadTextLocale koKR]
+Locales\ptBR.lua [AllowLoadTextLocale ptBR]
+Locales\deDE.lua [AllowLoadTextLocale deDE]
+Locales\ruRU.lua [AllowLoadTextLocale ruRU]
+Locales\frFR.lua [AllowLoadTextLocale frFR]
+Locales\esES.lua [AllowLoadTextLocale esES]
+Locales\itIT.lua [AllowLoadTextLocale itIT]
+Locales\esMX.lua [AllowLoadTextLocale esMX]
 
 Libs\LoadLibs.xml
 

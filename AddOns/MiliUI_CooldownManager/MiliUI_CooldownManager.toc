@@ -31,15 +31,15 @@ Libs\MiliUISnap.lua
 Libs\MiliUIMinimapButton.lua
 Libs\MiliUIDB.lua
 Locales\Locale.lua
-Locales\zhTW.lua
-Locales\zhCN.lua
-Locales\koKR.lua
-Locales\deDE.lua
-Locales\frFR.lua
-Locales\ruRU.lua
-Locales\esES.lua
-Locales\ptBR.lua
-Locales\itIT.lua
+Locales\zhTW.lua [AllowLoadTextLocale zhTW]
+Locales\zhCN.lua [AllowLoadTextLocale zhCN]
+Locales\koKR.lua [AllowLoadTextLocale koKR]
+Locales\deDE.lua [AllowLoadTextLocale deDE]
+Locales\frFR.lua [AllowLoadTextLocale frFR]
+Locales\ruRU.lua [AllowLoadTextLocale ruRU]
+Locales\esES.lua [AllowLoadTextLocale esES]
+Locales\ptBR.lua [AllowLoadTextLocale ptBR]
+Locales\itIT.lua [AllowLoadTextLocale itIT]
 
 Core\Init.lua
 Core\Diag.lua

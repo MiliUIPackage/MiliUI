@@ -26,14 +26,14 @@ Libs\MiliUIDB.lua
 
 # Locale.lua 建 ns.L，要在各語系檔之前；全部要在 Core\Init.lua 之前
 Locales\Locale.lua
-Locales\zhTW.lua
-Locales\zhCN.lua
-Locales\koKR.lua
-Locales\jaJP.lua
-Locales\deDE.lua
-Locales\frFR.lua
-Locales\esES.lua
-Locales\ruRU.lua
+Locales\zhTW.lua [AllowLoadTextLocale zhTW]
+Locales\zhCN.lua [AllowLoadTextLocale zhCN]
+Locales\koKR.lua [AllowLoadTextLocale koKR]
+Locales\jaJP.lua [AllowLoadTextLocale jaJP]
+Locales\deDE.lua [AllowLoadTextLocale deDE]
+Locales\frFR.lua [AllowLoadTextLocale frFR]
+Locales\esES.lua [AllowLoadTextLocale esES, esMX]
+Locales\ruRU.lua [AllowLoadTextLocale ruRU]
 
 # Init 在 Media 之前：Media／Env 會用 ns.playerClass
 Core\Init.lua

@@ -22,7 +22,10 @@ Libs\MiliUIWidgets\Errors.lua
 Libs\MiliUIWidgets\Metro.lua
 Libs\MiliUIEditMode.lua
 embeds.xml
-Locales\Locales.xml
+Locales\enUS.lua
+Locales\zhTW.lua [AllowLoadTextLocale zhTW]
+Locales\zhCN.lua [AllowLoadTextLocale zhCN]
+Locales\koKR.lua [AllowLoadTextLocale koKR]
 
 Config.lua
 Music.lua

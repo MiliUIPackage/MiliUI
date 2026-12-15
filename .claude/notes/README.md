@@ -220,6 +220,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-miliui-minimap.md](project-miliui-minimap.md) | 米利的小地圖 MiliUI_Minimap —— 方形小地圖＋社交列＋插件按鈕收納；接管四條規則、方形遮罩的滑鼠死角、收納掃描逐顆隔離＋`SetMask("")` 拆遮罩、「像被上了遮罩」主因是 SetParent 不帶 strata、名單密語走聊天超連結、登入不夾位置 |
 | [project-miliui-infobar.md](project-miliui-infobar.md) | 米利的資訊列 MiliUI_InfoBar —— 取代微型選單；secure 點擊轉發（macrotext）／hider／09-07 taint 四條入口／遊戲選單鈕走 secure snippet／**戰隊角色記錄多來源只能就地更新、不能整筆重建**／停靠／自動修裝與本體連動／外部方塊接口 MiliUI_InfoBarPlugins |
 | [project-miliui-debug-mode.md](project-miliui-debug-mode.md) | 本體除錯模式（只留本體與 BugSack、一鍵還原）＋好友名單職業色 |
+| [project-miliui-login-load-cost.md](project-miliui-login-load-cost.md) | 登入載入量：**翻譯檔在 TOC 帶 `[AllowLoadTextLocale …]`，條件以檔案守衛為準**；MUF／MCDM 設定介面拆成晚載入評估過、先不做 |
 | [project-miliui-perf-tab.md](project-miliui-perf-tab.md) | 設定視窗的「效能監控」分頁 —— 插件 CPU／記憶體儀表板；成本紀律、戰鬥遮罩例外、待驗證清單 |
 | [project-miliui-questtracker.md](project-miliui-questtracker.md) | 米利的任務追蹤器 MiliUI_QuestTracker —— 掛勾暴雪 ObjectiveTracker；六條 taint 規矩、摺疊走 IsProtected 分流、**位置接管的正確模型（右側容器列管＋編輯模式指紋，10-12 三連修；EditModeSig 宣告順序 bug 10-14 已修）**、`/mquest debug` 三段判定 |
 | [project-miliui-characternotes.md](project-miliui-characternotes.md) | 米利的角色筆記 MiliUI_CharacterNotes —— 從套組拆出的獨立插件；聊天連結分享；**副本／首領筆記 2026-10-11 拔掉、2026-10-19 因玩家詢問整組撿回（git revert），別再拔**；分享協定格式兩版相同 |
@@ -281,7 +282,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-tinyinspect-secret-guid.md](project-tinyinspect-secret-guid.md) | TinyInspect 秘密 GUID —— 讀不到就退回比對 unit token |
 
 <!-- notes-index:start -->
-## 全部筆記（自動產生，共 211 篇）
+## 全部筆記（自動產生，共 212 篇）
 
 由 `python3 .claude/scripts/notes-index.py` 從各篇 frontmatter 的 `description` 產生；`sync-notes.sh` 匯出後會自動重寫。上面的分組索引是人手整理的，這裡保證不漏篇。
 
@@ -448,6 +449,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-miliui-hide-blizzard-taint.md](project-miliui-hide-blizzard-taint.md) | 隱藏暴雪原生單位框與施法條的 taint 規則（MiliUI_UnitFrames/Core/HideBlizzard.lua）——碰過的框會讓暴雪自己的 RegisterEvent 變成禁止動作；reparent 不 Hide、hook 裡只排程、Edit Mode 管的框只解事件 |
 | [project-miliui-hud-skin.md](project-miliui-hud-skin.md) | MiliUI「HUD 皮」的正式定義——黑透明底＋1px 職業色邊＋白字＋直角；提示皮（不透明、亮一階）；三套皮的二選一判準與數值表；邊框粗細走 P.Pixel |
 | [project-miliui-infobar.md](project-miliui-infobar.md) | MiliUI_InfoBar 資訊列——取代微型選單的自製條；secure 點擊轉發（macrotext）／暴雪列 hider／隱式保護框的戰鬥紀律／09-07 taint 紀律四條入口／遊戲選單鈕的 secure snippet／戰隊資訊（**角色記錄多來源只能就地更新**、寶庫欄切換、團本提示）／停靠／坐騎・修裝・確認倒數三張滑過面板共用 HoverPanel／自動修裝與本體連動／外部方塊接口 MiliUI_InfoBarPlugins／待驗證清單 |
+| [project-miliui-login-load-cost.md](project-miliui-login-load-cost.md) | 登入時的載入量：2026-12-15 起翻譯檔在 TOC 帶 [AllowLoadTextLocale]，只載玩家自己的語系（繁中 3.64→0.62 MB）；MUF／MCDM 設定介面拆成晚載入評估過，先不拆，數字與卡點在這裡 |
 | [project-miliui-media-naming.md](project-miliui-media-naming.md) | 套組自製材質的命名與顯示規則（2026-11-06 使用者拍板）：LSM 登記名 `MiliUI <英文名>` 永遠不翻、中文顯示名 `米利UI: <譯名>`、下拉裡置頂；名冊與譯名只有一份在共用 vendor Libs/MiliUIMedia，六支有材質下拉的插件都接它；材質下拉的選單本身要鋪材質當預覽（照 Cell 樣式，TextureItems 第四個參數） |
 | [project-miliui-merchant.md](project-miliui-merchant.md) | 米利的商人視窗 MiliUI_Merchant —— 取代 Krowi_ExtendedVendorUI 的單體插件；為什麼沿用暴雪命名而不自己畫格子、IsShown 閘、收藏快取的兩個陷阱、批量購買與拍賣場標示（未實機）、待驗證清單 |
 | [project-miliui-minimap.md](project-miliui-minimap.md) | MiliUI_Minimap 方形小地圖＋社交列＋插件按鈕收納（取代 MBB）——接管暴雪小地圖的四條規則、方形遮罩的滑鼠死角、按鈕收納的掃描隔離與拆遮罩、「像被上了遮罩」四個成因（主因 SetParent 不帶 strata）、好友人數的語意換掉成本歸零、名單走聊天超連結、登入不夾位置、待驗證清單 |
