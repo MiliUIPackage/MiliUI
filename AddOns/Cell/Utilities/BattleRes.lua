@@ -20,6 +20,9 @@ Cell.StylizeFrame(battleResFrame, {0.1, 0.1, 0.1, 0.7}, {0, 0, 0, 0.5})
 -- animation
 --------------------------------------------------
 local point, relativePoint, onShow, onHide
+-- fix from MiliUI: what it stands on -- Cell's menu, or the compact pets when they are docked
+-- beside the menu (PetFrame.lua). The pet header sizes itself, so this follows in combat too.
+local anchorTo = CellAnchorFrame
 local loaded = false
 
 battleResFrame.onMenuShow = battleResFrame:CreateAnimationGroup()
@@ -31,7 +34,7 @@ battleResFrame.onMenuShow:SetScript("OnPlay", function()
 end)
 battleResFrame.onMenuShow:SetScript("OnFinished", function()
     battleResFrame:ClearAllPoints()
-    battleResFrame:SetPoint(point, CellAnchorFrame, relativePoint, 0, onShow)
+    battleResFrame:SetPoint(point, anchorTo, relativePoint, 0, onShow)
 end)
 
 function battleResFrame:OnMenuShow()
@@ -62,7 +65,7 @@ battleResFrame.onMenuHide:SetScript("OnPlay", function()
 end)
 battleResFrame.onMenuHide:SetScript("OnFinished", function()
     battleResFrame:ClearAllPoints()
-    battleResFrame:SetPoint(point, CellAnchorFrame, relativePoint, 0, onHide)
+    battleResFrame:SetPoint(point, anchorTo, relativePoint, 0, onHide)
 end)
 
 function battleResFrame:OnMenuHide()
@@ -306,11 +309,20 @@ local function UpdatePosition()
         onShow, onHide = 4, -10
     end
 
+    local pets = F.GetPetDockBesideMenu()
+    anchorTo = pets or CellAnchorFrame
+    if pets then
+        onShow = strfind(anchor, "^TOP") and 4 or -4
+        onHide = onShow -- nothing to slide over: the menu is on the other side of the pets
+        battleResFrame:SetPoint(point, anchorTo, relativePoint, 0, onShow)
+        return
+    end
+
     if CellDB["general"]["menuPosition"] == "top_bottom" then
         if CellDB["general"]["fadeOut"] then
-            battleResFrame:SetPoint(point, CellAnchorFrame, relativePoint, 0, onHide)
+            battleResFrame:SetPoint(point, anchorTo, relativePoint, 0, onHide)
         else
-            battleResFrame:SetPoint(point, CellAnchorFrame, relativePoint, 0, onShow)
+            battleResFrame:SetPoint(point, anchorTo, relativePoint, 0, onShow)
         end
     else
         battleResFrame:SetPoint(point, CellMainFrame, relativePoint, 0, onShow)
@@ -363,6 +375,10 @@ local function UpdateLayout(layout, which)
     end
 end
 Cell.RegisterCallback("UpdateLayout", "BattleRes_UpdateLayout", UpdateLayout)
+
+Cell.RegisterCallback("PetDockChanged", "BattleRes_PetDockChanged", function()
+    if Cell.vars.currentLayoutTable then UpdatePosition() end
+end)
 
 local function UpdatePixelPerfect()
     P.Resize(battleResFrame)

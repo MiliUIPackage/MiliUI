@@ -131,6 +131,7 @@ for i, playerButton in ipairs(header) do
     --! read in UnitButton.lua: no role icon, raid marker always on, health bar coloured by
     --! reaction instead of Cell's flat "friendly NPC" green
     targetButton.isPartyTarget = true
+    targetButton.isTrimmed = true -- draws a short list of things, see TrimmedTo in UnitButton.lua
 
     playerButton.targetButton = targetButton
     SecureHandlerSetFrameRef(playerButton, "targetButton", targetButton)
@@ -316,7 +317,7 @@ end
 local function WantPetChain(layout)
     local side = F.GetPartyTargetsSide(layout)
     if not side then return false end
-    if not (layout["pet"]["partyEnabled"] and not layout["pet"]["partyDetached"]) then return false end
+    if not F.ArePetsBesideMembers(layout) then return false end
 
     local anchor = layout["main"]["anchor"]
     if layout["main"]["orientation"] == "vertical" then
@@ -549,8 +550,9 @@ function PartyFrame_UpdateLayout(layout, which)
 
     if not which or which == "pet" then
         header:SetAttribute("showPartyPets", layout["pet"]["partyEnabled"])
-        header:SetAttribute("partyDetached", layout["pet"]["partyDetached"])
-        if layout["pet"]["partyEnabled"] and not layout["pet"]["partyDetached"] then
+        -- fix from MiliUI: "detached" to this header means "somewhere else", compact included
+        header:SetAttribute("partyDetached", not F.ArePetsBesideMembers(layout))
+        if F.ArePetsBesideMembers(layout) then
             for i, playerButton in ipairs(header) do
                 RegisterUnitWatch(playerButton.petButton)
             end

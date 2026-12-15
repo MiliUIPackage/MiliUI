@@ -362,6 +362,7 @@ local function CreatePreview(parent)
         local member = CreatePreviewUnit("CellPartyTargetsPreviewButton"..i, stage)
         local target = CreatePreviewUnit("CellPartyTargetsPreviewButton"..i.."Target", stage)
         target.isPartyTarget = true
+        target.isTrimmed = true
         preview.members[i], preview.targets[i] = member, target
     end
 

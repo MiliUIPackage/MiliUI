@@ -1051,12 +1051,15 @@ function F.IterateAllUnitButtons(func, updateCurrentGroupOnly, updateQuickAssist
     end
 
     -- group pet
-    if not updateCurrentGroupOnly or (updateCurrentGroupOnly and Cell.vars.groupType == "raid") or (updateCurrentGroupOnly and Cell.vars.groupType == "party") then
+    if not updateCurrentGroupOnly or Cell.vars.groupType == "raid" or Cell.vars.groupType == "party" then
         for index, b in pairs(Cell.unitButtons.pet) do
             if index ~= "units" then
                 func(b)
             end
         end
+    elseif F.ArePetsInPetFrame() then
+        -- fix from MiliUI: solo with compact pets -- the first one is the only one there can be
+        func(Cell.unitButtons.pet[1])
     end
 
     if not skipShared then
@@ -1090,22 +1093,35 @@ function F.IterateSharedUnitButtons(func)
     end
 end
 
+-- The button a unit has in the current group's own frames.
+-- fix from MiliUI: one copy instead of three, and it asks where the pets are first -- the
+-- button beside a member still answers to its pet's unit while the pet frame is the one
+-- showing it (compact or detached pets).
+local function GetNormalButton(unit)
+    if F.ArePetsInPetFrame() then
+        local button = Cell.unitButtons.pet.units[unit]
+        if button then return button end
+    end
+
+    if Cell.vars.groupType == "raid" then
+        if Cell.vars.inBattleground == 5 then
+            return Cell.unitButtons.raid.units[unit] or Cell.unitButtons.npc.units[unit] or Cell.unitButtons.arena[unit]
+        else
+            return Cell.unitButtons.raid.units[unit] or Cell.unitButtons.npc.units[unit] or Cell.unitButtons.pet.units[unit]
+        end
+    elseif Cell.vars.groupType == "party" then
+        return Cell.unitButtons.party.units[unit] or Cell.unitButtons.npc.units[unit]
+    else -- solo
+        return Cell.unitButtons.solo[unit] or Cell.unitButtons.npc.units[unit]
+    end
+end
+
 function F.GetUnitButtonByUnit(unit, getSpotlights, getQuickAssist)
     if not unit then return end
 
     local normal, spotlights, quickAssist
 
-    if Cell.vars.groupType == "raid" then
-        if Cell.vars.inBattleground == 5 then
-            normal = Cell.unitButtons.raid.units[unit] or Cell.unitButtons.npc.units[unit] or Cell.unitButtons.arena[unit]
-        else
-            normal = Cell.unitButtons.raid.units[unit] or Cell.unitButtons.npc.units[unit] or Cell.unitButtons.pet.units[unit]
-        end
-    elseif Cell.vars.groupType == "party" then
-        normal = Cell.unitButtons.party.units[unit] or Cell.unitButtons.npc.units[unit]
-    else -- solo
-        normal = Cell.unitButtons.solo[unit] or Cell.unitButtons.npc.units[unit]
-    end
+    normal = GetNormalButton(unit)
 
     if getSpotlights then
         spotlights = {}
@@ -1154,17 +1170,7 @@ function F.HasUnitButton(unit)
     if not unit then return false end
 
     local normal
-    if Cell.vars.groupType == "raid" then
-        if Cell.vars.inBattleground == 5 then
-            normal = Cell.unitButtons.raid.units[unit] or Cell.unitButtons.npc.units[unit] or Cell.unitButtons.arena[unit]
-        else
-            normal = Cell.unitButtons.raid.units[unit] or Cell.unitButtons.npc.units[unit] or Cell.unitButtons.pet.units[unit]
-        end
-    elseif Cell.vars.groupType == "party" then
-        normal = Cell.unitButtons.party.units[unit] or Cell.unitButtons.npc.units[unit]
-    else -- solo
-        normal = Cell.unitButtons.solo[unit] or Cell.unitButtons.npc.units[unit]
-    end
+    normal = GetNormalButton(unit)
     if normal then return true end
 
     -- guarded: this is a general utility now, and a caller could reach it before the spotlight
@@ -1191,17 +1197,7 @@ function F.HandleUnitButton(type, unit, func, ...)
 
     local handled, normal
 
-    if Cell.vars.groupType == "raid" then
-        if Cell.vars.inBattleground == 5 then
-            normal = Cell.unitButtons.raid.units[unit] or Cell.unitButtons.npc.units[unit] or Cell.unitButtons.arena[unit]
-        else
-            normal = Cell.unitButtons.raid.units[unit] or Cell.unitButtons.npc.units[unit] or Cell.unitButtons.pet.units[unit]
-        end
-    elseif Cell.vars.groupType == "party" then
-        normal = Cell.unitButtons.party.units[unit] or Cell.unitButtons.npc.units[unit]
-    else -- solo
-        normal = Cell.unitButtons.solo[unit] or Cell.unitButtons.npc.units[unit]
-    end
+    normal = GetNormalButton(unit)
 
     if normal then
         func(normal, ...)
@@ -1698,6 +1694,15 @@ function F.GetPlayerUnit(petUnit)
     else
         return petUnit:gsub("pet", "")
     end
+end
+
+-- fix from MiliUI: health bar colour of a compact pet: the owner's class, a step darker so a
+-- row of pets reads as belonging to the row of people above it and not as more people
+function F.GetPetChipColor(petUnit)
+    if not F.IsValueNonSecret(petUnit) then return 0.5, 0.5, 1 end
+    local owner = F.GetPlayerUnit(petUnit) -- gsub: keep the count out of UnitClass
+    local r, g, b = F.GetClassColor(select(2, UnitClass(owner)))
+    return r * 0.62, g * 0.62, b * 0.62
 end
 
 function F.IterateGroupMembers()

@@ -83,6 +83,7 @@ Cell.defaults.layout = {
         ["partyEnabled"] = true,
         ["partyDetached"] = false,
         ["raidEnabled"] = false,
+        ["compact"] = true, -- fix from MiliUI: small chips docked to the group (PetFrame.lua)
         ["sameSizeAsMain"] = true,
         ["sameArrangementAsMain"] = true,
         ["size"] = {100, 50},

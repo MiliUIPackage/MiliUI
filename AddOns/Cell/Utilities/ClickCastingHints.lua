@@ -220,8 +220,11 @@ local function GetCellRect()
         if not bottom or b < bottom then bottom = b end
     end
 
+    --! not the buttons of the pet frame: those hang off one end of the group (compact) or sit
+    --! wherever the player put them (large), and would drag the bar along. It steps around
+    --! them instead -- GetPetRect.
     local function addIfVisible(f)
-        if f and f.IsVisible and f:IsVisible() then add(f) end
+        if f and f.IsVisible and f:IsVisible() and not f.isPetFrameButton then add(f) end
     end
 
     F.IterateAllUnitButtons(addIfVisible, true, false, true)
@@ -234,7 +237,7 @@ local function GetCellRect()
     --! still answer GetLeft() once anchored.
     if Cell.vars.groupType == "party" then
         local layout = Cell.vars.currentLayoutTable
-        local petsOn = layout and layout["pet"]["partyEnabled"] and not layout["pet"]["partyDetached"]
+        local petsOn = layout and F.ArePetsBesideMembers(layout)
         local targetsOn = F.GetPartyTargetsSide and F.GetPartyTargetsSide() ~= nil
         for i = 1, 5 do
             local member = Cell.unitButtons.party["player"..i]
@@ -252,6 +255,23 @@ local function GetCellRect()
     if not left then left, right, top, bottom = RectOf(Cell.frames.mainFrame) end
     if not left then left, right, top, bottom = RectOf(Cell.frames.anchorFrame) end
 
+    return left, right, top, bottom
+end
+
+-- The rectangle of whatever the pet frame is showing right now, compact or large, docked or
+-- dragged somewhere. Nothing when no pet is out: unlike the column beside the members, this
+-- space is not kept free, and the bar moves as pets come and go (PetChipsChanged).
+local function GetPetRect()
+    local left, right, top, bottom
+    for _, b in ipairs(Cell.unitButtons.pet) do
+        if b:IsVisible() then
+            local l, r, t, bt = RectOf(b)
+            if l then
+                left, right = min(left or l, l), max(right or r, r)
+                top, bottom = max(top or t, t), min(bottom or bt, bt)
+            end
+        end
+    end
     return left, right, top, bottom
 end
 
@@ -321,6 +341,24 @@ local function AttachPoint()
     else
         pinLow = strfind(anchor, "LEFT$") and true or false
         if pinLow then l = bl; r = l + w else r = br; l = r - w end
+    end
+
+    --! Pets in the way (PetFrame.lua): go outward, past them, the way the bar already faces --
+    --! under the members means under their pets as well. Sideways, as for the obstacles below,
+    --! would leave a bar that belongs below the frames hanging off a corner of them.
+    --! ⚠ Only when they really meet. Compact pets never stick out to the side, so a bar down
+    --! the left or the right edge stays where it is whether or not somebody calls a pet.
+    local pl, pr, pt, pb = GetPetRect()
+    if pl and l < pr and r > pl and b < pt and t > pb then
+        if side == "left" then
+            r = pl - gap; l = r - w
+        elseif side == "right" then
+            l = pr + gap; r = l + w
+        elseif side == "top" then
+            b = pt + gap; t = b + h
+        else
+            t = pb - gap; b = t - h
+        end
     end
 
     --! Step over anything in the way, then look again: the two obstacles stack (the
@@ -1063,6 +1101,9 @@ end)
 --! the context switched, so side / direction / gap now come out of the other table. Layout(),
 --! not just a reposition: "auto" resolves off the side, so the bar may have to be rebuilt the
 --! other way round before it can be placed.
+-- fix from MiliUI: pets came, went, or moved to the other end of the group
+Cell.RegisterCallback("PetChipsChanged", "ClickCastingHints_PetChipsChanged", SchedulePosition)
+Cell.RegisterCallback("PetDockChanged", "ClickCastingHints_PetDockChanged", SchedulePosition)
 Cell.RegisterCallback("GroupTypeChanged", "ClickCastingHints_GroupTypeChanged", function()
     Layout()
 end)

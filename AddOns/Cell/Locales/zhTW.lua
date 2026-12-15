@@ -515,6 +515,11 @@ L["PARTY_TARGETS_DRAG_TIPS"] = "拖曳有框線的方塊可以移動，拖角落
 L["PARTY_TARGETS_ARROW_TIPS"] = "在隊友和他的目標中間畫一個小箭頭，一眼分出誰是隊友、誰是目標。"
 L["PARTY_TARGETS_ARROW_NO_ROOM"] = "間距太小，放不下箭頭。把間距調大就會出現。"
 L["PARTY_TARGETS_NOT_IN_PARTY"] = "組成隊伍後才會出現在畫面上，單人和團隊時不顯示。"
+-- 寵物的兩種樣式
+L["Compact Row"] = "一排小格"
+L["Large Frames"] = "大框"
+L["PET_COMPACT_TIPS"] = "只顯示名字和血量，顏色跟主人的職業一樣。接在隊伍或團隊框的下方，放不下時改放上方。勾選「分離」就可以自己決定位置。"
+L["PET_RAID_TIPS"] = "一排小格：接在團隊框旁邊。大框：顯示在單獨的視窗，可以在「預覽」模式中移動。"
 -- 隊伍目標設定頁：樣式名稱與滑桿
 L["Same Size"] = "並排"
 L["Shorter"] = "矮一截"

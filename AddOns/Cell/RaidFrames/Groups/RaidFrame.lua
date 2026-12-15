@@ -353,7 +353,7 @@ local function RaidFrame_UpdateLayout(layout, which)
     layout = CellDB["layouts"][layout]
 
     -- arena pets
-    if Cell.vars.inBattleground == 5 and layout["pet"]["partyEnabled"] and not layout["pet"]["partyDetached"] then
+    if Cell.vars.inBattleground == 5 and F.ArePetsBesideMembers(layout) then
         for i, arenaPet in ipairs(arenaPetButtons) do
             RegisterAttributeDriver(arenaPet, "state-visibility", "[@raidpet"..i..", exists] show;hide")
         end

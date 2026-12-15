@@ -153,6 +153,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-121-addon-migration.md](project-121-addon-migration.md) | 12.1 各插件修了什麼、放棄了什麼 |
 | [project-cell-auracontainer-rewrite.md](project-cell-auracontainer-rewrite.md) | Cell 光環指示器改 AuraContainer：現況架構、通則教訓、待辦；重要減益的短時效／持續時間上限兩選項 |
 | [project-cell-party-targets.md](project-cell-party-targets.md) | Cell「隊伍目標」框的尺寸／位移／箭頭與設定頁：幾何與擺放各一支函式、寵物與 NPC 框錨在 slot、矮框的單行文字；未實機 |
+| [project-cell-compact-pets.md](project-cell-compact-pets.md) | Cell 寵物的「一排小格／大框」：切齊規則、自動選上下、共用 PetFrame 的安全表頭、提示列避讓；未實機 |
 | [project-cell-fork-license-decision.md](project-cell-fork-license-decision.md) | Cell 沿用原名不另立：不自己重寫團隊框架、約 83% 仍是原版程式，原版授權禁止改名、修改限自用 |
 | [project-cell-unitbutton-local-ceiling.md](project-cell-unitbutton-local-ceiling.md) | Cell 貼著 Lua 兩個硬上限：UnitButton.lua 主 chunk 200 個 local（餘裕 43）、函式 60 upvalue；`check_cell.py` 已進 check-all／CI |
 | [wow-cell-fork-comm.md](wow-cell-fork-comm.md) | Cell 改版的 comm 處理 |
@@ -284,7 +285,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-tinyinspect-secret-guid.md](project-tinyinspect-secret-guid.md) | TinyInspect 秘密 GUID —— 讀不到就退回比對 unit token |
 
 <!-- notes-index:start -->
-## 全部筆記（自動產生，共 214 篇）
+## 全部筆記（自動產生，共 215 篇）
 
 由 `python3 .claude/scripts/notes-index.py` 從各篇 frontmatter 的 `description` 產生；`sync-notes.sh` 匯出後會自動重寫。上面的分組索引是人手整理的，這裡保證不漏篇。
 
@@ -414,6 +415,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-baganator-miliui-skin.md](project-baganator-miliui-skin.md) | Baganator 的「MiliUI」皮膚＝fork 裡的薄轉接層＋MiliUI_Skin 對外 handle（MiliUISkin_API）；上游同步會弄掉 TOC 那一行；背包格的兩個特例（顯式保護不跳、Masque 時 artOnly） |
 | [project-burst-helper.md](project-burst-helper.md) | 自製 MiliUI_BurstPotionHelper 爆發藥水切換插件的設計與維護——戰鬥零讀取避免秘密值、SecureHandler 切換、item:ID 不用 bag slot、選擇持久化只存意圖、分環境記憶、團隊副本只在首領戰喝（「首領戰」的 secure 定義＝這場戰鬥見過 bossN 就鎖存到脫戰）；藥水 itemID 每季更新 |
 | [project-cell-auracontainer-rewrite.md](project-cell-auracontainer-rewrite.md) | Cell 光環指示器改走 12.1 AuraContainer（路線 A）的現況架構、設計規則、通則教訓與待辦 |
+| [project-cell-compact-pets.md](project-cell-compact-pets.md) | Cell 寵物的兩種樣式「一排小格／大框」（layout.pet.compact，預設一排小格、含舊玩家）：切齊規則、上下自動選邊、共用 PetFrame 的安全表頭、提示列避讓、以及哪些地方要問「寵物在不在隊友旁邊」；2026-12-15 完成，未實機 |
 | [project-cell-fork-license-decision.md](project-cell-fork-license-decision.md) | Cell 維持沿用原名、不另立自製團隊框架的決定；原版授權限制與分歧程度量測 |
 | [project-cell-libgroupinfo-secret-guid.md](project-cell-libgroupinfo-secret-guid.md) | Cell LibGroupInfo 秘密 GUID 當 table key 報錯的就地修補（Cell 已不追上游，不需重套） |
 | [project-cell-no-update-notice.md](project-cell-no-update-notice.md) | Cell 的更新提示現況——不對原版廣播、改走 MiliUI 私有前綴互相提醒；更新日誌換成維護者公告 |

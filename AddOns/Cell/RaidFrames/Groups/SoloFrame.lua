@@ -99,7 +99,8 @@ local function SoloFrame_UpdateLayout(layout, which)
     end
 
     if not which or which == "pet" then
-        if layout["pet"]["soloEnabled"] then
+        -- fix from MiliUI: compact pets are drawn by PetFrame.lua, solo as well
+        if layout["pet"]["soloEnabled"] and not F.IsPetCompact(layout) then
             RegisterAttributeDriver(petButton, "state-visibility", "[nopet] hide; [vehicleui] hide; show")
         else
             UnregisterAttributeDriver(petButton, "state-visibility")

@@ -552,7 +552,7 @@ local function NPCFrame_UpdateLayout(layout, which)
         -- `which == "pet"` block used to decide this; it moved here so the target case is
         -- re-decided whenever the arrangement is)
         local partyRef
-        if layout["pet"]["partyEnabled"] and not layout["pet"]["partyDetached"] then
+        if F.ArePetsBesideMembers(layout) then
             partyRef = CellPartyFrameHeaderUnitButton1Pet
         elseif targetsOnSide then
             partyRef = CellPartyFrameHeaderUnitButton1TargetSlot

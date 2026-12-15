@@ -799,7 +799,11 @@ local function UpdatePetPreview()
         CreatePetPreview()
     end
 
-    if (not (selectedLayoutTable["pet"]["partyEnabled"] and selectedLayoutTable["pet"]["partyDetached"]) and not selectedLayoutTable["pet"]["raidEnabled"])
+    -- fix from MiliUI: compact pets hang off the group, there is no frame of theirs to move
+    local compact = F.IsPetCompact(selectedLayoutTable)
+
+    if (compact and not F.IsPetFrameFree(selectedLayoutTable))
+    or (not (selectedLayoutTable["pet"]["partyEnabled"] and selectedLayoutTable["pet"]["partyDetached"]) and not selectedLayoutTable["pet"]["raidEnabled"])
     or ((previewMode == 1) and not (selectedLayoutTable["pet"]["partyEnabled"] and selectedLayoutTable["pet"]["partyDetached"]))
     or ((previewMode == 2) and not selectedLayoutTable["pet"]["raidEnabled"]) then
         if petPreview.timer then
@@ -822,6 +826,8 @@ local function UpdatePetPreview()
     else
         width, height = unpack(selectedLayoutTable["pet"]["size"])
     end
+    local chips = compact and F.GetPetChipMetrics(selectedLayoutTable, "free")
+    if chips then width, height = chips.width, chips.height end
     P.Size(petPreview, width, height)
 
     -- arrangement
@@ -836,6 +842,11 @@ local function UpdatePetPreview()
         anchor = selectedLayoutTable["pet"]["anchor"]
         spacingX = selectedLayoutTable["pet"]["spacingX"]
         spacingY = selectedLayoutTable["pet"]["spacingY"]
+    end
+    local perLine = 5
+    if chips then -- rows of chips, growing the way the group does
+        orientation, anchor = "horizontal", selectedLayoutTable["main"]["anchor"]
+        spacingX, spacingY, perLine = chips.gapX, chips.gapY, chips.perRow
     end
 
     -- update petPreview point
@@ -960,8 +971,8 @@ local function UpdatePetPreview()
 
             if i == 1 then
                 header[i]:SetPoint(point)
-            elseif i % 5 == 1 then
-                header[i]:SetPoint(point, header[i-5], groupAnchorPoint, 0, P.Scale(groupSpacing))
+            elseif i % perLine == 1 then
+                header[i]:SetPoint(point, header[i-perLine], groupAnchorPoint, 0, P.Scale(groupSpacing))
             else
                 header[i]:SetPoint(point, header[i-1], anchorPoint, P.Scale(unitSpacing), 0)
             end
@@ -1994,6 +2005,7 @@ local sameSizeAsMainCB, sameArrangementAsMainCB
 local combineGroupsCB, sortByRoleCB, roleOrderWidget, hideSelfCB
 local showNpcCB, separateNpcCB, spotlightCB, hidePlaceholderCB, spotlightOrientationDropdown
 local soloPetCB, partyPetsCB, partyPetsDetachedCB, raidPetsCB
+local UpdatePetStyle -- fix from MiliUI: compact / large pets, see CreateLayoutSetupPane
 
 local function UpdateSize()
     if selectedLayout == Cell.vars.currentLayout then
@@ -2431,7 +2443,8 @@ local function CreateLayoutSetupPane()
             Cell.Fire("UpdateLayout", selectedLayout, "pet")
         end
     end, L["Detached"], L["Show pets in a separate frame"], L["You can move it in Preview mode"])
-    partyPetsDetachedCB:SetPoint("TOPLEFT", partyPetsCB, "TOPRIGHT", 203, 0)
+    -- fix from MiliUI: under the switch it belongs to; the pictures below have the right half
+    partyPetsDetachedCB:SetPoint("TOPLEFT", partyPetsCB, "BOTTOMLEFT", 20, -8)
 
     raidPetsCB = Cell.CreateCheckButton(pages.pet, L["Show Raid Pets"], function(checked)
         selectedLayoutTable["pet"]["raidEnabled"] = checked
@@ -2445,8 +2458,98 @@ local function CreateLayoutSetupPane()
         if selectedLayout == Cell.vars.currentLayout then
             Cell.Fire("UpdateLayout", selectedLayout, "pet")
         end
-    end, L["Show Raid Pets"], L["Show pets in a separate frame"], L["You can move it in Preview mode"])
-    raidPetsCB:SetPoint("TOPLEFT", partyPetsCB, "BOTTOMLEFT", 0, -8)
+    end, L["Show Raid Pets"], L["PET_RAID_TIPS"])
+    raidPetsCB:SetPoint("TOPLEFT", partyPetsDetachedCB, "BOTTOMLEFT", -20, -8)
+
+    -- fix from MiliUI: how pets look. Two pictures instead of a checkbox: the name of a look
+    -- says little to somebody who has not seen it. layout.pet.compact, read by PetFrame.lua.
+    local petStyleCards = {}
+    local function CreatePetStyleCard(id, label)
+        local card = Cell.CreateButton(pages.pet, label, "accent-hover", {98, 58})
+        card.id = id
+        card.fs:ClearAllPoints()
+        card.fs:SetPoint("BOTTOM", 0, P.Scale(5))
+
+        local boxes = 0
+        --! border and fill as two textures: a frame per box would take the mouse from the card
+        function card:AddBox(x, y, width, height, r, g, b)
+            local edge = card:CreateTexture(nil, "ARTWORK", nil, boxes)
+            edge:SetColorTexture(0, 0, 0, 1)
+            edge:SetPoint("TOPLEFT", P.Scale(x), P.Scale(-y))
+            P.Size(edge, width, height)
+            local fill = card:CreateTexture(nil, "ARTWORK", nil, boxes + 1)
+            fill:SetColorTexture(r, g, b, 1)
+            fill:SetPoint("TOPLEFT", edge, P.Scale(1), P.Scale(-1))
+            fill:SetPoint("BOTTOMRIGHT", edge, P.Scale(-1), P.Scale(1))
+        end
+        tinsert(petStyleCards, card)
+        return card
+    end
+
+    local compactCard = CreatePetStyleCard("compact", L["Compact Row"])
+    local largeCard = CreatePetStyleCard("large", L["Large Frames"])
+    P.Point(largeCard, "TOPRIGHT", pages.pet, "TOPRIGHT", -5, -27)
+    P.Point(compactCard, "TOPRIGHT", largeCard, "TOPLEFT", -6, 0)
+
+    do
+        local r1, g1, b1 = F.GetClassColor(Cell.vars.playerClass)
+        local r2, g2, b2 = F.GetClassColor(Cell.vars.playerClass == "DRUID" and "PRIEST" or "DRUID")
+        local tr, tg, tb = unpack(Cell.defaults.partyTargets["colors"]["caster"])
+        -- members and their targets
+        compactCard:AddBox(13, 5, 38, 12, r1, g1, b1)
+        compactCard:AddBox(55, 6, 30, 10, tr, tg, tb)
+        compactCard:AddBox(13, 18, 38, 12, r2, g2, b2)
+        compactCard:AddBox(55, 19, 30, 10, tr, tg, tb)
+        -- their pets, across the same width
+        compactCard:AddBox(13, 32, 36, 6, r1 * 0.62, g1 * 0.62, b1 * 0.62)
+        compactCard:AddBox(50, 32, 35, 6, r2 * 0.62, g2 * 0.62, b2 * 0.62)
+
+        for i, c in ipairs({{r1, g1, b1}, {r2, g2, b2}}) do
+            local y = 6 + (i - 1) * 16
+            largeCard:AddBox(7, y, 27, 15, c[1], c[2], c[3])
+            largeCard:AddBox(35, y, 27, 15, tr, tg, tb)
+            largeCard:AddBox(63, y, 27, 15, 0.5, 0.5, 1)
+        end
+    end
+
+    local petCompactTips = pages.pet:CreateFontString(nil, "OVERLAY", "CELL_FONT_WIDGET")
+    petCompactTips:SetPoint("TOPLEFT", raidPetsCB, "BOTTOMLEFT", 0, P.Scale(-16))
+    petCompactTips:SetPoint("RIGHT", pages.pet, "RIGHT", P.Scale(-5), 0)
+    petCompactTips:SetJustifyH("LEFT")
+    petCompactTips:SetSpacing(5)
+    petCompactTips:SetText("|cffababab"..L["PET_COMPACT_TIPS"])
+
+    local HighlightPetStyle = Cell.CreateButtonGroup(petStyleCards, function(style)
+        selectedLayoutTable["pet"]["compact"] = style == "compact"
+        UpdatePetStyle()
+        UpdatePetPreview()
+        if selectedLayout == Cell.vars.currentLayout then
+            Cell.Fire("UpdateLayout", selectedLayout, "pet")
+            -- the column beside the members comes or goes: whoever hangs off it has to move
+            Cell.Fire("UpdateLayout", selectedLayout, "pet-arrangement")
+        end
+    end, function(_, card)
+        card:SetBackdropBorderColor(Cell.GetAccentColorRGB())
+    end, function(_, card)
+        card:SetBackdropBorderColor(0, 0, 0, 1)
+    end)
+
+    --! Size, orientation, anchor and spacing belong to the large frames only; the chips are cut
+    --! to fit the group. Hidden rather than greyed out, and untouched, so going back to large
+    --! finds every number where it was. Runs after the tab buttons have shown their widgets.
+    function UpdatePetStyle()
+        local compact = F.IsPetCompact(selectedLayoutTable)
+        HighlightPetStyle(compact and "compact" or "large")
+
+        local hide = selectedPage == "pet" and compact
+        petCompactTips:SetShown(compact)
+        for _, widget in ipairs({widthSlider, heightSlider, powerSizeSlider, anchorDropdown, anchorText, spacingXSlider, spacingYSlider}) do
+            widget:SetShown(not hide)
+        end
+        orientationDropdown:SetShown(not hide and selectedPage ~= "spotlight")
+        sameSizeAsMainCB:SetShown(not hide and selectedPage ~= "main")
+        sameArrangementAsMainCB:SetShown(not hide and selectedPage ~= "main")
+    end
 
     --* npc -------------------------------------
     pages.npc = CreateFrame("Frame", nil, layoutsTab)
@@ -2607,6 +2710,8 @@ local function CreateLayoutSetupPane()
                 page:Hide()
             end
         end
+
+        UpdatePetStyle()
     end)
 
     layoutSetupPane:SetScript("OnShow", function()
@@ -2800,6 +2905,7 @@ LoadLayoutDB = function(layout, dontShowPreview)
     partyPetsDetachedCB:SetEnabled(selectedLayoutTable["pet"]["partyEnabled"])
     partyPetsDetachedCB:SetChecked(selectedLayoutTable["pet"]["partyDetached"])
     raidPetsCB:SetChecked(selectedLayoutTable["pet"]["raidEnabled"])
+    UpdatePetStyle()
     showNpcCB:SetChecked(selectedLayoutTable["npc"]["enabled"])
     separateNpcCB:SetChecked(selectedLayoutTable["npc"]["separate"])
     separateNpcCB:SetEnabled(selectedLayoutTable["npc"]["enabled"])
