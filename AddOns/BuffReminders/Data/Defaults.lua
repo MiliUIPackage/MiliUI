@@ -373,7 +373,8 @@ BR.defaults = {
     ---@type AllCategorySettings
     categorySettings = {
         main = {
-            position = { point = "CENTER", x = 0, y = 200 },
+            -- fix from MiliUI: 主框架預設位置（上游是 y = 200）
+            position = { point = "CENTER", x = 0, y = 450 },
             -- An own frame without a value of these keys lays out like the main frame.
             layoutDirection = "CENTER",
             iconsPerRow = "off",

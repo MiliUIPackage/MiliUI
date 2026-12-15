@@ -130,12 +130,17 @@ PATCHES = [
     P("KeystoneLoot", "modules/api.lua", r"^_G\.KeystoneLootNS\s*=\s*KeystoneLoot;\s*$",
       "露出命名空間（裝備屬性計算要用 Upgrade:BuildItemLink 與軌道資料、專精切換要用 DB）", regex=True),
 
+    # ── BuffReminders：主框架預設位置 y = 200 → 450 ─────────────────────
+    #   洗掉不報錯，症狀是沒拖過框的玩家，增益提醒回到畫面中間偏上 200。
+    #   重套：python3 .claude/patches/BuffReminders-main-position.py
+    P("BuffReminders", "Data/Defaults.lua", "fix from MiliUI: 主框架預設位置", "主框架預設位置 y = 450"),
+
     # ── AztarecHelper：不在套組裡，檔案不存在會自動略過（補丁腳本留在 .claude/patches）──
     P("AztarecHelper", "Core.lua", "fix from MiliUI", "整包 zhTW 中文化"),
 ]
 
-# 不守的：Cell（我們自己就是上游）、BuffReminders（2026-09-06 已洗掉，要不要補回由使用者決定）、
-# DiGuaTimelineAudioHelper（已改走 MiliUI/Enhance）。
+# 不守的：Cell（我們自己就是上游）、BuffReminders 的登入 external buffs 提示（2026-09-06 已洗掉，
+# 要不要補回由使用者決定；主框架預設位置那筆有守）、DiGuaTimelineAudioHelper（已改走 MiliUI/Enhance）。
 
 
 def read(path):

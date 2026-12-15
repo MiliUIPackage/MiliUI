@@ -5,7 +5,7 @@ metadata:
   node_type: memory
   type: project
   originSessionId: 234790cb-b07c-4327-9f5f-2c34e643bef3
-  modified: 2026-11-05T13:48:48.848Z
+  modified: 2026-12-15T02:00:00.000Z
 ---
 
 `AddOns/` 底下第三方插件是上游原封不動的副本，但**有一批帶著本地修改**。這些修改在下一次 `update: <插件>` 同步上游時會被整包蓋掉，必須重套。動任何一支之前先確認它在不在這張表上。
@@ -36,7 +36,7 @@ metadata:
 | **Platynator** | `Core/Initialize.lua` 讀 MiliUI 內建 profile 並自動切換；**光環群組延遲登記**（2026-09-27，`Display/Auras/AurasNext.lua` 的 `ApplyGroups`／`PREWARM_SLOTS=16`＋`Display/Initialize.lua` 的 `frame.miliPoolSlot`，全部帶 `MiliUI: lazy aura groups` 註解）：它每種樣式預配 40 個名條框、每框約 7 個群組 × 暴雪 10 顆預建按鈕，登入就吃掉約 250 MB；改成前 16 格預建、其餘第一次 SetUnit 才登記；**進副本預熱**（`ManagerMixin:MiliSetupAuraPrewarm`＋`AurasManagerNextMixin:MiliEnsureGroups`）：地城／事件 25 格、團本 40 格，脫戰時一幀一格 | [[project-platynator-preset]] |
 | **AppearanceTooltip** | **整包 zhTW 中文化**（`config.lua` 32 行、`overlays.lua` 4 行、`addon.lua` 的職業警告 1 行，上游沒有語系檔，翻譯是就地改字串）＋兩處秘密值修補：`GetCenter` 的 `IsRectValid` guard（上游 `bf84c3cb1` 之後已同文，不再是分歧）、**秘密錨點下不顯示預覽**（2026-09-08，`ShowTooltip`＋positioner 每幀檢查＋`issecretframe` helper 補秘密布林判斷，解 `OrbitCameraMixin.lua:546` 每幀報錯） | [[project-appearancetooltip-secret-rect]]。秘密值那三處有 `fix from MiliUI` 標記；中文化沒有（量太大），更新前先留一份舊檔對照 |
 | **TeleportMenu** | `TeleportMenu.lua` 的 `tpm:Setup` 尾端：`hooksecurefunc("ToggleGameMenu", tpm.ReloadFrames)` 改成 `GameMenuFrame:HookScript("OnShow", …)`（2026-09-21）。上游只有 ESC 開選單才會建／顯示傳送按鈕，從選單圖示開（暴雪原廠那顆、MiliUI_InfoBar 那顆）整排不出現 | 一行，有 `MiliUI` 註解。這支常 `update:`，洗掉的症狀是「從資訊列圖示開選單沒有傳送按鈕」；`MiliUI/Enhance/TeleportMenu_Spacing.lua` 兩種掛法都接，不用跟著改。見 [[project-miliui-infobar]] |
-| **BuffReminders** | ~~`Core/Bootstrap.lua` 註解掉每次登入的 external buffs 提示~~ | （2026-10-09 體檢）2026-09-06 `b71fa272a update: BuffReminders` 已洗掉、沒重套（grep `LoginExternals`／`Muted` 無結果）；要不要補回去由使用者決定 |
+| **BuffReminders** | **主框架預設位置 `y = 200` → `450`**（`Data/Defaults.lua` 的 `categorySettings.main.position`；2026-07-07 之前在 `Display/BuffReminders.lua` 的 `local defaults`）。只動預設值，玩家拖過的位置在自己存檔裡；設定頁「重置位置」讀同一份 `BR.defaults`。另：~~`Core/Bootstrap.lua` 註解掉每次登入的 external buffs 提示~~（2026-09-06 `b71fa272a` 已洗掉、沒重套，要不要補回由使用者決定） | 有 `fix from MiliUI` 標記。**這筆被 `update:` 洗掉過四次**（04-20、04-24、06-16 三次靠手動 `chore: BuffReminders 預設值調整` 補回；2026-12-15 `40ef8b6c7` 那次洗掉後，同日補上守門）。洗掉不報錯，症狀是沒拖過框的玩家增益提醒回到中間偏上 200。重套 `python3 .claude/patches/BuffReminders-main-position.py`，守門在 `check_forks.py` |
 | **DiGuaTimelineAudioHelper** | ~~`Core.lua` 註解掉贊助提示 print~~ → 改走 `MiliUI/Enhance/DiGua_LoginMessage.lua`（2026-10-01 `18521bbde`），插件本身不再帶本地修改 | 可以從這張表拿掉；留一列是提醒別再回去改 Core.lua |
 | **YUI_AuctionHelper** | TOC 加 `## LoadOnDemand: 1`＋`## LoadWith: Blizzard_AuctionHouseUI`（2026-09-26，登入少解析約 4.9 MB，那是它內嵌的整套 YUI 框架；功能只有拍賣場旁的購物面板）；`Notes-zhTW` 的指令改成 `/yah`（`/yui2` 是它的元件實驗室，不是設定） | **TOC 兩行被洗掉不會報錯，只是又變回登入就載入**。晚載入要靠 `MiliUI/Fix/YUI_AuctionHelper_LoadOnDemand.lua` 補 PLAYER_LOGIN／PLAYER_ENTERING_WORLD 重播——它的模組初始化掛在 PLAYER_LOGIN、不查 IsLoggedIn，沒有這支就整支靜默不動。上游若改了 `YUI.Lifecycle`／`YUI.Event._Dispatch` 要重看這支 |
 | **MRT** | 12.1 光環秘密值閘：`RaidCheck.lua` 的 `CheckPotionsOnPull`（閘在呼叫之前）。`module.frame:UpdateData` 上游 5335 起自己加了外層 `ShouldAurasBeSecret` 閘，不用再動（迴圈內那個死 `elseif` 留著無害） | [[project-121-addon-migration]]。2026-08-25 `06e182484 update: MRT` 洗掉過一次、**2026-10-18 重套**；重套腳本 `python3 .claude/patches/MRT-RaidCheck-secret-gate.py`（冪等、`--check` 只看），守門在 `check_forks.py` |
@@ -52,6 +52,6 @@ metadata:
 
 **How to apply:**
 - 同步上游後，用 `git diff` 看那次 commit 有沒有把上面提到的檔案改回原樣。
-- **本地修改一律留 `MiliUI` 字樣的註解**（例：`-- fix from MiliUI: ...`）。**2026-10-18 起三處一起動**：改檔、`.claude/scripts/check_forks.py` 加一筆（守門，check-all／CI 都跑）、`.claude/patches/` 加一支冪等的重套腳本（慣例見那裡的 README）；根目錄 `THIRD_PARTY.md` 由 `third-party-manifest.py` 從 TOC＋git log 產生，`update:` 之後要重跑。這樣 `grep -rn "MiliUI" AddOns/<插件>` 就能認出來。（DamageMeterTools 已移除、BuffReminders 的改動已被洗掉，兩個都不用再補標記；）AppearanceTooltip 的秘密值修補已補上標記，中文化的部分則刻意不標。
+- **本地修改一律留 `MiliUI` 字樣的註解**（例：`-- fix from MiliUI: ...`）。**2026-10-18 起三處一起動**：改檔、`.claude/scripts/check_forks.py` 加一筆（守門，check-all／CI 都跑）、`.claude/patches/` 加一支冪等的重套腳本（慣例見那裡的 README）；根目錄 `THIRD_PARTY.md` 由 `third-party-manifest.py` 從 TOC＋git log 產生，`update:` 之後要重跑。這樣 `grep -rn "MiliUI" AddOns/<插件>` 就能認出來。（DamageMeterTools 已移除，不用再補標記；BuffReminders 的登入提示改動已被洗掉，預設位置那筆 2026-12-15 起有標記；）AppearanceTooltip 的秘密值修補已補上標記，中文化的部分則刻意不標。
 - 沒有上游 remote 可以 diff，git 歷史 + 這張表就是唯一的紀錄。
 - **新增修補時，同時在 `.claude/scripts/check_forks.py` 的 `PATCHES` 加一筆**（插件、檔案、辨識字串、一句說明）。那支腳本接在 `check-all.sh` 與 CI 裡，被 `update:` 洗掉就會失敗；已知退化、還沒重套的標 `pending=True`（只警告不擋），重套後把 `pending` 拿掉。拿掉表上某列（插件移除、決定放棄）時也要把它的條目一起拿掉。

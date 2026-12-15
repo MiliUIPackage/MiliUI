@@ -145,7 +145,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 ### 工作現況
 | 檔案 | 內容 |
 |---|---|
-| [project-local-addon-forks.md](project-local-addon-forks.md) | **動任何第三方插件前先看這張表** —— 哪幾支帶本地修改，上游更新會被洗掉（2026-10-09 全表重驗，MRT／BuffReminders 的修補已被洗掉） |
+| [project-local-addon-forks.md](project-local-addon-forks.md) | **動任何第三方插件前先看這張表** —— 哪幾支帶本地修改，上游更新會被洗掉（2026-10-09 全表重驗；BuffReminders 主框架預設位置 2026-12-15 補上守門與重套腳本） |
 | [project-miliui-widgets-vendor.md](project-miliui-widgets-vendor.md) | 共用設定介面 MiliUIWidgets：要做設定介面就複製這包，走 vendor 不走 LibStub；語系契約四個 key 不擴充；**設定視窗 Panel.lua 三條層級規矩（關閉鈕不單獨設 strata、toplevel 攤平子孫、換面板叫回要延一幀）**、選色器兩個暴雪事實 |
 | [project-miliui-glow-vendor.md](project-miliui-glow-vendor.md) | 共用發光引擎 MiliUIGlow：取代 LibCustomGlow；LibStub 先到先贏所以自己的插件不能走它；Attach API 走宣告式動畫組；**對宿主子樹只寫不讀（GetAlpha 回秘密值）** |
 | [project-miliui-uf-visual-bounds.md](project-miliui-uf-visual-bounds.md) | 視覺框體不等於框架 —— 魔力條露出去那截才是對齊基準，上下兩排光環 x 本來就不同；露出框外的元件各自要有 ping 接收器與遮罩 |
@@ -180,6 +180,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [feedback-zhtw-blizzard-terms.md](feedback-zhtw-blizzard-terms.md) | zhTW 用暴雪官方詞彙：focus 是「專注目標」不是「焦點」，後者只留給輸入焦點 |
 | [feedback-plan-opus-verify-workflow.md](feedback-plan-opus-verify-workflow.md) | 較大的功能走「寫 plan → Opus 子代理在 worktree 實作 → 驗收 → commit＋merge」；push 另等指示，遠端叫 `MiliUIPackage` |
 | [feedback-ask-before-migration.md](feedback-ask-before-migration.md) | 要不要開 DB 版本遷移先問使用者：推上 master 不等於已發佈；沒問到就不寫遷移，請使用者重新套用 |
+| [feedback-update-then-reapply-customizations.md](feedback-update-then-reapply-customizations.md) | 第三方插件使用者直接整包更新，之後叫我「套用客製化」：check_forks 找洗掉的→跑 `.claude/patches/` 腳本→翻非 `update:` 的 commit 補漏記→重產 `THIRD_PARTY.md` |
 | [feedback-watermark-mock-heights.md](feedback-watermark-mock-heights.md) | 浮水印／裝飾圖案先用 Pillow 草稿畫各種面板高度（含最矮的）看過再定常數；剪影＋程式上色、最小尺寸規則 |
 | [feedback-organic-strokes-ai-not-procedural.md](feedback-organic-strokes-ai-not-procedural.md) | 毛筆／水墨這類有機筆觸：形狀用 AI 生圖＋腳本後製，純程序算的筆畫收尾被嫌突兀 |
 | [feedback-uf-offline-preview.md](feedback-uf-offline-preview.md) | 動 MUF 樣式／版面一律先跑離線出圖（實際 Styles.Build／BodyBounds 的對照圖＋照錨定的整個畫面）給使用者看、regress.py 比原有樣式；流程照技能 miliui-uf-style-workflow |
@@ -280,7 +281,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-tinyinspect-secret-guid.md](project-tinyinspect-secret-guid.md) | TinyInspect 秘密 GUID —— 讀不到就退回比對 unit token |
 
 <!-- notes-index:start -->
-## 全部筆記（自動產生，共 210 篇）
+## 全部筆記（自動產生，共 211 篇）
 
 由 `python3 .claude/scripts/notes-index.py` 從各篇 frontmatter 的 `description` 產生；`sync-notes.sh` 匯出後會自動重寫。上面的分組索引是人手整理的，這裡保證不漏篇。
 
@@ -510,6 +511,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [feedback-texture-size-256.md](feedback-texture-size-256.md) | 插件貼圖預設 256 寬就好（使用者嫌 250KB 太大）；先量畫面上實際顯示多大，再用 PSNR 比 1 倍／2 倍顯示決定要不要更大 |
 | [feedback-uf-offline-preview.md](feedback-uf-offline-preview.md) | 動 MUF 樣式／版面一律先跑離線出圖（實際 Styles.Build／BodyBounds 算的對照圖＋照錨定擺的整個畫面）、給使用者看再交件；流程照技能 miliui-uf-style-workflow |
 | [feedback-ui-visual-style.md](feedback-ui-visual-style.md) | 使用者偏好的 UI 視覺風格——純色直角、深底白字、緊湊間距；狀態靠明暗不靠換色；有標題的小節前面不放收尾隔線 |
+| [feedback-update-then-reapply-customizations.md](feedback-update-then-reapply-customizations.md) | 第三方插件由使用者直接整包更新（update: 插件），之後叫我「套用客製化」——我負責找出被洗掉的本地修改並重套 |
 | [feedback-watermark-mock-heights.md](feedback-watermark-mock-heights.md) | 浮水印／裝飾圖案要先用 Pillow 草稿畫出各種面板高度（含最矮的那種）看過再進遊戲；剪影＋程式上色、最小尺寸規則 |
 | [feedback-zh-countdown-wording.md](feedback-zh-countdown-wording.md) | 中文介面字「倒數」不要縮成「倒」（先倒增益→先倒數增益、才倒冷卻→才倒數冷卻）；寫新字串時就照這樣 |
 | [feedback-zhtw-blizzard-terms.md](feedback-zhtw-blizzard-terms.md) | 自製插件的 zhTW 要用暴雪官方詞彙——focus 是「專注目標」不是「焦點」 |

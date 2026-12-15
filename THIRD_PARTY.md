@@ -12,7 +12,7 @@
 | AppearanceTooltip | v81 | 2026-12-02 9d4f0fe70 | https://www.curseforge.com/projects/101155 |
 | Auctionator | 358 | 2026-12-03 217d00722 | https://www.curseforge.com/wow/addons/auctionator |
 | Baganator | 871 | 2026-12-03 21781c290 | https://github.com/plusmouse/Baganator（套組用的是 fork 的 miliui 分支，見 notes/project-baganator-miliui-skin.md） |
-| BuffReminders | v6.8.7 | 2026-12-02 9d4f0fe70 | https://www.curseforge.com/projects/1441094 |
+| BuffReminders | v7.3.4 | 2026-12-15 40ef8b6c7 | https://www.curseforge.com/projects/1441094 |
 | BugSack | v12.0.4 | 2026-12-02 9d4f0fe70 | https://github.com/funkydude/BugSack |
 | Cell | r329_MiliUI | 2026-12-02 9d4f0fe70 | fork 自 https://github.com/enderneko/Cell，**2026-08-16 起不再追上游、我們自己就是上游** |
 | Chattynator | 244 | 2026-12-03 0536684d6 | https://github.com/plusmouse/Chattynator |
