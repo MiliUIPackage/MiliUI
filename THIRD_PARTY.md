@@ -51,6 +51,6 @@
 | TrueStatValues | 1.5.7 | 2026-12-02 9d4f0fe70 | https://www.curseforge.com/projects/437378 |
 | tullaRange | 12.1.3 | 2026-12-02 9d4f0fe70 | https://github.com/Tuller/tullaRange |
 | tullaRange_Config | — | 2026-12-02 9d4f0fe70 | 隨 tullaRange 一起 |
-| YUI_AuctionHelper | yah-121 | 2026-12-02 9d4f0fe70 | 待補 |
+| YUI_AuctionHelper | yah-138 | 2026-12-15 618c52980 | 待補 |
 
 共 45 個資料夾。

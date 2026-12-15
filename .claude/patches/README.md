@@ -30,6 +30,7 @@
 | `ChatThrottleLib-SafeStrLen.py <檔…>` | 各插件內嵌的 ChatThrottleLib v31 | 流量統計對秘密字串用固定長度估，不 `tostring` |
 | `KeystoneLoot-expose-namespace.py` | KeystoneLoot `modules/api.lua` | 結尾多露一行 `_G.KeystoneLootNS`，給 `MiliUI/Enhance/KeystoneLoot_GearStats.lua`（裝備屬性計算）拿軌道資料與 `BuildItemLink` |
 | `TrueStatValues-zhTW.py` | TrueStatValues | 整包繁中化：補 `Locales.lua`、TOC 載入行與 MiliUI 區塊、字串改走 L、zhTW 黑名單、物品句型 pattern |
+| `YUI_AuctionHelper-load-on-demand.py` | YUI_AuctionHelper TOC | 補回 `LoadOnDemand: 1`＋`LoadWith: Blizzard_AuctionHouseUI`；先查 `MiliUI/Fix/YUI_AuctionHelper_LoadOnDemand.lua` 靠的核心介面，不在就不套、交給人 |
 | `BuffReminders-main-position.py` | BuffReminders `Data/Defaults.lua` | 主框架（`categorySettings.main`）預設位置 `y = 200` → `450` |
 
 其餘筆記表上的修補（TinyInspect-Remake、AppearanceTooltip、TeleportMenu、Platynator、

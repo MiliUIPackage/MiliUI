@@ -2,13 +2,14 @@
 -- MiliUI Fix: YUI_AuctionHelper 改成隨拍賣場載入
 -- Author: Mili
 --
--- 為什麼：這支插件登入就要解析約 4.9 MB Lua，但真正的功能程式只有 512 KB，
+-- 為什麼：這支插件登入就要解析約 6 MB Lua（yah-138），但真正的功能程式不到 0.5 MB，
 --   其餘是它內嵌的整套 YUI 框架（GUI、監看器、語系、函式庫），而它唯一的功能
 --   是拍賣場視窗旁的購物面板。所以 TOC 改成
 --     ## LoadOnDemand: 1
 --     ## LoadWith: Blizzard_AuctionHouseUI
---   第一次開拍賣場才載入。（TOC 那兩行是直接改插件檔，上游更新會洗掉，
---   見 .claude/notes/project-local-addon-forks.md）
+--   第一次開拍賣場才載入，正式服與永恆共用（兩邊都有 Blizzard_AuctionHouseUI）。
+--   （TOC 那兩行是直接改插件檔，上游更新會洗掉；重套跑
+--   .claude/patches/YUI_AuctionHelper-load-on-demand.py，它會先查下面用到的核心介面還在不在）
 --
 -- 這支補的洞：YUI 的模組初始化掛在 PLAYER_LOGIN 上
 --   （CoreEmbed/Core/Module.lua 的 Runtime:InitializeAll ← YUI_LOGIN_READY

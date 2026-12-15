@@ -63,6 +63,7 @@ PATCHES = [
       "從選單圖示開選單也要出現傳送按鈕"),
 
     # ── YUI_AuctionHelper：TOC 兩行被洗掉不會報錯，只是又變回登入就載入 ──
+    #   重套跑 .claude/patches/YUI_AuctionHelper-load-on-demand.py。
     P("YUI_AuctionHelper", "YUI_AuctionHelper.toc", r"^## LoadOnDemand:\s*1\s*$",
       "TOC 晚載入", regex=True),
     P("YUI_AuctionHelper", "YUI_AuctionHelper.toc", r"^## LoadWith:\s*Blizzard_AuctionHouseUI\s*$",

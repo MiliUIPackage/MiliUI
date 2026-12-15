@@ -9,6 +9,9 @@
 ## SavedVariables: YUI_AuctionHelper_DB
 ## Interface: 120107, 120105, 120100, 120007, 120005, 120001, 120000, 16001
 ## OptionalDeps: YUI, YUI_NovaToolbox
+# fix from MiliUI: 隨拍賣場載入，配套 MiliUI/Fix/YUI_AuctionHelper_LoadOnDemand.lua
+## LoadOnDemand: 1
+## LoadWith: Blizzard_AuctionHouseUI
 ## IconTexture: Interface\AddOns\YUI_AuctionHelper\Components\AuctionHelper\Media\icons\logo_32.png
 ## X-YUI-Product: auction_helper
 ## X-YUI-CoreMode: embedded
