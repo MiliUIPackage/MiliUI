@@ -38,6 +38,7 @@
 --   HostOverlay.Pick(o) → kind    ★純函式；o = { empty, pending, showLast, mode, last, lastIn, icon }
 --   HostOverlay.Shown(f) → kind, entry|icon   目前這顆宿主顯示什麼（Tooltip 用）
 --   HostOverlay.Want(fly, p?, use?) → kind, entry|icon（use＝這個角色的使用記錄，上次用的在 use.last）   不靠框（拿在手上的期間也算得出來）
+--   HostOverlay.Texture(kind, what) → 貼圖|nil  Want 的結果要疊什麼圖（「你的彈出列」頁的列圖示也用這支，決策 M-6）
 --   HostOverlay.DropHint(on)      戰鬥中游標上有東西：grip 畫成「+」（選單關著時的備用落點）
 --   HostOverlay.SetEmpty(f, icon|nil)   A4：自動 flyout 空了的灰圖示
 --   HostOverlay.UseEntry(f, i) → bool   把宿主換成選單裡第 i 顆（真的換格；戰鬥中先換圖、脫戰補做）
@@ -450,6 +451,13 @@ function HostOverlay.Want(fly, p, use, empty)
     return nil
 end
 
+-- Want 的結果 → 疊圖的貼圖；nil＝不疊、宿主畫自己的。快捷列上的疊圖與「你的彈出列」頁的列圖示共用這一支（決策 M-6）
+function HostOverlay.Texture(kind, what)
+    if kind == "last" or kind == "entry" then return A.Icon(what) end
+    if kind then return what end
+    return nil
+end
+
 function HostOverlay.Shown(f)
     local part = Parts[f]
     if not part then return nil end
@@ -519,8 +527,8 @@ function HostOverlay.Paint(f)
     local icon = part.icon
     icon:ClearAllPoints()
     if r and r.icon then icon:SetAllPoints(r.icon) else icon:SetAllPoints(host) end
-    local tex, entry = what, nil
-    if kind == "last" or kind == "entry" then entry = what; tex = A.Icon(what)
+    local tex, entry = HostOverlay.Texture(kind, what), nil
+    if kind == "last" or kind == "entry" then entry = what
     elseif kind == "custom" then entry = fly.main end
     icon:SetTexture(tex)
     icon:SetDesaturated(kind == "empty")

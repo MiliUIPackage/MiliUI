@@ -135,7 +135,13 @@ local function Label(fly)
     return ns.Trash.Label(fly)
 end
 
-local function Icon(fly)
+local function Icon(fly, key)
+    -- 這個角色在用的：跟快捷列上宿主的疊圖同一套（「顯示上次用的」畫上次那顆、自訂圖；1.9.0 對照 C3，決策 M-6）
+    local st, HO = ns.store, ns.HostOverlay
+    if HO and key == st.me and st:UseOf(fly) then
+        local tex = HO.Texture(HO.Want(fly))
+        if tex then return tex end
+    end
     if fly.auto and ns.Auto then return ns.Auto.Texture(fly.auto) end
     if fly.hostIcon == "custom" and fly.icon then return fly.icon end
     return A.Icon(fly.main)
@@ -199,7 +205,7 @@ local function Row(fly, key, state)
     local info = Library.SyncInfo(fly, key)
     local ok, why = Library.CanUse(fly)
     local r = {
-        fly = fly, id = fly.id, label = Label(fly), icon = Icon(fly), count = #(fly.entries or {}), state = state,
+        fly = fly, id = fly.id, label = Label(fly), icon = Icon(fly, key), count = #(fly.entries or {}), state = state,
         others = info.others, synced = info.synced, canUse = ok, why = why,
         canDetach = info.canDetach, canSync = info.canSync, src = info.src, srcUsers = info.srcUsers,
         onCursor = info.busy, canEdit = not info.busy,
@@ -364,6 +370,17 @@ function Library.Copy(fly)
     return copy
 end
 
+-- 刪掉這個自動彈出列時要一併拿下的動作格（1.9.0 對照 F1，決策 M-5）：只管這個角色自己的，而且刪掉之後這個角色就沒有同一種在用
+-- （有另一份在用時，列上那支巨集是它的宿主，不能動）。沒有要拿的回 nil
+local function MacroSlots(fly)
+    local st, Auto = ns.store, ns.Auto
+    if not (fly.auto and Auto and fly.owner == st.me) then return nil end
+    local used = Auto.UsedBy(fly.auto)
+    if used and used ~= fly then return nil end
+    local slots = Auto.MacroSlots(fly.auto)
+    return #slots > 0 and slots or nil
+end
+
 function Library.DeleteText(fly)
     local st = ns.store
     local text = L["Delete \"%s\"?"]:format(Label(fly))
@@ -372,6 +389,10 @@ function Library.DeleteText(fly)
     if #others > 0 then
         note = L["%s also use this flyout. It disappears from their bars too."]:format((Library.NameList(others, 99)))
     end
+    if MacroSlots(fly) then
+        local m = L["Its macro comes off your action bars too."]
+        note = note and (note .. "\n" .. m) or m
+    end
     return text, note, L["This can't be undone."]
 end
 
@@ -379,7 +400,15 @@ function Library.Delete(fly)
     if Busy() or Held(fly) then return false end
     local st = ns.store
     local mine = st:UseOf(fly) ~= nil
+    local slots = MacroSlots(fly)
+    -- 拿下巨集要游標空著（不然 PickupAction 會跟游標上的東西交換）：先講、什麼都不動
+    if slots and A.CursorKind() then
+        ns.Warn(L["Your cursor is already holding something. Put it on a bar or clear it first."])
+        return false
+    end
     if not st:Delete(fly.id) then return false end
+    -- 先刪再拿：之後的動作格與游標事件到的時候，這一份已經不在，不會被當成拿在手上或丟掉
+    if slots and ns.Auto.TakeOffBars(slots) > 0 then mine = true end
     if mine then ns.Layout.All("delete") end
     Changed()
     return true

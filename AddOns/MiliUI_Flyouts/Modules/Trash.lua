@@ -9,8 +9,9 @@
 --
 -- 怎麼回來
 --   /mfly undo、「你的彈出列」頁（沒在用的那一群，最近拿掉的排最上面）：放到列上（Trash.Place）
---   自動接回：只給 discard 的、10 分鐘內、同一個技能再出現在**看得到的**列上、而且這個角色沒有同身分的彈出列在用——
---   接回一次；接回之後又被丟掉的那筆不再自動接（玩家兩次都把它丟掉＝真的不要了）。設定可關（autoBack）。
+--   自動接回：只給 discard 的、還在最近拿掉的清單裡（沒有時限，決策 M-7）、同一個技能再出現在**看得到的**列上、
+--   而且這個角色沒有同身分的彈出列在用——接回一次；接回之後又被丟掉的那筆不再自動接（玩家兩次都把它丟掉＝真的不要了）。
+--   設定可關（autoBack）。
 --
 -- 公開函式
 --   Trash.Push(fly, why)                      這個角色不再用它、記進最近拿掉的、聊天印一行（含怎麼放回去）
@@ -22,8 +23,7 @@
 --   Trash.Undo() → bool                       放回最新的一筆（/mfly undo）
 --   Trash.ReturnKeys() → { [Follow.KeyOf] = true }   還能自動接回的（Follow 判斷「這格值不值得整理」用；有快取）
 --   Trash.AutoReturn(scan)                    佈置時（Layout.Resolve 之前）：列上出現了就接回
---   Trash.Invalidate()                        「自動接回」開關改了、清單變了
---   Trash.WINDOW                              自動接回的時限（秒）
+--   Trash.Invalidate()                        「自動接回」開關改了、清單變了（切設定檔、清單變動也自己清）
 ------------------------------------------------------------
 local _, ns = ...
 
@@ -33,18 +33,19 @@ ns.Trash = Trash
 local A, L = ns.Actions, ns.L
 local ipairs, type = ipairs, type
 
-Trash.WINDOW = 600
-
 -- 這次登入自動接回過的（Follow.KeyOf(main)）：它再被丟掉時那筆記成 again，不再自動接回（審查 F3-1：不用含格號的鍵）
 local back = {}
-local cache, cacheUntil       -- ReturnKeys 的快取與它到期的時間（最早一筆過時限的時候）
+local cache                   -- ReturnKeys 的快取（沒有時限，只在清單、開關、設定檔變了時清）
 
 local function Now() return (time and time()) or 0 end
 
 local function Invalidate()
-    cache, cacheUntil = nil, nil
+    cache = nil
 end
 Trash.Invalidate = Invalidate
+-- autoBack 在設定檔裡；頁面上放回、刪除、同步都會動到最近拿掉的
+ns.RegisterCallback("ProfileChanged", "Trash", Invalidate)
+ns.RegisterCallback("LibraryChanged", "Trash", Invalidate)
 
 function Trash.List()
     local st = ns.store
@@ -62,8 +63,9 @@ function Trash.Label(fly)
     return ns.Secret.PlainText(A.Name(fly.main)) or "?"
 end
 
-local function Eligible(p, item, now)
-    return p and p.autoBack ~= false and item.why == "discard" and not item.again and now - item.t <= Trash.WINDOW
+-- 以前有 10 分鐘的時限（同類插件 1.9.1 改回「一直等」之後，使用者決定拿掉，決策 M-7）
+local function Eligible(p, item)
+    return p and p.autoBack ~= false and item.why == "discard" and not item.again
 end
 
 function Trash.Push(fly, why)
@@ -78,8 +80,8 @@ function Trash.Push(fly, why)
     Invalidate()
     local item = { why = why, t = now, again = nil }
     local label, n = Trash.Label(fly), #fly.entries
-    if Eligible(ns.profile, item, now) then
-        ns.Print(L["Took the flyout on %s (%d icons) off your bars. Put the spell back on a bar within 10 minutes to bring it back, or type /mfly undo."]:format(label, n))
+    if Eligible(ns.profile, item) then
+        ns.Print(L["Took the flyout on %s (%d icons) off your bars. Put the spell back on a bar to bring it back, or type /mfly undo."]:format(label, n))
     else
         ns.Print(L["Took the flyout on %s (%d icons) off your bars. It's still in Your flyouts; type /mfly undo to put it back."]:format(label, n))
     end
@@ -88,16 +90,13 @@ function Trash.Push(fly, why)
 end
 
 function Trash.ReturnKeys()
-    local now = Now()
-    if cache and (not cacheUntil or now <= cacheUntil) then return cache end
-    cache, cacheUntil = {}, nil
+    if cache then return cache end
+    cache = {}
     local p = ns.profile
     for _, item in ipairs(Trash.List()) do
-        if item.fly and Eligible(p, item, now) then
+        if item.fly and Eligible(p, item) then
             local k = ns.Follow.KeyOf(item.fly.main)
             if k then cache[k] = true end
-            local until_ = item.t + Trash.WINDOW
-            if not cacheUntil or until_ < cacheUntil then cacheUntil = until_ end
         end
     end
     return cache
@@ -126,11 +125,10 @@ function Trash.AutoReturn(scan)
     if not st then return end
     local keys = Trash.ReturnKeys()
     if not next(keys) then return end
-    local now = Now()
     local list = Trash.List()
     for i = #list, 1, -1 do
         local item = list[i]
-        local k = item.fly and Eligible(ns.profile, item, now) and ns.Follow.KeyOf(item.fly.main)
+        local k = item.fly and Eligible(ns.profile, item) and ns.Follow.KeyOf(item.fly.main)
         if k and Shown(scan[k]) and not HasFly(k) then
             st:Add(item.id)
             Invalidate()

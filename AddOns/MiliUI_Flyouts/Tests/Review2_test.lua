@@ -377,7 +377,7 @@ do
     check("R2-1：聊天說了怎麼還原", Printed(g, "/mfly undo"))
     local saved = g.Recent()[1].fly
     check("R2-1：存的是完整的（名稱、三顆、自己的鍵）", saved.name == "火" and #saved.entries == 3 and saved.entries[2].key == "Q")
-    -- 10 分鐘內放回列上：自動接回（一次）
+    -- 放回列上：自動接回（一次）
     g.Advance(60)
     g.bar[63] = { "spell", 100 }
     g.Fire("ACTIONBAR_SLOT_CHANGED", 63); g.RunTimers()
@@ -404,7 +404,7 @@ do
     check("R2-1：沒東西可還原時說一聲", Printed(g, "沒有可以還原"))
 end
 
--- R2-1：自動接回有時限；技能不在列上時，還原把它放到游標上
+-- R2-1：自動接回沒有時限（決策 M-7，原本 10 分鐘）；技能不在列上時，還原把它放到游標上
 do
     local g, ns, W, root, p = World(function(g) g.bar[61] = { "spell", 100 } end)
     g.F[1] = ns.Model.New({ kind = "spell", id = 100 }, { kind = "spell", id = 133 })
@@ -412,12 +412,16 @@ do
     g.bar[61] = nil; g.cursor = { "spell", 1, "spell", 100, 100 }
     g.Fire("ACTIONBAR_SLOT_CHANGED", 61); g.Fire("CURSOR_CHANGED"); g.RunTimers()
     g.cursor = nil; g.Fire("CURSOR_CHANGED"); g.RunTimers()
-    eq("R2-1 時限：丟掉", #g.Recent(), 1)
-    g.Advance(ns.Trash.WINDOW + 5)
+    eq("R2-1 不限時：丟掉", #g.Recent(), 1)
+    g.Advance(3 * 24 * 3600)
     g.bar[62] = { "spell", 100 }
     g.Fire("ACTIONBAR_SLOT_CHANGED", 62); g.RunTimers()
-    eq("R2-1 時限：超過 10 分鐘不自動接回", #g.F, 0)
-    g.bar[62] = nil
+    eq("R2-1 不限時：三天後放回照樣接回", #g.F, 1)
+    -- 接回後再丟一次＝不再自動接回，之後只能手動還原
+    g.bar[62] = nil; g.cursor = { "spell", 1, "spell", 100, 100 }
+    g.Fire("ACTIONBAR_SLOT_CHANGED", 62); g.Fire("CURSOR_CHANGED"); g.RunTimers()
+    g.cursor = nil; g.Fire("CURSOR_CHANGED"); g.RunTimers()
+    eq("R2-1 不限時：第二次丟掉", #g.F, 0)
     ns.Layout.All("t")
     check("R2-1 還原：設定頁的還原鈕（Trash.Restore）", ns.Trash.Restore(1))
     eq("R2-1 還原：這個角色又在用", #g.F, 1)

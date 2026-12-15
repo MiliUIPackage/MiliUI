@@ -1,6 +1,6 @@
 ---
 name: project-miliui-flyouts
-description: 米利的彈出快捷列 MiliUI_Flyouts —— 自製的 secure flyout 插件（2026-12-08 一夜做完、三輪審查，**全部未實機**、只合進本機 master 沒 push）；文件在哪、怎麼驗、三個最可能壞的引擎假設、push 前要處理的事
+description: 米利的彈出快捷列 MiliUI_Flyouts —— 自製的 secure flyout 插件（2026-12-08 起，已推上 master、使用者實機測試中）；文件在哪、怎麼驗、三個最可能壞的引擎假設、對照同類插件到哪一版
 metadata:
   node_type: memory
   type: project
@@ -82,3 +82,10 @@ metadata:
 ## 2026-12-10 彈出列搬出設定檔（DECISIONS J、K 節）
 
 已合進本機 master、未 push、**未實機**；有新檔要整個重開遊戲。`db.flyouts[id]`（帳號清單，id 不重用，記 owner／src）＋`chars[key].use`（id、host、slot、last、pend）＋`recent`；設定檔只剩設定；**舊存檔不轉換直接丟**（使用者同意重新擺，DB_VERSION 沒動）。同步＝多角色引用同一 id、獨立＝複製，任何一方可隨時互切；改成同步以對方內容為準。使用者選的 UI：左欄角色／右欄彈出列、可拖出、從別的角色拉出放下後按鈕旁小框問「獨立／同步」（8 秒或進戰鬥＝獨立）、頁面與右鍵視窗都能切。自動彈出列一律獨立、每角色每種一份。純邏輯在 `Core/Store.lua`、頁面資料與閘在 `Modules/Library.lua`。做完跑過一輪獨立審查修了 13 條（K 節）。還沒做：同技能不再搬、匯出匯入、其餘新功能。
+
+## 2026-12-15 對照同類插件 1.8.3／1.9.0／1.9.1（DECISIONS M 節，逐版對照表）
+
+**對照到 1.9.1 為止**；下次從 1.9.2 開始比（只讀它的更新說明、不讀程式碼；紀錄寫進 DECISIONS.md，格式照 M 節）。
+1.5→1.8.2 的 bug 批在 L 節（2026-12-13）。這次使用者選了三項、都做了（**未實機**）：
+刪自動彈出列時一併拿下列上的 `#mfly` 巨集（不然 `Auto.Adopt` 馬上認回一份新的）、頁面的列圖示跟快捷列疊圖同一支函式（`HostOverlay.Texture`）、
+自動接回拿掉 10 分鐘時限。使用者這次**不做**：每個彈出列的 Ctrl／Alt／Shift 點擊動作、手把（等 12.2）。

@@ -44,7 +44,7 @@
 | 戰鬥中右鍵宿主 | 不開設定視窗（紅字說明） |
 | 「+」 | 跟按鈕一樣大的格；停 0.15 秒才出現、會避開鄰居 |
 | 自動 flyout 空了 | 宿主疊灰圖、提示寫「背包裡沒有」，點了不開空框 |
-| 移除 | 從列上拿掉＝這個角色不再用（清單裡還在），`/mfly undo` 或「你的彈出列」頁放回；丟掉的技能 10 分鐘內放回列上自動接回一次 |
+| 移除 | 從列上拿掉＝這個角色不再用（清單裡還在），`/mfly undo` 或「你的彈出列」頁放回；丟掉的技能之後放回列上自動接回一次（不限時，決策 M-7） |
 | 彈出列與設定檔 | 分開：設定檔只裝設定；彈出列是帳號層清單＋每角色的使用記錄，換設定檔彈出列不變 |
 | 跨角色 | 「你的彈出列」頁看得到所有角色的；拿別的角色的＝獨立一份或同步同一份，之後隨時切換 |
 | 兩支同時載入 | 偵測到同類插件已載入就休眠，聊天說明（每次想開設定都再說一次） |
@@ -258,7 +258,7 @@ Auto：Available／Name／Icon／Texture／EmptyText(code)；Pickup(code)；From
   MacroOf(code) → index, name, icon, body；SyncMacros() → changed
   AnyClaimable() → bool（有待認領的 #mfly 巨集）；Claimable(e) → bool（這個動作格內容是待認領的 #mfly 巨集）
 Diag：Note(kind, text)；Lines()；Summary()；blocked
-Trash：Push(fly, why)；List()；Label(fly)；Place(fly, place?)；Restore(i)；Undo()；ReturnKeys()；AutoReturn(scan)；Invalidate()；WINDOW = 600
+Trash：Push(fly, why)；List()；Label(fly)；Place(fly, place?)；Restore(i)；Undo()；ReturnKeys()；AutoReturn(scan)；Invalidate()
 Library：Chars()；Rows(key?)；CharName(key, plain?)；NameList(keys, max?)；CanUse(fly)；SyncInfo(fly, key?)；OnCursor(fly)；★PromptSpot(…)；
   Place(fly)；Detach(fly)；SyncWith(fly, target, confirmed?)；SyncWithSource(fly)；AskSync(fly, target?, after?)；Copy(fly)；Delete(fly)；DeleteText(fly)
   prompt；Choose("sync"|"separate")；ClosePrompt(why)；PROMPT_SECS = 8
@@ -543,9 +543,9 @@ lead 規則（片段 `ident` 與插件側 `Layout.LeadOf` **同一套**，測試
 - 放回（`Trash.Place`）：`/mfly undo`（最新一筆）、「你的彈出列」頁的「放到快捷列」或把那一列拖到快捷列。游標上已經有東西＝先拒絕、什麼都不動。
   開始用（使用記錄帶 `pend`，最近拿掉的那筆先留著）→ 整套佈置；技能已經在看得到的按鈕上就直接接上，否則把 main 拿到游標上、交給 Follow 當成拿在手上判定。
   放成才 `Settle`（清 pend 與那筆 recent）；沒放成、拿不起來＝`Unplace`（recent 原樣，決策 K-1）。拿掉時在主列、那一格現在還是它：沿用格號（F3-5）。
-- 自動接回：只限 `discard`、10 分鐘內、技能又出現在**看得到的**按鈕上、這個角色沒有同身分的彈出列在用、`autoBack` 開著（設定檔；開關在「你的彈出列」頁）——
+- 自動接回：只限 `discard`、還在 `recent` 裡（最多 10 筆；不限時，決策 M-7）、技能又出現在**看得到的**按鈕上、這個角色沒有同身分的彈出列在用、`autoBack` 開著（設定檔；開關在「你的彈出列」頁）——
   接回一次並聊天說明；接回後又被丟掉的那筆記成 `again`，不再自動接回（「接回過」與「同身分」都比 `Follow.KeyOf(main)`）。
-- `Trash.ReturnKeys()` 有快取（最早一筆過時限才重算），Follow 判斷「這格值不值得整理」時用。
+- `Trash.ReturnKeys()` 有快取（拿掉／接回、開關、切設定檔、`LibraryChanged` 時清），Follow 判斷「這格值不值得整理」時用。
 
 ### 6.9 成功回饋（Feedback）
 - 新建／還原／加到關著的選單：宿主四周一圈（`RingColor`，2px）＋圖示上白色薄膜，0.45 秒淡掉；加到開著的選單：剛放進去的那一顆白色薄膜 0.35 秒。
@@ -622,7 +622,10 @@ lead 規則（片段 `ident` 與插件側 `Layout.LeadOf` **同一套**，測試
   （別的角色要同步它，是從他們那邊拉出來時選）。
 - **改成同步以對方為準**：內容一樣直接改；不一樣先 `ns.Confirm` 確認（這個角色改用對方的內容、原本那份留在清單裡）。使用記錄的 host／slot 留著，
   `last` 在新內容裡沒有就清掉；原本那份留在清單（沒人用）。
+- **列圖示**：這個角色在用的＝快捷列上宿主疊的那張（`HostOverlay.Want`＋`Texture`：顯示上次用的、自訂圖；決策 M-6），其餘＝自動種類的圖／自訂圖／主技能。
 - **刪除**：只在頁面、確認框；有別的角色在用時列出名單、說明他們那邊也會消失。所有角色的使用記錄當下就清（別的角色登入時清洗也會清懸空的）；
+  這個角色自己的自動彈出列、刪掉後沒有同一種在用：這個專精所有動作格（含藏起來的列、別頁）上的 `#mfly:代號` 巨集一併拿下（確認框多一句；游標上有東西時拒絕），
+  不然 `Auto.Adopt` 下一次佈置又認回一份（決策 M-5）。巨集本身不刪；別的專精的列讀不到、不管。
   從它複製來的那幾份不再有來源。**複製一份**＝清單裡多一份獨立的（`src` 記來源），不放到列上。
 
 ## 7. 效能預算

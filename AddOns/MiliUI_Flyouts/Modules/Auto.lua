@@ -24,6 +24,9 @@
 --   Auto.Adopt(scan) → bool          列上（看得到的按鈕）有 #mfly:代號 的巨集、這個角色卻沒在用這一種（別的角色建的帳號巨集
 --                                    被拖上列、巨集清單晚到）：接上這個角色自己的那一份（沒有就建一份），不建巨集、不動游標
 --                                    （審查 1-6、G-1；決策 J-5）。Layout.Resolve 之前叫
+--   Auto.UsedBy(code) → fly|nil      這個角色在用的這一種
+--   Auto.MacroSlots(code) → { slot… }  這個專精放著 #mfly:代號 巨集的動作格（含藏起來的列、別頁）
+--   Auto.TakeOffBars(slots) → n      把那幾格拿下來（脫戰、游標空著；刪掉自動彈出列時用，決策 M-5）
 --
 -- 自動彈出列在清單裡（決策 J-5）：跟一般的一樣是帳號層清單的一筆，但**一律獨立、不能同步**——宿主巨集是每個角色自己的
 --   （一般巨集滿了會改建角色專用巨集），內容是這個角色背包算出來的。每個角色每一種最多用一份。
@@ -788,6 +791,42 @@ function Auto.Adopt(scan)
     if added then Listen() end
     return added
 end
+
+------------------------------------------------------------
+-- 刪掉自動彈出列時，列上的巨集一併拿下（1.9.0 對照 F1，決策 M-5）：看得到的列上留著 #mfly 巨集，下一次佈置 Adopt 就會
+-- 照上面的規則認回一份新的（不認回又是按了沒反應的按鈕），玩家看到的是「刪了又冒出來」。
+-- 掃這個專精的所有動作格：藏起來的列、主列別頁、變身列也算（那些一露出來同樣會被認回）。別的專精的列讀不到，不管
+------------------------------------------------------------
+local ACTION_SLOTS = 180
+
+-- 這個角色在用的這一種（每種最多一份，決策 J-5）
+function Auto.UsedBy(code)
+    return RecordOf(code)
+end
+
+-- 放著 #mfly:代號 巨集的動作格（同一個代號的帳號巨集與角色專用巨集都算）
+function Auto.MacroSlots(code)
+    local out = {}
+    if not (code and GetActionInfo) then return out end
+    for slot = 1, ACTION_SLOTS do
+        local e = A.FromAction(slot)
+        if e and e.kind == "macro" and R.Parse(e.text) == code then out[#out + 1] = slot end
+    end
+    return out
+end
+
+-- 把那幾格拿下來（只在脫戰、游標要空著：拿起來的直接清掉，不留在游標上）→ 拿下幾格
+function Auto.TakeOffBars(slots)
+    if InCombatLockdown() or not (PickupAction and ClearCursor) or A.CursorKind() then return 0 end
+    local n = 0
+    for _, slot in ipairs(slots or {}) do
+        PickupAction(slot)
+        ClearCursor()
+        n = n + 1
+    end
+    return n
+end
+
 ns.RegisterCallback("Laid", "Auto", function()
     Listen()
     PaintEmpty()

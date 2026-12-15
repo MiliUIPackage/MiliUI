@@ -172,7 +172,7 @@ function G.New(opts)
         if name then env[name] = f end
         return f
     end
-    -- 牆上時間（「最近移除」的 10 分鐘時限跨重載要算得出來）：跟著 g.now 走
+    -- 牆上時間（「最近拿掉的」記的時間）：跟著 g.now 走
     env.time = function() return 1700000000 + math.floor(g.now or 0) end
     env.RegisterStateDriver = function(frame, state, cond) frame.driver = { state, cond } end
     env.GetBindingKey = function(cmd) local k = g.keys[cmd]; if k then return table.unpack(k) end end
@@ -241,6 +241,12 @@ function G.New(opts)
     env.IsShiftKeyDown = function() return g.shift or false end
     env.IsMetaKeyDown = function() return false end
     env.SHIFT_KEY_TEXT = "Shift"
+    -- 拿起那格的動作（游標本來要是空的：插件只在游標空著時叫，這裡不做「跟游標交換」；決策 M-5）
+    env.PickupAction = function(slot)
+        local old = g.bar[slot]
+        g.bar[slot] = nil
+        g.cursor = old and (old[1] == "spell" and { "spell", 1, "spell", old[2], old[2] } or { old[1], old[2] }) or nil
+    end
     env.PlaceAction = function(slot)
         local c = g.cursor
         local old = g.bar[slot]

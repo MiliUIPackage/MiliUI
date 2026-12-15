@@ -441,7 +441,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-miliui-damagemeters.md](project-miliui-damagemeters.md) | 自製傷害統計 MiliUI_DamageMeters —— 走 C_DamageMeter 渲染器路線，架構決策、標題列按鈕看板與發佈、遷移鏈（DB v5）、踩過的點、除錯分頁、預覽模式 |
 | [project-miliui-debug-mode.md](project-miliui-debug-mode.md) | MiliUI 本體的除錯模式（/miliui debug on\|off、插件總覽頁按鈕）—— 只留本體／!BugGrabber／BugSack，記錄存 MiliUI_DB.debugMode，All／Some 兩種範圍分開還原；另含好友名單職業色 |
 | [project-miliui-esc-menu-window-migration.md](project-miliui-esc-menu-window-migration.md) | 爆發藥水助手／嗜血音樂／快捷聊天列改用 MiliUIWidgets 自製設定視窗（2026-08-23）——三支小插件的標準結構、AceLocale 宿主的差異、踩過的點 |
-| [project-miliui-flyouts.md](project-miliui-flyouts.md) | 米利的彈出快捷列 MiliUI_Flyouts —— 自製的 secure flyout 插件（2026-12-08 一夜做完、三輪審查，**全部未實機**、只合進本機 master 沒 push）；文件在哪、怎麼驗、三個最可能壞的引擎假設、push 前要處理的事 |
+| [project-miliui-flyouts.md](project-miliui-flyouts.md) | 米利的彈出快捷列 MiliUI_Flyouts —— 自製的 secure flyout 插件（2026-12-08 起，已推上 master、使用者實機測試中）；文件在哪、怎麼驗、三個最可能壞的引擎假設、對照同類插件到哪一版 |
 | [project-miliui-focus-addon.md](project-miliui-focus-addon.md) | MiliUI_Focus「米利的專注目標助手」——從套組拆出的獨立插件（Shift 點擊設專注目標＋自動標記、標記列、隊友同步、宣告、專注目標施法條）；一次性 SV 遷移的印記設計；宣告走巨集書具名巨集（M+ 可送、點鈕才喊、戰鬥中內容不更新）；施法條在秘密值下的四條繞法、重要法術發光、斷法巨集；原 project-focuser-castbar 已併入 |
 | [project-miliui-font-pack.md](project-miliui-font-pack.md) | 套組字型檔改用思源黑體的現況、基底配置、典藏庫位置與待辦 |
 | [project-miliui-glow-vendor.md](project-miliui-glow-vendor.md) | MiliUIGlow —— 取代 LibCustomGlow 的自製發光引擎，走 vendor 複製不走 LibStub，唯一 source 在 MiliUI 本體；共用 driver 的三個要點、Attach API（引擎光環按鈕子樹用，宣告式動畫組）、秘密 alpha 不能讀回做算術 |

@@ -273,7 +273,7 @@ local function Init()
     abNote:SetJustifyH("LEFT")
     abNote:SetPoint("TOPLEFT", autoBack, "BOTTOMLEFT", 0, -4)
     abNote:SetWidth(Options.PANEL_W - 40)
-    abNote:SetText(L["Put the spell back on a bar within 10 minutes and its flyout comes back by itself, once."])
+    abNote:SetText(L["Put the spell back on a bar and its flyout comes back by itself, once."])
     Options.Refreshers({ Refresh })
 end
 

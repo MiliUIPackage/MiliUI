@@ -72,7 +72,7 @@ function DB.ProfileDefaults()
         showLast = false,        -- 宿主顯示上次用的那顆
         closeOutside = true,     -- 點選單外面就關（只在脫戰有效；決策 D8）
         rangeTint = false,       -- 超出射程時整顆圖示染紅（A3；預設跟暴雪快捷列一樣只染鍵位文字）
-        autoBack = true,         -- 丟掉按鈕上的技能後 10 分鐘內放回列上：彈出列自動接回（一次；決策 R2-1）
+        autoBack = true,         -- 丟掉按鈕上的技能後再放回列上：彈出列自動接回（一次、不限時；決策 R2-1、M-7）
         autoClose = 5,           -- 自動收起的秒數。既有設定檔沒有這欄：MergeDefaults／NormalizeProfile 補成 5，不寫遷移
         autoCloseOn = true,      -- 自動收起的開關（關掉時秒數留著；決策 I-2）。舊存檔的 autoClose = 0 仍算「關」：見 DB.AutoCloseSecs
         -- spotKeys = nil：沒設＝預設 1 2 3 … - =（Keys.DEFAULT）
