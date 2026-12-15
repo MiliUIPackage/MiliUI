@@ -37,7 +37,9 @@ wago.tools 的 DB2 頁面，`?filter[欄]=exact:值&build=版本`；拿掉 `exac
 - 內建的減傷／外部減傷／爆發技：`Defaults/Indicator_DefaultSpells.lua` 的巢狀表（外層＝設定頁那一條、裡面＝光環 ID）。
 - 玩家自訂清單（含「治療者」）與快速施法：`Utils.lua` 的 `F.ExpandAuraIDs`，餵容器時才展開，**不動存檔**，所以舊玩家也直接生效。
   永恆那支是 `F.ExpandSpellRanks`（各階＋同組表 `AURA_GROUPS`）。逐法術上色（邊框、進度條組）把展開的 ID 併進同一筆 record，不佔上限。
-- ⚠ 永恆的預設清單另外列 ID（正式服的被濾掉）；**加進預設只到得了新建的版面**，既有的「治療者」要補得動存檔，先問使用者。
+- ⚠ 永恆的預設清單另外列 ID（正式服的被濾掉）；**加進預設只到得了新建的版面**（12-13 的癒合禱言就是這樣，使用者自己 12-14 的存檔裡沒有它）。
+  既有的「治療者」由 `Revise.lua` 的一次性標記 `CellDB["miliuiForeverHealers"]` 補齊（2026-12-15 使用者拍板）；之後再加新法術，
+  那顆標記已經立起來了，要換新標記或版本號才補得到，動之前照 [[feedback-ask-before-migration]] 先問。
 - 浩劫的惡魔化身 162264 只有加速，沒有減傷效果，歸在爆發技（預設關閉），不放減傷。
 
 相關：[[wow-121-aura-containers]]、[[project-cell-auracontainer-rewrite]]、[[wow-cell-neergy-fork]]。

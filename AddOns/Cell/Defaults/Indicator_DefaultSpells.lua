@@ -1304,6 +1304,9 @@ local spells =  {
 -- 癒合 8936／恢復 139／真言術：盾 17 的第一階 ID 跟正式服相同，都在這張表裡。
 -- 其餘的在永恆是不同的 ID（同名也是），上面那張表濾完就沒了，要另外列：每個法術列一個 ID，其餘各階從
 -- 法術書補、施放與增益不同 ID 的由 F.ExpandSpellRanks 的同組表補。
+-- ⚠ 在 foreverHealerSpells 加新的一條，既有的「治療者」不會自己拿到：Revise.lua 的 miliuiForeverHealers
+-- 是一次性的，要連同那邊的標記一起處理。
+local foreverHealerSpells
 if Cell.isForever then
     local temp = {}
     for _, id in ipairs(spells) do
@@ -1311,6 +1314,7 @@ if Cell.isForever then
             tinsert(temp, id)
         end
     end
+    foreverHealerSpells = {}
     for _, id in ipairs({
         1240848, -- 癒合禱言 - Prayer of Mending
         1277462, -- 應變計畫 - Contingency Plan
@@ -1320,6 +1324,7 @@ if Cell.isForever then
         1328548, -- 聖光誓言 - Oath of Light
     }) do
         if F.GetSpellInfo(id) then
+            tinsert(foreverHealerSpells, id)
             tinsert(temp, id)
         end
     end
@@ -1331,6 +1336,11 @@ end
 -- anyone who already had the indicator would never see it.
 function I.GetDefaultHealerSpells()
     return spells
+end
+
+-- fix from MiliUI: only the Forever-only part of that list, nil anywhere else (Revise.lua)
+function I.GetForeverHealerSpells()
+    return foreverHealerSpells
 end
 
 -- The "Healers" indicator (icons, top-right, own HoTs/shields). ONE builder for both places

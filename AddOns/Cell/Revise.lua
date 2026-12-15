@@ -3955,6 +3955,41 @@ function F.Revise()
         end
     end
 
+    --! fix from MiliUI (2026-12-15): WoW Forever's own healer spells (Prayer of Mending, Wild
+    --! Growth, Riptide...) have their own spell IDs, so the retail IDs that seed the "Healers"
+    --! row never covered them, and adding them to the default list only reaches layouts made
+    --! afterwards. Top up the rows that already exist.
+    --! Append-only, and deduped by NAME rather than by ID: a player who already added one of
+    --! these did it with the cast ID or another rank, and the container feed resolves the whole
+    --! group from any one of them (F.ExpandSpellRanks).
+    --! ⚠ One-shot marker, not dbRevision (that gate needs the TOC "## Version" bumped, a
+    --!   release signal the user owns), so a spell the player deletes afterwards stays deleted.
+    --! ⚠ Forever only: I.GetForeverHealerSpells is nil elsewhere, and then no marker is written.
+    local foreverSpells = I.GetForeverHealerSpells and I.GetForeverHealerSpells()
+    if foreverSpells and not CellDB["miliuiForeverHealers"] then
+        CellDB["miliuiForeverHealers"] = true
+        for _, layout in pairs(CellDB["layouts"] or {}) do
+            for _, t in pairs(layout["indicators"] or {}) do
+                if type(t) == "table" and (t["nameKey"] == "Healers" or t["name"] == "Healers")
+                    and t["auraType"] == "buff" and (t["type"] == "icons" or t["type"] == "icon")
+                    and type(t["auras"]) == "table" then
+                    local have = {}
+                    for _, id in pairs(t["auras"]) do
+                        local name = type(id) == "number" and F.GetSpellInfo(id)
+                        if name then have[name] = true end
+                    end
+                    for _, id in ipairs(foreverSpells) do
+                        local name = F.GetSpellInfo(id)
+                        if name and not have[name] then
+                            have[name] = true
+                            tinsert(t["auras"], id)
+                        end
+                    end
+                end
+            end
+        end
+    end
+
     CellDB["revise"] = Cell.version
     if CellCharacterDB then
         CellCharacterDB["revise"] = Cell.version
