@@ -251,6 +251,7 @@ L["PARTY_TARGETS_PANE_TIPS"] = "在每位队友旁边显示他的目标，只画
 L["PARTY_TARGETS_DRAG_TIPS"] = "拖动有框线的方块可以移动，拖角落的小方块改大小。"
 L["PARTY_TARGETS_ARROW_TIPS"] = "在队友和他的目标中间画一个小箭头，一眼分出谁是队友、谁是目标。"
 L["PARTY_TARGETS_ARROW_NO_ROOM"] = "间距太小，放不下箭头。把间距调大就会出现。"
+L["PARTY_TARGETS_NOT_IN_PARTY"] = "组成队伍后才会出现在画面上，单人和团队时不显示。"
 -- 队伍目标设置页：样式名称与滑块
 L["Same Size"] = "并排"
 L["Shorter"] = "矮一截"

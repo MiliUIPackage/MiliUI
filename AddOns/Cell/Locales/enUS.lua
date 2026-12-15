@@ -148,6 +148,7 @@ select(2, ...).L = setmetatable({
     ["PARTY_TARGETS_DRAG_TIPS"] = "Drag the framed box to move it, its corner to resize it.",
     ["PARTY_TARGETS_ARROW_TIPS"] = "A small arrow in the gap, pointing from the member to their target.",
     ["PARTY_TARGETS_ARROW_NO_ROOM"] = "The gap is too small for the arrow. Increase the spacing to see it.",
+    ["PARTY_TARGETS_NOT_IN_PARTY"] = "Shown only while you are in a party, not alone or in a raid.",
 
     ["RAID_DEBUFFS_TIPS"] = "Tips: [Drag & Drop] to change debuff order. [Double-Click] on instance name to open Encounter Journal. [Shift+Left Click] on instance/boss name to share debuffs. [Alt+Left Click] on instance/boss name to reset debuffs. The priority of General Debuffs is higher than Boss Debuffs.",
     ["SNIPPETS_TIPS"] = "[Double-Click] to rename. [Shift-Click] to delete. All checked snippets will be automatically invoked at the end of Cell initialization process (in ADDON_LOADED event).",

@@ -110,11 +110,17 @@ local function GetDB()
     return CellDB["tools"]["partyTargets"]
 end
 
+--! The row only exists beside the party frame. Switching it on alone (or in a raid) changes
+--! nothing on screen, which reads as broken -- so the page says so, on a line of its own.
+local function IsInParty()
+    return Cell.vars.groupType == "party"
+end
+
 --! The layout whose numbers the page shows. Solo, the active layout is the solo one -- and
 --! there is no party frame on screen to look at either, which is what the preview is for --
 --! so it goes by the layout this character gets in a party.
 local function GetLayout()
-    if Cell.vars.groupType ~= "party" then
+    if not IsInParty() then
         local name = Cell.vars.layoutAutoSwitch and Cell.vars.layoutAutoSwitch["party"]
         if name and CellDB["layouts"][name] then return CellDB["layouts"][name] end
     end
@@ -249,8 +255,12 @@ end
 --! Only the units are made up: two members, what each is hitting, and how hurt that is.
 --! ⚠ "PreviewButton" has to be in the names: that is how the indicators know not to build
 --! aura containers on them (Built-in.lua, IsPreviewButton).
-local PREVIEW_WIDTH, PREVIEW_HEIGHT, PREVIEW_HINT = 412, 144, 18
+local PREVIEW_WIDTH, PREVIEW_HEIGHT, PREVIEW_HINT = 412, 152, 18
 local PREVIEW_MARGIN = 8
+
+local function HintHeight()
+    return IsInParty() and PREVIEW_HINT or PREVIEW_HINT + 16
+end
 
 local function CreatePreviewUnit(name, parent)
     local b = CreateFrame("Button", name, parent, "CellPreviewButtonTemplate")
@@ -363,12 +373,17 @@ local function CreatePreview(parent)
     sizerTex:SetColorTexture(r, g, b, 1)
     preview.sizer = sizer
 
-    local hint = preview:CreateFontString(nil, "OVERLAY", "CELL_FONT_WIDGET")
-    hint:SetPoint("BOTTOMLEFT", P.Scale(6), P.Scale(5))
-    hint:SetPoint("BOTTOMRIGHT", P.Scale(-6), P.Scale(5))
-    hint:SetJustifyH("LEFT")
-    hint:SetWordWrap(false)
-    preview.hint = hint
+    local function Line()
+        local line = preview:CreateFontString(nil, "OVERLAY", "CELL_FONT_WIDGET")
+        line:SetJustifyH("LEFT")
+        line:SetWordWrap(false)
+        line:SetPoint("BOTTOMLEFT", P.Scale(6), P.Scale(5))
+        line:SetPoint("BOTTOMRIGHT", P.Scale(-6), P.Scale(5))
+        return line
+    end
+    preview.hint, preview.notice = Line(), Line()
+    preview.notice:SetText(L["PARTY_TARGETS_NOT_IN_PARTY"])
+    preview.notice:SetTextColor(1, 0.82, 0)
 
     local start
     local function Catch(value, to, caught)
@@ -485,7 +500,7 @@ local function FitPreview(layout, g)
     local stepX = g.vertical and 0 or g.mainWidth + layout["main"]["spacingX"]
     local stepY = g.vertical and -(g.mainHeight + layout["main"]["spacingY"]) or 0
     local boxWidth = PREVIEW_WIDTH - PREVIEW_MARGIN * 2
-    local boxHeight = PREVIEW_HEIGHT - PREVIEW_HINT - PREVIEW_MARGIN
+    local boxHeight = PREVIEW_HEIGHT - HintHeight() - PREVIEW_MARGIN
 
     local left, right, top, bottom = 0, stepX + g.mainWidth, 0, stepY - g.mainHeight
     local function Include(t)
@@ -510,7 +525,7 @@ local function FitPreview(layout, g)
     preview.members[2]:ClearAllPoints()
     preview.members[2]:SetPoint("TOPLEFT", preview.members[1], "TOPLEFT", P.Scale(stepX), P.Scale(stepY))
     preview.stage:ClearAllPoints()
-    preview.stage:SetPoint("CENTER", preview, "CENTER", 0, (PREVIEW_HINT - PREVIEW_MARGIN) / 2 / scale)
+    preview.stage:SetPoint("CENTER", preview, "CENTER", 0, (HintHeight() - PREVIEW_MARGIN) / 2 / scale)
 end
 
 local function PaintPreview(layout, g)
@@ -551,6 +566,10 @@ function RefreshPreview(repaint)
     preview:SetAlpha(db["enabled"] and 1 or 0.35)
     preview.mover:SetShown(db["enabled"])
 
+    preview.notice:SetShown(not IsInParty())
+    preview.hint:ClearAllPoints()
+    preview.hint:SetPoint("BOTTOMLEFT", P.Scale(6), P.Scale(HintHeight() - PREVIEW_HINT + 5))
+    preview.hint:SetPoint("BOTTOMRIGHT", P.Scale(-6), P.Scale(HintHeight() - PREVIEW_HINT + 5))
     if preview.dragging then
         preview.hint:SetFormattedText("%s %d   %s %d   %s %d   %s %d",
             L["Width"], g.width, L["Height"], g.height, L["Spacing"], g.spacing,
@@ -635,6 +654,10 @@ local function CreatePane()
             Apply({[key] = value})
         end)
         P.Point(slider, "TOPLEFT", styleCards[1], "BOTTOMLEFT", (i - 1) * 108, -25)
+        -- four in a row leaves 88 each: the stock 48 wide box would sit on the two end labels
+        P.ClearPoints(slider.currentEditBox)
+        P.Width(slider.currentEditBox, 34)
+        P.Point(slider.currentEditBox, "TOPLEFT", slider, "BOTTOMLEFT", 27, -1)
         sliders[key] = slider
     end
 
