@@ -26,7 +26,8 @@ metadata:
 - `/reload` 8.8 秒：舊介面收尾＋寫存檔＋暴雪介面 3.7、插件載入 2.2、`VARIABLES_LOADED` 之後的暴雪收尾 0.6、`PLAYER_LOGIN`→`PLAYER_ENTERING_WORLD` 2.1（幾乎都是插件）、到讀取條消失 0.1。
 - 插件合計約 4 秒，分散沒有單一元凶。載入＋登入處理：Cell 0.78、Platynator 0.50、Baganator 0.28、MUF 0.22、Auctionator 0.19，其餘都在 0.17 以下。存檔與程式碼大小不是主因（32 MB 存檔離線解析 0.2 秒）。
 - 洩漏追蹤開著只多約 0.3 秒（原本猜它是主因，猜錯）。
-- 登入約 21～23 秒（記錄檔算的，沒有逐段實測），多出來的推測是連線與載地圖，插件改不動。
+- **登入 21 秒（同日實測兩次，主城、洩漏追蹤關），插件只佔約 4.3 秒**：按下進入世界→第一支插件 3～3.5、插件載入 2.2（跟重載一樣）、**載完之後等 11 秒才到 `VARIABLES_LOADED`（同一刻就是記錄檔的「Received Server Save Times」）**、暴雪收尾 1.1、登入處理 2.1～2.2、到讀取條消失 1.0～1.3。那 11 秒沒有插件在載入，在等遊戲本身（連線／載地圖，哪一個沒分出來）。
+- 所以「讀取條太久」別再從插件下手；而且縮短插件載入那 2.2 秒不保證有感（載世界若是同時在跑，只會變成等更久），登入處理那 2.1 秒才是確定省得到的。
 - 評估過沒做的：Platynator 12.1.5 起（`IsMidnightNext`）在 `PLAYER_LOGIN` 同步準備 80 個名條，可改成分批（`Install` 本來就會當場補樣式），估省 0.3 秒；Cell 合併／分組兩套團隊框各 40 顆只用一套，估省 0.1～0.2 秒，有戰鬥保護風險，不建議；停用 HandyNotes 舊資料片與 AdvancedInterfaceOptions 共約 0.3 秒。
 - 量法：`Logs/AccountData.log` 的「AccountData_Initialize: Character」＝按下進入世界、之後第一個「Received Server Save Times」＝伺服器資料到齊；`Logs/QuestCache.log` 的「Opened for Append」＝登出／重載那一刻。遊戲內用 `!!!` 開頭（最早載入）的探針記 `ADDON_LOADED` 戳記，登入處理看 `C_AddOnProfiler` 進場後第一筆 `LastTime` 帳單。
 - 探針的雷：`hooksecurefunc("collectgarbage")` 直接報 forbidden for hooking；事件派送途中才註冊的框收不到這一次事件；`PeakTime` 重載後數值沒變，別拿來比前後。
