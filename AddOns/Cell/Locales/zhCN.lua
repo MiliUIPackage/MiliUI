@@ -1097,3 +1097,22 @@ L["Minutes:Seconds (%s)"] = "分:秒（%s）"
 -- fix from MiliUI: 永恆的名字显示姓氏
 L["Show surnames in names"] = "名字显示姓氏"
 L["Adds the surname after every name. Turn it off if names get cut short; players with a nickname still show only the nickname."] = "所有名字后面都会接上姓氏。名字被截断的话可以关掉；有昵称的人照样只显示昵称。"
+
+-- fix from MiliUI: 套组后来加的功能里漏翻的
+-- 爆发技指示器
+L["Offensive Cooldowns"] = "爆发技 (攻击)"
+L["Show major damage cooldowns, so you can see who is bursting."] = "显示主要的输出爆发技，让你看得出谁正在爆发。"
+-- 鼠标施法提示
+L["Show Keybind"] = "显示快捷键"
+L["Keybind Position"] = "快捷键位置"
+L["Duration Position"] = "倒计时位置"
+L["Duration Threshold"] = "剩几秒显示"
+L["Left Button"] = "左键"
+L["Right Button"] = "右键"
+L["Middle Button"] = "中键"
+L["SHOW_KEYBIND_TIPS"] = "在每个图标上标出按键组合"
+L["KEY_LABEL_TIPS"] = "鼠标键留空就画图标。只显示「法术」类型的绑定。"
+L["Restore Defaults"] = "恢复默认"
+L["RESTORE_DEFAULTS_CONFIRM"] = "把这个工具的设置全部改回套组默认？\n你自己填的键名与摆放位置会消失。"
+-- 代码片段
+L["Autorun will be disabled for all code snippets"] = "将停用所有代码片段的自动执行"
