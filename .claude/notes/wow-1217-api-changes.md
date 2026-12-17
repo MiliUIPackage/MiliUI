@@ -1,11 +1,11 @@
 ---
 name: wow-1217-api-changes
-description: "12.1.7（120107，2026-12-01 上線）對插件有影響的 API 變動與套組受影響清單：Forever 程式碼合回 Mainline、單位提示行開始標 UnitLevel／UnitType（玩家專精行＝UnitType）、GUID spawnID 混淆、TOC [Game] 整行跳過（Plumber 中招）、74 個 FrameXML 全域改 mixin（Mail/ProfessionsBook/GameTime/ComboFrame 等，MiliUI_Skin 與 Postal 斷）、GetFrameStrata 新秘密 aspect、LossOfControl 秘密、DamageMeter specIconID 變秘密、Edit Mode 新系統與 enum 位移；暴雪 bug：聊天封鎖中戰網密語 BNIsSelf 收到秘密值（MiliUI/Fix 迴避，12.2 已修）；2026-11-08 掃完"
+description: "12.1.7（120107，2026-12-01 上線）對插件有影響的 API 變動與套組受影響清單：Forever 程式碼合回 Mainline、單位提示行開始標 UnitLevel／UnitType（玩家專精行＝UnitType）、GUID spawnID 混淆、TOC [Game] 整行跳過（Plumber 中招）、74 個 FrameXML 全域改 mixin（Mail/ProfessionsBook/GameTime/ComboFrame 等，MiliUI_Skin 與 Postal 斷）、GetFrameStrata 新秘密 aspect、LossOfControl 秘密、DamageMeter specIconID 變秘密、Edit Mode 新系統與 enum 位移；暴雪 bug：聊天封鎖中戰網密語 BNIsSelf 收到秘密值（MiliUI/Fix 迴避，12.2 已修）、拾取記錄重開報 GetSortedInfoForDrop Usage（OnHide 重複定義，無害、不修）；2026-11-08 掃完"
 metadata:
   node_type: memory
   type: project
   originSessionId: 2d80987c-c4e3-424a-89fb-cfa83a4ad3f9
-  modified: 2026-12-15T00:00:00.000Z
+  modified: 2026-12-18T00:00:00.000Z
 ---
 
 12.1.7「世界之核的回響」2026-11-08 時仍在 PTR（最新 PTR build 70668 於 10-29；Gethe／Ketho 的 `12.1.7` tag 是 build 70740），
@@ -101,6 +101,16 @@ CVar 新：`showSwingTimer`、`spellBookHideFlyouts`、`ShowAllSpellRanks`、`di
 12.2 PTR（71371）改用新的 `C_BattleNet.IsSelf`（AllowedWhenUntainted）。套組的迴避在 `MiliUI/Fix/Blizzard_BNWhisperLockdown.lua`：
 封鎖期間把 CHAT_FRAMES 上這兩個事件退訂、解除後只訂回自己退掉的；有 `C_BattleNet.IsSelf` 就整支不做事（未實機）。
 同一路徑上右鍵／左鍵點戰網名字的連結會先在 `ItemRefHandlersShared.lua` 自己的 `BNIsSelf`／`BNIsFriend` 炸，行號不是 81。
+
+**暴雪自己的 bug：拾取記錄重新彈出時報 `LUA_WARNING: bad argument #1 … Usage: C_LootHistory.GetSortedInfoForDrop(encounterID, lootListKey)`（2026-12-18 讀原始碼查出，沒有實機重現）**：
+堆疊是 `LOOT_HISTORY_GO_TO_ENCOUNTER → Show → OnShow → OpenToEncounterInternal → ScrollToBegin → InvokeInitializers`，整條沒有插件。
+12.1.7 的手把支援在 `Blizzard_FrameXML/Mainline/LootHistory.lua:624` **又定義一次 `LootHistoryFrameMixin:OnHide`**，蓋掉 :351 原本那份
+（清 ScrollBox 資料、清 `selectedEncounterID`、停百點動畫、退訂只在顯示時要聽的事件）；12.1.5 只有一份，12.2 PTR（71509）還是兩份。
+⇒ 關窗後舊清單與捲動位置都留著；之後 `LOOT_HISTORY_CLEAR_HISTORY` 只把 `selectedEncounterID` 清成 nil、不清清單；下一次掉落重開時
+`ScrollToBegin()` 排在 `self.selectedEncounterID = encounterID` 之前，捲動位置不是 0 就會拿 nil 首領編號重畫舊列。
+**無害**：錯誤被 `secureexecuterange` 逐列隔開，緊接著的 `DoFullRefresh` 會用對的編號整份重建。
+**不修**：要補就得從插件清 ScrollBox／寫 `selectedEncounterID` 或換 OnHide，整趟刷新會變髒，列上 shift 點物品貼連結會染到聊天框
+（理由同 `MiliUI_QoL/Modules/GroupLootHistory_AutoClose.lua` 檔頭；那個檔頭寫的「OnHide 會清資料」在 12.1.7 因此暫時不成立，做法不用改）。
 
 **比對法**照 [[wow-1215-api-changes]]，但 partial clone 別用 `git cat-file --batch` 逐 blob 抓（600 秒跑不完），
 `git worktree add --detach ../wus-old 12.1.5` 一次 checkout 再 grep；hook 核對要把 `function Obj:method` 正規化後用 comm，
