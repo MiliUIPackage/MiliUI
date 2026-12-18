@@ -232,6 +232,24 @@ local function IsEnabled(b, indicatorName)
     return enabledIndicators[indicatorName]
 end
 
+-- The ONE way a layout entry reaches a button's container. A trimmed button gets every
+-- container it is not allowed as DISABLED; an ordinary one gets the entry as it is.
+--! ⚠ Every ConfigureContainer call in this file goes through here. The trim used to live
+--! only in the initial pass (HandleIndicators), and the three re-push paths further down
+--! handed the raw entry to every button -- so touching any debuff / cooldown option, the
+--! blacklist, or the Important Debuffs toggles switched the containers back on for the
+--! party-target row, and it wore debuff icons and the dispel wash until the next /reload.
+function PARTY_TARGET.Configure(b, indicator, t)
+    local only = TrimmedTo(b)
+    if only and not only[t["indicatorName"]] then
+        local off = {}
+        for k, v in pairs(t) do off[k] = v end
+        off["enabled"] = false
+        t = off
+    end
+    indicator:ConfigureContainer(t)
+end
+
 local function UpdateIndicatorParentVisibility(b, indicatorName, enabled)
     -- fix from MiliUI: a trimmed button hides every container it is not allowed
     local only = TrimmedTo(b)
@@ -628,14 +646,7 @@ local function HandleIndicators(b)
             --! container for the type wash across the health bar (Built-in.lua's
             --! highlightContainer) -- a texture on midLevelFrame that never sees the
             --! indicator's OnHide. That wash is what put a poison tint on this row.
-            if only and not only[t["indicatorName"]] then
-                local off = {}
-                for k, v in pairs(t) do off[k] = v end
-                off["enabled"] = false
-                indicator:ConfigureContainer(off)
-            else
-                indicator:ConfigureContainer(t)
-            end
+            PARTY_TARGET.Configure(b, indicator, t)
         end
 
         -- init
@@ -812,7 +823,7 @@ local function PushContainerConfig(indicatorName)
         if t then
             F.IterateAllUnitButtons(function(b)
                 local ind = b.indicators[name]
-                if ind and ind.ConfigureContainer then ind:ConfigureContainer(t) end
+                if ind and ind.ConfigureContainer then PARTY_TARGET.Configure(b, ind, t) end
             end, true)
         end
     end
@@ -1460,7 +1471,7 @@ local function UpdateIndicators(layout, indicatorName, setting, value, value2)
                 if tables then
                     for n, t in next, tables do
                         local ind = b.indicators[n]
-                        if ind and ind.ConfigureContainer then ind:ConfigureContainer(t) end
+                        if ind and ind.ConfigureContainer then PARTY_TARGET.Configure(b, ind, t) end
                     end
                 end
                 UnitButton_UpdateAuras(b)
