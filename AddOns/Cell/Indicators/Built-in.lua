@@ -402,6 +402,10 @@ local function AttachBuffContainer(parent, indicator, getSpellIDs, defaultNum, u
         border = 1.5,
         -- "block"/"text" for effect-type custom buff indicators; nil = the default icon look
         customStyle = customStyle,
+        -- fix from MiliUI: the same value ConfigureContainer sends for "any caster", so its
+        -- first push is not a nil -> "anyone" change (that would count as structural and
+        -- rebuild every buff row once at login)
+        castBy = "anyone",
     })
     if not container then return end
 
@@ -443,7 +447,10 @@ local function AttachBuffContainer(parent, indicator, getSpellIDs, defaultNum, u
             -- the old showAnimation boolean for layouts saved before the style existed.
             animationStyle = t.animationStyle,
             showAnimation = t.showAnimation,
-            onlyMine = (t.castBy == "me") or nil,
+            -- fix from MiliUI: 施法者（我／其他人／任何人）整個送過去，而且永遠有值——
+            -- SetOptions 用 pairs 合併，送 nil 的鍵根本不會被走到，舊值就留在 config 裡
+            -- （以前的 onlyMine = nil 就是這樣：從「我」切走之後容器還是只看我的，要重載才放開）。
+            castBy = t.castBy or "anyone",
             orientation = t.orientation,
         }
         -- glow (發光): the style goes over as-is minus the colour (structural -- fresh
