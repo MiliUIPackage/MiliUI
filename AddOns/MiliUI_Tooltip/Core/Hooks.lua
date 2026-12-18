@@ -29,8 +29,9 @@
 --  12. hooksecurefunc(tip, "Show")／(tip, "SetShown")（Panel/Native.lua 的 HookShow）：暴雪的 Show 會把
 --      alpha 改回 1、而且在 post-call 之後才叫 ⇒ 後掛勾同一幀壓回 0。只掛在用過面板的 tooltip 上、
 --      面板沒在用時掛勾什麼都不做；掛勾裡只查 Skin.State、只呼叫 SetAlpha（與補回被清掉的 padding）
---  13. tip:SetClampRectInsets／還原（Panel/Native.lua 的 UpdateClamp）：接管期間原生**照暴雪的夾邊**，我們只替它
---      設夾邊範圍（四邊呼吸、上緣多留比價標籤）。C 端 setter，第一次藏原生時 GetClampRectInsets 記原值、Restore 寫回。
+--  13. tip:SetClampRectInsets／還原（Panel/Native.lua 的 UpdateClamp）：原生**照暴雪的夾邊**，我們只替它放大夾邊範圍——
+--      面板接管期間四邊呼吸、上緣多留比價標籤；兩條路（含舊樣式）都再蓋住凸在框外的自家附掛件（3D 全身模型、血條，
+--      Model／Bar 開關時自己叫）。C 端 setter，第一次寫之前 GetClampRectInsets 記原值（兩條路共用一份）、不用了寫回。
 --      （2026-10-18～19 曾改成 SetClampedToScreen(false) 由面板自己夾：原生幾何變假、下游全被誤導，已改回）
 --  14. hooksecurefunc(frame, "SetPoint")（Panel/Frame.lua 的 Panel.Follow；PLAYER_LOGIN 時 AdoptKnownSidecars 對已知的隨行框掛）：
 --      **對象是別的插件自己建的框，不是暴雪物件**（外觀預覽）。它貼到有面板顯示中的 tooltip 時，掛勾裡把對象換成面板、

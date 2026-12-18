@@ -563,4 +563,56 @@ do
     eq("範例重畫：還顯示", t.state.model.shown, true)
 end
 
+-- 19. 全身模型凸在提示上緣外 ⇒ 進原生的夾邊範圍（2026-12-18）。Model.Overhang 給凸出量，開關的當下請原生重算
+do
+    local t = Setup()
+    t.skin.shown = true
+    local reclamps = 0
+    t.ns.Panel = { Native = { UpdateClamp = function(tip, state)
+        if tip == t.env.GameTooltip and state == t.state then reclamps = reclamps + 1 end
+    end } }
+    local function Over()
+        local ref, l, r, top, b = t.ns.Model.Overhang(t.state)
+        if not ref then return "none" end
+        return ("%s %g,%g,%g,%g"):format(ref == t.state.model and "model" or "other", l, r, top, b)
+    end
+    eq("凸出：還沒畫過 ⇒ 沒有", Over(), "none")
+    t.u.setUnitRet = false               -- 先讓它載不出來：載入中也要算
+    t.Hover()
+    eq("凸出：模型一 Show 就算（載入中也算），量的是模型自己", Over(), "model 0,8,84,0")
+    check("凸出：開的當下請原生重算", reclamps > 0, reclamps)
+
+    -- 同一個單位重跑：Release 排著的那一刻不算，同一幀認領回來又算
+    local n = reclamps
+    t.Release()
+    eq("凸出：Release 排著 ⇒ 不算", Over(), "none")
+    check("凸出：Release 也請原生重算", reclamps > n)
+    t.Hover()
+    eq("凸出：同一幀認領 ⇒ 又算", Over(), "model 0,8,84,0")
+    t.NextFrame()
+    eq("凸出：認領之後下一幀沒被清", Over(), "model 0,8,84,0")
+
+    -- 載不出來放棄 ⇒ 模型藏起來、不再算，也要請原生重算
+    n = reclamps
+    for _ = 1, 5 do t.Tick(0.3) end
+    eq("凸出：放棄之後不算", Over(), "none")
+    check("凸出：放棄時（OnUpdate 裡）請原生重算", reclamps > n)
+
+    -- 換成非單位的提示：Release 沒人認領 ⇒ 下一幀清掉
+    t.u.setUnitRet = true
+    t.u.guid = "Player-1-0009"
+    t.Hover()
+    eq("凸出：換人載好", Over(), "model 0,8,84,0")
+    t.Release(); t.NextFrame()
+    eq("凸出：沒人認領 ⇒ 清掉、不算", Over(), "none")
+
+    -- 只開頭像槽：全身沒畫，不凸
+    local t2 = Setup()
+    t2.skin.shown = true
+    t2.ns.db.unit.player = { showModel = false, portraitModel = true }
+    t2.ns.Model.SetHost(t2.env.GameTooltip, t2.panel)
+    t2.Hover()
+    eq("凸出：只開頭像槽 ⇒ 沒有", (t2.ns.Model.Overhang(t2.state)), nil)
+end
+
 H.finish("Model_test")

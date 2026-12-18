@@ -1219,4 +1219,93 @@ do
     eq("一般面板尺寸秘密：照舊回 false", t3.P.Native.Fit(t3.tip, t3.state), false)
 end
 
+------------------------------------------------------------
+-- 21. 附掛件的凸出也進原生的夾邊範圍（2026-12-18）：3D 全身模型（往上凸）與血條（離框一截）
+--     面板接管、舊樣式兩條路都算；原值兩條路共用一份，沒凸出就寫回
+------------------------------------------------------------
+do
+    local t = Setup()
+    local env, P, ns = t.env, t.P, t.ns
+    local tip, state = t.tip, t.state
+    tip.clamped = true
+    tip.clampInsets = { 0, 0, 25, 0 }           -- 假裝暴雪原本設的範圍
+    local modelRef = H.Region("Frame", env.UIParent)
+    local barRef = H.Region("Frame", env.UIParent)
+    local model, bar             -- 目前凸出量；nil＝沒顯示
+    ns.Model = { Overhang = function() if model then return modelRef, model[1], model[2], model[3], model[4] end end }
+    ns.Bar = { Overhang = function() if bar then return barRef, bar[1], bar[2], bar[3], bar[4] end end }
+    local function Insets()
+        local c = tip.clampInsets
+        return ("%g,%g,%g,%g"):format(c[1], c[2], c[3], c[4])
+    end
+
+    -- 舊樣式（沒接面板）：只有凸出的那幾邊放大（原值＋凸出＋呼吸 4），其餘照原值
+    model = { 0, 8, 84, 0 }
+    P.Native.UpdateClamp(tip, state)
+    eq("舊樣式：模型凸出 ⇒ 右、上放大，左下照原值", Insets(), "0,12,113,0")
+    bar = { 0, 0, 0, 9 }
+    P.Native.UpdateClamp(tip, state)
+    eq("舊樣式：再加血條 ⇒ 下緣也放大", Insets(), "0,12,113,-13")
+    model, bar = nil, nil
+    P.Native.UpdateClamp(tip, state)
+    eq("舊樣式：都沒了 ⇒ 寫回原值", Insets(), "0,0,25,0")
+    eq("舊樣式：寫回後不留原值", state.clampOrig, nil)
+    local writes = 0
+    local set = tip.SetClampRectInsets
+    tip.SetClampRectInsets = function(self, ...) writes = writes + 1; return set(self, ...) end
+    P.Native.UpdateClamp(tip, state)
+    eq("舊樣式：沒凸出、也沒寫過 ⇒ 不碰", writes, 0)
+
+    -- 面板接管：上緣取標籤預留與凸出的較大者，四邊再加呼吸
+    P.Try(tip, state, ITEM, t.data)
+    env.FlushTimers()
+    local M = state.panel.clampMargin
+    eq("面板：沒凸出時跟以前一樣", Insets(), ("%g,%g,%g,%g"):format(-M, M, M, -M))
+    model, bar = { 0, 8, 84, 0 }, { 0, 0, 0, 9 }
+    P.Native.UpdateClamp(tip, state)           -- 模型／血條開關時自己叫（ratio 這裡自己算）
+    eq("面板：模型＋血條", Insets(), ("%g,%g,%g,%g"):format(-M, M + 8, 84 + M, -(M + 9)))
+    state.panel.clampOwnTop = 100              -- 假裝標籤比模型高
+    P.Native.UpdateClamp(tip, state)
+    eq("面板：上緣取標籤與模型的較大者，不相加", tip.clampInsets[3], 100 + M)
+    state.panel.clampOwnTop = 0
+    t.polls[state]()                           -- 輪詢的 Fit 也算得到附掛件
+    eq("面板：Fit 也把附掛件算進去", Insets(), ("%g,%g,%g,%g"):format(-M, M + 8, 84 + M, -(M + 9)))
+
+    -- 量的框的有效縮放跟原生不同 ⇒ 換成原生的單位
+    modelRef:SetScale(2)
+    P.Native.UpdateClamp(tip, state)
+    eq("面板：模型的縮放是原生的兩倍 ⇒ 凸出量加倍", tip.clampInsets[3], 168 + M)
+    modelRef:SetScale(1)
+
+    -- 面板退回、附掛件還在（單位提示退回舊樣式）⇒ 舊樣式那條：原值＋凸出＋呼吸，原值還是暴雪的那份
+    P.Restore(tip, state)
+    eq("退回：轉成舊樣式的範圍（原值是暴雪的 25，不是面板寫的）", Insets(), "0,12,113,-13")
+    model, bar = nil, nil
+    P.Native.UpdateClamp(tip, state)
+    eq("退回後附掛件也收掉 ⇒ 寫回原值", Insets(), "0,0,25,0")
+
+    -- 面板退回、沒有附掛件 ⇒ 直接寫回原值（跟以前一樣）
+    P.Try(tip, state, ITEM, t.data)
+    env.FlushTimers()
+    P.Restore(tip, state)
+    eq("退回、沒有附掛件 ⇒ 寫回原值", Insets(), "0,0,25,0")
+
+    -- 設定頁的預覽不碰
+    local pv = Setup()
+    pv.state.isPreview = true
+    pv.tip.clampInsets = { 1, 2, 3, 4 }
+    pv.ns.Model = ns.Model
+    model = { 0, 8, 84, 0 }
+    pv.P.Native.UpdateClamp(pv.tip, pv.state)
+    eq("預覽：不碰夾邊範圍", table.concat(pv.tip.clampInsets, ","), "1,2,3,4")
+
+    -- 原值讀不到（秘密）⇒ 整個不碰
+    local sc = Setup()
+    sc.ns.Model = ns.Model
+    sc.tip.GetClampRectInsets = function() return SECRET, 0, 0, 0 end
+    sc.P.Native.UpdateClamp(sc.tip, sc.state)
+    eq("原值秘密：不寫", sc.tip.clampInsets, nil)
+    model = nil
+end
+
 H.finish("Try_test")

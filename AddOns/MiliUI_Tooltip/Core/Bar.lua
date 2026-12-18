@@ -24,6 +24,33 @@ local Bar = ns.Bar
 local DEAD = DEAD
 
 ------------------------------------------------------------
+-- 夾邊範圍：條離框一截（gap）、在框外面，提示被夾到螢幕下緣（放上方時是上緣）時條會出畫面。
+-- 凸出量交給原生的夾邊範圍一起蓋（Panel/Native.lua 的 UpdateClamp 問 Bar.Overhang）；條的顯示或位置變了就請它重算。
+-- 只在變的那一刻叫（輪詢每 0.15 秒的 Refresh 沒變不叫）
+------------------------------------------------------------
+local function Reclamp(tip, state)
+    local native = ns.Panel and ns.Panel.Native
+    if native and native.UpdateClamp and tip and state then native.UpdateClamp(tip, state) end
+end
+
+local function SetBarShown(tip, state, shown)
+    local bar = state.bar
+    if bar:IsShown() == shown then return end
+    bar:SetShown(shown)
+    Reclamp(tip, state)
+end
+
+-- 條露在提示矩形外的那一塊：回「量的框, 左, 右, 上, 下」，單位是條自己的（它的父層就是宿主）。
+-- 上或下一邊＝離框 gap＋條高＋外緣黑框；左右黑框剛好貼齊框體外緣（Bar.Layout），不凸。
+-- 貼在附屬框底下時量的也是整組的底：附屬框已經在原生撐高的總高裡。沒顯示回 nil
+function Bar.Overhang(state)
+    local bar = state and state.bar
+    if not bar or not bar:IsShown() or not state.barExtent then return nil end
+    if state.barOnTop then return bar, 0, 0, state.barExtent, 0 end
+    return bar, 0, 0, 0, state.barExtent
+end
+
+------------------------------------------------------------
 -- 引擎血條閘：12.x 的 GameTooltip 自帶血條（GameTooltip.StatusBar＝全域 GameTooltipStatusBar），
 -- 由暴雪自己的 post-call TooltipDataRules.HealthBar（Unit／Object 型別）照提示資料的 healthGUID
 -- SetWatch(guid)＝Show、沒有就 ClearWatch＝Hide；給不給 healthGUID 是 C 端組資料時決定的。
@@ -102,13 +129,13 @@ function Bar.ApplySettings(tip)
 
     if not sb.enable then
         state.barUnit = nil
-        bar:Hide()
+        SetBarShown(tip, state, false)
     end
 
     bar:GetStatusBarTexture():SetTexture(Media.BarTexture(sb.texture))
 
     state.barPx = nil            -- 設定可能改了位置／高度：強制重排
-    Bar.Layout(state)
+    Bar.Layout(state, tip)
 
     local text = state.barText
     text:SetFont(Media.Font("default"), tonumber(sb.fontSize) or 10, "THINOUTLINE")
@@ -123,7 +150,7 @@ end
 -- 之後又只在改設定時重跑（同 Skin.LayoutBorder 的坑）。Activate／ActivateFake 每次都叫一次
 -- 重繪面板顯示單位時（state.barHost＝面板）貼面板；面板底下有附屬框（別人加的行）時貼在整組的最下面，
 -- 不壓在附屬框上。貼的對象也進「跟上次一樣就不重排」的比對
-function Bar.Layout(state)
+function Bar.Layout(state, tip)
     local bar = state.bar
     if not bar or not ns.db then return end
     local sb = ns.db.statusbar
@@ -140,6 +167,7 @@ function Bar.Layout(state)
     -- 血條是離框體 4px 的獨立條（使用者定案）。黑框畫在條的外緣，所以條本身
     -- 要往內縮 1px（bw），讓**黑框的外緣**貼齊框體外緣——條貼齊的話黑框會凸出去
     local gap = P.Scale(4)
+    state.barExtent, state.barOnTop = gap + h + bw, sb.position == "top"
     bar:ClearAllPoints()
     if sb.position == "top" then
         bar:SetPoint("BOTTOMLEFT", anchor, "TOPLEFT", bw, gap)
@@ -169,6 +197,7 @@ function Bar.Layout(state)
         e[4]:SetPoint("BOTTOMLEFT", bar, "BOTTOMRIGHT", 0, 0)
         e[4]:SetWidth(bw)
     end
+    if tip and bar:IsShown() then Reclamp(tip, state) end      -- 凸出量可能變了（高度、上下、宿主）
 end
 
 -- 重繪面板顯示單位時把條改貼到面板（host＝面板；nil＝貼回 skin）。條是我們自己的框，SetParent 不碰暴雪物件。
@@ -280,22 +309,22 @@ function Bar.Refresh(tip)
     -- 戰鬥中隱藏（可關）。秘密值其實畫得出來（SetValue / C 端縮寫都吃），
     -- 這純粹是「戰鬥中少一件東西」的選擇；出戰鬥由輪詢自動撿回來。
     if ns.db.statusbar.hideInCombat and InCombatLockdown() then
-        state.bar:Hide()
+        SetBarShown(tip, state, false)
         return
     end
     -- 引擎沒替這個單位顯示血條（沒血量的互動物）⇒ 我們也不畫。barUnit 留著：引擎晚一步 Show 的話
     -- 由 OnEngineBar／輪詢撿回來
     if not EngineBarShown(tip) then
-        state.bar:Hide()
+        SetBarShown(tip, state, false)
         return
     end
-    if not state.bar:IsShown() then state.bar:Show() end
+    SetBarShown(tip, state, true)
     local ok, err = pcall(RefreshInner, tip, state)
     if not ok then
         -- 秘密值環境下寧可空條也不要洗版；記一筆供 /mtip debug
         ns.ReportError(err)
         state.barUnit = nil
-        state.bar:Hide()
+        SetBarShown(tip, state, false)
     end
 end
 
@@ -308,7 +337,7 @@ function Bar.Activate(tip, unit)
     -- 一條）。每次啟用我們的條就再壓一次。
     Skin.NeutralizeTemplateBar(tip)
     local state = Skin.Get(tip)
-    Bar.Layout(state)
+    Bar.Layout(state, tip)
     state.barUnit = unit
     Bar.Refresh(tip)   -- 顯示與否交給 Refresh（含戰鬥中隱藏、引擎血條閘的判斷）
 end
@@ -324,7 +353,7 @@ function Bar.Deactivate(tip)
     local state = Skin.Get(tip)
     if not state then return end
     state.barUnit = nil
-    if state.bar then state.bar:Hide() end
+    if state.bar then SetBarShown(tip, state, false) end
 end
 
 -- 預覽（NPC 假資料）用：固定 65%、明文數字，不進輪詢
@@ -336,7 +365,7 @@ function Bar.ActivateFake(tip)
     local bar = Ensure(tip)
     if not bar then return end
     local state = Skin.Get(tip)
-    Bar.Layout(state)
+    Bar.Layout(state, tip)
     state.barUnit = nil
     local sb = ns.db.statusbar
     bar:SetValue(65)
@@ -357,7 +386,7 @@ function Bar.ActivateFake(tip)
         r, g, b = c.r, c.g, c.b
     end
     Media.PaintBar(bar:GetStatusBarTexture(), r, g, b, 1)   -- 漸染材質在這裡畫雙色，否則就是 SetVertexColor
-    bar:Show()
+    SetBarShown(tip, state, true)
 end
 
 ------------------------------------------------------------

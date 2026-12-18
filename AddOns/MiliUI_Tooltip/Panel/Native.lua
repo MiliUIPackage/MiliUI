@@ -117,14 +117,10 @@ function Native.Hide(tip, state)
         if not r then return false end
         saved = { alpha = alpha, right = r, bottom = b, left = l, top = t }
         -- 接觸面 #13：原生**照暴雪的夾邊**留在螢幕內（撐到跟面板一樣大之後，夾的就是整組的範圍，面板貼著它走）。
-        -- 我們只替它設夾邊範圍（UpdateClamp：四邊留呼吸、上緣多留比價標籤），原值記下來、Restore 寫回。
+        -- 我們只替它設夾邊範圍（UpdateClamp），原值在第一次寫之前記下、不用了寫回（舊樣式那條路共用同一份，見 UpdateClamp）。
         -- 曾經在這裡把夾邊關掉改由面板自己夾（2026-10-18～19）：原生超出螢幕之後，所有讀原生幾何的東西
         -- （外觀預覽的定位器、暴雪的比價定位）都被誤導，補了四輪下游症狀；原生寬高「只長不縮」之後
         -- 當初關掉的理由（高度一抖夾邊就切換）已經不在，2026-10-19 改回來
-        if tip.GetClampRectInsets then
-            local okI, il, ir, it, ib = pcall(tip.GetClampRectInsets, tip)
-            if okI and Plain(il, ir, it, ib) then saved.insets = { il, ir, it, ib } end
-        end
         state.native = saved
     end
     HookShow(tip, state)
@@ -222,22 +218,98 @@ function Native.Fit(tip, state, partial)
     return true
 end
 
--- 原生的夾邊範圍（接觸面 #13）：四邊各往外一圈 EDGE_MARGIN（貼死螢幕邊時 1px 邊框看不見），上緣再多留
--- 露在面板外的比價標籤——含鏡射在這顆面板上的那幾顆的（Panel.ClampReserve 沿鏈收到根）。
--- 面板的單位換成原生的（ratio = panelScale / tipScale）。只在值變了才寫；沒記到原值（讀不到）就不碰。
+------------------------------------------------------------
+-- 原生的夾邊範圍（接觸面 #13）。原生照暴雪的夾邊留在螢幕內，我們只把範圍放大，蓋住露在原生矩形外、
+-- 卻要跟著它一起留在螢幕內的東西：
+--   * 面板接管時（state.native）：四邊各往外一圈 EDGE_MARGIN（貼死螢幕邊時 1px 邊框看不見），上緣再多留
+--     露在面板外的比價標籤——含鏡射在這顆面板上的那幾顆的（Panel.ClampReserve 沿鏈收到根）。
+--   * 兩條路都算：自家附掛件——3D 全身模型（提示右上角往上凸）與血條（離框一截、在上或在下）。
+--     各模組的 Overhang(state) 回「量的框, 左, 右, 上, 下」（單位是量的框自己的——就是那個附掛件本身；沒凸出回 nil），
+--     這裡照有效縮放換成原生的單位、四邊各取大（模型與放上方的血條都量到原生的上緣，疊在同一塊）。
+--     舊樣式（沒接面板）只在有凸出時才寫：凸出的那幾邊＝原值＋凸出＋呼吸、其餘原值；沒凸出就寫回原值。
+--     玩家回報別家插件的物品圖示凸在提示上方、提示一長就被擠出螢幕外（2026-12-15），我們的全身模型是同一種結構。
+-- 模型與血條在單位提示的 post-call 裡比面板晚定（Hooks.lua 的 OnUnit：面板 Fit 完才 Model.OnUnit／Bar.Activate），
+-- 所以它們開關、換宿主時自己再叫一次這支；同一個 post-call 裡改完，畫出來的那一幀就是對的。
+-- 原值：第一次寫之前 GetClampRectInsets 記在 state.clampOrig，兩條路共用一份，寫回之後清掉；讀不到（秘密）就整個不碰。
+-- 只在值變了才寫。設定頁的預覽不碰（它在設定視窗裡，位置自己排，見 Options/Preview.lua）。
 -- 方向同暴雪 SetClampRectInsets(left, right, top, bottom)：左負、右正、上正、下負＝範圍比框大
-function Native.UpdateClamp(tip, state, ratio)
-    local saved, panel = state.native, state.panel
-    if not saved or not saved.insets or not panel or not tip.SetClampRectInsets then return end
-    local top, margin = Panel.ClampReserve(panel)
-    if not top then return end
-    ratio = ratio or 1
-    top, margin = top * ratio, margin * ratio
-    local sig = ("%.3f|%.3f"):format(top, margin)
+------------------------------------------------------------
+
+-- 一個模組的凸出量，換成原生的單位（量的框掛在 skin 底下時 k＝1，掛在面板底下時＝面板對原生的縮放比）。沒凸出回 0
+local function ModuleOverhang(mod, tip, state)
+    if not (mod and mod.Overhang) then return 0, 0, 0, 0 end
+    local ref, l, r, t, b = mod.Overhang(state)
+    if not ref then return 0, 0, 0, 0 end
+    local tipScale, refScale = Panel.EffectiveScale(tip), Panel.EffectiveScale(ref)
+    local k = (tipScale and refScale) and refScale / tipScale or 1
+    return (l or 0) * k, (r or 0) * k, (t or 0) * k, (b or 0) * k
+end
+
+-- 附掛件四邊的凸出量（原生的單位）。兩個模組在離線測試裡不一定在
+local function AccentOverhang(tip, state)
+    local l1, r1, t1, b1 = ModuleOverhang(ns.Model, tip, state)
+    local l2, r2, t2, b2 = ModuleOverhang(ns.Bar, tip, state)
+    return math.max(l1, l2), math.max(r1, r2), math.max(t1, t2), math.max(b1, b2)
+end
+
+-- 舊樣式那條路的單邊放大量：有凸出才加，連同呼吸
+local function Grow(v)
+    if v <= 0 then return 0 end
+    return v + Panel.LOOK.EDGE_MARGIN
+end
+
+local function SaveClampOrig(tip, state)
+    if state.clampOrig then return true end
+    if not tip.GetClampRectInsets then return false end
+    local ok, l, r, t, b = pcall(tip.GetClampRectInsets, tip)
+    if not ok or not Plain(l, r, t, b) then return false end
+    state.clampOrig = { l, r, t, b }
+    return true
+end
+
+local function WriteClamp(tip, state, l, r, t, b)
+    local sig = ("%.3f|%.3f|%.3f|%.3f"):format(l, r, t, b)
     if state.clampSig == sig then return end
     state.clampSig = sig
-    tip:SetClampRectInsets(-margin, margin, top + margin, -margin)
-    if ns.logEnabled then Log("原生 夾邊範圍 %.1f,%.1f,%.1f,%.1f  %s", -margin, margin, top + margin, -margin, Geo(tip)) end
+    tip:SetClampRectInsets(l, r, t, b)
+    if ns.logEnabled then Log("原生 夾邊範圍 %.1f,%.1f,%.1f,%.1f  %s", l, r, t, b, Geo(tip)) end
+end
+
+local function RestoreClampOrig(tip, state)
+    local orig = state.clampOrig
+    state.clampOrig, state.clampSig = nil, nil
+    if not orig then return end
+    tip:SetClampRectInsets(orig[1], orig[2], orig[3], orig[4])
+    if ns.logEnabled then Log("原生 夾邊範圍寫回原值 %.1f,%.1f,%.1f,%.1f", orig[1], orig[2], orig[3], orig[4]) end
+end
+
+-- ratio（面板單位 → 原生單位）Fit 已經算好就傳進來；附掛件那邊叫的時候是 nil，這裡自己算
+function Native.UpdateClamp(tip, state, ratio)
+    if not state or state.isPreview or not tip or not tip.SetClampRectInsets then return end
+    if S.IsForbiddenObject(tip) then return end
+    local al, ar, at, ab = AccentOverhang(tip, state)
+    local panel = state.panel
+    if state.native and panel then
+        local top, margin = Panel.ClampReserve(panel)
+        if not top then return end
+        if not ratio then
+            local tipScale, panelScale = Panel.EffectiveScale(tip), Panel.EffectiveScale(panel)
+            if not (tipScale and panelScale) then return end
+            ratio = panelScale / tipScale
+        end
+        if not SaveClampOrig(tip, state) then return end
+        top, margin = top * ratio, margin * ratio
+        WriteClamp(tip, state, -(margin + al), margin + ar, math.max(top, at) + margin, -(margin + ab))
+        return
+    end
+    -- 舊樣式：只蓋附掛件
+    if al <= 0 and ar <= 0 and at <= 0 and ab <= 0 then
+        RestoreClampOrig(tip, state)
+        return
+    end
+    if not SaveClampOrig(tip, state) then return end
+    local o = state.clampOrig
+    WriteClamp(tip, state, o[1] - Grow(al), o[2] + Grow(ar), o[3] + Grow(at), o[4] - Grow(ab))
 end
 
 -- 寫回原值、藏 panel。
@@ -253,12 +325,11 @@ function Native.Restore(tip, state)
         Panel.Detach(state.panel)
     end
     Panel.ResetNativeClose(tip)      -- 聊天連結提示：原生關閉鈕貼回原位
-    state.clampSig = nil
     if not saved then return end
     if S.IsForbiddenObject(tip) then return end
-    if saved.insets and tip.SetClampRectInsets then
-        tip:SetClampRectInsets(saved.insets[1], saved.insets[2], saved.insets[3], saved.insets[4])
-    end
+    -- 夾邊範圍：面板不在了 ⇒ 走舊樣式那條（只剩附掛件的凸出要蓋，沒有就寫回原值）。
+    -- 血條／模型接著由 Panel.Restore 貼回 skin，換宿主時它們自己再叫一次
+    Native.UpdateClamp(tip, state)
     local okS, shown = pcall(tip.IsShown, tip)
     if okS and not S.IsSecret(shown) and shown and set then
         local pr, pb = ReadPadding(tip)

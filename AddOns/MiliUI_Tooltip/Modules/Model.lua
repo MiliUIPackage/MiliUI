@@ -44,6 +44,10 @@
 --     ⇒ 2026-12-08 玩家回報：指著自己的時候全身和頭像都持續閃、不會停（自己的提示重跑得特別勤），別人正常。
 --     ⇒ OnTooltipCleared／提示藏起來走 Model.Release：先不清，下一幀還沒被認領才清（同 Panel.Release）；
 --       post-call 進來是同一個來源（同 GUID；指著自己再加變身型態，變身不換 GUID）就沿用已載好的（或正在等的）模型。
+--   * **全身模型凸在提示上緣外，要算進原生的夾邊範圍**（Panel/Native.lua 的 UpdateClamp，Model.Overhang 給凸出量）：
+--     不然提示貼到螢幕上緣時模型上半截出畫面。模型框一 Show 就算（載入中也算——等載好才預留的話，載完那一刻
+--     整張提示往下跳一截）；Release 排著（內容換掉、下一幀才清）不算，換成物品提示時才不會多讓一幀。
+--     開關、換宿主、清掉都叫一次 Reclamp。
 -- 為什麼沒畫，/mtip log 會記（Log 的「Model」開頭那幾行）。
 ------------------------------------------------------------
 local _, ns = ...
@@ -65,6 +69,12 @@ local FACE_BG = 0.08          -- 頭像槽的底色（同面板徽章的底，Pa
 
 local function Log(fmt, ...)
     if ns.logEnabled then ns.Log("Model " .. fmt, ...) end
+end
+
+-- 全身模型開關／換宿主之後請原生重算夾邊範圍（檔頭）。面板模組在離線測試裡不一定在
+local function Reclamp(tip, state)
+    local native = ns.Panel and ns.Panel.Native
+    if native and native.UpdateClamp and tip and state then native.UpdateClamp(tip, state) end
 end
 
 -- 明文 GUID；秘密或拿不到回 nil
@@ -171,6 +181,7 @@ local function Load(slot)
     if not want.display and (not S.SafeBool(UnitExists, want.unit) or PlainGuid(want.unit) ~= want.guid) then
         Log("%s 放棄：%s 已經不是同一個單位", slot.kind, want.unit)
         ClearSlot(slot)
+        Reclamp(slot.tip, slot.state)
         return
     end
     want.tries = want.tries + 1
@@ -195,6 +206,7 @@ local function Load(slot)
         Log("%s 放棄：SetUnit %s，試了 %d 次", slot.kind, pok and "回 false" or "出錯", want.tries)
         ClearSlot(slot)
         slot.gaveUp = want      -- 這一輪同一個來源重跑不再重試（見 Start）；提示真的換掉（Release 沒人認領）才清
+        Reclamp(slot.tip, slot.state)
     else
         Log("%s SetUnit %s（第 %d 次），%.2f 秒後再試", slot.kind, pok and "回 false" or "出錯", want.tries, RETRY_INTERVAL)
         want.nextTry = GetTime() + RETRY_INTERVAL
@@ -222,6 +234,7 @@ local function Ensure(tip, state, slot)
         model:Hide()
     end
     slot.model = model
+    slot.tip, slot.state = tip, state      -- 載入失敗（OnUpdate 裡）清掉時要重算夾邊範圍
     Camera(slot)
     Place(state)
     -- 建好先藏著，要畫才 Show（見檔頭）。OnUpdate 只在 model 顯示＋看得見時跑
@@ -274,6 +287,18 @@ function Model.BodyOverhang()
     return BODY_SIZE + BODY_Y
 end
 
+-- 全身模型露在提示矩形外的那一塊，給原生的夾邊範圍用（檔頭）：回「量的框, 左, 右, 上, 下」，單位是量的框自己的。
+-- 量的框是模型本身：它的父層是 skin、只是錨在面板上，尺寸與位移照的是它自己的有效縮放，不是宿主的。
+-- 往上 BODY_SIZE + BODY_Y、往右 BODY_X。宿主比 BODY_SIZE − BODY_X 窄時左邊也會凸出——單位面板最窄
+-- UNIT_MIN_W（250）、舊樣式的單位提示實際上也不會窄到那樣，不算
+function Model.Overhang(state)
+    if not state or state.modelReleasing then return nil end
+    local slots = state.modelSlots
+    local body = slots and slots.body.model
+    if not body or not body:IsShown() then return nil end
+    return body, 0, BODY_X, BODY_SIZE + BODY_Y, 0
+end
+
 -- 重繪面板顯示單位時：全身貼面板的右上角、頭像槽疊在面板的頭像上（host＝面板；nil＝貼回 skin、頭像槽沒地方畫）。
 -- 模型不吃父層 alpha，父層留在 skin 就好
 function Model.SetHost(tip, host)
@@ -286,6 +311,7 @@ function Model.SetHost(tip, host)
         Place(state)
         Skin.RaiseAccents(tip)
     end
+    Reclamp(tip, state)      -- 宿主換了，縮放可能不同
 end
 
 -- 這顆 tooltip 要不要畫模型：滑鼠提示本人，和設定頁的預覽（預覽走真管線 SetUnit("player")，畫的就是實際的樣子）
@@ -296,6 +322,7 @@ end
 -- 這次 post-call 認領了模型：作廢排著的 Release（見 Model.Release）。底下不畫的分支自己 Clear
 local function Claim(state)
     state.modelReleaseToken = (state.modelReleaseToken or 0) + 1
+    state.modelReleasing = nil
 end
 
 function Model.OnUnit(tip, state, unit)
@@ -341,6 +368,7 @@ function Model.OnUnit(tip, state, unit)
     local form = (guid ~= nil and guid == PlainGuid("player")) and SelfForm() or nil
     if wantBody then Start(tip, state, slots.body, { unit = unit, guid = guid, form = form }) else ClearSlot(slots.body) end
     if wantFace then Start(tip, state, slots.face, { unit = unit, guid = guid, form = form }) else ClearSlot(slots.face) end
+    Reclamp(tip, state)
 end
 
 -- 設定頁預覽的假 NPC（沒有單位）：照 cfg 的兩個開關畫範例模型。要在面板顯示之後叫（頭像槽貼面板的頭像）
@@ -353,14 +381,17 @@ function Model.ShowSample(tip, cfg, displayID)
     local wantFace = cfg.portraitModel and state.modelHost and state.modelHost.icon
     if cfg.showModel then Start(tip, state, slots.body, { display = displayID }) else ClearSlot(slots.body) end
     if wantFace then Start(tip, state, slots.face, { display = displayID }) else ClearSlot(slots.face) end
+    Reclamp(tip, state)
 end
 
 function Model.Clear(tip)
     local state = Skin.Get(tip)
     if not state then return end
     local slots = Slots(state)
+    state.modelReleasing = nil
     ClearSlot(slots.body)
     ClearSlot(slots.face)
+    Reclamp(tip, state)
 end
 
 -- 內容被清掉（OnTooltipCleared）、提示藏起來（skin OnHide）：先不清，下一幀還沒被 OnUnit／ShowSample 認領才清
@@ -377,6 +408,9 @@ function Model.Release(tip)
     end
     if not active then return end
     Claim(state)
+    -- 排著要清的模型不佔夾邊範圍（檔頭）：換成物品提示時那一幀就不必讓；同一個單位重跑會在同一幀認領（Claim 清掉旗標）再算回來
+    state.modelReleasing = true
+    Reclamp(tip, state)
     local token = state.modelReleaseToken
     C_Timer.After(0, function()
         if state.modelReleaseToken ~= token then return end    -- 同一幀被認領了
