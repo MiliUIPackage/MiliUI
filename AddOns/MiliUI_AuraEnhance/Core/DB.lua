@@ -21,6 +21,7 @@ DB.LIMITS = {
     yOffset  = { -10, 20 },
     countX   = { -20, 20 },
     countY   = { -20, 20 },
+    dispelIconSize = { 8, 24 },
 }
 
 local function BuildDefaults()
@@ -52,6 +53,9 @@ local function BuildDefaults()
             enabled = true,
             -- 邊框厚度（框架單位）
             inset   = 1,
+            -- 減益右上角的驅散類型小圖示，與它的大小（按鈕自己的座標單位，跟著圖示大小縮放）
+            dispelIcon     = true,
+            dispelIconSize = 14,
         },
     }
 end
@@ -170,6 +174,7 @@ local function Normalize(db)
     c.fontSize = Clamp(c.fontSize, DB.LIMITS.fontSize, def.count.fontSize)
     c.x = Clamp(c.x, DB.LIMITS.countX, def.count.x)
     c.y = Clamp(c.y, DB.LIMITS.countY, def.count.y)
+    db.skin.dispelIconSize = Clamp(db.skin.dispelIconSize, DB.LIMITS.dispelIconSize, def.skin.dispelIconSize)
     -- 錨點寫錯的話 SetPoint 會直接拋錯，退回預設比讓它炸掉好
     if not DB.ANCHORS[c.anchor] then c.anchor = def.count.anchor end
     -- 描邊從開關改成五選一（2026-10-03）：舊存檔與前身搬來的值是布林，就地換成

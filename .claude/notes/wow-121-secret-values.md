@@ -306,3 +306,5 @@ while execution tainted by 'MiliUI_AuraEnhance')`。錯誤指向的檔案跟我�
     查不到再問 `C_Secrets.ShouldSpellAuraBeSecret(id)`，false 才能說「確定沒有」；其餘回三態的「查不出來」，呼叫端不准當成缺少。
     NPC 施放的版本（野性印記 432661、秘法智力 432778）是秘密，隊裡有 NPC 時受限中一律算查不出來。
     名字查詢只留給不受限的時候（同名法術很多，叫 Mark of the Wild 的就有 9 個）。
+
+**秘密字串可以串接，`SetAtlas` 收、`SetTexture` 拒收**（2026-12-19 實機，12.1.7）：`前綴 .. 秘密 .. 後綴` 結果仍是秘密；`Texture:SetAtlas(秘密)` 照常找圖，`Texture:SetTexture(秘密路徑)` 報「Cannot set texture to a secret string value」。所以「秘密字串決定顯示哪張圖」只能靠暴雪現成、名字裡帶那個字串的 atlas，自己的檔案不行。用例：[[project-miliui-auraenhance]] 的減益驅散類型。

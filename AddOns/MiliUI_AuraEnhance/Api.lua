@@ -37,6 +37,10 @@ SlashCmdList.MILIUIAURA = function(msg)
 
     elseif msg == "debug" then
         ns.Print("v" .. ns.VERSION .. "  migration=" .. tostring(ns.db and ns.db.migration))
+        -- 減益驅散類型：秘密類型轉手成功／失敗的次數（首領戰另計）
+        local st = ns.Skin.stats
+        print(("  dispel: available=%s  ok=%d fail=%d  encounter ok=%d fail=%d"):format(
+            tostring(ns.Skin.DispelAvailable()), st.ok, st.fail, st.encOk, st.encFail))
         if #ns.errors == 0 then
             print("  " .. L["No errors recorded"])
         else

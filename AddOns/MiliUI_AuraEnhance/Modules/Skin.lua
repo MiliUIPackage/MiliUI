@@ -20,10 +20,8 @@
 --    所以完全不需要排版 hook，也永遠不讀幾何（12.1 幾何是秘密數字）。
 --  * 唯一的一個值判斷（附魔與否）讀 `btn.auraType`：表欄位讀取永遠合法，
 --    但比較之前要過 `issecretvalue` 護欄 —— 秘密值一比較就崩潰。
---  * 減益的驅散類型色**做不到也不用做**：類型是秘密值、專用 API
---    （C_UnitAuras.GetAuraDispelTypeColor）是 AllowedWhenUntainted、顏色烤死在
---    per-type atlas 裡、AddDispelTypeTexture 只存在於路線 A 的 AuraButton。
---    四條路都封死，所以保留暴雪自己的 DebuffBorder（安全端畫的，哪裡都正常）。
+--  * 減益的驅散類型色：類型受限時是秘密值，讀、比較、查表都不行，但**可以轉手**——
+--    把它接成暴雪的 atlas 名交給自己的貼圖，由引擎去找圖。細節見下面「減益的驅散類型」。
 ------------------------------------------------------------
 local _, ns = ...
 
@@ -89,32 +87,199 @@ local _issecret = issecretvalue
 local _issecrettable = issecrettable
 
 ------------------------------------------------------------
--- 減益的驅散色：可讀才上，秘密完全不動
+-- 減益的驅散類型：框線取類型色、右上角放類型小圖示
 --
--- 受限場合（首領戰／M+／PvP）光環資料是秘密值，那裡讀不到、也不去讀——
--- 黑框照舊、暴雪自己的驅散色外框照舊，玩家一樣看得到類型色。
--- 非受限場合 `buttonInfo.debuffType`（＝auraData.dispelName）是明碼字串，
--- 這時把 1px 染成類型色、順手用 alpha 收掉暴雪那圈外框藝術，得到跟
--- 單位框架一樣乾淨的樣子。每輪重判，狀態切換自己會跟上。
+-- 2026-12-19 用探針在 12.1.7 實機走過一輪（五人副本，含首領戰）：
+--   × 讀 buttonInfo.debuffType 查色表       —— 有類型時是秘密值
+--   × DebuffBorder:GetAtlas()               —— 秘密值，設過一次秘密圖之後脫戰也還是
+--   × C_UnitAuras.GetAuraDispelTypeColor    —— 受限時一律被拒
+--   × AuraUtil.SetAuraBorderColor(自己的貼圖, 類型) —— cannot be indexed with secret keys
+--   × SetTexture(自己的檔案路徑 .. 類型)     —— Cannot set texture to a secret string value
+--   ○ SetAtlas(暴雪的圖名前綴 .. 類型)       —— 秘密字串可以串接（結果仍是秘密），SetAtlas 收
+--
+-- 所以整件事是「轉手」：類型是什麼我們從頭到尾不知道，只把它接成 atlas 名交給引擎。
+-- 暴雪的美術圖剛好照類型命名：
+--   邊框  ui-debuff-border-<類型>-noicon
+--   小圖示 RaidFrame-Icon-Debuff<類型>
+-- atlas 名不分大小寫（類型是 "Magic"，圖名裡是 "magic"，實機照樣找得到）。
+--
+-- 框線沒有純色 atlas 可用，做法是把整張邊框圖放大到 DISPEL_ART 那麼大，放進一個
+-- 會裁切子物件的小框（＝一條邊），讓圖內 (DISPEL_U, DISPEL_V) 那一點——下緣色帶的
+-- 正中央——落在小框中心。色帶放大後約 30 單位高，一條邊只有幾個像素，取到的就是純色。
+-- 五種類型的圖版面相同，所以不必知道是哪一種也對得準。裁切框的邊緣對齊像素，
+-- 不走遮罩（遮罩的邊會被抗鋸齒，1px 看起來是虛的）。
+--
+-- 無類型的減益 debuffType 是**明文 nil**（受限時也是，探針 700 次），可以直接判斷：
+-- 維持黑框、不放小圖示。
+--
+-- ⚠ 靠的是暴雪的命名習慣，不是保證。哪次改版圖改名或重畫，結果是「畫不出來／顏色取偏」
+--   而且不報錯——所以先用明文檢查這幾張圖都在、尺寸一致（DispelAvailable），不在就整組
+--   退回「黑框＋保留暴雪自己的 DebuffBorder」。色帶位置變了檢查不出來，要靠眼睛。
 ------------------------------------------------------------
-local DISPEL_COLOR = {
-    Magic   = { 0.2, 0.6, 1.0 },
-    Curse   = { 0.6, 0.0, 1.0 },
-    Disease = { 0.6, 0.4, 0.0 },
-    Poison  = { 0.0, 0.6, 0.0 },
-}
+local BORDER_PREFIX, BORDER_SUFFIX = "ui-debuff-border-", "-noicon"
+local GLYPH_PREFIX = "RaidFrame-Icon-Debuff"
+local DISPEL_TYPES = { "Magic", "Curse", "Disease", "Poison", "Bleed" }
+local DISPEL_KNOWN = {}
+for _, t in ipairs(DISPEL_TYPES) do DISPEL_KNOWN[t] = true; DISPEL_KNOWN[t:lower()] = true end
 
--- 回傳驅散色，讀不到（秘密／沒類型／不可驅散）一律回 nil ＝「不動」。
--- 三道護欄缺一不可：buttonInfo 可能整張表是秘密（索引就炸）、
--- debuffType 可能單值是秘密（比較就炸）、明碼才准進色表查表。
-local function DispelColor(btn)
+local DISPEL_ART = 2000            -- 邊框圖放大後的邊長（按鈕自己的座標單位）
+local DISPEL_U, DISPEL_V = 0.5, 0.885   -- 色帶中心在圖內的位置（v 由上往下），探針實機量的
+local GLYPH_X, GLYPH_Y = -2, -2    -- 小圖示中心相對圖示右上角
+
+-- 秘密類型那條路的成功／失敗次數（/maura debug 會印）。首領戰分開記：
+-- 探針階段首領戰裡沒遇到有類型的減益，這一格要靠實際遊玩補上。
+Skin.stats = { ok = 0, fail = 0, encOk = 0, encFail = 0 }
+
+-- 那幾張暴雪圖還在不在。只在第一次用到時查一次（明文、與受限無關）。
+local dispelOK
+local function DispelAvailable()
+    if dispelOK ~= nil then return dispelOK end
+    local ok, res = pcall(function()
+        local w, h
+        for _, t in ipairs(DISPEL_TYPES) do
+            local b = C_Texture.GetAtlasInfo(BORDER_PREFIX .. t:lower() .. BORDER_SUFFIX)
+            local g = C_Texture.GetAtlasInfo(GLYPH_PREFIX .. t)
+            if not b or not g then return false end
+            w, h = w or b.width, h or b.height
+            if b.width ~= w or b.height ~= h then return false end
+        end
+        return true
+    end)
+    dispelOK = (ok and res) and true or false
+    return dispelOK
+end
+Skin.DispelAvailable = DispelAvailable
+
+-- 減益按鈕 → { [1..4] = { f = 裁切框, tex = 放大的邊框圖 }, gf = 小圖示的框, glyph = 貼圖,
+--              last = 上次畫的明文類型（秘密的不記、每輪重畫：秘密值不能比較） }
+local dispelSets = {}
+
+local function NewDispelSet(btn)
+    local set = {}
+    for i = 1, 4 do
+        local f = CreateFrame("Frame", nil, btn)
+        f:SetClipsChildren(true)
+        f:Hide()
+        local tex = f:CreateTexture(nil, "ARTWORK")
+        tex:SetSize(DISPEL_ART, DISPEL_ART)
+        tex:SetPoint("CENTER", f, "CENTER", (0.5 - DISPEL_U) * DISPEL_ART, (DISPEL_V - 0.5) * DISPEL_ART)
+        set[i] = { f = f, tex = tex }
+    end
+    set.gf = CreateFrame("Frame", nil, btn)
+    set.gf:SetFrameLevel(set[1].f:GetFrameLevel() + 1)
+    set.gf:SetPoint("CENTER", btn.Icon, "TOPRIGHT", GLYPH_X, GLYPH_Y)
+    set.gf:Hide()
+    set.glyph = set.gf:CreateTexture(nil, "ARTWORK")
+    set.glyph:SetAllPoints(set.gf)
+    return set
+end
+
+-- 四條邊＝圖示往外 px 的那一圈，跟黑框露出來的位置完全重合（有類型時蓋在它上面）
+local function AnchorDispelSet(set, icon, px)
+    for i = 1, 4 do set[i].f:ClearAllPoints() end
+    set[1].f:SetPoint("TOPLEFT", icon, "TOPLEFT", -px, px)
+    set[1].f:SetPoint("BOTTOMRIGHT", icon, "TOPRIGHT", px, 0)
+    set[2].f:SetPoint("TOPLEFT", icon, "BOTTOMLEFT", -px, 0)
+    set[2].f:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", px, -px)
+    set[3].f:SetPoint("TOPLEFT", icon, "TOPLEFT", -px, 0)
+    set[3].f:SetPoint("BOTTOMRIGHT", icon, "BOTTOMLEFT", 0, 0)
+    set[4].f:SetPoint("TOPLEFT", icon, "TOPRIGHT", 0, 0)
+    set[4].f:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", px, 0)
+end
+
+local function HideDispelSet(set)
+    for i = 1, 4 do set[i].f:Hide() end
+    set.gf:Hide()
+    set.last = nil
+end
+
+-- dt 可能是秘密字串：只串接、只餵 SetAtlas，不比較不查表
+local function DrawDispelSet(set, dt)
+    local border = BORDER_PREFIX .. dt .. BORDER_SUFFIX
+    for i = 1, 4 do
+        set[i].tex:SetAtlas(border, false)
+        set[i].tex:SetSize(DISPEL_ART, DISPEL_ART)
+        set[i].f:Show()
+    end
+    if SKN.dispelIcon then
+        local size = SKN.dispelIconSize or 14
+        set.gf:SetSize(size, size)
+        set.glyph:SetAtlas(GLYPH_PREFIX .. dt, false)
+        set.gf:Show()
+    else
+        set.gf:Hide()
+    end
+end
+
+-- 這顆減益的類型。回傳 dt, isSecret；沒類型／讀不到回 nil。
+--  * 真的減益讀 buttonInfo.debuffType：明文要在已知清單裡才算（擋掉空字串與沒有圖的類型），
+--    秘密值驗不了，原樣交出去（圖不存在的話 SetAtlas 只是畫不出東西，黑框照舊）。
+--  * 編輯模式的範例減益沒有 buttonInfo，從暴雪剛設的邊框圖名把類型拆回來（那裡一定是明文）。
+local function DispelType(btn)
+    if btn.isExample then
+        local border = btn.DebuffBorder
+        if not border then return nil end
+        local ok, atlas = pcall(border.GetAtlas, border)
+        if not ok or type(atlas) ~= "string" or (_issecret and _issecret(atlas)) then return nil end
+        local t = atlas:lower():match("^ui%-debuff%-border%-(%a+)%-")
+        return DISPEL_KNOWN[t] and t or nil
+    end
     local info = btn.buttonInfo
     if type(info) ~= "table" then return nil end
     if _issecrettable and _issecrettable(info) then return nil end
     local t = info.debuffType
-    if t == nil then return nil end
-    if _issecret and _issecret(t) then return nil end
-    return DISPEL_COLOR[t]
+    if _issecret and _issecret(t) then return t, true end
+    if t == nil or not DISPEL_KNOWN[t] then return nil end
+    return t
+end
+
+-- 每輪 UpdateAuraButtons 之後對每顆減益跑一次
+local function ApplyDispel(btn, px, pxChanged)
+    local blizz = btn.DebuffBorder
+    if not blizz then return end
+    if not DispelAvailable() then
+        blizz:SetAlpha(1)
+        return
+    end
+
+    local set = dispelSets[btn]
+    local dt, isSecret = DispelType(btn)
+    -- isSecret 要先判：秘密值連跟 nil 比較都不行
+    if not isSecret and dt == nil then
+        if set then HideDispelSet(set) end
+        blizz:SetAlpha(0)
+        return
+    end
+
+    if not set then
+        set = NewDispelSet(btn)
+        dispelSets[btn] = set
+        pxChanged = true
+    end
+    if pxChanged then AnchorDispelSet(set, btn.Icon, px) end
+
+    if isSecret then
+        set.last = nil
+        local stats = Skin.stats
+        local enc = IsEncounterInProgress and IsEncounterInProgress()
+        if pcall(DrawDispelSet, set, dt) then
+            stats.ok = stats.ok + 1
+            if enc then stats.encOk = stats.encOk + 1 end
+            blizz:SetAlpha(0)
+        else
+            -- 轉手被拒：這顆退回暴雪自己的邊框
+            stats.fail = stats.fail + 1
+            if enc then stats.encFail = stats.encFail + 1 end
+            HideDispelSet(set)
+            blizz:SetAlpha(1)
+        end
+    else
+        if set.last ~= dt then
+            DrawDispelSet(set, dt)
+            set.last = dt
+        end
+        blizz:SetAlpha(0)
+    end
 end
 
 -- 這顆按鈕現在是不是武器附魔。
@@ -153,36 +318,38 @@ local function ApplyFrames(frames, isDebuff)
             end
 
             local px = BorderPx(btn)
-            if borderPx[btn] ~= px then
+            local pxChanged = borderPx[btn] ~= px
+            if pxChanged then
                 borderPx[btn] = px
                 AnchorBorder(border, btn.Icon, px)
             end
 
             -- 顏色每輪重判：按鈕是回收再用的，種類（減益→附魔）會變
             local c = IsTempEnchant(btn) and ENCHANT_COLOR or BORDER_COLOR
-            if isDebuff then
-                local dc = DispelColor(btn)
-                if dc then
-                    c = dc
-                    -- 類型色上了 1px，暴雪那圈外框藝術就收掉（alpha 它不會動）
-                    if btn.DebuffBorder then btn.DebuffBorder:SetAlpha(0) end
-                elseif btn.DebuffBorder then
-                    btn.DebuffBorder:SetAlpha(1)
-                end
-            end
             border:SetColorTexture(c[1], c[2], c[3])
+            -- 減益：有類型的話四條取色的邊蓋在黑框上，暴雪那圈外框藝術用 alpha 收掉
+            -- （Show/Hide 歸暴雪管，alpha 它不會動）
+            if isDebuff then ApplyDispel(btn, px, pxChanged) end
         end
     end
 end
 
 -- 設定改變時把新厚度套到既有的邊框上（設定頁的 apply 就是它）。
 -- 純 setter 重錨自己的貼圖，所以厚度不用重載；開關才需要（hook 是單向的）。
+local debuffHook
 function Skin.Apply()
     for btn, border in pairs(borders) do
         local px = BorderPx(btn)
         borderPx[btn] = px
         AnchorBorder(border, btn.Icon, px)
+        local set = dispelSets[btn]
+        if set then
+            AnchorDispelSet(set, btn.Icon, px)
+            set.last = nil      -- 小圖示開關／大小變了，明文的也要重畫
+        end
     end
+    -- 從設定頁呼叫（不在暴雪的堆疊裡），直接重跑一輪減益
+    if debuffHook then debuffHook(DebuffFrame) end
 end
 
 local function MakeHook(isDebuff)
@@ -202,9 +369,12 @@ end
 ------------------------------------------------------------
 ns.RegisterCallback("Init", "skin", function()
     SKN = ns.db.skin
+    -- 這一場實際有沒有掛勾（設定頁拿它判斷改完要不要問重載）
+    Skin.running = SKN.enabled and true or false
     if not SKN.enabled then return end
 
-    local buffHook, debuffHook = MakeHook(false), MakeHook(true)
+    local buffHook = MakeHook(false)
+    debuffHook = MakeHook(true)
     hooksecurefunc(BuffFrame, "UpdateAuraButtons", buffHook)
     hooksecurefunc(BuffFrame, "OnEditModeEnter", buffHook)
     hooksecurefunc(DebuffFrame, "UpdateAuraButtons", debuffHook)
