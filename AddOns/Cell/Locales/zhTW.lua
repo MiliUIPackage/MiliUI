@@ -525,6 +525,16 @@ L["Compact Row"] = "一排小格"
 L["Large Frames"] = "大框"
 L["PET_COMPACT_TIPS"] = "只顯示名字和血量，顏色跟主人的職業一樣。接在隊伍或團隊框的下方，放不下時改放上方。勾選「分離」就可以自己決定位置。"
 L["PET_RAID_TIPS"] = "一排小格：接在團隊框旁邊。大框：顯示在單獨的視窗，可以在「預覽」模式中移動。"
+-- 版面設定頁的排列示範圖：圖下方的提示、隊內順序的切換鈕
+L["ARRANGEMENT_CORNER_TIPS"] = "點四個角落，選第 1 隊的位置"
+L["Member Order"] = "隊內順序"
+L["MEMBER_ORDER_DOWN"] = "由上往下"
+L["MEMBER_ORDER_UP"] = "由下往上"
+L["MEMBER_ORDER_RIGHT"] = "由左往右"
+L["MEMBER_ORDER_LEFT"] = "由右往左"
+L["Groups Per Line"] = "每排隊伍數"
+-- 寵物／NPC／特別關注頁的錨點下拉（「Anchor Point」在指示器設定裡是「自己的…對齊到…」那句話的前半）
+L["LAYOUT_ANCHOR_POINT"] = "起點"
 -- 隊伍目標設定頁：樣式名稱與滑桿
 L["Same Size"] = "並排"
 L["Shorter"] = "矮一截"

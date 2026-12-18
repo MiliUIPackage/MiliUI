@@ -156,6 +156,12 @@ select(2, ...).L = setmetatable({
     ["PARTY_TARGETS_NOT_IN_PARTY"] = "Shown only while you are in a party, not alone or in a raid.",
     ["PET_COMPACT_TIPS"] = "Name and health only, in the colour of the owner's class. Docked below the group, or above it where there is no room below. Tick \"Detached\" to place it yourself.",
     ["PET_RAID_TIPS"] = "Compact Row: docked to the raid frames. Large Frames: in a separate frame you can move in Preview mode.",
+    -- arrangement picker on the layout page: the hint under the picture, the member order switch
+    ["ARRANGEMENT_CORNER_TIPS"] = "Click a corner to place group 1",
+    ["MEMBER_ORDER_DOWN"] = "Down",
+    ["MEMBER_ORDER_UP"] = "Up",
+    ["MEMBER_ORDER_RIGHT"] = "Right",
+    ["MEMBER_ORDER_LEFT"] = "Left",
 
     ["RAID_DEBUFFS_TIPS"] = "Tips: [Drag & Drop] to change debuff order. [Double-Click] on instance name to open Encounter Journal. [Shift+Left Click] on instance/boss name to share debuffs. [Alt+Left Click] on instance/boss name to reset debuffs. The priority of General Debuffs is higher than Boss Debuffs.",
     ["SNIPPETS_TIPS"] = "[Double-Click] to rename. [Shift-Click] to delete. All checked snippets will be automatically invoked at the end of Cell initialization process (in ADDON_LOADED event).",

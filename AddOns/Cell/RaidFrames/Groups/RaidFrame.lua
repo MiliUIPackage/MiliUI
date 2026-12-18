@@ -203,6 +203,55 @@ end
 -------------------------------------------------
 -- update
 -------------------------------------------------
+--! fix from MiliUI: which way the members of a group read is a setting of its own, no longer a side
+--! effect of the corner the groups start from. A raid that starts at the bottom (so that groups
+--! 5-8 stack above 1-4) used to get every group upside down with it, tanks at the bottom.
+--!
+--! layout.main.memberOrder: nil follows the anchor, as Cell always did and as every layout saved
+--! before this still does; "normal" reads top to bottom (left to right in a horizontal layout);
+--! "reverse" the other way.
+--!
+--! Returns forward, flipped: `forward` is true when the first member is the top / left one,
+--! `flipped` when that is not the direction the anchor alone would give.
+--!
+--! How the two kinds of header honour it (RaidFrame_UpdateLayout below, PartyFrame.lua):
+--!   * one column of members (a party, a raid subgroup): nothing moves. The header hands its
+--!     units out backwards (sortDir), so the frame on the anchor edge is still child 1 -- which
+--!     is what the NPC frame, the pets and the click-casting hints hang off.
+--!   * the combined raid header has columns, and backwards would reverse those too. It turns its
+--!     member axis instead and keeps the corner it hangs from; it resizes itself to its units,
+--!     so a short raid still sits on the anchor edge.
+function F.GetMemberOrder(main)
+    local anchorForward
+    if main["orientation"] == "vertical" then
+        anchorForward = strfind(main["anchor"], "^TOP") ~= nil
+    else
+        anchorForward = strfind(main["anchor"], "LEFT$") ~= nil
+    end
+
+    local forward = anchorForward
+    if main["memberOrder"] == "normal" then
+        forward = true
+    elseif main["memberOrder"] == "reverse" then
+        forward = false
+    end
+    return forward, forward ~= anchorForward
+end
+
+--! The corner a group's first member sits in: the anchor, mirrored along the member axis when
+--! the members read the other way round. For whoever lays a group out by hand (the layout
+--! preview): F.GetRaidFramePoints of a layout anchored THERE gives the points to chain with.
+function F.GetMemberCorner(main)
+    local anchor = main["anchor"]
+    local _, flipped = F.GetMemberOrder(main)
+    if not flipped then return anchor end
+
+    if main["orientation"] == "vertical" then
+        return (strfind(anchor, "^TOP") and "BOTTOM" or "TOP")..(strfind(anchor, "LEFT$") and "LEFT" or "RIGHT")
+    end
+    return (strfind(anchor, "^TOP") and "TOP" or "BOTTOM")..(strfind(anchor, "LEFT$") and "RIGHT" or "LEFT")
+end
+
 function F.GetRaidFramePoints(layout)
     local orientation = layout["orientation"]
     local anchor = layout["anchor"]
@@ -403,17 +452,22 @@ local function RaidFrame_UpdateLayout(layout, which)
         if not which or which == "header" or which == "main-arrangement" or which == "rows_columns" or which == "groupSpacing" or which == "unitsPerColumn" then
             combinedHeader:ClearAllPoints()
 
+            -- fix from MiliUI: the member axis follows F.GetMemberOrder, not the anchor. With
+            -- nothing chosen these are the values the anchor gave (headerPoint, unitSpacingX/Y)
+            local forward = F.GetMemberOrder(layout["main"])
             if layout["main"]["orientation"] == "vertical" then
+                local spacingY = layout["main"]["spacingY"]
                 combinedHeader:SetAttribute("columnAnchorPoint", headerColumnAnchorPoint)
-                combinedHeader:SetAttribute("point", headerPoint)
+                combinedHeader:SetAttribute("point", forward and "TOP" or "BOTTOM")
                 combinedHeader:SetAttribute("xOffset", 0)
-                combinedHeader:SetAttribute("yOffset", unitSpacingY)
+                combinedHeader:SetAttribute("yOffset", P.Scale(forward and -spacingY or spacingY))
                 combinedHeader:SetAttribute("columnSpacing", unitSpacingX)
                 combinedHeader:SetAttribute("maxColumns", layout["main"]["maxColumns"])
             else
+                local spacingX = layout["main"]["spacingX"]
                 combinedHeader:SetAttribute("columnAnchorPoint", headerColumnAnchorPoint)
-                combinedHeader:SetAttribute("point", headerPoint)
-                combinedHeader:SetAttribute("xOffset", unitSpacingX)
+                combinedHeader:SetAttribute("point", forward and "LEFT" or "RIGHT")
+                combinedHeader:SetAttribute("xOffset", P.Scale(forward and spacingX or -spacingX))
                 combinedHeader:SetAttribute("yOffset", 0)
                 combinedHeader:SetAttribute("columnSpacing", unitSpacingY)
                 combinedHeader:SetAttribute("maxColumns", layout["main"]["maxColumns"])
@@ -452,9 +506,15 @@ local function RaidFrame_UpdateLayout(layout, which)
 
     else
         if not which or which == "header" or which == "main-arrangement" or which == "rows_columns" or which == "groupSpacing" or which == "groupFilter" then
+            -- fix from MiliUI: members reading the other way round from the anchor are handed out
+            -- backwards; the frames themselves stay where the anchor puts them (F.GetMemberOrder)
+            local _, flipped = F.GetMemberOrder(layout["main"])
+            local sortDir = flipped and "DESC" or "ASC"
+
             for i, group in ipairs(shownGroups) do
                 local header = separatedHeaders[group]
                 header:ClearAllPoints()
+                header:SetAttribute("sortDir", sortDir)
 
                 if layout["main"]["orientation"] == "vertical" then
                     header:SetAttribute("columnAnchorPoint", headerColumnAnchorPoint)

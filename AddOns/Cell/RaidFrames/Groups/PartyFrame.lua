@@ -485,6 +485,9 @@ function PartyFrame_UpdateLayout(layout, which)
         header:ClearAllPoints()
         header:SetPoint(point)
         header:SetAttribute("point", headerPoint)
+        -- fix from MiliUI: members reading the other way round from the anchor are handed out
+        -- backwards; nothing moves, child 1 stays on the anchor edge (F.GetMemberOrder, RaidFrame.lua)
+        header:SetAttribute("sortDir", select(2, F.GetMemberOrder(layout["main"])) and "DESC" or "ASC")
 
         --! force update unitbutton's point
         -- fix from MiliUI: when the target column took the pets' side, the pet hangs off

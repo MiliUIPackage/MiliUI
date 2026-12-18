@@ -1347,6 +1347,13 @@ function Cell.CreateSwitch(parent, size, leftText, leftValue, rightText, rightVa
         end
     end)
 
+    -- fix from MiliUI: the two words can change after creation (the layout page's member order
+    -- reads "top to bottom" or "left to right" depending on the orientation)
+    function switch:SetTexts(left, right)
+        textLeft:SetText(left)
+        textRight:SetText(right)
+    end
+
     function switch:SetSelected(value, runFunc)
         if value == leftValue or value == "LEFT" then
             switch.selected = "LEFT"

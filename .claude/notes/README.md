@@ -154,6 +154,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-cell-auracontainer-rewrite.md](project-cell-auracontainer-rewrite.md) | Cell 光環指示器改 AuraContainer：現況架構、通則教訓、待辦；重要減益的短時效／持續時間上限兩選項 |
 | [project-cell-party-targets.md](project-cell-party-targets.md) | Cell「隊伍目標」框的尺寸／位移／箭頭與設定頁：幾何與擺放各一支函式、寵物與 NPC 框錨在 slot、矮框的單行文字；未實機 |
 | [project-cell-compact-pets.md](project-cell-compact-pets.md) | Cell 寵物的「一排小格／大框」：切齊規則、自動選上下、共用 PetFrame 的安全表頭、提示列避讓；未實機 |
+| [project-cell-member-order.md](project-cell-member-order.md) | Cell 的「隊內順序」從錨點獨立出來、主要頁的排列示範圖（點角落選起點）：兩種標頭兩種做法、語系只換有翻的；未實機 |
 | [project-cell-fork-license-decision.md](project-cell-fork-license-decision.md) | Cell 沿用原名不另立：不自己重寫團隊框架、約 83% 仍是原版程式，原版授權禁止改名、修改限自用 |
 | [project-cell-unitbutton-local-ceiling.md](project-cell-unitbutton-local-ceiling.md) | Cell 貼著 Lua 兩個硬上限：UnitButton.lua 主 chunk 200 個 local（餘裕 43）、函式 60 upvalue；`check_cell.py` 已進 check-all／CI |
 | [wow-cell-fork-comm.md](wow-cell-fork-comm.md) | Cell 改版的 comm 處理 |
@@ -285,7 +286,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-tinyinspect-secret-guid.md](project-tinyinspect-secret-guid.md) | TinyInspect 秘密 GUID —— 讀不到就退回比對 unit token |
 
 <!-- notes-index:start -->
-## 全部筆記（自動產生，共 215 篇）
+## 全部筆記（自動產生，共 216 篇）
 
 由 `python3 .claude/scripts/notes-index.py` 從各篇 frontmatter 的 `description` 產生；`sync-notes.sh` 匯出後會自動重寫。上面的分組索引是人手整理的，這裡保證不漏篇。
 
@@ -418,6 +419,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-cell-compact-pets.md](project-cell-compact-pets.md) | Cell 寵物的兩種樣式「一排小格／大框」（layout.pet.compact，預設一排小格、含舊玩家）：切齊規則、上下自動選邊、共用 PetFrame 的安全表頭、提示列避讓、以及哪些地方要問「寵物在不在隊友旁邊」；2026-12-15 完成，未實機 |
 | [project-cell-fork-license-decision.md](project-cell-fork-license-decision.md) | Cell 維持沿用原名、不另立自製團隊框架的決定；原版授權限制與分歧程度量測 |
 | [project-cell-libgroupinfo-secret-guid.md](project-cell-libgroupinfo-secret-guid.md) | Cell LibGroupInfo 秘密 GUID 當 table key 報錯的就地修補（Cell 已不追上游，不需重套） |
+| [project-cell-member-order.md](project-cell-member-order.md) | Cell 版面的「隊內順序」從錨點獨立出來（layout.main.memberOrder）＋主要頁的排列示範圖（點角落選起點、方向與隊內順序用切換鈕）；單欄標頭與合併標頭兩種做法及原因；2026-12-19 完成，未實機 |
 | [project-cell-no-update-notice.md](project-cell-no-update-notice.md) | Cell 的更新提示現況——不對原版廣播、改走 MiliUI 私有前綴互相提醒；更新日誌換成維護者公告 |
 | [project-cell-party-targets.md](project-cell-party-targets.md) | Cell「隊伍目標」框的尺寸／位移／箭頭與設定頁（樣式卡＋可拖預覽＋滑桿，使用者選 B 加 C 的拖曳）：哪支函式管什麼、寵物與 NPC 框為什麼錨在 slot、矮框的單行文字；2026-12-15 完成，未實機 |
 | [project-cell-unitbutton-local-ceiling.md](project-cell-unitbutton-local-ceiling.md) | Cell 的兩個 Lua 硬上限——主 chunk 200 個 local（UnitButton 餘裕 43、全檔都量）、函式 upvalue 60（Appearance.lua 最高 56，check_cell.py 實測全部 < 60）；check_cell.py 全檔擋；檔尾 return 會讓量法誤報 0 |

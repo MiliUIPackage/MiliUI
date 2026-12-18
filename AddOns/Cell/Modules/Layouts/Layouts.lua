@@ -113,6 +113,7 @@ end
 -------------------------------------------------
 local previewMode = 0
 local layoutPreview, layoutPreviewAnchor, layoutPreviewName
+local arrangementPicker -- fix from MiliUI: the picture on the main page, see CreateArrangementPicker
 
 local desaturation = {
     [1] = 1,
@@ -252,6 +253,9 @@ local function UpdateLayoutPreview()
         CreateLayoutPreview()
     end
 
+    -- fix from MiliUI: whatever changes the preview changes the small picture on the main page
+    if arrangementPicker then arrangementPicker:Draw() end
+
     -- update layoutPreview point
     P.Size(layoutPreview, selectedLayoutTable["main"]["size"][1], selectedLayoutTable["main"]["size"][2])
     layoutPreview:ClearAllPoints()
@@ -302,6 +306,9 @@ local function UpdateLayoutPreview()
 
     -- re-arrange
     local point, anchorPoint, groupAnchorPoint, unitSpacing, groupSpacing, _, _, verticalSpacing, horizontalSpacing = F.GetRaidFramePoints(selectedLayoutTable["main"])
+    -- fix from MiliUI: the members of a group chain from the corner their first one sits in, which
+    -- is no longer always the anchor (F.GetMemberOrder). m* are the same points, for that corner.
+    local mPoint, mAnchorPoint, mGroupAnchorPoint, mUnitSpacing = F.GetRaidFramePoints(setmetatable({["anchor"] = F.GetMemberCorner(selectedLayoutTable["main"])}, {__index = selectedLayoutTable["main"]}))
 
     if selectedLayoutTable["main"]["combineGroups"] and previewMode ~= 1 then
         -- hide separatedHeaders
@@ -333,11 +340,11 @@ local function UpdateLayoutPreview()
                 header[i]:ClearAllPoints()
 
                 if i == 1 then
-                    header[i]:SetPoint(point)
+                    header[i]:SetPoint(mPoint)
                 elseif i % selectedLayoutTable["main"]["unitsPerColumn"] == 1 then
-                    header[i]:SetPoint(point, header[i-selectedLayoutTable["main"]["unitsPerColumn"]], groupAnchorPoint, groupSpacing, 0)
+                    header[i]:SetPoint(mPoint, header[i-selectedLayoutTable["main"]["unitsPerColumn"]], mGroupAnchorPoint, groupSpacing, 0)
                 else
-                    header[i]:SetPoint(point, header[i-1], anchorPoint, 0, unitSpacing)
+                    header[i]:SetPoint(mPoint, header[i-1], mAnchorPoint, 0, mUnitSpacing)
                 end
             end
         else
@@ -350,11 +357,11 @@ local function UpdateLayoutPreview()
                 header[i]:ClearAllPoints()
 
                 if i == 1 then
-                    header[i]:SetPoint(point)
+                    header[i]:SetPoint(mPoint)
                 elseif i % selectedLayoutTable["main"]["unitsPerColumn"] == 1 then
-                    header[i]:SetPoint(point, header[i-selectedLayoutTable["main"]["unitsPerColumn"]], groupAnchorPoint, 0, groupSpacing)
+                    header[i]:SetPoint(mPoint, header[i-selectedLayoutTable["main"]["unitsPerColumn"]], mGroupAnchorPoint, 0, groupSpacing)
                 else
-                    header[i]:SetPoint(point, header[i-1], anchorPoint, unitSpacing, 0)
+                    header[i]:SetPoint(mPoint, header[i-1], mAnchorPoint, mUnitSpacing, 0)
                 end
             end
         end
@@ -409,9 +416,9 @@ local function UpdateLayoutPreview()
                     header[j]:ClearAllPoints()
 
                     if j == 1 then
-                        header[j]:SetPoint(point)
+                        header[j]:SetPoint(mPoint)
                     else
-                        header[j]:SetPoint(point, header[j-1], anchorPoint, 0, unitSpacing)
+                        header[j]:SetPoint(mPoint, header[j-1], mAnchorPoint, 0, mUnitSpacing)
                     end
                 end
 
@@ -435,9 +442,9 @@ local function UpdateLayoutPreview()
                     header[j]:ClearAllPoints()
 
                     if j == 1 then
-                        header[j]:SetPoint(point)
+                        header[j]:SetPoint(mPoint)
                     else
-                        header[j]:SetPoint(point, header[j-1], anchorPoint, unitSpacing, 0)
+                        header[j]:SetPoint(mPoint, header[j-1], mAnchorPoint, mUnitSpacing, 0)
                     end
                 end
 
@@ -2073,6 +2080,11 @@ local function UpdateSliderStatus()
     else
         unitsSlider:Hide()
         groupSpacingSlider:Show()
+        -- fix from MiliUI: one name for both orientations where the locale has it (zhTW, zhCN:
+        -- "columns" and "rows" mean opposite things in the two, and the picture above shows what
+        -- a line is). rawget: the other locales keep the label they have translated.
+        local groupsPerLine = rawget(L, "Groups Per Line")
+        if groupsPerLine then rcSlider:SetLabel(groupsPerLine) end
     end
 
     if selectedLayoutTable["main"]["maxColumns"] == 8 then
@@ -2135,6 +2147,233 @@ local function CreateRoleOrderWidget(parent)
     end
 
     return f
+end
+
+-------------------------------------------------
+-- fix from MiliUI: arrangement picker (main page)
+-------------------------------------------------
+--! Orientation, the corner group 1 starts from, and the way the members of a group read: three
+--! choices that are easier to see than to name. "Anchor point" said little, and nothing about
+--! the members turning round with it -- somebody who wanted groups 5-8 above 1-4 had no way to
+--! find out that the anchor does it, nor to keep the tanks on top once it did.
+--!
+--! So: a small picture of the groups as they will be arranged, numbered, the first member of each
+--! in the accent colour. Its four corner handles pick the anchor; two switches beside the sliders
+--! pick the other two. Main page only -- pets, NPCs and Spotlight keep the two dropdowns, whose
+--! place the switches take (`orientationAnchor`, `memberOrderAnchor`: those dropdowns).
+--!
+--! Returns the picture. :Load() after the layout table changed, :Draw() after anything it shows did.
+local function CreateArrangementPicker(parent, orientationAnchor, memberOrderAnchor, onChanged)
+    local WIDTH, HEIGHT, PADDING = 180, 88, 8
+
+    local demo = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+    Cell.StylizeFrame(demo, {0.115, 0.115, 0.115, 1})
+    P.Size(demo, WIDTH, HEIGHT)
+    P.Point(demo, "TOPRIGHT", parent, "TOPRIGHT", -5, -27)
+
+    local hint = parent:CreateFontString(nil, "OVERLAY", "CELL_FONT_WIDGET_SMALL")
+    hint:SetPoint("TOPLEFT", demo, "BOTTOMLEFT", 0, P.Scale(-8))
+    hint:SetPoint("RIGHT", demo)
+    hint:SetJustifyH("LEFT")
+    hint:SetWordWrap(false)
+    hint:SetText("|cffababab"..L["ARRANGEMENT_CORNER_TIPS"])
+
+    --! The picture is plain colour textures, handed out again on every Draw: a frame per piece
+    --! would take the mouse from the handles.
+    local pieces, numbers, usedPieces, usedNumbers = {}, {}, 0, 0
+
+    local function Piece(x, y, width, height, r, g, b)
+        usedPieces = usedPieces + 1
+        local piece = pieces[usedPieces]
+        if not piece then
+            piece = demo:CreateTexture(nil, "ARTWORK")
+            pieces[usedPieces] = piece
+        end
+        piece:SetColorTexture(r, g, b, 1)
+        piece:ClearAllPoints()
+        piece:SetPoint("TOPLEFT", P.Scale(x), P.Scale(-y))
+        P.Size(piece, width, height)
+        piece:Show()
+    end
+
+    local function Number(text, x, y)
+        usedNumbers = usedNumbers + 1
+        local number = numbers[usedNumbers]
+        if not number then
+            number = demo:CreateFontString(nil, "OVERLAY", "CELL_FONT_WIDGET_SMALL")
+            numbers[usedNumbers] = number
+        end
+        number:SetText(text)
+        number:ClearAllPoints()
+        number:SetPoint("CENTER", demo, "TOPLEFT", P.Scale(x), P.Scale(-y))
+        number:Show()
+    end
+
+    function demo:Draw()
+        local layout = selectedLayoutTable
+        if not layout then return end
+
+        local main = layout["main"]
+        local vertical = main["orientation"] == "vertical"
+        local top = strfind(main["anchor"], "^TOP") ~= nil
+        local left = strfind(main["anchor"], "LEFT$") ~= nil
+        local forward = F.GetMemberOrder(main)
+
+        -- what is arranged: the groups that are shown, or the columns of a combined raid
+        local names, perLine = {}, nil
+        if main["combineGroups"] then
+            for i = 1, main["maxColumns"] do
+                names[i] = i
+            end
+            perLine = #names
+        else
+            for group, shown in ipairs(layout["groupFilter"]) do
+                if shown then tinsert(names, group) end
+            end
+            perLine = main["maxColumns"]
+        end
+
+        usedPieces, usedNumbers = 0, 0
+
+        local n = #names
+        if n > 0 then
+            -- A block is one group: five members in a row along the member axis. `across` is the
+            -- room for the groups of one line, `along` the room for the lines of members.
+            local inLine, lines = min(n, perLine), ceil(n / perLine)
+            local across, along = WIDTH - PADDING * 2, HEIGHT - PADDING * 2
+            if not vertical then across, along = along, across end
+
+            -- the gap between groups gives way first: eight rows have to stay readable
+            local gap, thickness = 3, nil
+            repeat
+                thickness = floor((across - (inLine - 1) * gap) / inLine)
+                gap = gap - 1
+            until thickness >= 8 or gap < 1
+            gap = gap + 1
+            thickness = min(thickness, vertical and 34 or 12)
+
+            local lineGap = lines > 4 and 2 or (lines > 2 and 3 or 5)
+            local length = floor((along - (lines - 1) * lineGap) / lines)
+            local cell, cellGap = floor((length - 4) / 5), 1
+            if cell < 2 then
+                -- too many lines for five separate cells: one bar with the first member's end marked
+                cell, cellGap = max(floor(length / 5), 1), 0
+            end
+            cell = min(cell, vertical and 8 or 14)
+            length = cell * 5 + cellGap * 4
+
+            local totalAcross = inLine * (thickness + gap) - gap
+            local totalAlong = lines * (length + lineGap) - lineGap
+            local offsetAcross = PADDING + floor((across - totalAcross) / 2)
+            local offsetAlong = PADDING + floor((along - totalAlong) / 2)
+
+            -- the same two questions the frames answer with the anchor: which end the groups of a
+            -- line start from, and which end the lines do
+            local groupsFromStart, linesFromStart
+            if vertical then
+                groupsFromStart, linesFromStart = left, top
+            else
+                groupsFromStart, linesFromStart = top, left
+            end
+
+            local r, g, b = Cell.GetAccentColorRGB()
+            for i, name in ipairs(names) do
+                local a = ((i - 1) % perLine) * (thickness + gap)
+                local m = floor((i - 1) / perLine) * (length + lineGap)
+                if not groupsFromStart then a = totalAcross - a - thickness end
+                if not linesFromStart then m = totalAlong - m - length end
+                a, m = a + offsetAcross, m + offsetAlong
+
+                for member = 0, 4 do
+                    local slot = (forward and member or 4 - member) * (cell + cellGap)
+                    local cr, cg, cb = 0.38, 0.38, 0.38
+                    if member == 0 then cr, cg, cb = r, g, b end
+                    if vertical then
+                        Piece(a, m + slot, thickness, cell, cr, cg, cb)
+                    else
+                        Piece(m + slot, a, cell, thickness, cr, cg, cb)
+                    end
+                end
+
+                if thickness >= 8 and length >= 8 then
+                    if vertical then
+                        Number(name, a + thickness / 2, m + length / 2)
+                    else
+                        Number(name, m + length / 2, a + thickness / 2)
+                    end
+                end
+            end
+        end
+
+        for i = usedPieces + 1, #pieces do
+            pieces[i]:Hide()
+        end
+        for i = usedNumbers + 1, #numbers do
+            numbers[i]:Hide()
+        end
+    end
+
+    -- corner handles: the anchor
+    local handles = {}
+    for _, corner in ipairs({"TOPLEFT", "TOPRIGHT", "BOTTOMLEFT", "BOTTOMRIGHT"}) do
+        local handle = Cell.CreateButton(demo, nil, "accent-hover", {10, 10})
+        handle.id = corner
+        handle:SetPoint("CENTER", demo, corner)
+        tinsert(handles, handle)
+    end
+
+    local HighlightCorner = Cell.CreateButtonGroup(handles, function(corner)
+        local main = selectedLayoutTable["main"]
+        if main["anchor"] == corner then return end
+        --! Moving the corner leaves the members reading the way they do. A layout that never chose
+        --! was following the anchor: write down what that gave BEFORE the anchor moves.
+        if not main["memberOrder"] then
+            main["memberOrder"] = F.GetMemberOrder(main) and "normal" or "reverse"
+        end
+        main["anchor"] = corner
+        onChanged()
+    end, function(_, handle)
+        local r, g, b = Cell.GetAccentColorRGB()
+        handle:SetBackdropColor(r, g, b, 1)
+    end)
+
+    -- orientation
+    local orientationSwitch = Cell.CreateSwitch(parent, {117, 20}, L["Vertical"], "vertical", L["Horizontal"], "horizontal", function(value)
+        selectedLayoutTable["main"]["orientation"] = value
+        demo:Load() -- the member order's two words follow the orientation
+        onChanged()
+    end)
+    orientationSwitch:SetPoint("TOPLEFT", orientationAnchor)
+
+    local orientationText = parent:CreateFontString(nil, "OVERLAY", "CELL_FONT_WIDGET")
+    orientationText:SetPoint("BOTTOMLEFT", orientationSwitch, "TOPLEFT", 0, 1)
+    orientationText:SetText(L["Orientation"])
+
+    -- member order
+    local memberOrderSwitch = Cell.CreateSwitch(parent, {117, 20}, "", "normal", "", "reverse", function(value)
+        selectedLayoutTable["main"]["memberOrder"] = value
+        onChanged()
+    end)
+    memberOrderSwitch:SetPoint("TOPLEFT", memberOrderAnchor)
+
+    local memberOrderText = parent:CreateFontString(nil, "OVERLAY", "CELL_FONT_WIDGET")
+    memberOrderText:SetPoint("BOTTOMLEFT", memberOrderSwitch, "TOPLEFT", 0, 1)
+    memberOrderText:SetText(L["Member Order"])
+
+    function demo:Load()
+        local main = selectedLayoutTable["main"]
+        orientationSwitch:SetSelected(main["orientation"])
+        if main["orientation"] == "vertical" then
+            memberOrderSwitch:SetTexts(L["MEMBER_ORDER_DOWN"], L["MEMBER_ORDER_UP"])
+        else
+            memberOrderSwitch:SetTexts(L["MEMBER_ORDER_RIGHT"], L["MEMBER_ORDER_LEFT"])
+        end
+        memberOrderSwitch:SetSelected(F.GetMemberOrder(main) and "normal" or "reverse")
+        HighlightCorner(main["anchor"])
+        demo:Draw()
+    end
+
+    return demo
 end
 
 local function CreateLayoutSetupPane()
@@ -2293,7 +2532,10 @@ local function CreateLayoutSetupPane()
 
     local anchorText = layoutSetupPane:CreateFontString(nil, "OVERLAY", "CELL_FONT_WIDGET")
     anchorText:SetPoint("BOTTOMLEFT", anchorDropdown, "TOPLEFT", 0, 1)
-    anchorText:SetText(L["Anchor Point"])
+    -- fix from MiliUI: zhTW translates "Anchor Point" as one half of the indicator settings'
+    -- sentence ("its own ... to the unit button's ..."), which reads as nonsense above this
+    -- dropdown. A name of its own where the locale gives one (rawget: the others are fine).
+    anchorText:SetText(rawget(L, "LAYOUT_ANCHOR_POINT") or L["Anchor Point"])
 
     hooksecurefunc(anchorDropdown, "SetEnabled", function(self, enabled)
         if enabled then
@@ -2400,6 +2642,13 @@ local function CreateLayoutSetupPane()
         UpdateLayoutPreview()
     end)
     unitsSlider:SetPoint("TOPLEFT", spacingYSlider, 0, -55)
+
+    -- fix from MiliUI: orientation, anchor and member order -- a picture and two switches where
+    -- the two dropdowns are on the other pages. UpdateLayoutPreview redraws the picture.
+    arrangementPicker = CreateArrangementPicker(pages.main, orientationDropdown, anchorDropdown, function()
+        UpdateArrangement()
+        UpdateSliderStatus()
+    end)
 
     --* pet -------------------------------------
     pages.pet = CreateFrame("Frame", nil, layoutsTab)
@@ -2547,6 +2796,12 @@ local function CreateLayoutSetupPane()
             widget:SetShown(not hide)
         end
         orientationDropdown:SetShown(not hide and selectedPage ~= "spotlight")
+        -- fix from MiliUI: the main page has its arrangement picker where these two are
+        if selectedPage == "main" then
+            orientationDropdown:Hide()
+            anchorDropdown:Hide()
+            anchorText:Hide()
+        end
         sameSizeAsMainCB:SetShown(not hide and selectedPage ~= "main")
         sameArrangementAsMainCB:SetShown(not hide and selectedPage ~= "main")
     end
@@ -2689,14 +2944,15 @@ local function CreateLayoutSetupPane()
         if tab == "main" then
             sameSizeAsMainCB:Hide()
             sameArrangementAsMainCB:Hide()
-            widthSlider:SetPoint("TOPLEFT", hideSelfCB, 0, -50)
+            -- fix from MiliUI: further down than the other pages, below the arrangement picture
+            widthSlider:SetPoint("TOPLEFT", hideSelfCB, 0, -75)
         else
             sameSizeAsMainCB:Show()
             sameArrangementAsMainCB:Show()
             widthSlider:SetPoint("TOPLEFT", sameArrangementAsMainCB, 0, -50)
         end
 
-        if tab == "spotlight" then
+        if tab == "spotlight" or tab == "main" then
             orientationDropdown:Hide()
         else
             orientationDropdown:Show()
@@ -2859,6 +3115,12 @@ LoadPageDB = function(page)
         orientationDropdown:Show()
         spotlightOrientationDropdown:Hide()
         orientationDropdown:SetEnabled(not selectedLayoutTable[page]["sameArrangementAsMain"])
+    end
+
+    -- fix from MiliUI: the main page picks orientation, anchor and member order on its picture
+    if page == "main" then
+        orientationDropdown:Hide()
+        if arrangementPicker then arrangementPicker:Load() end
     end
 end
 
