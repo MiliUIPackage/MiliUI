@@ -771,18 +771,21 @@ function DB.BuildDefaults()
                           -- 預設關；舊存檔沒有這兩欄 ＝ 合併預設值補成關，行為不變、不遷移
                           hideCountOver = false, countOverMax = 99 },
                 -- 預設樣式：觸發＝觸發、就緒＝快捷鍵閃光（2026-10-01 使用者指定；舊存檔不遷移）
+                -- customColor：false ＝ 不染色，用發光圖原本的顏色（快捷鍵閃光／觸發是暴雪的金色原圖，像素／自動施法是
+                -- 函式庫的預設黃；Core/Glow.lua 的 PaintOn）。2026-12-18 玩家從 Ayije 換過來找不到「使用自訂顏色」補的；
+                -- 預設 true ＝ 現狀，舊存檔合併預設值補成 true、畫面不變、不遷移
                 glow  = {
-                    proc  = { enabled = true,  type = "proc",  color = rgba(1, 0.85, 0, 1),
+                    proc  = { enabled = true,  type = "proc",  color = rgba(1, 0.85, 0, 1), customColor = true,
                               lines = 8, thickness = 2, frequency = 0.2 },
                     -- mode：timed 亮 duration 秒／untilUsed 亮到用掉（回充照秒數）／whileReady 就緒時一直亮（Core/Glow.lua）
                     -- requireUsable：資源不夠時先不亮、等到夠了才亮（Core/Glow.lua）
-                    ready = { enabled = false, type = "button", color = rgba(0.3, 1, 0.3, 1),
+                    ready = { enabled = false, type = "button", color = rgba(0.3, 1, 0.3, 1), customColor = true,
                               lines = 8, thickness = 2, frequency = 0.2, duration = 3, mode = "timed", requireUsable = false },
                     -- 生效發光：跟觸發／就緒同一套（條層開關＋樣式），**預設關**，玩家在個別法術上打開（overrides[id].activeGlow）
-                    active = { enabled = false, type = "pixel", color = rgba(0.95, 0.95, 0.32, 1),
+                    active = { enabled = false, type = "pixel", color = rgba(0.95, 0.95, 0.32, 1), customColor = true,
                                lines = 8, thickness = 2, frequency = 0.2 },
                     -- 充能滿了發光：充能技能每一層都回滿時一直亮（Core/Glow.lua 的 SyncFull）。同一套繼承，**預設關**
-                    full = { enabled = false, type = "pixel", color = rgba(1, 0.55, 0.2, 1),
+                    full = { enabled = false, type = "pixel", color = rgba(1, 0.55, 0.2, 1), customColor = true,
                              lines = 8, thickness = 2, frequency = 0.2 },
                 },
                 -- 淡出後的透明度；false ＝ 這個條件不淡

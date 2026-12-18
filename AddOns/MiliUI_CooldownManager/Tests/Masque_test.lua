@@ -691,5 +691,67 @@ do
     check("邊框：Attach 四張貼圖、藍色", #f.texes == 4 and f.texes[1].color[3] == 1 and f._BorderGlowattach ~= nil)
 end
 
+------------------------------------------------------------
+-- 8. 「使用自訂顏色」關（customColor ＝ false）＝不染色：函式庫拿到 nil 顏色、照原圖畫（2026-12-18 從 Ayije 換過來的玩家
+--    找不到這個勾）；只變邊框顏色一定要有色 ⇒ 退回這種發光的內建預設色。條關了跟隨、自己只存過幾格 ⇒ G.Cfg 補回主題的格
+------------------------------------------------------------
+do
+    local G = ns.Glow
+    local red = { r = 1, g = 0, b = 0, a = 1 }
+    local r = GlowRec("essential", nil)
+    G.Start(r, "proc", "essential", { type = "button", color = red, customColor = false })
+    local g1 = LastGlow()
+    check("原色：快捷鍵閃光不給顏色", g1[1] == "button+" and g1[4] == nil)
+    G.Start(r, "proc", "essential", { type = "button", color = red, customColor = true })
+    g1 = LastGlow()
+    check("勾回自訂色：重畫、給設定的顏色", g1[1] == "button+" and type(g1[4]) == "table" and g1[4][1] == 1 and g1[4][2] == 0)
+    G.Start(r, "proc", "essential", { type = "button", color = red })
+    g1 = LastGlow()
+    check("沒有這欄（舊存檔、條上殘缺的表）＝照自訂色", type(g1[4]) == "table" and g1[4][1] == 1)
+    G.Stop(r, "proc")
+    G.Start(r, "ready", "essential", { type = "proc", color = red, customColor = false })
+    g1 = LastGlow()
+    check("原色：觸發不給顏色", g1[1] == "proc+" and g1[4] == nil)
+    G.Stop(r, "ready")
+    G.Start(r, "active", "essential", { type = "pixel", color = red, customColor = false })
+    g1 = LastGlow()
+    check("原色：像素交給函式庫的預設色", g1[1] == "pixel+" and g1[4] == nil)
+    G.Stop(r, "active")
+
+    local h = { texes = {} }
+    function h:CreateTexture()
+        local t = { points = {} }
+        function t:SetColorTexture(cr, cg, cb, ca) self.color = { cr, cg, cb, ca } end
+        function t:ClearAllPoints() end
+        function t:SetPoint() end
+        function t:SetHeight() end
+        function t:SetWidth() end
+        function t:Show() end
+        function t:Hide() end
+        h.texes[#h.texes + 1] = t
+        return t
+    end
+    local rb = GlowRec("essential", nil)
+    rb.glowHosts.proc = h
+    G.Start(rb, "proc", "essential", { type = "border", color = red, customColor = false })
+    check("原色：只變邊框顏色退回觸發的預設金", h.texes[1] and h.texes[1].color[1] == 1 and h.texes[1].color[2] == 0.85)
+    G.Stop(rb, "proc")
+
+    -- 條關了跟隨、只存了「使用自訂顏色」：其他格補回主題的（不然樣式掉成像素）
+    local p = ns.profile
+    local bar = p.bars.essential
+    local oldFollow, oldGlow = bar.follow.glow, bar.glow
+    bar.follow.glow = false
+    bar.glow = { proc = { customColor = false } }
+    local c = G.Cfg("essential", "proc")
+    eq("殘缺的條表：樣式補回主題的", c.type, p.theme.glow.proc.type)
+    eq("殘缺的條表：自己存的那格照用", c.customColor, false)
+    check("殘缺的條表：顏色補回主題的", c.color == p.theme.glow.proc.color)
+    check("殘缺的條表：不改到存檔", bar.glow.proc.type == nil and p.theme.glow.proc.customColor == true)
+    bar.follow.glow = true
+    check("跟隨主題：原樣回傳主題那張", G.Cfg("essential", "proc") == p.theme.glow.proc)
+    bar.follow.glow, bar.glow = oldFollow, oldGlow
+end
+
 print(("Masque_test: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end

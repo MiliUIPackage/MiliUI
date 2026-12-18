@@ -196,10 +196,22 @@ local function ReadyMode(barKey, rec)
 end
 G.ReadyMode = ReadyMode
 
+-- 發光樣式整張表（type／color／customColor／lines…）。ns.Setting 是逐格退回主題，但這裡一次拿整張：
+-- 條關了跟隨、自己只存過幾格（例如只改了顏色）時，拿到的是那張殘缺的表 ⇒ 沒存的那幾格要補回主題的，
+-- 不然樣式掉成像素、顏色掉成內建預設。只有那種條才配新表，跟隨主題的條原樣回傳參照（唯讀）
 local function Cfg(barKey, which)
-    local c = ns.Setting(barKey, "glow." .. which)
-    return type(c) == "table" and c or {}
+    local path = "glow." .. which
+    local c = ns.Setting(barKey, path)
+    if type(c) ~= "table" then return {} end
+    if barKey == nil or barKey == "theme" then return c end
+    local base = ns.Setting("theme", path)
+    if type(base) ~= "table" or base == c then return c end
+    local out = {}
+    for k, v in pairs(base) do out[k] = v end
+    for k, v in pairs(c) do out[k] = v end
+    return out
 end
+G.Cfg = Cfg
 
 -- 生效發光的樣式：跟觸發／就緒同一套，條層（或跟隨主題）的 glow.active。逐法術只開關、不挑樣式
 -- （使用者 2026-10-03 改回；舊存檔的 activeGlowColor／activeGlowType 不再讀）
@@ -547,12 +559,16 @@ local function PaintOn(h, c, which, key, startAnim, shape)
     if not STOP[t] then t = "pixel" end
     local art
     if shape then t, art = ShapedStyle(t, shape) end
+    -- customColor 為 false ＝ 不染色：函式庫收到 nil 顏色就照原圖畫（快捷鍵閃光／觸發是暴雪的金色原圖、
+    -- 像素／自動施法是函式庫的預設黃）。只變邊框顏色一定要有個顏色 ⇒ 用這種發光的內建預設色
+    local own = c.customColor ~= false and c.color or nil
     local color
-    if which == "proc" then color = ColorOf(c.color, 1, 0.85, 0)
-    elseif which == "active" then color = ColorOf(c.color, 0.95, 0.95, 0.32)
-    elseif which == "assist" then color = ColorOf(c.color, 0.25, 0.75, 1)
-    elseif which == "full" then color = ColorOf(c.color, 1, 0.55, 0.2)
-    else color = ColorOf(c.color, 0.3, 1, 0.3) end
+    if which == "proc" then color = ColorOf(own, 1, 0.85, 0)
+    elseif which == "active" then color = ColorOf(own, 0.95, 0.95, 0.32)
+    elseif which == "assist" then color = ColorOf(own, 0.25, 0.75, 1)
+    elseif which == "full" then color = ColorOf(own, 1, 0.55, 0.2)
+    else color = ColorOf(own, 0.3, 1, 0.3) end
+    if c.customColor == false and t ~= "border" then color = nil end
     local lines = tonumber(c.lines) or 8
     local freq = tonumber(c.frequency) or 0.2
     local ok
@@ -595,7 +611,7 @@ function G.PreviewActive(host, barKey, id, shape)
     if want then
         if stack then c = SG.GlowStyle(barKey, id) else c = ActiveCfg({ cooldownID = id }, barKey) end
         local col = type(c.color) == "table" and c.color or {}
-        sig = table.concat({ stack and "stack" or "active", tostring(c.type),
+        sig = table.concat({ stack and "stack" or "active", tostring(c.type), tostring(c.customColor),
             tostring(col.r), tostring(col.g), tostring(col.b), tostring(col.a), tostring(shape) }, "|")
     end
     local cur = previewOn[host]
@@ -631,7 +647,7 @@ G.Stop = Stop
 local function CfgSig(c, w, h)
     local col = c.color
     return table.concat({
-        tostring(c.type), tostring(c.lines), tostring(c.thickness), tostring(c.frequency),
+        tostring(c.type), tostring(c.lines), tostring(c.thickness), tostring(c.frequency), tostring(c.customColor),
         type(col) == "table" and string.format("%.3f,%.3f,%.3f,%.3f", col.r or 0, col.g or 0, col.b or 0, col.a or 1) or "-",
         tostring(w), tostring(h),
     }, "|")

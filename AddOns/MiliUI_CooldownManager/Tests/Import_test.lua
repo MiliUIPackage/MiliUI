@@ -375,6 +375,7 @@ check("imported 有 editModePositions", (function() for _, k in ipairs(R.importe
 eq("沒存：核心尺寸", P.bars.essential.layout.size.w, D.bars.essential.layout.size.w)
 eq("沒存：間距", P.bars.essential.layout.spacing, D.bars.essential.layout.spacing)
 eq("沒存：發光型式", P.theme.glow.proc.type, D.theme.glow.proc.type)
+eq("沒存：使用自訂顏色", P.theme.glow.proc.customColor, D.theme.glow.proc.customColor)
 eq("沒存：縮放", P.theme.icon.zoom, D.theme.icon.zoom)
 eq("沒存：倒數小數門檻", P.theme.cooldownText.decimalsBelow, D.theme.cooldownText.decimalsBelow)
 eq("沒存：自訂格子面板", P.pips.anchor.to, D.pips.anchor.to)
@@ -452,6 +453,7 @@ eq("邊框粗細", S.theme.border.size, 2)
 eq("邊框 1 Pixel ⇒ solid", S.theme.border.texture, "solid")
 eq("發光型式", S.theme.glow.proc.type, "autocast")
 eqColor("發光自訂色", S.theme.glow.proc.color, 0, 1, 0)
+eq("勾了使用自訂顏色 ⇒ customColor 開", S.theme.glow.proc.customColor, true)
 eq("autocast 粒子數 ⇒ lines（像素線數不用）", S.theme.glow.proc.lines, 6)
 eq("autocast 頻率", S.theme.glow.proc.frequency, 0.5)
 eq("無損刷新 三條件都成立 ⇒ 開", S.theme.pandemic.enabled, true)
@@ -573,6 +575,16 @@ eq("增益覆寫 目前專精對到", S.spells[70].overrides[5001] and S.spells[
 eq("群組裡的覆寫：出現音效", S.spells[70].overrides[5002] and S.spells[70].overrides[5002].gainSound, "Ding")
 eq("群組裡的覆寫：消失音效關 ⇒ 不帶", S.spells[70].overrides[5002] and S.spells[70].overrides[5002].loseSound, nil)
 check("auraGlowEnabled 沒有對應", HasSkip(R2, "buffGroups.spellOverrides.*.auraGlowEnabled"))
+-- 發光「使用自訂顏色」沒勾＝照原圖的顏色（2026-12-18 玩家回報：按鈕發光換過來變成很黃）
+do
+    local G1 = Convert({ glowType = "button", glowUseCustomColor = false, glowColor = c(1, 0, 0) }, { specID = 70, resolve = resolve70 })
+    eq("沒勾自訂顏色 ⇒ customColor 關", G1.theme.glow.proc.customColor, false)
+    eq("沒勾自訂顏色 ⇒ 顏色不帶", G1.theme.glow.proc.color == nil or G1.theme.glow.proc.color.g ~= 0, true)
+    local G2 = Convert({ glowType = "button" }, { specID = 70, resolve = resolve70 })
+    eq("只存了型式（勾沒存＝對方預設沒勾）⇒ customColor 關", G2.theme.glow.proc.customColor, false)
+    eq("只存了型式 ⇒ 型式照收", G2.theme.glow.proc.type, "button")
+end
+
 -- 別的專精的增益覆寫進 pending
 local S2, R3 = Convert({ ungroupedBuffOverrides = SYN.ungroupedBuffOverrides }, { specID = 70, resolve = resolve70 })
 eq("別專精的增益覆寫 ⇒ pending", S2.pendingImport and S2.pendingImport[66] and S2.pendingImport[66].overrides[1].fields.gainSound, "Ping")

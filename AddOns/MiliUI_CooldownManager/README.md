@@ -3059,7 +3059,7 @@ G 階段：套組裡原本只認舊的冷卻管理器插件的地方，改成**�
   | `sizeEssRow1/2`、`sizeUtility`、`sizeBuff`、`maxRowEss`、`maxRowUtil`（開換列時） | `layout.size`／`row2Size`／`maxPerRow` | 第二、三排增益（`sizeBuffSecondary`…）是對方舊版殘留 |
   | 字型、倒數／充能／層數的字級顏色位置、低秒變色、小數 | `theme.*Text`；輔助、增益圖示自己的字（跟主題不同才寫） | |
   | `fading*` | `theme.fade` | 「沒目標＋脫戰」兩個觸發都開、只開騎乘兩種表達不了，取近似（見檔頭） |
-  | `pandemic*`、`glow*` | `theme.pandemic`、`theme.glow.proc` | 無損刷新要三個鍵同時成立才開 |
+  | `pandemic*`、`glow*` | `theme.pandemic`、`theme.glow.proc` | 無損刷新要三個鍵同時成立才開；`glowUseCustomColor` 沒勾（對方預設）→ `customColor = false`（原圖顏色） |
   | `resourceBarSettings[職業][資源]` | `resources.colors`／`conditions`（同形狀）／`rows[specID][key]`（載入條件）與共用的列高、寬、材質、數值文字；醉仙緩勁第 3／4 段（`tier3/4Threshold`／`Enabled`／`Color`） | 共用欄位先看玩家職業、再 General；螢幕座標貼著核心技能上緣 20 像素內 ⇒ 錨在核心技能上方。載入條件換成分專精的開關（`Import.ImportRows`，借 `R.SpecCandidates`／`R.SetRow`）：`loadMode = never` ⇒ 那個職業（General＝全部）每個候選專精關、`always` ⇒ 都開、`conditional` ⇒ 照 `load.spec` 集合逐專精對照；沒存 `loadMode` 的照對方的預設（法力 conditional、其他 always）；跟本插件預設相同的不寫。`load` 裡專精以外的條件（戰鬥中、騎乘、獵豹形態）記略過 |
   | `castBar*` | `castbar.*` | 位置：跟著資源條＝錨核心上方交給排開；錨核心／輔助時換成中心點照字面貼；螢幕座標換算成中心 |
   | `cooldownGroups`／`buffGroups`／`barGroups[專精]` | 自訂群組 `bars.g<n>` ＋ `spells[專精].groupOf`／`order` | 成長方向與位置換算見檔頭；往左長的清單反過來；撞名加專精名 |
@@ -4762,6 +4762,19 @@ ns.SpellSetting(barKey, cooldownID, key[, specID]) -- 例：ns.SpellSetting("ess
      無損刷新中把條從圓環改回圖示：邊框接著換色、圓環色不殘留。
 658. 邊框粗細 0（圖示條、米利樣式長條）：平常沒有邊框，無損刷新期間亮 1 像素的無損刷新色、出來收掉。
      已知不補：圖示形狀不是方形又把粗細調成 0、隱藏圖示的格——這兩種無損刷新期間沒有任何提示。
+
+**發光「使用自訂顏色」（2026-12-18，玩家從 Ayije 換過來：「按鈕發光」找不到、觸發特別黃）**
+
+觸發／就緒／充能滿／生效四種發光各多一個「使用自訂顏色」（`glow.<種類>.customColor`，預設開＝現狀）。關掉時 `Core/Glow.lua` 的
+`PaintOn` 給函式庫 nil 顏色：快捷鍵閃光與觸發不去飽和、用暴雪的金色原圖（同 Ayije 沒勾自訂顏色），像素／自動施法是函式庫的預設黃，
+只變邊框顏色退回這種發光的內建預設色。
+
+659. 觸發發光選「快捷鍵閃光」、關掉「使用自訂顏色」：跟快捷列上的觸發閃光同一個金色，不是染過的亮黃；樣式選「觸發」關掉時同樣是暴雪原本的金色。
+     設定頁的發光預覽、示意格（「!」）照著換；勾回來立刻換回顏色欄的色。
+660. 條頁關掉「效果」的跟隨主題後只改一格（例如只關「使用自訂顏色」）：樣式、顏色、線條照主題的，不會掉成像素或內建預設色（`G.Cfg` 補回主題的格；
+     修之前只改顏色也會讓樣式掉成像素）。
+661. 生效發光關掉「使用自訂顏色」：層數發光沒挑顏色的跟著原色、在逐法術小窗挑了層數發光顏色的照那個色染。
+662. 從 Ayije 匯入：對方發光型式是「按钮发光」、沒勾「使用自定义颜色」⇒ 我們的觸發發光是快捷鍵閃光＋原色。
 
 **效能基準**
 

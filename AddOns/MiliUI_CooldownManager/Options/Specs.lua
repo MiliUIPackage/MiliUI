@@ -889,6 +889,10 @@ function Specs.Themed(mode, key)
             return t ~= "pixel" and t ~= "autocast"
         end
     end
+    -- 「使用自訂顏色」關著：發光照原圖的顏色畫（Core/Glow.lua 的 PaintOn），顏色那一格用不到
+    local function NoCustomColor(which)
+        return function(info) return ReadThemed(info, "glow." .. which .. ".customColor") == false end
+    end
     local function AuraTimeOff(info) return ReadThemed(info, "icon.showAuraTime") == false end
     local function DurationOff(info) return AuraTimeOff(info) or not ReadThemed(info, "icon.colorDuration") end
     -- 增益持續時間的變色顏色／變色秒數：只有增益持續時間的低秒變色（I）用得到 ⇒ 開關關著就停用
@@ -1098,7 +1102,9 @@ function Specs.Themed(mode, key)
             TS("glow", "toggle", "glow.proc.enabled", L["Enable"], { demo = "procGlow" }),
             Note(L["Replaces Blizzard's proc glow. When off, Blizzard's own glow shows."], "glow"),
             TS("glow", "dropdown", "glow.proc.type", L["Style"], { items = GLOW_ITEMS }),
-            TS("glow", "color", "glow.proc.color", L["Color"]),
+            TS("glow", "toggle", "glow.proc.customColor", L["Use custom color"]),
+            Note(L["When off, the glow keeps its original colors: Blizzard's gold for Action button and Proc."], "glow"),
+            TS("glow", "color", "glow.proc.color", L["Color"], { disabled = NoCustomColor("proc") }),
             TS("glow", "slider", "glow.proc.lines", L["Lines"], { min = 2, max = 16, step = 1, disabled = NoLines("glow.proc.type") }),
             TS("glow", "slider", "glow.proc.thickness", L["Thickness"], { min = 1, max = 4, step = 1, disabled = NoThickness("glow.proc.type") }),
             GlowSampleRow("proc"),
@@ -1106,7 +1112,8 @@ function Specs.Themed(mode, key)
             TS("glow", "toggle", "glow.ready.enabled", L["Enable"]),
             Note(L["Glows when a cooldown is ready. The global cooldown doesn't count."], "glow"),
             TS("glow", "dropdown", "glow.ready.type", L["Style"], { items = GLOW_ITEMS }),
-            TS("glow", "color", "glow.ready.color", L["Color"]),
+            TS("glow", "toggle", "glow.ready.customColor", L["Use custom color"]),
+            TS("glow", "color", "glow.ready.color", L["Color"], { disabled = NoCustomColor("ready") }),
             TS("glow", "slider", "glow.ready.lines", L["Lines"], { min = 2, max = 16, step = 1, disabled = NoLines("glow.ready.type") }),
             TS("glow", "slider", "glow.ready.thickness", L["Thickness"], { min = 1, max = 4, step = 1, disabled = NoThickness("glow.ready.type") }),
             GlowSampleRow("ready"),
@@ -1122,7 +1129,8 @@ function Specs.Themed(mode, key)
             TS("glow", "toggle", "glow.full.enabled", L["Enable"]),
             Note(L["Glows while a spell with charges has all of them back. Spells without charges never glow."], "glow"),
             TS("glow", "dropdown", "glow.full.type", L["Style"], { items = GLOW_ITEMS }),
-            TS("glow", "color", "glow.full.color", L["Color"]),
+            TS("glow", "toggle", "glow.full.customColor", L["Use custom color"]),
+            TS("glow", "color", "glow.full.color", L["Color"], { disabled = NoCustomColor("full") }),
             TS("glow", "slider", "glow.full.lines", L["Lines"], { min = 2, max = 16, step = 1, disabled = NoLines("glow.full.type") }),
             TS("glow", "slider", "glow.full.thickness", L["Thickness"], { min = 1, max = 4, step = 1, disabled = NoThickness("glow.full.type") }),
             GlowSampleRow("full"))
@@ -1133,7 +1141,8 @@ function Specs.Themed(mode, key)
         TS("glow", "toggle", "glow.active.enabled", L["Enable"]),
         Note(L["Glows while the buff is up; on Essential and Utility, while the icon shows the buff's time. Off by default: turn it on for single spells by clicking their icon in the preview."], "glow"),
         TS("glow", "dropdown", "glow.active.type", L["Style"], { items = GLOW_ITEMS }),
-        TS("glow", "color", "glow.active.color", L["Color"]),
+        TS("glow", "toggle", "glow.active.customColor", L["Use custom color"]),
+        TS("glow", "color", "glow.active.color", L["Color"], { disabled = NoCustomColor("active") }),
         TS("glow", "slider", "glow.active.lines", L["Lines"], { min = 2, max = 16, step = 1, disabled = NoLines("glow.active.type") }),
         TS("glow", "slider", "glow.active.thickness", L["Thickness"], { min = 1, max = 4, step = 1, disabled = NoThickness("glow.active.type") }),
         GlowSampleRow("active"))
@@ -1334,10 +1343,15 @@ function GlowSampleRow(which, path)
         local function Refresh()
             local G = ns.Glow
             if not (G and G.PaintOn) then return end
-            local c = ReadThemed(ctx.info, path)
+            local c
+            if path == "glow." .. which and G.Cfg then
+                c = G.Cfg(ctx.info.mode == "theme" and "theme" or ctx.info.key, which)
+            else
+                c = ReadThemed(ctx.info, path)
+            end
             c = type(c) == "table" and c or {}
             local col = type(c.color) == "table" and c.color or {}
-            local now = table.concat({ tostring(c.type), tostring(col.r), tostring(col.g),
+            local now = table.concat({ tostring(c.type), tostring(c.customColor), tostring(col.r), tostring(col.g),
                 tostring(col.b), tostring(col.a), tostring(c.lines), tostring(c.thickness),
                 tostring(c.frequency) }, "|")
             if shown and now == sig then return end

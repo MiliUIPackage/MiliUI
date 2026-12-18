@@ -317,13 +317,16 @@ end
 
 -- 層數發光的樣式：glow.active（生效發光的預設樣式）＋逐法術的 stackGlowType／stackGlowColor
 function SG.GlowStyle(barKey, id)
-    local base = ns.Setting(barKey, "glow.active")
+    -- 條關了跟隨、自己只存過幾格時要補回主題的（Core/Glow.lua 的 G.Cfg）
+    local G = ns.Glow
+    local base = G and G.Cfg and G.Cfg(barKey, "active") or ns.Setting(barKey, "glow.active")
     local t = {}
     if type(base) == "table" then for k, v in pairs(base) do t[k] = v end end
     local typ = ns.SpellSetting(barKey, id, "stackGlowType")
     local col = ns.SpellSetting(barKey, id, "stackGlowColor")
     if type(typ) == "string" then t.type = typ end
-    if type(col) == "table" then t.color = col end
+    -- 這一招自己挑了層數發光的顏色 ⇒ 就染這個色（生效發光那邊關了「使用自訂顏色」也一樣）
+    if type(col) == "table" then t.color = col; t.customColor = true end
     return t
 end
 
@@ -379,7 +382,7 @@ function SG.Signature(cfg, w, h, bar)
     local s = cfg.style
     if s then
         parts[#parts + 1] = table.concat({ tostring(s.type), tostring(s.lines), tostring(s.thickness),
-            tostring(s.frequency), CSig(s.color) }, ",")
+            tostring(s.frequency), CSig(s.color), tostring(s.customColor) }, ",")
     end
     if cfg.colors then
         for _, e in ipairs(cfg.colors) do parts[#parts + 1] = tostring(e.at) .. "=" .. CSig(e.color) end

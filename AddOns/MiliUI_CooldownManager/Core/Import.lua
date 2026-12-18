@@ -551,7 +551,14 @@ local function StepGlow(ctx)
     local effType = GLOW_TYPES[t] and t or proc.type
     local useColor = Take(ctx, "glowUseCustomColor")
     local color = Color(Take(ctx, "glowColor"))
-    if useColor == true and color then proc.color = color end
+    -- 對方「使用自訂顏色」沒勾（預設就是沒勾）＝不染色、照原圖的顏色 ⇒ 我們的 customColor ＝ false。
+    -- 跟無損刷新同一條規則：型式或這個勾有出現在存檔裡才照「沒出現的用對方預設」算；都沒出現就不動
+    if useColor == true then
+        proc.customColor = true
+        if color then proc.color = color end
+    elseif useColor == false or GLOW_TYPES[t] then
+        proc.customColor = false
+    end
 
     local lines, thick, freq = Num(Take(ctx, "glowPixelLines")), Num(Take(ctx, "glowPixelThickness")), Num(Take(ctx, "glowPixelFrequency"))
     local particles, acFreq = Num(Take(ctx, "glowAutocastParticles")), Num(Take(ctx, "glowAutocastFrequency"))

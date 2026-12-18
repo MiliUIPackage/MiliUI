@@ -350,7 +350,13 @@ do
     overrides[10].stackGlow = 4
     overrides[10].stackGlowColor = { r = 0, g = 1, b = 0, a = 1 }
     check("發光顏色進簽章", SG.Signature(SG.Config("buffbars", 10, true, true), 36, 36, settings.bar) ~= s1)
+    -- 生效發光關了「使用自訂顏色」：這一招自己挑了層數發光顏色就照染；沒挑就跟著原色
+    settings["glow.active"].customColor = false
+    eq("自己挑了顏色 ⇒ 照染", SG.Config("buffbars", 10, true, true).style.customColor, true)
     overrides[10].stackGlowColor = nil
+    eq("沒挑顏色 ⇒ 跟生效發光一樣不染色", SG.Config("buffbars", 10, true, true).style.customColor, false)
+    check("使用自訂顏色進簽章", SG.Signature(SG.Config("buffbars", 10, true, true), 36, 36, settings.bar) ~= s1)
+    settings["glow.active"].customColor = nil
     overrides[10].stackColors[1].color = { r = 0, g = 0, b = 1 }
     check("換色顏色進簽章", SG.Signature(SG.Config("buffbars", 10, true, true), 36, 36, settings.bar) ~= s1)
     check("條身材質進簽章", SG.Signature(c1, 36, 36, { texture = "other" }) ~= s1)
