@@ -240,6 +240,11 @@ handler 掛失敗會讓**整個容器建立失敗**,對外只表現成「光環�
 
 ## 舊路徑 BuffFrame 的驅散類型上色：對污染端整面封死（2026-08-28 查證）
 
+⚠ **2026-12-19 推翻「整面封死」**：下面四條「讀」的路確實都不通（探針實機再驗一次），但還有第五條「轉手」：
+秘密字串可以串接、`Texture:SetAtlas` 收秘密字串（`SetTexture` 不收）。暴雪的圖照類型命名
+（`ui-debuff-border-<類型>-noicon`、`RaidFrame-Icon-Debuff<類型>`），把 `buttonInfo.debuffType` 接上前後綴餵給自己的貼圖就畫得出來。
+通則：**秘密字串 → 找一個名字裡帶那個字串的 atlas 家族**。實作與限制見 [[project-miliui-auraenhance]]。
+
 玩家自身的 BuffFrame／DebuffFrame 到 12.1 仍是舊的 `AuraButtonMixin`（不是路線 A），
 想在它上面做「自己的貼圖按驅散類型上色」，四條路全都走不通：
 
