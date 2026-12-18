@@ -227,6 +227,11 @@ L["dispellableByMe"] = "Afficher uniquement les affaiblissements que je peux dis
 L["excludeImportant"] = "Masquer les affaiblissements déjà affichés comme importants"
 L["bossBadge"] = "Marquer les affaiblissements de boss d'un « ! »"
 L["bossBadgeTips"] = "Chaque icône d'affaiblissement de boss/rôle affiche|un petit « ! » jaune bordé de noir en haut à gauche."
+-- fix from MiliUI: debuff lists that match friendly debuffs by spell ID
+L["SECRET_DEBUFF_LIST_TIPS"] = "Depuis la 12.1, le jeu cache aux addons la plupart des affaiblissements de boss et de donjon sur les membres du groupe. Cet indicateur ne se met pas à jour en combat de boss, en Mythique+ ni en arène, et ne détecte pas de façon fiable les affaiblissements dont l'ID est en orange. Pour ceux-là, utilisez %s, %s ou %s."
+L["SECRET_DEBUFF_BLACKLIST_TIPS"] = "Le jeu cache aux addons les affaiblissements dont l'ID est en orange : cette liste ne peut pas les filtrer de façon fiable."
+L["SECRET_DEBUFF_MATCH"] = "Le jeu cache cet affaiblissement aux addons : cet indicateur ne peut pas le détecter de façon fiable."
+L["SECRET_DEBUFF_BLACKLIST"] = "Le jeu cache cet affaiblissement aux addons : la liste noire ne peut pas le filtrer de façon fiable."
 L["dispelBadge"] = "Marquer les affaiblissements dissipables d'un « + »"
 L["dispelBadgeTips"] = "Les affaiblissements que votre spécialisation actuelle peut dissiper|affichent un petit « + » blanc bordé de noir en haut à droite.|S'applique à toutes les catégories affichées ici."
 L["showTooltipTips"] = "Survolez une icône pour afficher l'infobulle de l'aura.|Dessinée par le jeu lui-même, elle fonctionne aussi en combat.|Les icônes restent traversables par les clics."

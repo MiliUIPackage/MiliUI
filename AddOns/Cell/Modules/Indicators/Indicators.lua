@@ -2139,7 +2139,10 @@ local function ShowIndicatorSettings(id)
         -- auras
         elseif currentSetting == "auras" then
             w:SetDBValue(L[F.UpperFirst(indicatorTable["auraType"]).." List"], indicatorTable["auras"], indicatorType == "glow", indicatorType == "icons",
-                indicatorType == "bars" or indicatorType == "blocks" or indicatorType == "border")
+                indicatorType == "bars" or indicatorType == "blocks" or indicatorType == "border",
+                -- fix from MiliUI: debuff lists match friendly debuffs by ID -- mark the ones
+                -- the game hides from addons (Widgets_IndicatorSettings SecretDebuffs)
+                indicatorTable["auraType"] == "debuff" and "match" or nil)
             w:SetFunc(function(value)
                 -- NOTE: already changed in widget
                 Cell.Fire("UpdateIndicators", notifiedLayout, indicatorName, "auras", indicatorTable["auraType"], value)
@@ -2147,7 +2150,9 @@ local function ShowIndicatorSettings(id)
 
         -- debuffBlacklist
         elseif currentSetting == "debuffBlacklist" then
-            w:SetDBValue(L["Debuff Filter (blacklist)"], CellDB["debuffBlacklist"], true)
+            -- fix from MiliUI: the blacklist only bites on NeverSecret spells (Built-in's
+            -- excludeSpellIDs) -- mark the rest
+            w:SetDBValue(L["Debuff Filter (blacklist)"], CellDB["debuffBlacklist"], true, nil, nil, "exclude")
             w:SetFunc(function(value)
                 CellDB["debuffBlacklist"] = value
                 Cell.vars.debuffBlacklist = F.ConvertTable(CellDB["debuffBlacklist"])

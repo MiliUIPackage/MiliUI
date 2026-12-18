@@ -218,6 +218,11 @@ L["dispellableByMe"] = "Nur Debuffs anzeigen, die von mir entfernt werden könne
 L["excludeImportant"] = "Debuffs ausblenden, die als wichtig angezeigt werden"
 L["bossBadge"] = "Boss-Debuffs mit „!“ markieren"
 L["bossBadgeTips"] = "Jedes Symbol der Boss-/Rollen-Debuffs erhält|oben links ein kleines gelbes „!“ mit schwarzem Rand."
+-- fix from MiliUI: debuff lists that match friendly debuffs by spell ID
+L["SECRET_DEBUFF_LIST_TIPS"] = "Seit 12.1 verbirgt das Spiel die meisten Boss- und Dungeon-Debuffs auf Gruppenmitgliedern vor Addons. Diese Anzeige aktualisiert sich nicht in Bosskämpfen, Mythisch+ oder Arenen und erkennt Debuffs mit oranger ID nicht zuverlässig. Nutze dafür %s, %s oder %s."
+L["SECRET_DEBUFF_BLACKLIST_TIPS"] = "Debuffs mit oranger ID verbirgt das Spiel vor Addons, daher kann diese Liste sie nicht zuverlässig ausfiltern."
+L["SECRET_DEBUFF_MATCH"] = "Das Spiel verbirgt diesen Debuff vor Addons, daher erkennt diese Anzeige ihn nicht zuverlässig."
+L["SECRET_DEBUFF_BLACKLIST"] = "Das Spiel verbirgt diesen Debuff vor Addons, daher kann die Blockliste ihn nicht zuverlässig ausfiltern."
 L["dispelBadge"] = "Entfernbare Debuffs mit „+“ markieren"
 L["dispelBadgeTips"] = "Debuffs, die deine aktuelle Spezialisierung entfernen kann,|erhalten oben rechts ein kleines weißes „+“ mit schwarzem Rand.|Gilt für jede hier angezeigte Kategorie."
 L["showTooltipTips"] = "Zeigt den Tooltip der Aura, wenn die Maus über dem Symbol ist.|Vom Spiel selbst gezeichnet, funktioniert daher auch im Kampf.|Die Symbole bleiben durchklickbar."
