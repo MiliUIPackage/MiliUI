@@ -12,7 +12,8 @@
 --   4. 輪詢與醒目標示的流程（假 ticker、假 API、假法術索引、假 Glow）：開關、進出戰鬥、換建議、秘密值、
 --      目標可攻擊／死了、API 不存在、醒目標示關掉全熄、AssistSpellChanged 廣播
 --   5. Glow 的第四種發光 "assist"：預設色、G.Sync 不熄它、停放熄它、Counts 第五個值；
---      就緒發光看資源（ReadyGate、等資源→事件→亮、秘密值 fail-open、自訂物品不檢查、取消等待的四種情況）
+--      就緒發光看資源（ReadyGate、等資源→事件→亮、秘密值 fail-open、自訂物品不檢查、取消等待的四種情況）；
+--      無損刷新（無事路徑、暴雪紅框借到就熄／收回還 1／還給暴雪不熄、圓環換整圈填色）
 --   6. 下一招圖示的尺寸夾值（AssistIcon.Size）
 ------------------------------------------------------------
 local here = (arg and arg[0] or ""):match("^(.*)[/\\][^/\\]*$") or "."
@@ -657,7 +658,75 @@ do
     eq("無損刷新：狀態清掉", prec.pandemic, false)
     G.OnShowPandemic({})                -- 不認得的框（動作條）：立刻走
     eq("不認得的框：不套", applied, 2)
+
+    -- 暴雪自己的紅框（item.PandemicIcon，框池借的）：借到的熄、收回時還 1（框池下一次借給別人不帶著 0）、還給暴雪之後不熄
+    local fx = { alpha = 1, SetAlpha = function(self, a) self.alpha = a end }
+    local fitem = { PandemicIcon = fx }
+    local frec = { claimKey = "buffs", cooldownID = 32 }
+    ns.Viewers.frames[fitem] = frec
+    G.OnShowPandemic(fitem)
+    eq("暴雪紅框：熄", fx.alpha, 0)
+    eq("暴雪紅框：記著借到的那一個", frec.pandemicFX, fx)
+    G.OnShowPandemic(fitem)             -- 暴雪每幀叫：無事路徑不再碰
+    eq("暴雪紅框：無事路徑不碰", fx.alpha, 0)
+    fitem.PandemicIcon = nil            -- 暴雪先 Release、清欄位，我們的後掛勾才跑
+    G.OnHidePandemic(fitem)
+    eq("暴雪紅框：收回還 1", fx.alpha, 1)
+    eq("暴雪紅框：記錄清掉", frec.pandemicFX, nil)
+    local saveRel = ns.released
+    ns.released = true
+    fitem.PandemicIcon = fx
+    G.OnShowPandemic(fitem)
+    eq("還給暴雪之後：不熄", fx.alpha, 1)
+    G.OnHidePandemic(fitem)
+    ns.released = saveRel
+    -- 還給暴雪（Bars.ReleaseAll 叫 DimBlizzPandemic(…, false)）：亮著的那一個還 1
+    fitem.PandemicIcon = fx
+    G.OnShowPandemic(fitem)
+    G.DimBlizzPandemic(fitem, frec, false)
+    eq("ReleaseAll：還 1", fx.alpha, 1)
+    G.OnHidePandemic(fitem)
+    ns.Viewers.frames[fitem] = nil
     G.ApplyPandemic = origApply
+
+    -- 圓環：整圈填色換成無損刷新色、出來換回填色；方形邊框不碰；圓環改回圖示時圓環的狀態清掉
+    local swipes = {}
+    local recolored, restored = 0, 0
+    ns.Decorate.RecolorBorder = function() recolored = recolored + 1 end
+    ns.Decorate.RestoreBorder = function() restored = restored + 1 end
+    local ritem = { Cooldown = { SetSwipeColor = function(_, r1, g1, b1, a1) swipes[#swipes + 1] = { r1, g1, b1, a1 } end } }
+    local rrec = { claimKey = "buffs", ring = true, pandemic = true, style = { swipe = { 0.2, 0.4, 0.6, 1 } } }
+    local origSetting = ns.Setting
+    local penabled = true
+    ns.Setting = function(bk, path)
+        if path == "pandemic.enabled" then return penabled end
+        if path == "pandemic.color" then return { r = 1, g = 0.5, b = 0, a = 1 } end
+        return origSetting(bk, path)
+    end
+    G.ApplyPandemic(ritem, rrec)
+    eq("圓環無損刷新：寫一次轉圈色", #swipes, 1)
+    eq("圓環無損刷新：無損刷新色", swipes[1] and swipes[1][2], 0.5)
+    eq("圓環無損刷新：記給 AfterCooldown", rrec.pandemicSwipe and rrec.pandemicSwipe[1], 1)
+    eq("圓環無損刷新：不碰方形邊框", recolored, 0)
+    eq("圓環無損刷新：記上亮著", rrec.pandemicShown, true)
+    rrec.pandemic = false
+    G.ApplyPandemic(ritem, rrec)
+    eq("圓環出無損刷新：換回填色", swipes[2] and swipes[2][3], 0.6)
+    eq("圓環出無損刷新：記錄清掉", rrec.pandemicSwipe, nil)
+    eq("圓環出無損刷新：沒亮著", rrec.pandemicShown, false)
+    -- 邊框換色關掉：圓環也不換
+    rrec.pandemic, penabled = true, false
+    G.ApplyPandemic(ritem, rrec)
+    eq("邊框換色關掉：圓環不換", #swipes, 2)
+    -- 無損刷新中圓環改回圖示：圓環狀態清掉、改走邊框換色
+    penabled = true
+    G.ApplyPandemic(ritem, rrec)
+    rrec.ring = nil
+    G.ApplyPandemic(ritem, rrec)
+    eq("圓環改回圖示：pandemicSwipe 清掉", rrec.pandemicSwipe, nil)
+    eq("圓環改回圖示：pandemicRing 清掉", rrec.pandemicRing, false)
+    eq("圓環改回圖示：邊框換色", recolored, 1)
+    ns.Setting = origSetting
 
     ns.SpellSetting, env.CreateFrame, ns.Decorate = origSpell, origCreate, origDecorate
     ns.MiliUIGlow.ButtonGlow_Start = nil

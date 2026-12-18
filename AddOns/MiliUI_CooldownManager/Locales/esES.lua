@@ -462,7 +462,7 @@ L["Track it as a buff or a debuff on you?"] = "¿Seguirlo como beneficio o perju
 L["You haven't learned this spell, and it isn't in your spellbook or talents. If it's a buff or debuff, track it as an aura instead; as a spell it shows a question mark."] = "No has aprendido este hechizo y no está en tu libro de hechizos ni en tus talentos. Si es un beneficio o perjuicio, síguelo como aura; como hechizo se mostrará un signo de interrogación."
 L["Track as aura"] = "Seguir como aura"
 L["Add anyway"] = "Añadir igualmente"
-L["While a buff or debuff can be refreshed without losing time, its border turns this color."] = "Mientras un aura se pueda renovar sin perder tiempo, su borde toma este color."
+L["While a buff or debuff can be refreshed without losing time, its border turns this color; on rings the whole ring does. Turned off, nothing changes color: the game's own red frame is always hidden."] = "Mientras un aura se pueda renovar sin perder tiempo, su borde toma este color; en los anillos, todo el anillo. Desactivado, nada cambia de color: el marco rojo del propio juego siempre se oculta."
 
 -- F 階段：資源條與施法條
 L["Add check"] = "Añadir comprobación"

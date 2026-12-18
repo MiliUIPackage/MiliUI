@@ -18,7 +18,7 @@
 --     不在 item 上建貼圖、不寫 item 的欄位；overlay 的參照存在弱鍵表 rec 裡。
 --   * 暴雪每次刷新都會重寫的屬性（轉圈色、邊緣、轉圈開關、去飽和）不靠簽章，
 --     改掛後掛勾：暴雪寫完，我們照 rec 上快取的設定再寫一次。
---   * 暴雪自己的裝飾（圓角遮罩、外框圖、觸發發光）只熄 alpha 或拔遮罩，不 Hide。
+--   * 暴雪自己的裝飾（圓角遮罩、外框圖、觸發發光、無損刷新紅框）只熄 alpha 或拔遮罩，不 Hide。
 --
 -- 觸發發光（SpellActivationAlert）：Core/Glow.lua 宣告接管（ns.Glow.ownsProcAlert = true）之後，
 -- 條層「觸發發光」開著（或這個法術自己覆寫成開）的 item 熄掉暴雪的、在 overlay 上畫自己的；
@@ -365,7 +365,8 @@ local LayoutBorder
 -- 粗細 0 的話至少 1，不然換色等於看不到。兩種情況：
 --   Masque 在畫外框（rec.msqSkinned）：圖示那圈的排法在 rec.msqEdge；長條的條身那圈（border2）不歸 Masque，照常換色
 --   長條的暴雪樣式（rec.hiddenEdges = { icon, bar }，見「長條的暴雪樣式」）：暴雪原生長條沒有邊框 ⇒ 兩圈平常都藏著
---     （圖示交給 Masque 時圖示那圈照上一條、icon 欄位是 nil）
+--     （圖示交給 Masque 時圖示那圈照上一條、icon 欄位是 nil）；米利樣式粗細 0 的長條／圖示也記在這裡（同一個理由：沒有邊框可換色）
+-- 暴雪自己的無損刷新紅框一律熄掉（Core/Glow.lua 的 DimBlizzPandemic）⇒ 這幾圈是唯一的提示，不能有「換色換在看不見的線上」的格
 local function ShowEdge(b, e, r, g, bl, a)
     if not e then return end
     LayoutBorder(b, e.region, math.max(1, e.size or 0), e.token, r, g, bl, a)
@@ -1307,9 +1308,9 @@ end
 local function AfterCooldown(item, rec, cd)
     local st = rec.style
     if not st then return end
-    -- 轉圈色：增益那一段用它自己的背景色（換色開著才有 durSwipe）
+    -- 轉圈色：增益那一段用它自己的背景色（換色開著才有 durSwipe）；圓環在無損刷新期間是無損刷新色（Glow 的 RingPandemic）
     local aura = (rec.auraTime or st.allAura) and true or false
-    local sw = (aura and st.durSwipe) or st.swipe
+    local sw = (rec.ring and rec.pandemicSwipe) or (aura and st.durSwipe) or st.swipe
     if sw then cd:SetSwipeColor(sw[1], sw[2], sw[3], sw[4]) end
     if type(st.drawEdge) == "boolean" then cd:SetDrawEdge(st.drawEdge) end
     -- 增益持續時間那一段的倒數換色（旗標是剛剛 SetUseAuraDisplayTime 後掛勾記的；蓋掉的格是 false ＝ 原色）
@@ -2452,7 +2453,8 @@ function D.Apply(item, rec, barKey, w, h, ring)
         rec.border = rec.border or MakeBorder(ov)
         rec.border2 = rec.border2 or MakeBorder(ov)
         local showIcon = rec.barGeometry.side ~= "NONE"
-        if blizz then
+        -- 米利樣式的粗細 0 同理：平常沒有邊框，無損刷新期間至少亮 1 像素（不然換色換在看不見的線上，暴雪的紅框又熄了 ⇒ 完全沒提示）
+        if blizz or size <= 0 then
             rec.hiddenEdges = {
                 icon = (not skinned) and { region = showIcon and item.Icon or nil, size = size, token = border.texture } or nil,
                 bar  = { region = item.Bar, size = size, token = border.texture },
@@ -2487,7 +2489,7 @@ function D.Apply(item, rec, barKey, w, h, ring)
         D.ApplyRing(item, rec, style, ring)
         local cd = item.Cooldown
         if cd then
-            local sw = rec.style.swipe
+            local sw = rec.pandemicSwipe or rec.style.swipe        -- 無損刷新期間重套：照舊是無損刷新色
             cd:SetSwipeColor(sw[1], sw[2], sw[3], sw[4])
             cd:SetDrawEdge(false)
         end
@@ -2537,6 +2539,8 @@ function D.Apply(item, rec, barKey, w, h, ring)
                 LayoutBorder(rec.border, nil)
             else
                 LayoutBorder(rec.border, item, size, border.texture, br, bg, bb, ba)
+                -- 粗細 0：平常沒有邊框，排法記給無損刷新（D.RecolorBorder 至少亮 1 像素；暴雪自己的紅框熄了，不補就完全沒提示）
+                if size <= 0 then rec.hiddenEdges = { icon = { region = item, size = size, token = border.texture } } end
             end
             if icon and icon.SetTexCoord then
                 RefillIcon(icon, item, rec)

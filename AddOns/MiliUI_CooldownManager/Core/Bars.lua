@@ -1855,6 +1855,7 @@ function B.ReleaseAll(reason)
         end
         if alert and ns.Decorate and ns.Decorate.ResetProcAlertLevel then pcall(ns.Decorate.ResetProcAlertLevel, item, alert) end
         if ns.Decorate and ns.Decorate.DimReadyFlash then ns.Decorate.DimReadyFlash(item, false) end   -- 就緒閃光還給暴雪
+        if ns.Glow and ns.Glow.DimBlizzPandemic then pcall(ns.Glow.DimBlizzPandemic, item, rec, false) end   -- 暴雪的無損刷新紅框也是
         pcall(item.SetAlpha, item, 1)
         pcall(item.ClearAllPoints, item)
         if rec.origW and rec.origH then pcall(item.SetSize, item, rec.origW, rec.origH) end

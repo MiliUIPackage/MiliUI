@@ -462,7 +462,7 @@ L["Track it as a buff or a debuff on you?"] = "Als Stärkung oder als Schwächun
 L["You haven't learned this spell, and it isn't in your spellbook or talents. If it's a buff or debuff, track it as an aura instead; as a spell it shows a question mark."] = "Du hast diesen Zauber nicht erlernt, und er ist weder im Zauberbuch noch in deinen Talenten. Ist es eine Stärkung oder Schwächung, verfolge ihn als Aura; als Zauber wird ein Fragezeichen angezeigt."
 L["Track as aura"] = "Als Aura verfolgen"
 L["Add anyway"] = "Trotzdem hinzufügen"
-L["While a buff or debuff can be refreshed without losing time, its border turns this color."] = "Solange eine Stärkung oder Schwächung ohne Zeitverlust erneuert werden kann, nimmt der Rahmen diese Farbe an."
+L["While a buff or debuff can be refreshed without losing time, its border turns this color; on rings the whole ring does. Turned off, nothing changes color: the game's own red frame is always hidden."] = "Solange eine Stärkung oder Schwächung ohne Zeitverlust erneuert werden kann, nimmt der Rahmen diese Farbe an, bei Ringen der ganze Ring. Ausgeschaltet färbt sich nichts: Der rote Rahmen des Spiels wird immer ausgeblendet."
 
 -- F 階段：資源條與施法條
 L["Add check"] = "Prüfung hinzufügen"

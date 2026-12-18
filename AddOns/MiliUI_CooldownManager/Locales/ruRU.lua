@@ -462,7 +462,7 @@ L["Track it as a buff or a debuff on you?"] = "Отслеживать как б�
 L["You haven't learned this spell, and it isn't in your spellbook or talents. If it's a buff or debuff, track it as an aura instead; as a spell it shows a question mark."] = "Вы не изучили это заклинание, и его нет ни в книге заклинаний, ни в талантах. Если это бафф или дебафф, отслеживайте его как эффект; как заклинание оно будет показано знаком вопроса."
 L["Track as aura"] = "Отслеживать как эффект"
 L["Add anyway"] = "Всё равно добавить"
-L["While a buff or debuff can be refreshed without losing time, its border turns this color."] = "Пока эффект можно обновить без потери времени, его рамка окрашивается в этот цвет."
+L["While a buff or debuff can be refreshed without losing time, its border turns this color; on rings the whole ring does. Turned off, nothing changes color: the game's own red frame is always hidden."] = "Пока эффект можно обновить без потери времени, его рамка окрашивается в этот цвет, а у колец — всё кольцо. Если выключить, ничего не меняет цвет: собственная красная рамка игры всегда скрыта."
 
 -- F 階段：資源條與施法條
 L["Add check"] = "Добавить проверку"

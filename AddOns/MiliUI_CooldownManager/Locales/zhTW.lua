@@ -469,7 +469,7 @@ L["Track it as a buff or a debuff on you?"] = "要追蹤你身上的增益還是
 L["You haven't learned this spell, and it isn't in your spellbook or talents. If it's a buff or debuff, track it as an aura instead; as a spell it shows a question mark."] = "你沒學會這個法術，法術書和天賦裡也找不到。如果它是增益或減益，請改用光環追蹤；當成法術會顯示問號。"
 L["Track as aura"] = "改用光環追蹤"
 L["Add anyway"] = "照樣加入"
-L["While a buff or debuff can be refreshed without losing time, its border turns this color."] = "光環可以無損刷新（續壓不浪費時間）的期間，邊框換成這個顏色。"
+L["While a buff or debuff can be refreshed without losing time, its border turns this color; on rings the whole ring does. Turned off, nothing changes color: the game's own red frame is always hidden."] = "光環可以無損刷新（續壓不浪費時間）的期間，邊框換成這個顏色；圓環條是整圈換色。取消勾選就完全不變色（遊戲自己的紅框一律不顯示）。"
 
 -- F 階段：資源條與施法條
 L["Add check"] = "新增檢查"

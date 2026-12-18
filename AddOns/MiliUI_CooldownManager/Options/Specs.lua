@@ -1139,7 +1139,7 @@ function Specs.Themed(mode, key)
         GlowSampleRow("active"))
     add(Nested(L["Pandemic"], "glow"),
         TS("glow", "toggle", "pandemic.enabled", L["Color the border"], { demo = "pandemic" }),
-        Note(L["While a buff or debuff can be refreshed without losing time, its border turns this color."], "glow"),
+        Note(L["While a buff or debuff can be refreshed without losing time, its border turns this color; on rings the whole ring does. Turned off, nothing changes color: the game's own red frame is always hidden."], "glow"),
         TS("glow", "color", "pandemic.color", L["Pandemic border color"]),
         TS("glow", "toggle", "pandemic.bars", L["Color bars too"], { demo = "pandemicBars" }))
     -- 音效：響什麼是逐法術設定（預覽裡點圖示）；主題頁放總開關與聲道，條頁只有覆寫數＋清除。

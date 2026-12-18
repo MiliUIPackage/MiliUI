@@ -29,6 +29,8 @@ local MakeBorder, LayoutBorder, SquareSwipe, ApplyShape = D.MakeBorder, D.Layout
 --     alpha 0（暴雪自己哪天對圖示 SetAlpha 也露不出來）；開著時圖示錨在這一圈頂端的環帶正中央
 --   * 方形的東西不畫：我們的邊框、暴雪的減益框（alpha 0）、觸發／就緒／生效發光（Glow 看 rec.ring）、層數門檻（StackGate）、
 --     按鍵文字（Keybinds）；不交給 Masque
+--   * 無損刷新：沒有方形邊框可換色 ⇒ 整圈填色換成無損刷新色（Core/Glow.lua 的 RingPandemic 記 rec.pandemicSwipe，
+--     AfterCooldown 每次照它蓋回）；暴雪的方形紅框跟其他條一樣熄掉
 -- 全程不讀任何秘密值；暴雪 item 不是保護框，戰鬥中改尺寸／錨點沒問題（引擎本來就這樣放格）。
 -- 暴雪框上一個欄位都不寫：狀態都在 rec（弱鍵表 Viewers.frames 的值）上。
 --

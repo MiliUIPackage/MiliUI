@@ -112,8 +112,12 @@
 --
 -- ── 無損刷新 ────────────────────────────────────────────────────────────
 -- 後掛勾 item 的 ShowPandemicStateFrame／HidePandemicStateFrame（暴雪在 OnUpdate 裡每幀叫，
--- 所以狀態沒變就立刻 return）：overlay 邊框換 pandemic.color，長條（pandemic.bars）條身也換；
--- Hide 時換回。暴雪自己的 PandemicIcon 不碰。
+-- 所以狀態沒變就立刻 return）：overlay 邊框換 pandemic.color，長條（pandemic.bars）條身也換，
+-- 圓環條換整圈填色（沒有方形邊框）；Hide 時換回。
+-- 暴雪自己的無損刷新框（item.PandemicIcon：紅框＋沿邊框跑的流光）**一律熄**（alpha 0），提示只走我們這一套，
+-- 「邊框換色」一個開關關得乾淨（2026-12-18 使用者決定；以前不碰它，玩家關了邊框換色還是看到暴雪的紅框）。
+-- 暴雪判定的依據是 C_UnitAuras.GetRefreshCarryOverDuration（伺服器說重放能延續幾秒，> 0 就標最後那幾秒），
+-- 不看冷卻 ⇒ 血族之裔這種冷卻比持續時間長、實際刷不到的增益也會亮（10 秒的延續 3 秒，實機 2026-12-18）。
 ------------------------------------------------------------
 local _, ns = ...
 
@@ -858,6 +862,7 @@ function G.Sync(owner, rec, barKey)
         Stop(rec, "full")
         Stop(rec, "assist")
         CancelPending(rec)
+        G.ApplyPandemic(owner, rec, barKey)               -- 無損刷新：圓環換整圈填色（設定變了照新的）
         G.ApplyReadyState(rec, owner)                     -- 「就緒時一直亮」的狀態收掉（want 對圓環一律 false）
         WatchFull(rec, nil, false)
         if ns.Sound and ns.Sound.SyncFull then ns.Sound.SyncFull(rec, barKey, Hidden(rec)) end
@@ -1420,10 +1425,41 @@ end
 ------------------------------------------------------------
 -- 無損刷新
 ------------------------------------------------------------
+-- 圓環條：整圈填色換成無損刷新色。填色是暴雪 item.Cooldown 的 swipe 色，暴雪每次刷新都 SetSwipeColor 蓋掉，
+-- Decorate 的 AfterCooldown 照 rec.pandemicSwipe（只在 rec.ring 時看）蓋回；這裡當場寫一次。c ＝ nil ＝ 換回填色
+local function RingPandemic(owner, rec, c)
+    if c then
+        rec.pandemicSwipe = { c.r or 1, c.g or 0.5, c.b or 0, c.a or 1 }
+    else
+        rec.pandemicSwipe = nil
+    end
+    local cd = owner and owner.Cooldown
+    local sw = rec.pandemicSwipe or (rec.style and rec.style.swipe)
+    if cd and cd.SetSwipeColor and sw then pcall(cd.SetSwipeColor, cd, sw[1], sw[2], sw[3], sw[4]) end
+end
+
 function G.ApplyPandemic(owner, rec, barKey)
     if not rec then return end
     barKey = barKey or rec.claimKey
     local on = rec.pandemic and barKey and not Hidden(rec) and ns.Setting(barKey, "pandemic.enabled") ~= false
+    if rec.ring then
+        -- 圓環沒有方形邊框、不畫長條：只換整圈填色。從方形格切過來時亮著的邊框先換回
+        if rec.pandemicShown and not rec.pandemicRing then
+            rec.pandemicShown = false
+            if ns.Decorate then ns.Decorate.RestoreBorder(rec) end
+        end
+        if on then
+            RingPandemic(owner, rec, ns.Setting(barKey, "pandemic.color"))
+            rec.pandemicShown, rec.pandemicRing = true, true
+        elseif rec.pandemicRing then
+            rec.pandemicShown, rec.pandemicRing = false, false
+            RingPandemic(owner, rec, nil)
+        end
+        return
+    elseif rec.pandemicRing then
+        -- 圓環條改回圖示：圓環那邊的狀態清掉（RestoreRing 已經把轉圈換回方形，AfterCooldown 不再看 pandemicSwipe）
+        rec.pandemicShown, rec.pandemicRing, rec.pandemicSwipe = false, false, nil
+    end
     if on then
         local c = ns.Setting(barKey, "pandemic.color")
         if ns.Decorate then ns.Decorate.RecolorBorder(rec, c) end
@@ -1461,8 +1497,31 @@ end
 -- 狀態真的變了才進 Guard 包著的 ApplyPandemicGuarded（那裡會碰設定、邊框、條身材質，可能拋錯）。
 -- 改這兩支時別往無事路徑加任何東西。
 local frames = ns.Viewers and ns.Viewers.frames or {} -- Core/Viewers.lua 在本檔之前載入；HookItem 再對一次（表本身不換）
+
+-- 暴雪自己的無損刷新框（item.PandemicIcon，CooldownPandemicFXTemplate）：熄掉（alpha 0）。
+-- 它是檢視器框池借出來的：每次進無損刷新 Acquire、SetParent 到 item、Show；出來時 Release、item.PandemicIcon ＝ nil。
+-- 暴雪只對它 Show／Hide、動畫只動子貼圖（Border／FX.01～03）⇒ 框本身 alpha 0 一直有效（同 Decorate 的 DimReadyFlash）。
+-- 不 Hide（暴雪每幀 Show）、不寫暴雪框的欄位：借到的那一個記在 rec.pandemicFX，
+-- 收回時（我們的 Hide 後掛勾跑的時候暴雪已經 Release 完、item.PandemicIcon 是 nil）照記下的還 alpha 1，
+-- 框池下一次借給別人時才不會帶著 0 走。還給暴雪（Bars.ReleaseAll）也還 1、之後不再熄（ns.released）
+local function DimBlizzPandemic(item, rec, on)
+    if on and not ns.released then
+        local f = rawget(item, "PandemicIcon")
+        if type(f) == "table" and f.SetAlpha then
+            pcall(f.SetAlpha, f, 0)
+            rec.pandemicFX = f
+        end
+    else
+        local f = rec.pandemicFX
+        rec.pandemicFX = nil
+        if f then pcall(f.SetAlpha, f, 1) end
+    end
+end
+G.DimBlizzPandemic = DimBlizzPandemic      -- Bars.ReleaseAll 還原、測試用
+
 local function ApplyPandemicState(item, rec, on)
     rec.pandemic = on
+    DimBlizzPandemic(item, rec, on)
     G.ApplyPandemic(item, rec)
 end
 local ApplyPandemicGuarded = ns.Guard and ns.Guard(ApplyPandemicState) or ApplyPandemicState
