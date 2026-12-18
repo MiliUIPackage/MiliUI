@@ -5,7 +5,7 @@ metadata:
   node_type: memory
   type: project
   originSessionId: 47adb948-8bd2-4804-9bff-d58a154ecf7c
-  modified: 2026-12-01T13:05:59.369Z
+  modified: 2026-12-18T08:04:12.029Z
 ---
 
 Cell 的光環指示器從舊的 spell-ID 比對（路線 B）改成 Blizzard AuraContainer（路線 A，見 [[wow-121-aura-containers]]），讓分類全走 Blizzard-side candidateFilters，照 DandersFrames v5 作法「一個都不少」。使用者 2026-08 選定路線 A。**已上線使用**（master，Cell r283-MiliUI）。
@@ -32,6 +32,7 @@ Cell 的光環指示器從舊的 spell-ID 比對（路線 B）改成 Blizzard Au
 - **overlay mode**（血條 highlight）：`AddAuraSlot`、button `SetAllPoints`、tint 貼圖 `AddDispelTypeTexture(tex,{style=PreserveAsset})` 盲染。**漸層不能用 `SetGradient`**（跟暴雪 vertex-tint 打架），改用**自帶 alpha 漸層的貼圖** `Cell/Media/gradient.tga`（1×4、白 RGB、alpha 255→0、底部不透明往上淡出）—— 暴雪 tint RGB、貼圖 alpha 給漸層（DandersFrames 同法）。
 - **buff mode**：12.1 的 spellID 過濾禁令**只針對友方減益，友方增益合法**，所以 Cell 現有清單直接當 `includeSpellIDs`。來源表同時用名稱與 ID 當鍵（trackByName），要 `NumericKeysOf()` 濾掉字串鍵。**空清單回 `{}` 不建 record** —— 否則裸 `HELPFUL` 顯示所有增益（這正是舊 bridge 的 bug）。trackByName 在容器路只精確比對 ID。buff 容器完全跳過 dispel 綁定。
 - **施法者（castBy，自訂增益指示器，如 Healers）**：config 鍵 `castBy` 字串原樣送，`me`→`HELPFUL|PLAYER`、`others`→`HELPFUL|!PLAYER`（Platynator 出貨同寫法）、其他→`HELPFUL`；被拒退回裸 `HELPFUL`。兩者都算 source-relative，走同一個 UnitIsVisible 身分閘。2026-12-18 玩家回報「選其他人還是顯示我的」才補：原本只有 `onlyMine = (castBy=="me") or nil` ⇒ 其他人＝任何人，而且送 nil 被 SetOptions 的 pairs 跳過，從「我」切走後一直卡在只看我的到重載。⚠ 容器選項關掉一律送 false／字串，不送 nil（同 dispelBadge、durationColors、borderColor 那幾次）。未實機。
+- **減益型自訂指示器沒有容器路，也做不出來**（`Custom.lua` 只對 `auraType == "buff"` 掛容器）：手動掃描在 `ShouldAurasBeSecret()`（首領戰／鑰石／競技場）整段不跑、個別秘密光環直接跳過。改走容器也沒用——隊友減益的 ID 過濾只對 NeverSecret 生效，玩家要追的首領減益正好都不是；`includeSpellIDs` 遇到身分禁令是全放還是全擋也沒驗過，全放就是所有首領減益都冒出來。2026-12-18 玩家回報自訂減益 1287976 Serrated Barb 沒反應（wago.tools 正式服 12.1.7.71535 的 SpellName 用 ID、用名字都查不到＝加密的副本首領法術）。使用者選**設定頁加警示**：`Widgets_IndicatorSettings.lua` 的 `SecretDebuffs`，清單 `SetDBValue` 第六個參數 `secrecyMode`（`"match"`＝減益型自訂指示器、`"exclude"`＝左下減益黑名單），`C_Secrets.GetSpellAuraSecrecy` 回 1／2 的 ID 標橘色、滑過與輸入 ID 時的提示多一行說明、清單下方一段橘字說明；API 不存在（永恆）就整個不開。四個語系 key `SECRET_DEBUFF_*`，十個語系都有。玩家該用的是「重要減益」「減益」「個人光環」。未實機（橘字段落的換行高度靠 `GetStringHeight`，寬度在 SetDBValue 當下讀，量不到就用 230）。
 - **左下 debuffs 的 `excludeImportant`（預設開）**：讀 `raidDebuffs` 的五個 filter 勾，把中央宣告的類別從自己減掉（`|!CROWD_CONTROL`、`|!RAID`、`|!RAID_PLAYER_DISPELLABLE` + `cf{isBossOrRoleAura=false}`、`cf{isPriorityAura=false}` 疊成一個 record）。**失敗模式刻意設計成「多顯示」**（token 被拒逐級退回 `HARMFUL`；多顯示看得見、空白看不見）。⚠ 必擋組合：`dispellableByMe` + 排除可驅散 = `...|RAID_PLAYER_DISPELLABLE|!RAID_PLAYER_DISPELLABLE` 保證零匹配 —— 已寫死 dispellableByMe 勝出。⚠ 綁在 `raidDebuffs.enabled`：中央關掉就不扣，否則兩邊都不顯示。
 
 ## 重要減益的兩個持續時間選項（2026-09-22，d8ecc4cef，未在遊戲內驗證）

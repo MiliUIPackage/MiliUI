@@ -4960,6 +4960,44 @@ local function CreateSetting_Texture(parent)
     return widget
 end
 
+-- fix from MiliUI: 12.1 hides most boss/dungeon debuffs on group members from addons, and a
+-- friendly debuff can only be picked out by spell ID when the game marks that spell
+-- NeverSecret. Any other spell in a list that picks friendly debuffs by ID (a debuff-type
+-- custom indicator, the debuff blacklist) looks fine here and then never matches in game --
+-- so those lists colour its ID and say why on hover.
+-- parent.secrecyMode (parent = the list frame): nil = not such a list; "match" / "exclude"
+-- picks the hover line. Unknown or unreadable levels are left unmarked.
+local SecretDebuffs = {color = "|cffff9933"}
+
+function SecretDebuffs.Supported()
+    return C_Secrets and C_Secrets.GetSpellAuraSecrecy and true or false
+end
+
+function SecretDebuffs.IsHidden(spellId)
+    if not spellId or spellId == 0 or not SecretDebuffs.Supported() then return false end
+    local ok, level = pcall(C_Secrets.GetSpellAuraSecrecy, spellId)
+    if not ok or (issecretvalue and issecretvalue(level)) or type(level) ~= "number" then return false end
+    local E = Enum and Enum.SecrecyLevel
+    return level == ((E and E.AlwaysSecret) or 1) or level == ((E and E.ContextuallySecret) or 2)
+end
+
+function SecretDebuffs.Note(mode)
+    return mode == "exclude" and L["SECRET_DEBUFF_BLACKLIST"] or L["SECRET_DEBUFF_MATCH"]
+end
+
+-- sets the ID text of one list row (and what its tooltip adds); spellId nil/0 = "all" row
+function SecretDebuffs.Mark(button, spellId, mode)
+    local hidden = mode and SecretDebuffs.IsHidden(spellId)
+    button.secretNote = hidden and SecretDebuffs.Note(mode) or nil
+    button.spellIdText:SetText(hidden and (SecretDebuffs.color .. spellId .. "|r") or (spellId or 0))
+end
+
+function SecretDebuffs.AddTooltipLine(note)
+    if not note then return end
+    CellSpellTooltip:AddLine(" ")
+    CellSpellTooltip:AddLine(note, 1, 0.6, 0.2, true)
+end
+
 local function CreateAuraButtons(parent, auraButtons, auraTable, noUpDownButtons, isZeroValid, hasColorPicker, updateHeightFunc)
     local n = #auraTable
 
@@ -4984,6 +5022,10 @@ local function CreateAuraButtons(parent, auraButtons, auraTable, noUpDownButtons
             CellSpellTooltip:SetOwner(popup, "ANCHOR_NONE")
             CellSpellTooltip:SetPoint("TOPLEFT", popup, "BOTTOMLEFT", 0, -1)
             CellSpellTooltip:SetSpellByID(spellId, tex)
+            -- fix from MiliUI: warn while the ID is being typed, before it goes in the list
+            if parent.secrecyMode and SecretDebuffs.IsHidden(spellId) then
+                SecretDebuffs.AddTooltipLine(SecretDebuffs.Note(parent.secrecyMode))
+            end
             CellSpellTooltip:Show()
         end)
 
@@ -5141,6 +5183,7 @@ local function CreateAuraButtons(parent, auraButtons, auraTable, noUpDownButtons
                 CellSpellTooltip:SetOwner(auraButtons[i], "ANCHOR_NONE")
                 CellSpellTooltip:SetPoint("TOPRIGHT", auraButtons[i], "TOPLEFT", -1, 0)
                 CellSpellTooltip:SetSpellByID(self.spellId, self.spellTex)
+                SecretDebuffs.AddTooltipLine(self.secretNote) -- fix from MiliUI
                 CellSpellTooltip:Show()
             end)
             auraButtons[i]:HookScript("OnLeave", function()
@@ -5157,14 +5200,14 @@ local function CreateAuraButtons(parent, auraButtons, auraTable, noUpDownButtons
         end
 
         if spell == 0 then
-            auraButtons[i].spellIdText:SetText(spell)
+            SecretDebuffs.Mark(auraButtons[i], nil) -- fix from MiliUI: rows are reused
             auraButtons[i].spellId = nil
             auraButtons[i].spellNameText:SetText("|cff22ff22"..L["all"])
             auraButtons[i].spellIconBg:Hide()
             auraButtons[i].spellIcon:Hide()
         else
             local name, icon = F.GetSpellInfo(spell)
-            auraButtons[i].spellIdText:SetText(spell)
+            SecretDebuffs.Mark(auraButtons[i], spell, parent.secrecyMode) -- fix from MiliUI
             auraButtons[i].spellId = spell
             auraButtons[i].spellTex = icon
             auraButtons[i].spellNameText:SetText(name or "|cffff2222"..L["Invalid"])
@@ -5230,7 +5273,7 @@ local function CreateAuraButtons(parent, auraButtons, auraTable, noUpDownButtons
                 local spellId = tonumber(text)
                 if spellId == 0 then
                     if isZeroValid then
-                        auraButtons[i].spellIdText:SetText("0")
+                        SecretDebuffs.Mark(auraButtons[i], nil) -- fix from MiliUI
                         auraButtons[i].spellId = nil
                         auraButtons[i].spellNameText:SetText("|cff22ff22"..L["all"])
                         auraButtons[i].spellIconBg:Hide()
@@ -5242,7 +5285,7 @@ local function CreateAuraButtons(parent, auraButtons, auraTable, noUpDownButtons
                     local spellName, spellIcon = F.GetSpellInfo(spellId)
                     if spellId and spellName then
                         -- update text
-                        auraButtons[i].spellIdText:SetText(spellId)
+                        SecretDebuffs.Mark(auraButtons[i], spellId, parent.secrecyMode) -- fix from MiliUI
                         auraButtons[i].spellId = spellId
                         auraButtons[i].spellTex = spellIcon
                         auraButtons[i].spellNameText:SetText(spellName)
@@ -5459,7 +5502,8 @@ local function CreateSetting_Auras(parent, index)
                 auraImportExportFrame.parent.t,
                 auraImportExportFrame.parent.noUpDownButtons,
                 auraImportExportFrame.parent.isZeroValid,
-                auraImportExportFrame.parent.hasColorPicker
+                auraImportExportFrame.parent.hasColorPicker,
+                auraImportExportFrame.parent.secrecyMode -- fix from MiliUI
             )
             auraImportExportFrame:Hide()
             -- update height
@@ -5481,6 +5525,17 @@ local function CreateSetting_Auras(parent, index)
 
         widget.text = widget:CreateFontString(nil, "OVERLAY", font_name)
         widget.text:SetPoint("BOTTOMLEFT", widget.frame, "TOPLEFT", 0, 3)
+
+        -- fix from MiliUI: what the orange IDs mean, under the lists that pick friendly
+        -- debuffs by ID (see SecretDebuffs above). Width is set explicitly so the wrapped
+        -- height can be read back for the widget's own height.
+        widget.note = widget:CreateFontString(nil, "OVERLAY", font_name)
+        widget.note:SetPoint("TOPLEFT", widget.frame, "BOTTOMLEFT", 0, -4)
+        widget.note:SetJustifyH("LEFT")
+        widget.note:SetWordWrap(true)
+        widget.note:SetTextColor(1, 0.6, 0.2)
+        widget.note:Hide()
+        widget.noteHeight = 0
 
         widget.export = Cell.CreateButton(widget, nil, "accent-hover", {21, 17}, nil, nil, nil, nil, nil, L["Export"])
         widget.export:SetPoint("BOTTOMRIGHT", widget.frame, "TOPRIGHT", 0, 1)
@@ -5524,7 +5579,7 @@ local function CreateSetting_Auras(parent, index)
             if button == "LeftButton" and IsControlKeyDown() then
                 wipe(widget.t)
                 -- update list
-                widget:SetDBValue(widget.title, widget.t, widget.noUpDownButtons, widget.isZeroValid, widget.hasColorPicker)
+                widget:SetDBValue(widget.title, widget.t, widget.noUpDownButtons, widget.isZeroValid, widget.hasColorPicker, widget.secrecyMode)
                 -- update height
                 Cell.UpdateIndicatorSettingsHeight()
                 -- event
@@ -5542,27 +5597,48 @@ local function CreateSetting_Auras(parent, index)
         end
 
         -- show db value
-        function widget:SetDBValue(title, t, noUpDownButtons, isZeroValid, hasColorPicker)
+        -- fix from MiliUI: secrecyMode = "match" (a debuff-type custom indicator's list) or
+        -- "exclude" (the debuff blacklist) marks spells the game hides from addons; nil = off.
+        -- The widget is shared by every list, so each call sets it (or clears it) again.
+        function widget:SetDBValue(title, t, noUpDownButtons, isZeroValid, hasColorPicker, secrecyMode)
             widget.title = title
             widget.t = t
             widget.noUpDownButtons = noUpDownButtons
             widget.isZeroValid = isZeroValid
             widget.hasColorPicker = hasColorPicker
+            widget.secrecyMode = secrecyMode
+            widget.frame.secrecyMode = SecretDebuffs.Supported() and secrecyMode or nil
 
             widget.text:SetText(title)
+
+            -- fix from MiliUI: the note under the list
+            if widget.frame.secrecyMode then
+                local width = widget.frame:GetWidth()
+                widget.note:SetWidth((width and width > 50) and width or 230)
+                if secrecyMode == "exclude" then
+                    widget.note:SetText(L["SECRET_DEBUFF_BLACKLIST_TIPS"])
+                else
+                    widget.note:SetText(L["SECRET_DEBUFF_LIST_TIPS"]:format(L["Important Debuffs"], L["Debuffs"], L["Private Auras"]))
+                end
+                widget.note:Show()
+                widget.noteHeight = widget.note:GetStringHeight() + P.Scale(4)
+            else
+                widget.note:Hide()
+                widget.noteHeight = 0
+            end
 
             if not auraButtons[index] then auraButtons[index] = {} end
 
             CreateAuraButtons(widget.frame, auraButtons[index], t, noUpDownButtons, isZeroValid, hasColorPicker, function(n, diff)
                 local height = (n + 1) * P.Scale(20) - n * P.Scale(1)
                 widget.frame:SetHeight(height)
-                widget:SetHeight(height + P.Scale(22) + P.Scale(7))
+                widget:SetHeight(height + P.Scale(22) + P.Scale(7) + widget.noteHeight)
                 if diff then parent:SetHeight(parent:GetHeight() + P.Scale(diff)) end
             end)
 
             local height = (#t + 1) * P.Scale(20) - #t * P.Scale(1)
             widget.frame:SetHeight(height)
-            widget:SetHeight(height + P.Scale(22) + P.Scale(7))
+            widget:SetHeight(height + P.Scale(22) + P.Scale(7) + widget.noteHeight)
         end
     else
         widget = settingWidgets["auras"..index]

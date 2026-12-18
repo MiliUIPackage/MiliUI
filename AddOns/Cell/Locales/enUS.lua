@@ -30,6 +30,11 @@ select(2, ...).L = setmetatable({
     ["dispelBadge"] = "Mark dispellable debuffs with \"+\"",
     ["dispelBadgeTips"] = "Debuffs your current spec can dispel get a small white \"+\"|with a black outline in the top-right corner.|Applies to every category shown here.",
     ["showTooltipTips"] = "Hover an icon to see that aura's tooltip.|Drawn by the game itself, so it works in combat too.|The icons stay click-through.",
+    -- fix from MiliUI: debuff lists that match friendly debuffs by spell ID
+    ["SECRET_DEBUFF_LIST_TIPS"] = "Since 12.1 the game hides most boss and dungeon debuffs on group members from addons. This indicator doesn't update during boss fights, Mythic+ or arenas, and can't reliably track debuffs with an orange ID. Use %s, %s or %s for those.",
+    ["SECRET_DEBUFF_BLACKLIST_TIPS"] = "The game hides debuffs with an orange ID from addons, so this list can't reliably filter them out.",
+    ["SECRET_DEBUFF_MATCH"] = "The game hides this debuff from addons, so this indicator can't reliably track it.",
+    ["SECRET_DEBUFF_BLACKLIST"] = "The game hides this debuff from addons, so the blacklist can't reliably filter it out.",
     -- fix from MiliUI: Important Debuffs duration options
     ["shortDebuffsTips"] = "NPC debuffs Blizzard left out of every category above\nthat last no longer than the set seconds (bomb markers and the like).\nShown first, one icon at most.\nThe Debuffs indicator keeps showing them too.",
     ["durationLimitTips"] = "Boss/Role and Priority debuffs lasting longer than the set seconds,\nor with no duration, are left out of this indicator.\nCrowd controls and dispellable debuffs are never limited.\nWhile on, the Debuffs indicator shows every Boss/Role and Priority debuff.",
