@@ -624,6 +624,16 @@ local function CreateScaleAnim(group, target, order, duration, x, y, delay)
     end
 end
 
+-- 貼圖的尺寸就是終點（穩態），動畫從 from 倍縮放回 1 倍
+local function CreateScaleFromAnim(group, target, order, duration, from)
+    local scale = group:CreateAnimation("Scale")
+    scale:SetChildKey(target)
+    scale:SetOrder(order)
+    scale:SetDuration(duration)
+    scale:SetScaleFrom(from, from)
+    scale:SetScaleTo(1, 1)
+end
+
 local function CreateAlphaAnim(group, target, order, duration, fromAlpha, toAlpha, delay, appear)
     local alpha = group:CreateAnimation("Alpha")
     alpha:SetChildKey(target)
@@ -641,42 +651,24 @@ local function CreateAlphaAnim(group, target, order, duration, fromAlpha, toAlph
     end
 end
 
-local function AnimIn_OnPlay(group)
-    local frame = group:GetParent()
-    local frameWidth, frameHeight = frame:GetSize()
-    frame.spark:SetSize(frameWidth, frameHeight)
-    frame.spark:SetAlpha(not(frame.color) and 1.0 or 0.3*frame.color[4])
-    frame.innerGlow:SetSize(frameWidth / 2, frameHeight / 2)
-    frame.innerGlow:SetAlpha(not(frame.color) and 1.0 or frame.color[4])
-    frame.innerGlowOver:SetAlpha(not(frame.color) and 1.0 or frame.color[4])
-    frame.outerGlow:SetSize(frameWidth * 2, frameHeight * 2)
-    frame.outerGlow:SetAlpha(not(frame.color) and 1.0 or frame.color[4])
-    frame.outerGlowOver:SetAlpha(not(frame.color) and 1.0 or frame.color[4])
-    frame.ants:SetSize(frameWidth * 0.85, frameHeight * 0.85)
-    frame.ants:SetAlpha(0)
-    frame:Show()
-end
-
-local function AnimIn_OnFinished(group)
-    local frame = group:GetParent()
-    local frameWidth, frameHeight = frame:GetSize()
-    frame.spark:SetAlpha(0)
-    frame.innerGlow:SetAlpha(0)
-    frame.innerGlow:SetSize(frameWidth, frameHeight)
-    frame.innerGlowOver:SetAlpha(0.0)
-    frame.outerGlow:SetSize(frameWidth, frameHeight)
-    frame.outerGlowOver:SetAlpha(0.0)
-    frame.outerGlowOver:SetSize(frameWidth, frameHeight)
-    frame.ants:SetAlpha(not(frame.color) and 1.0 or frame.color[4])
-end
-
-local function AnimIn_OnStop(group)
-    local frame = group:GetParent()
-    local frameWidth, frameHeight = frame:GetSize()
-    frame.spark:SetAlpha(0)
-    frame.innerGlow:SetAlpha(0)
-    frame.innerGlowOver:SetAlpha(0.0)
-    frame.outerGlowOver:SetAlpha(0.0)
+-- 穩態（進場動畫播完之後的長相）：外圈整框、螞蟻線 0.85 框，其餘三張 alpha 0。
+-- Start 當下就寫好，**不靠動畫的回呼**。以前外圈的最終尺寸是 OnFinished 才縮回來的
+-- （OnPlay 先放成 2 倍、內圈半格），動畫只要沒正常播完——框在讀取畫面期間不可見、
+-- 祖先被藏——就永遠停在那個起始畫面：一個比圖示大兩倍的光框（玩家回報 2026-12-19，
+-- 爐石回城後）。現在進場動畫只做「從放大／縮小的狀態回到穩態」，動畫組結束（不管怎麼結束）
+-- 引擎就把貼圖還原成這裡寫的值。width／height ＝ 發光框自己的大小（宿主的 1.4 倍）。
+local function ButtonGlowRest(f, width, height)
+    local alpha = f.color and f.color[4] or 1
+    f.spark:SetSize(width, height)
+    f.spark:SetAlpha(0)
+    f.innerGlow:SetSize(width, height)
+    f.innerGlow:SetAlpha(0)
+    f.innerGlowOver:SetAlpha(0)
+    f.outerGlow:SetSize(width, height)
+    f.outerGlow:SetAlpha(alpha)
+    f.outerGlowOver:SetAlpha(0)
+    f.ants:SetSize(width * 0.85, height * 0.85)
+    f.ants:SetAlpha(alpha)
 end
 
 local function bgHide(self)
@@ -743,21 +735,31 @@ local function configureButtonGlow(f,alpha)
     f.animIn = f:CreateAnimationGroup()
     f.animIn.appear = {}
     f.animIn.fade = {}
+    -- 時間軸跟上游一樣（0.5 秒），差別只在貼圖的基準值是穩態：
+    --   內圈：半格 → 整框，亮著 0.3 秒再淡掉（穩態 alpha 0 ⇒ 前 0.3 秒要一支 alpha→alpha 的撐住）
+    --   外圈：2 倍 → 整框（穩態 alpha 就是亮的，不用動）
+    --   螞蟻線：前 0.3 秒壓在 0（0→0 撐住），再淡入到穩態
     CreateScaleAnim(f.animIn, "spark",          1, 0.2, 1.5, 1.5)
     CreateAlphaAnim(f.animIn, "spark",          1, 0.2, 0, alpha, nil, true)
-    CreateScaleAnim(f.animIn, "innerGlow",      1, 0.3, 2, 2)
-    CreateScaleAnim(f.animIn, "innerGlowOver",  1, 0.3, 2, 2)
+    CreateScaleFromAnim(f.animIn, "innerGlow",     1, 0.3, 0.5)
+    CreateScaleFromAnim(f.animIn, "innerGlowOver", 1, 0.3, 0.5)
     CreateAlphaAnim(f.animIn, "innerGlowOver",  1, 0.3, alpha, 0, nil, false)
-    CreateScaleAnim(f.animIn, "outerGlow",      1, 0.3, 0.5, 0.5)
-    CreateScaleAnim(f.animIn, "outerGlowOver",  1, 0.3, 0.5, 0.5)
+    CreateScaleFromAnim(f.animIn, "outerGlow",     1, 0.3, 2)
+    CreateScaleFromAnim(f.animIn, "outerGlowOver", 1, 0.3, 2)
     CreateAlphaAnim(f.animIn, "outerGlowOver",  1, 0.3, alpha, 0, nil, false)
     CreateScaleAnim(f.animIn, "spark",          1, 0.2, 2/3, 2/3, 0.2)
     CreateAlphaAnim(f.animIn, "spark",          1, 0.2, alpha, 0, 0.2, false)
+    CreateAlphaAnim(f.animIn, "innerGlow",      1, 0.3, alpha, alpha, nil, true)
+    f.animIn.fade[#f.animIn.fade + 1] = f.animIn.appear[#f.animIn.appear]   -- 撐住的那支起訖都跟著 alpha
     CreateAlphaAnim(f.animIn, "innerGlow",      1, 0.2, alpha, 0, 0.3, false)
+    local hold = f.animIn:CreateAnimation("Alpha")                         -- 螞蟻線前 0.3 秒壓在 0（不進 appear／fade）
+    hold:SetChildKey("ants")
+    hold:SetOrder(1)
+    hold:SetDuration(0.3)
+    hold:SetFromAlpha(0)
+    hold:SetToAlpha(0)
     CreateAlphaAnim(f.animIn, "ants",           1, 0.2, 0, alpha, 0.3, true)
-    f.animIn:SetScript("OnPlay", AnimIn_OnPlay)
-    f.animIn:SetScript("OnStop", AnimIn_OnStop)
-    f.animIn:SetScript("OnFinished", AnimIn_OnFinished)
+    -- 沒有 OnPlay／OnFinished／OnStop：穩態由 ButtonGlowRest 在 Start 當下寫好
 
     f.animOut = f:CreateAnimationGroup()
     f.animOut.appear = {}
@@ -796,7 +798,9 @@ local function noZero(num)
     end
 end
 
-function lib.ButtonGlow_Start(r,color,frequency,frameLevel)
+-- noAnim（上游沒有）：不播進場動畫，直接是穩態。給「狀態型」的發光用——亮不亮跟著狀態走、
+-- 排版或讀取畫面後會被重新點燈的那種，每次重點都閃一下進場是多餘的。
+function lib.ButtonGlow_Start(r,color,frequency,frameLevel,noAnim)
     if not r then
         return
     end
@@ -835,11 +839,10 @@ function lib.ButtonGlow_Start(r,color,frequency,frameLevel)
                 end
             end
         end
-		AnimIn_OnFinished(f.animIn)
-        f.outerGlow:SetAlpha(alpha)
+        ButtonGlowRest(f, width * 1.4, height * 1.4)
         if f.animOut:IsPlaying() then
             f.animOut:Stop()
-            f.animIn:Play()
+            if not noAnim then f.animIn:Play() end
         end
         f.throttle = throttle
     else
@@ -875,9 +878,11 @@ function lib.ButtonGlow_Start(r,color,frequency,frameLevel)
             end
         end
         f.throttle = throttle
+        ButtonGlowRest(f, width * 1.4, height * 1.4)
+        f:Show()
         DriverAdd(f, bgUpdate)
 
-        f.animIn:Play()
+        if not noAnim then f.animIn:Play() end
 
         if Masque and Masque.UpdateSpellAlert then
             Masque:UpdateSpellAlert(r, f)
@@ -1427,7 +1432,7 @@ function lib.AutoCastGlow_Attach(f, color, N, frequency, scale, width, height)
     PlayAnims(f)
 end
 
--- ButtonGlow 的穩態（AnimIn_OnFinished 之後的長相）：outerGlow 整框、螞蟻線 0.85 框。
+-- ButtonGlow 的穩態（同 ButtonGlowRest）：outerGlow 整框、螞蟻線 0.85 框。
 -- 螞蟻線是 IconAlertAnts（256² 的檔案，48² 一格、5×5 用 22 格）上的 REPEAT FlipBook，
 -- 一圈 22 × throttle 秒，跟上游 AnimateTexCoords 同速；貼圖不先 SetTexCoord（FlipBook
 -- 自己切格，這張是檔案不是 atlas，所以格寬高給 48）。入場閃光另做成一個**沒有 script**
