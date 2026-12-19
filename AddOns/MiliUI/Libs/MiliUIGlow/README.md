@@ -50,10 +50,13 @@ Cell 的私有表就叫 `Cell`，所以那邊是 `Cell.MiliUIGlow`。
 |---|---|
 | `PixelGlow_Start(r, color, N, frequency, length, th, xOffset, yOffset, border, key, frameLevel)` | `PixelGlow_Stop(r, key)` |
 | `AutoCastGlow_Start(r, color, N, frequency, scale, xOffset, yOffset, key, frameLevel)` | `AutoCastGlow_Stop(r, key)` |
-| `ButtonGlow_Start(r, color, frequency, frameLevel)` | `ButtonGlow_Stop(r)` |
+| `ButtonGlow_Start(r, color, frequency, frameLevel, noAnim)` | `ButtonGlow_Stop(r)` |
 | `ProcGlow_Start(r, options)` | `ProcGlow_Stop(r, key)` |
 
 另有 `glowList` / `startList` / `stopList` 三張表，內容與上游一致。
+
+`ButtonGlow_Start` 跟上游有兩處不同：穩態（外圈整框、螞蟻線）在 Start 當下就寫好，不靠進場動畫的回呼收尾
+（上游的動畫沒播完會停在起始畫面：外圈 2 倍、內圈半格）；第五個參數 `noAnim` 給真值就不播進場動畫。
 
 ### Attach API（上游沒有；給 12.1 引擎光環按鈕的子樹用）
 

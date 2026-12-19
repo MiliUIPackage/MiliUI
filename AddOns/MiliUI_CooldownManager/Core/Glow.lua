@@ -552,7 +552,8 @@ function G.WhenSized(h, fn)
 end
 
 -- 回傳實際畫上去的樣式（失敗回 nil）。shape：GlowShape 的結果（nil ＝ 方形、現狀）
-local function PaintOn(h, c, which, key, startAnim, shape)
+-- steady：快捷列樣式不播進場動畫、直接畫穩態（狀態型的發光：「就緒時一直亮」，見 Start）
+local function PaintOn(h, c, which, key, startAnim, shape, steady)
     if not (h and LCG) then return nil end
     if not HostSized(h) then return nil end      -- 尺寸還沒解析：不畫（見上）
     local t = c.type
@@ -575,7 +576,7 @@ local function PaintOn(h, c, which, key, startAnim, shape)
     if t == "autocast" then
         ok = pcall(LCG.AutoCastGlow_Start, h, color, lines, freq, 1, 0, 0, key, GLOW_LIFT)
     elseif t == "button" then
-        ok = pcall(LCG.ButtonGlow_Start, h, color, freq, GLOW_LIFT)
+        ok = pcall(LCG.ButtonGlow_Start, h, color, freq, GLOW_LIFT, steady and true or nil)
         if ok and (art or btnTouched) then pcall(SkinButton, h, art) end
     elseif t == "proc" then
         if art then
@@ -669,7 +670,10 @@ local function Start(rec, which, barKey, c)
     rec.glowSig = rec.glowSig or {}
     if rec.glowOn[which] and rec.glowSig[which] == sig then return end
     Stop(rec, which)
-    local t = PaintOn(h, c, which, which, which == "proc", shape)
+    -- 「就緒時一直亮」是狀態不是事件：排版、讀取畫面後都會重新點燈，不播進場動畫（2026-12-19 使用者決定）。
+    -- 亮幾秒／亮到使用為止是「轉好那一刻」點的，照舊有進場
+    local steady = which == "ready" and ReadyMode(barKey, rec) == "whileReady"
+    local t = PaintOn(h, c, which, which, which == "proc", shape, steady)
     if t then
         rec.glowOn[which] = t
         rec.glowSig[which] = sig
