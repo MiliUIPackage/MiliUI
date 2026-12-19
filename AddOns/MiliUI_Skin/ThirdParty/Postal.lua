@@ -13,9 +13,10 @@
 -- | `PostalSelectReturnButton` | 收件匣「返回」 | 同上 | `Skin.Button` |
 -- | `PostalOpenAllButton` | 收件匣「收取全部」 | 同上 | `Skin.Button` |
 -- | `OpenMailForwardButton` | 讀信視窗「轉寄」 | 同上 | `Skin.Button` |
--- | `Postal_ModuleMenuButton` | 視窗右上的 ▼ | 小圖示鈕 | `Skin.IconButton`（`inset = 4`） |
--- | `Postal_OpenAllMenuButton` | 「收取全部」右邊的 ▼ | 同上 | `Skin.IconButton`（`inset = 4`） |
--- | `Postal_BlackBookButton` | 寄信頁收件人欄右邊的 ▼ | 同上 | `Skin.IconButton`（`inset = 4`） |
+-- | `Postal_ModuleMenuButton` | 視窗右上的 ▼ | 小圖示鈕 | `Skin.IconButton`（`inset = 4`、`glyph = "chevronDown"`） |
+-- | `Postal_OpenAllMenuButton` | 「收取全部」右邊的 ▼ | 同上 | 同上 |
+-- | `Postal_BlackBookButton` | 寄信頁收件人欄右邊的 ▼ | 同上 | 同上 |
+-- | `Postal_QuickAttachButton1..N` | 寄信頁視窗右外側那一排「快速附加」圖示 | `ActionButtonTemplate` | 本檔的 `SkinQuickAttach` |
 -- | `PostalInboxCB1..7` | 每一列左邊的勾選框 | `UICheckButtonTemplate` 系 | `Skin.CheckBox` |
 --
 -- ⚠⚠ **「收取全部」有兩顆，兩顆都要有皮。** 暴雪自己那顆 `OpenAllMail`
@@ -48,7 +49,11 @@
 -- | 四顆按鈕的 `Left`／`Right`／`Middle` | `SetAlpha(0)`（`Skin.Button`） |
 -- | 同四顆 | `SetNormalFontObject(GameFontHighlight)` |
 -- | 同四顆的 Highlight | `SetAlpha(0)`（滑過自己畫，`Engine.TrackButtonHover`） |
--- | 三顆 ▼ 小鈕的 Normal／Pushed／Disabled／Highlight | `SetAlpha(0)`（`Skin.IconButton`） |
+-- | 三顆 ▼ 小鈕的 Normal／Pushed／Disabled／Highlight | `SetAlpha(0)`（`Skin.IconButton` 的 `glyph` 模式，箭頭改畫自己的 ⌄ 線條圖記） |
+-- | 快速附加鈕的 Normal／Checked／`SlotBackground`／`SlotArt` | `SetAlpha(0)` |
+-- | 同上的 Highlight | `SetColorTexture`（白 8%，`Engine.ButtonStates`） |
+-- | 同上的 `icon` | `RemoveMaskTexture`（`Engine.UnmaskIcon`）＋ `SetTexCoord`（裁邊） |
+-- | `PostalOpenAllButton` | `Engine.ShiftRoot`（置中，見 `Apply`） |
 -- | `PostalInboxCB1..7` 的 Normal／Pushed／Disabled／Highlight | `SetAlpha(0)` |
 -- | 同七顆的 Checked／DisabledChecked | `SetAlpha(1)` ＋ 形狀遮罩／去飽和 ＋ 職業色 |
 -- | 以上各框 | `CreateFrame` 掛自己的 overlay（錨在目標上、不吃滑鼠、零腳本） |
@@ -63,7 +68,9 @@
 ------------------------------------------------------------
 -- ## 刻意不碰的東西
 --
--- * **那幾顆按鈕的文字內容與它自己的選單** —— 彈出的選單一律不碰（STYLE.md ③）。
+-- * **那幾顆按鈕的文字內容與它自己的選單內容** —— 選單的列、勾、箭頭、字一律不碰（STYLE.md ③）。
+--   ⚠ 三顆 ▼ 彈出來的是**暴雪的舊式下拉清單**（`DropDownList1..N`，不是這支插件的框），
+--   它的底與邊由 `Skins/Menu.lua` 的舊式下拉那一段統一換（所有用舊式下拉的插件一起），不在這一份。
 -- * **它掛在暴雪信件列上的任何東西的位置** —— `SetPoint`／`SetSize` 對伴隨元件
 --   跟對暴雪物件同一條線，契約禁止。
 ------------------------------------------------------------
@@ -71,6 +78,7 @@ local _, ns = ...
 
 local Skin = ns.Skin
 local E = ns.Engine
+local T = ns.Tokens
 
 ------------------------------------------------------------
 -- ⚠ 一律 `_G[...]` 判斷，**找不到就靜默跳過**，不走 `E.Missing`
@@ -93,6 +101,59 @@ local ICON_BUTTONS = {
 
 local CHECKBOXES = 7              -- PostalInboxCB1..7
 
+------------------------------------------------------------
+-- 「快速附加」那一排（寄信頁、視窗右外側，一顆一種專業材料）
+--
+-- 出處：Postal/Modules/QuickAttach.lua:28-45 `CreateQAButton` ——
+--   `CreateFrame("Button", "Postal_QuickAttachButtonN", SendMailFrame, "ActionButtonTemplate")`、
+--   `SetScale(0.73)`、從 `MailFrame` 的 TOPRIGHT 往下一顆接一顆（間距 0、每顆 45 高）。
+--   正式服 13 顆，數量跟著版本走 ⇒ 掃到沒有為止。
+-- 模板（Blizzard_ActionBar/Mainline/ActionButtonTemplate.xml:4-）：
+--   `icon`（無錨點＝鋪滿）＋ `IconMask`（圓角遮罩）、`SlotBackground`／`SlotArt`（空格底）、
+--   NormalTexture（圓角框）、Highlight、Pushed、Checked。
+--   它是插件自己 `CreateFrame` 出來的普通按鈕（沒有 action 屬性、不在快捷列上），不是 secure 動作鈕。
+--
+-- 做什麼：圓角框與空格底中和、圓角遮罩拿掉後裁邊、畫一圈 1px 方框（蓋在圖示上）。
+--   * 相鄰兩顆之間只畫一條線：第二顆起不畫上邊（共用上一顆的下邊），不然接縫是 2px。
+--   * 遮罩拿不掉（戰鬥中）就整顆先不動，下次開信箱再來 —— 否則是「方框裡一顆圓角圖」。
+--   * Checked 中和：它是 CheckButton 模板，點一下就會被 C 端勾起來、亮一圈黃框，
+--     但這排按鈕沒有「勾選」這個狀態（Postal 零處 SetChecked／GetChecked）。
+------------------------------------------------------------
+local QUICK_ATTACH_MAX = 30       -- 安全上限；實際掃到第一個不存在的名字就停
+
+local function SkinQuickAttach()
+    for i = 1, QUICK_ATTACH_MAX do
+        local key = "Postal_QuickAttachButton" .. i
+        local btn = _G[key]
+        if not btn then break end
+
+        local icon, mask
+        pcall(function() icon, mask = btn.icon, btn.IconMask end)
+        -- 沒有遮罩（別的版本的模板）＝圖示本來就是方的，照樣上皮
+        local square = icon and (not mask or E.UnmaskIcon(icon, mask, key .. ".icon"))
+        if square then
+            E.CropIcon(icon, key .. ".icon")
+            for _, k in ipairs({ "SlotBackground", "SlotArt" }) do
+                local r
+                if pcall(function() r = btn[k] end) and r then E.Neutralize(r, key .. "." .. k) end
+            end
+            for _, getter in ipairs({ "GetNormalTexture", "GetCheckedTexture" }) do
+                if type(btn[getter]) == "function" then
+                    local ok, tex = pcall(btn[getter], btn)
+                    if ok and tex then E.Neutralize(tex, key .. "." .. getter) end
+                end
+            end
+            E.ButtonStates(btn, key)
+            local ov = E.Overlay(btn, {
+                key = key .. ".border",
+                levelOffset = 1,
+                skipEdges = i > 1 and { "TOP" } or nil,
+            })
+            E.Paint(ov, { 0, 0, 0, 0 }, T.border)
+        end
+    end
+end
+
 local function Apply()
     for _, name in ipairs(BUTTONS) do
         local btn = _G[name]
@@ -106,8 +167,19 @@ local function Apply()
     end
     for _, name in ipairs(ICON_BUTTONS) do
         local btn = _G[name]
-        if btn then Skin.IconButton(btn, name, { inset = 4 }) end
+        -- 2026-12-19 使用者要求：▼ 換成套組的樣子。原本只把暴雪那張立體小箭頭
+        -- （`UI-ChatIcon-ScrollDown-*`，圓角底＋金箭頭）染暗，看起來還是原生按鈕；
+        -- 改成跟收件匣翻頁鈕同一套：素材整組中和、自己畫 ⌄ 線條圖記，三態交給引擎。
+        if btn then
+            Skin.IconButton(btn, name, {
+                inset = 4,
+                glyph = "chevronDown",
+                glyphColor = T.textDim,
+                trackEnabled = true,
+            })
+        end
     end
+    SkinQuickAttach()
     for i = 1, CHECKBOXES do
         local cb = _G["PostalInboxCB" .. i]
         if cb then Skin.CheckBox(cb, "PostalInboxCB" .. i) end
@@ -129,6 +201,23 @@ local function Apply()
         local open, ret = _G.PostalSelectOpenButton, _G.PostalSelectReturnButton
         if open then E.ShiftRoot(open, "RIGHT", mail, "TOP", -3, -42, "PostalSelectOpenButton") end
         if ret then E.ShiftRoot(ret, "LEFT", mail, "TOP", 3, -42, "PostalSelectReturnButton") end
+    end
+
+    -- 「收取全部」＋它右邊的 ▼ 整組置中（2026-12-19 使用者要求，實機擷圖按鈕左緣壓到「上頁」）
+    --
+    -- 原因：Postal 錨的是 `CENTER → InboxFrame TOP -36,-399`（Modules/OpenAll.lua:98-102，
+    --   frFR 是 -46），寬 120 ⇒ 按鈕佔 x ∈ [-96, 24]，左邊離翻頁鈕的「上頁」太近；
+    --   中文字大，字尾就被按鈕蓋住。右邊到「繼續」之間反而空著一大段。
+    -- 做法：`Engine.ShiftRoot` 同名錨點改掛 `MailFrame` 的 TOP、x 改 -12：
+    --   按鈕 [-72, 48] ＋ ▼ 的可見方塊 [50, 72]（▼ 錨在按鈕 RIGHT -2、30 寬、皮內縮 4）
+    --   ⇒ 整組 [-72, 72] 對稱於視窗中線，跟上面的「開啟／返回」同一條中線。y 照 Postal 原值。
+    --   * 相對框從 `InboxFrame` 換成 `MailFrame`：12.1.7 起 `InboxFrame` 鋪滿 `MailFrame`
+    --     （MailFrame.xml:291-295），兩者的 TOP 同一點；更早的版本 `InboxFrame` 比視窗寬，
+    --     掛 `MailFrame` 才是真的中線（同「開啟／返回」那一段）。
+    --   * Postal 只在建立時錨一次、之後零處重設或讀回（grep 過）；▼ 錨在這顆上，跟著走。
+    if mail then
+        local openAll = _G.PostalOpenAllButton
+        if openAll then E.ShiftRoot(openAll, "CENTER", mail, "TOP", -12, -399, "PostalOpenAllButton") end
     end
 
     -- 收件人欄的 ▼ 貼回輸入框右邊（2026-11-22 使用者要求，實機擷圖它飄到「郵資」的銅幣上）

@@ -1,5 +1,6 @@
 ------------------------------------------------------------
 -- 配方：暴雪共用選單的**外框**（`Blizzard_Menu`：下拉選單、右鍵選單、篩選選單…）
+--       ＋ 舊式下拉清單（`UIDropDownMenu` 的 `DropDownList1..N`，只剩插件在用；段落在檔尾）
 --
 -- 全遊戲的彈出選單都是同一套（拍賣場「過濾方式」、背包排序、單位右鍵…），所以這一份
 -- 一開就是全部一起換。範圍與掛點照 EllesmereUI（`EllesmereUIBlizzardSkin.lua` 的
@@ -129,7 +130,89 @@ local function OnGenerate(frame)
     end
 end
 
+------------------------------------------------------------
+-- 舊式下拉清單（`UIDropDownMenu`：`DropDownList1..N`）
+--
+-- 2026-12-19 使用者要求（郵件增強插件的三個 ▼ 選單還是原生的圓角提示框）。暴雪自己在
+-- 正式服已經全面改用上面那套新選單，舊式這一套只剩插件在用，但框是暴雪的、全插件共用
+-- ⇒ 皮放在這裡、跟新式選單同一個開關，一換就是所有用舊式下拉的插件一起。
+-- 範圍同上：**只換清單框的底與邊**，列、勾、箭頭、標題字一律不碰。
+--
+-- 出處（Gethe/wow-ui-source live）：
+--   Blizzard_SharedXML/Mainline/UIDropDownMenuTemplates.xml:116-120 `UIDropDownListTemplate`：
+--     `$parentBackdrop`（`DialogBorderDarkTemplate`，一般下拉）與
+--     `$parentMenuBackdrop`（`TooltipBackdropTemplate`、setAllPoints，`displayMode = "MENU"`）兩個子框。
+--   Blizzard_SharedXML/Mainline/UIDropDownMenu.lua:1178-1191 `ToggleDropDownMenu`：
+--     每次開都依 displayMode 對那兩個子框 `Show`／`Hide` 二選一（`hideBackdrops` 則兩個都藏）。
+--     ⇒ 我們的底掛在**那兩個子框各自底下**，顯示與否跟著暴雪走，不必自己判斷模式。
+--   同檔 :342-360 `UIDropDownMenu_CreateFrames`：第 4 層以後的清單是用到才建的。
+--   同檔 :1084 `listFrame:SetScale(uiScale)`：清單框沒有 parent、每次開才設縮放
+--     ⇒ 邊寬每次開都重算（跟新式選單同一個理由，規則 ③「顯示時換算」）。
+--
+-- ## taint 接觸面清單（舊式下拉）
+--
+-- | 對象 | 動作 |
+-- |---|---|
+-- | 全域 `ToggleDropDownMenu` | `hooksecurefunc`，內容**只有**排一個 `C_Timer.After(0)` |
+-- | `DropDownListNBackdrop`／`…MenuBackdrop` 自己的貼圖與 `NineSlice` | `SetAlpha(0)`，延一幀之後才做 |
+-- | 同兩個子框 | `Engine.Overlay`（我們自己的子框：`T.tipFill` 底＋1px 職業色邊，層級在清單的列之下） |
+--
+-- 底可以是子框（新式選單不行）：這裡的清單框不是池化的，列的層級固定在清單框之上，
+-- 而我們的子框掛在底框底下、層級是底框 −1（＝清單框那一層），漂不到列的上面。
+-- 代價同新式：第一次開的那一幀看得到原本的圓角底（之後 alpha 一直是 0，不會再閃）。
+------------------------------------------------------------
+local LEGACY_BACKDROPS = { "Backdrop", "MenuBackdrop" }
+local LEGACY_MAX = 20     -- 安全上限；實際掃到第一個不存在的清單就停
+
+local function SkinLegacyBackdrop(bd, key)
+    if type(bd) ~= "table" or not E.Usable(bd, key) then return end
+    E.NeutralizeRegions(bd, key)
+    local nine
+    if pcall(function() nine = bd.NineSlice end) and nine then
+        E.Neutralize(nine, key .. ".NineSlice")
+    end
+    local ov = E.Overlay(bd, { key = key, parent = bd })
+    if ov then
+        E.RelayoutRec(ov)
+        E.Paint(ov, T.tipFill, { T.Accent() })
+    end
+end
+
+local legacyArmed, legacyBroken = false, false
+
+local function FlushLegacy()
+    legacyArmed = false
+    if legacyBroken then return end
+    local ok, err = pcall(function()
+        for i = 1, LEGACY_MAX do
+            local name = "DropDownList" .. i
+            if not _G[name] then break end
+            for _, suffix in ipairs(LEGACY_BACKDROPS) do
+                SkinLegacyBackdrop(_G[name .. suffix], name .. suffix)
+            end
+        end
+    end)
+    if not ok then
+        legacyBroken = true
+        E.NoteBrokenHook("ToggleDropDownMenu")
+        ns.ReportError(err)
+    end
+end
+
+-- 勾裡只排程、不碰
+local function OnLegacyToggle()
+    if legacyBroken or legacyArmed then return end
+    legacyArmed = true
+    C_Timer.After(0, FlushLegacy)
+end
+
 local function Hooks()
+    -- 舊式下拉：整套不在就靜默跳過（它在 Deprecated 的路上，哪天拿掉不是事故）
+    if type(_G.ToggleDropDownMenu) == "function" then
+        hooksecurefunc("ToggleDropDownMenu", OnLegacyToggle)
+        OnLegacyToggle()   -- 已經存在的清單先換掉，第一次開就不會閃
+    end
+
     local hooked = false
     for _, name in ipairs({ "MenuStyle1Mixin", "MenuStyle2Mixin" }) do
         local mixin = _G[name]
