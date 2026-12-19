@@ -30,7 +30,7 @@ repo 是**公開的**（github.com/MiliUIPackage/MiliUI），玩家會整包 clo
 |---|---|
 | [.claude/skills/](.claude/skills/) | 技能，會依情境自動觸發，附帶的腳本放各自的 `scripts/` |
 | [.claude/notes/](.claude/notes/) | API 規則與各插件現況，索引在 [notes/README.md](.claude/notes/README.md) |
-| [.claude/scripts/](.claude/scripts/) | 不屬於任何單一技能的工具：`check-all.sh`（提交前檢查，底下是 `check_lua.py`／`check_cell.py`／`check_toc.py`／`check_locales.py`／`check_skin.py`／`check_forks.py`／`run_tests.sh`，以及 `third-party-manifest.py --check`、`notes-index.py --check`）、`sync-notes.sh`（把 memory 匯出成 notes，順手重寫索引）、`sync-widgets.py`（把共用層從本體同步到各插件）、`third-party-manifest.py`（產生根目錄的 `THIRD_PARTY.md`：第三方插件的上游／版本／最近同步，`update:` 之後要重跑）、`prune-merged-branches.sh`（合併後清掉已合進 master 的 `claude/*` 分支）、`release-notes.sh`（給 `miliui-release-notes` 技能用）、`cell-mouse-icons.py`／`cell-target-arrow.py`（Cell 的圖示，用腳本畫） |
+| [.claude/scripts/](.claude/scripts/) | 不屬於任何單一技能的工具：`check-all.sh`（提交前檢查，底下是 `check_lua.py`／`check_cell.py`／`check_toc.py`／`check_locales.py`／`check_skin.py`／`check_forks.py`／`run_tests.sh`，以及 `third-party-manifest.py --check`、`notes-index.py --check`）、`sync-notes.sh`（把 memory 匯出成 notes，順手重寫索引）、`sync-widgets.py`（把共用層從本體同步到各插件）、`third-party-manifest.py`（產生根目錄的 `THIRD_PARTY.md`：第三方插件的上游／版本／最近同步，`update:` 之後要重跑）、`prune-merged-branches.sh`（合併後清掉已合進 master 的 `claude/*` 分支）、`release-notes.sh`（給 `miliui-release-notes` 技能用）、`cell-pr.sh`（把 Cell 鏡像 repo 上的 PR 收進 `AddOns/Cell`）、`cell-mouse-icons.py`／`cell-target-arrow.py`（Cell 的圖示，用腳本畫） |
 | [.claude/patches/](.claude/patches/) | 第三方插件本地修補的**重套腳本**（上游更新洗掉後跑一下就回來），慣例見裡面的 README |
 
 `.claude/*.local.json` 是個人設定，不進版控。
@@ -74,6 +74,9 @@ API 改成 secret value，照舊寫法會直接崩潰，而且錯誤訊息不會
   `MiliUI_CooldownManager` 的離線測試、第三方插件的本地修補有沒有被上游更新洗掉、`THIRD_PARTY.md` 與筆記自動索引有沒有過期、`.claude/notes` 有沒有落後 memory）。
   遊戲裡沒有測試可跑，這幾樣都是「不報錯但會壞」的類型。同一批腳本由
   [.github/workflows/checks.yml](.github/workflows/checks.yml) 在 push 時再跑一次。
+- **Cell 對外的 repo 是鏡像**（github.com/MiliChang/Cell-Fan-Update）：`AddOns/Cell` 的 commit 與 `Cell-r*` tag 由
+  [.github/workflows/cell-mirror.yml](.github/workflows/cell-mirror.yml) 單向鏡射過去，那邊不直接改。那邊的 PR 用
+  `bash .claude/scripts/cell-pr.sh <編號>` 收進這裡，細節見 [project-cell-fan-update-mirror](.claude/notes/project-cell-fan-update-mirror.md)。
 - **commit 訊息**：`feat:` / `fix:` / `update:` / `chore:` 開頭，後面接中文或英文簡述，
   通常點名插件（例：`fix: Platynator 翻譯`、`update: Cell`）。
 - **回報用語**：使用者用繁體中文，回覆也用繁體中文。

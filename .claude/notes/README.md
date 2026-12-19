@@ -156,6 +156,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-cell-compact-pets.md](project-cell-compact-pets.md) | Cell 寵物的「一排小格／大框」：切齊規則、自動選上下、共用 PetFrame 的安全表頭、提示列避讓；未實機 |
 | [project-cell-member-order.md](project-cell-member-order.md) | Cell 的「隊內順序」從錨點獨立出來、主要頁的排列示範圖（點角落選起點）：兩種標頭兩種做法、語系只換有翻的；未實機 |
 | [project-cell-fork-license-decision.md](project-cell-fork-license-decision.md) | Cell 沿用原名不另立：不自己重寫團隊框架、約 83% 仍是原版程式，原版授權禁止改名、修改限自用 |
+| [project-cell-fan-update-mirror.md](project-cell-fan-update-mirror.md) | Cell 的公開鏡像 repo（Cell-Fan-Update）：套組單向鏡射、tag→Release；那邊的 PR 用 `cell-pr.sh` 收回套組，不按 Merge |
 | [project-cell-unitbutton-local-ceiling.md](project-cell-unitbutton-local-ceiling.md) | Cell 貼著 Lua 兩個硬上限：UnitButton.lua 主 chunk 200 個 local（餘裕 43）、函式 60 upvalue；`check_cell.py` 已進 check-all／CI |
 | [wow-cell-fork-comm.md](wow-cell-fork-comm.md) | Cell 改版的 comm 處理 |
 | [wow-cell-neergy-fork.md](wow-cell-neergy-fork.md) | NeeRgY/Cell 平行 fork：可參考什麼、不要抄什麼；秘密光環指紋技巧 |
@@ -286,7 +287,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-tinyinspect-secret-guid.md](project-tinyinspect-secret-guid.md) | TinyInspect 秘密 GUID —— 讀不到就退回比對 unit token |
 
 <!-- notes-index:start -->
-## 全部筆記（自動產生，共 216 篇）
+## 全部筆記（自動產生，共 217 篇）
 
 由 `python3 .claude/scripts/notes-index.py` 從各篇 frontmatter 的 `description` 產生；`sync-notes.sh` 匯出後會自動重寫。上面的分組索引是人手整理的，這裡保證不漏篇。
 
@@ -417,6 +418,7 @@ memory 那邊改過就重跑一次。**以 memory 為準**，這裡是匯出結�
 | [project-burst-helper.md](project-burst-helper.md) | 自製 MiliUI_BurstPotionHelper 爆發藥水切換插件的設計與維護——戰鬥零讀取避免秘密值、SecureHandler 切換、item:ID 不用 bag slot、選擇持久化只存意圖、分環境記憶、團隊副本只在首領戰喝（「首領戰」的 secure 定義＝這場戰鬥見過 bossN 就鎖存到脫戰）；藥水 itemID 每季更新 |
 | [project-cell-auracontainer-rewrite.md](project-cell-auracontainer-rewrite.md) | Cell 光環指示器改走 12.1 AuraContainer（路線 A）的現況架構、設計規則、通則教訓與待辦 |
 | [project-cell-compact-pets.md](project-cell-compact-pets.md) | Cell 寵物的兩種樣式「一排小格／大框」（layout.pet.compact，預設一排小格、含舊玩家）：切齊規則、上下自動選邊、共用 PetFrame 的安全表頭、提示列避讓、以及哪些地方要問「寵物在不在隊友旁邊」；2026-12-15 完成，未實機 |
+| [project-cell-fan-update-mirror.md](project-cell-fan-update-mirror.md) | Cell 的公開鏡像 repo（MiliChang/Cell-Fan-Update）——套組的 AddOns/Cell 單向鏡射過去的機制、發版 tag 與 Release、那邊的 PR 怎麼收回套組、不能做的事 |
 | [project-cell-fork-license-decision.md](project-cell-fork-license-decision.md) | Cell 維持沿用原名、不另立自製團隊框架的決定；原版授權限制與分歧程度量測 |
 | [project-cell-libgroupinfo-secret-guid.md](project-cell-libgroupinfo-secret-guid.md) | Cell LibGroupInfo 秘密 GUID 當 table key 報錯的就地修補（Cell 已不追上游，不需重套） |
 | [project-cell-member-order.md](project-cell-member-order.md) | Cell 版面的「隊內順序」從錨點獨立出來（layout.main.memberOrder）＋主要頁的排列示範圖（點角落選起點、方向與隊內順序用切換鈕）；單欄標頭與合併標頭兩種做法及原因；2026-12-19 完成，未實機 |
