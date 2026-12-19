@@ -291,7 +291,8 @@ local function SkinMoneyInput(frame, globalName, key)
             E.NeutralizeKeys(box, { "left", "right" }, bkey)
             E.NeutralizeGlobals({ globalName .. part.suffix .. "Middle" })
             local ov = E.Overlay(box, { key = bkey })
-            E.Paint(ov, T.fillInset, T.border)
+            -- 三格都坐在內嵌區上、底同色 ⇒ 邊用亮的那條（見 `T.borderInset`）
+            E.Paint(ov, T.fillInset, T.borderInset)
         else
             E.Missing(bkey)
         end
@@ -540,7 +541,9 @@ local function SkinSendMail()
 
     local scroll = _G.SendMailScrollFrame
     if scroll then
-        Skin.BorderOnly(scroll, "SendMailScrollFrame")
+        -- 內文框與附件格都坐在 `MailFrame.Inset` 上、底同色 ⇒ 邊用亮的那條
+        -- （`T.borderInset`；純黑線在這裡看不出格子，2026-12-19 實機擷圖）。
+        Skin.BorderOnly(scroll, "SendMailScrollFrame", { border = T.borderInset })
         local bar
         if pcall(function() bar = scroll.ScrollBar end) and bar then
             Skin.ScrollBar(bar, "SendMailScrollFrame.ScrollBar")
@@ -555,7 +558,7 @@ local function SkinSendMail()
         local name = "SendMailAttachment" .. i
         local btn = _G[name]
         if btn then
-            Skin.ItemButton(btn, name)
+            Skin.ItemButton(btn, name, { border = T.borderInset })
             -- 那張格子底（`UI-Slot-Background`，:177）**無名也沒有 parentKey**
             -- ⇒ 只剩 GetRegions 一條路。掃的時候要把「不是裝飾」的留下來：
             -- `icon` 是內容、`IconBorder` 已經中和過（再掃一次無害但省得重複）、
@@ -750,7 +753,7 @@ local function SkinOpenMail()
 
     local scroll = _G.OpenMailScrollFrame
     if scroll then
-        Skin.BorderOnly(scroll, "OpenMailScrollFrame")
+        Skin.BorderOnly(scroll, "OpenMailScrollFrame", { border = T.borderInset })
         local bar
         if pcall(function() bar = scroll.ScrollBar end) and bar then
             Skin.ScrollBar(bar, "OpenMailScrollFrame.ScrollBar")
@@ -764,7 +767,7 @@ local function SkinOpenMail()
     for _, name in ipairs(OPEN_MAIL_ITEM_BUTTONS) do
         local btn = _G[name]
         if btn then
-            Skin.ItemButton(btn, name)
+            Skin.ItemButton(btn, name, { border = T.borderInset })
         else
             E.Missing(name)
         end
@@ -773,7 +776,7 @@ local function SkinOpenMail()
         local name = "OpenMailAttachmentButton" .. i
         local btn = _G[name]
         if btn then
-            Skin.ItemButton(btn, name)
+            Skin.ItemButton(btn, name, { border = T.borderInset })
         else
             E.Missing(name)
         end

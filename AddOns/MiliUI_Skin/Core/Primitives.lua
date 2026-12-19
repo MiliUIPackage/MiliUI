@@ -1094,6 +1094,9 @@ end
 -- opts:
 --   noFill     不要畫底（格子底下已經有別的底材時用）
 --   keepNormal 不要中和 NormalTexture（那張雕花空格圖就是這顆按鈕的全部長相時用）
+--   border     沒有品質時的邊色（預設 `T.border`）。格子坐在 `fillInset` 上時給
+--              `T.borderInset`，不然空格跟背景同色、黑線看不出來。
+--              記在我們自己的 overlay 上，之後每次重刷都沿用。
 function Skin.ItemButton(btn, key, opts)
     if not E.Usable(btn, key) then return end
     opts = opts or {}
@@ -1127,8 +1130,9 @@ function Skin.ItemButton(btn, key, opts)
         levelOffset = 1,
         borderSize = T.itemBorderSize,
     })
-    E.Paint(ov, TRANSPARENT, T.border)
-    E.PassBorderColor(ov, border)
+    if ov then ov.plainBorder = opts.border end
+    E.Paint(ov, TRANSPARENT, opts.border or T.border)
+    E.PassBorderColor(ov, border, opts.border)
 
     -- 登記進弱鍵表，之後暴雪每次更新這顆格子都會回到 `Skin.ItemButtonRefresh`
     E.TrackItemButton(btn, key)
@@ -1148,7 +1152,7 @@ function Skin.ItemButtonRefresh(btn, key)
         --   所以中和也要重下一次，不然圓角框會跟我們的方框疊在一起。
         E.Neutralize(border, key .. ".IconBorder")
     end
-    E.PassBorderColor(ov, border)
+    E.PassBorderColor(ov, border, ov.plainBorder)
 
     local icon = ItemButtonIcon(btn)
     if icon then E.CropIcon(icon, key .. ".icon") end
