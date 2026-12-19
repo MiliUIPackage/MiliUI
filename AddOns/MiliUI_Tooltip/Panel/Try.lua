@@ -7,6 +7,11 @@
 --      排一次 Reconcile。原因：post-call 在暴雪 ProcessInfo 的中間——比價框的「若你更換此裝備…」、
 --      別家插件 post-call 加的行，都是**同一幀、我們之後**才補上的。當幀就畫會畫出「少那幾行」的版本，
 --      輪詢再畫回完整版；比價重建每秒二十幾次 ⇒ 兩版交替＝閃爍（2026-10-18 實機回報）。
+--   2b. **一份提示由好幾段資料串成**（巔峰天賦：每個階段一次 ProcessInfo、各自的法術 ID ⇒ 同一次建構裡
+--      post-call 進來好幾次、key 都不同）：中間沒被清過（沒有等著認領的 Release／OnHide）的不同 key＝接在同一份
+--      後面，當幀照畫但記進 state.panelKeys、幾何不歸零；之後重建時名單裡的 key 都算「同一件」。
+--      以前每一段都當成換了一件：重建時當幀重畫，而操作說明行（「點擊這裡學習」）是最後一段之後才加的
+--      ⇒ 每次重建少那幾行一幀（2026-12-19 玩家回報：巔峰天賦每 2～3 秒閃一次）
 --   3. **新物件**（key 不同、panel 沒顯示）→ 立刻畫（第一次顯示要快），再排一次 Reconcile 補齊同一幀後加的行
 --   4. Reconcile（C_Timer.After(0)，每個 state 同時只排一個）：CollectLines 重讀、比指紋，三種情況：
 --      * 行數**多於**這件看過的最多 ⇒ 立刻重畫（補齊＝長大；第一次顯示少了法術說明行之類，這是唯一允許的可見變化）
@@ -193,6 +198,7 @@ function Panel.Restore(tip, state)
     state.reconcileToken = (state.reconcileToken or 0) + 1    -- 排著的 Reconcile 作廢
     state.reconcilePending = nil
     state.panelFingerprint, state.panelKey, state.panelFullLines, state.partialSince = nil, nil, nil, nil
+    state.panelKeys = nil
     state.pendingFingerprint, state.pendingSince = nil, nil
     state.panelMaxWidth, state.panelMaxTotalHeight = nil, nil
     state.nativeMaxW, state.nativeMaxH = nil, nil          -- 原生的自然尺寸也只長不縮（Native.Fit）
@@ -481,9 +487,11 @@ function Panel.Try(tip, state, dataType, data)
 
     local key = Panel.Key(kind, data)
     local panel = state.panel
+    local live = key and panel and panel:IsShown() and state.native and true or false
+    local keys = state.panelKeys
 
-    -- 同一件的重建：當幀不畫，下一幀 Reconcile 拿完整版
-    if key and key == state.panelKey and panel and panel:IsShown() and state.native then
+    -- 同一件的重建：當幀不畫，下一幀 Reconcile 拿完整版。這份提示串過的每一段都算（檔頭 2b）
+    if live and (key == state.panelKey or (keys and keys[key])) then
         if ns.logEnabled then ns.Log("Try 同一件 key=%s%s", tostring(key), state.hidePending and "（藏了又回來，認領）" or "") end
         state.releasePending = nil          -- 認領：上一份被清掉／藏起來時排定的拆除取消
         state.hidePending = nil
@@ -502,6 +510,10 @@ function Panel.Try(tip, state, dataType, data)
         return true
     end
 
+    -- 接在同一份提示後面的另一段（檔頭 2b）：上一段的 post-call 之後沒被清過、也沒藏過
+    local appended = live and kind ~= "unit" and state.panelKind == kind and state.panelKey ~= nil
+        and not state.releasePending and not state.hidePending
+
     -- 新物件：立刻畫
     local rows, n = Collect(tip, state, kind, data)
     if not rows then
@@ -511,20 +523,31 @@ function Panel.Try(tip, state, dataType, data)
     state.releasePending = nil
     state.hidePending = nil
     state.panelData, state.panelKind = data, kind
-    if ns.logEnabled then ns.Log("Try 新件 key=%s（之前 %s）", tostring(key), tostring(state.panelKey)) end
-    -- 換一件：只長不縮的幾何與等待中的變化全部歸零
-    state.panelMaxWidth, state.panelMaxTotalHeight = nil, nil
-    state.nativeMaxW, state.nativeMaxH = nil, nil          -- 原生的自然尺寸也只長不縮（Native.Fit）
-    state.nativeSettledW, state.nativeSettledH = nil, nil
+    if ns.logEnabled then
+        ns.Log("Try %s key=%s（之前 %s）", appended and "接續" or "新件", tostring(key), tostring(state.panelKey))
+    end
+    local full = appended and state.panelFullLines or 0
+    if not appended then
+        -- 換一件：只長不縮的幾何與等待中的變化全部歸零
+        state.panelMaxWidth, state.panelMaxTotalHeight = nil, nil
+        state.nativeMaxW, state.nativeMaxH = nil, nil          -- 原生的自然尺寸也只長不縮（Native.Fit）
+        state.nativeSettledW, state.nativeSettledH = nil, nil
+        state.secretWidthSettled = nil       -- 秘密字串的寬：這次畫用上次量的，對帳第一次量到的可以變窄（NewSecretWidth）
+    end
     state.pendingFingerprint, state.pendingSince, state.partialSince = nil, nil, nil
-    state.secretWidthSettled = nil       -- 秘密字串的寬：這次畫用上次量的，對帳第一次量到的可以變窄（NewSecretWidth）
     local fingerprint, lineFP, dyn = Fingerprints(tip, state, kind, rows, n)
     if not Render(tip, state, kind, data, rows, n, fingerprint, lineFP, dyn) then
         Panel.Restore(tip, state)
         return false
     end
-    state.panelKey = key
-    state.panelFullLines = n
+    if appended then
+        keys = keys or {}
+        state.panelKeys = keys
+        keys[key] = true
+    else
+        state.panelKey, state.panelKeys = key, nil
+    end
+    state.panelFullLines = math.max(full, n)
     state.partialSince = nil
     ScheduleReconcile(tip, state)
     StartPoll(tip, state)

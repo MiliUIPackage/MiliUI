@@ -1308,4 +1308,48 @@ do
     model = nil
 end
 
+------------------------------------------------------------
+-- 22. 一份提示由好幾段資料串成（2026-12-19 玩家回報：巔峰天賦每 2～3 秒閃一次）。
+--     暴雪：SetOwner → 標題 → 每個階段一次 ProcessInfo（各自的法術 ID，post-call 各進一次）→ 操作說明行 → Show。
+--     以前每一段都當成換了一件當幀重畫，重建時少操作說明行一幀
+------------------------------------------------------------
+do
+    local t = Setup()
+    local SPELL = "spell"
+    local s1 = { { left = "Tiger's Eye Brew (1/4)" }, { left = "Rank 1" }, { left = "Stage one text" } }
+    local s2 = { s1[1], s1[2], s1[3], { left = "Rank 2" }, { left = "Stage two text" } }
+    local done = { s2[1], s2[2], s2[3], s2[4], s2[5], { left = " " }, { left = "Click to learn" } }
+    local function Data(id, i, text)
+        return { id = id, lines = { { type = 0, lineIndex = i, leftText = text, leftColor = { r = 1, g = 1, b = 1 } } } }
+    end
+    local d1, d2 = Data(1001, 3, "Stage one text"), Data(1002, 5, "Stage two text")
+    local function Build()
+        t.P.Release(t.tip, t.state)
+        t.tip:SetLines(s1); t.P.Try(t.tip, t.state, SPELL, d1)
+        t.tip:SetLines(s2); t.P.Try(t.tip, t.state, SPELL, d2)
+        t.tip:SetLines(done)
+        t.env.FlushTimers()
+    end
+    Build()
+    eq("串接：第一次每段當幀畫、下一幀補說明行", t.renders(), 3)
+    eq("串接：主 key 是第一段", t.state.panelKey, "spell:1001")
+    check("串接：第二段記進名單", t.state.panelKeys and t.state.panelKeys["spell:1002"])
+    eq("串接：完整行數", t.state.panelFullLines, 7)
+    for _ = 1, 5 do Build() end
+    eq("串接：重建五輪 0 次重畫", t.renders(), 3)
+    check("串接：panel 一直在", t.state.panel.shown)
+
+    -- 清過之後來的不同 key＝真的換一件：立刻畫、名單歸零
+    t.P.Release(t.tip, t.state)
+    t.tip:SetLines({ { left = "Other spell" } })
+    t.P.Try(t.tip, t.state, SPELL, Data(2000, 1, "Other spell"))
+    eq("串接：清過再來的不同 key 當幀重畫", t.renders(), 4)
+    eq("串接：換一件主 key 換掉", t.state.panelKey, "spell:2000")
+    eq("串接：換一件名單歸零", t.state.panelKeys, nil)
+    eq("串接：換一件完整行數重算", t.state.panelFullLines, 1)
+    t.env.FlushTimers()
+    t.P.Restore(t.tip, t.state)
+    eq("串接：退回清名單", t.state.panelKeys, nil)
+end
+
 H.finish("Try_test")

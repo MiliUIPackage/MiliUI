@@ -286,3 +286,10 @@ log 補強：`面板 Restore tip=… 來源：debugstack`（誰拆的）、`面�
   修法照 Panel.Release：`Skin.ClearTransient` 改叫 `Model.Release`（延一幀，沒被 OnUnit／ShowSample 認領才 Clear）；
   `Start` 遇到同一個來源（`SameSource`：GUID＋指著自己時的 `GetShapeshiftFormID`；範例模型比 displayID）已載好或正在等就沿用、只換 token；
   重試到上限放棄的來源記 `slot.gaveUp`，同一輪重跑不再重試（Release 沒人認領才清）。離線測試 13～18。未實機。
+
+## 多段串成的提示（2026-12-19，玩家回報巔峰天賦每 2～3 秒閃一次；離線測試 22，未實機）
+巔峰天賦（`TalentButtonCapstoneWithTrackMixin`）的提示是 `SetOwner → 標題 → 每個階段一次 ProcessInfo(append)（各自的法術 ID）→ 操作說明行 → Show`
+⇒ 同一次建構 post-call 進來好幾次、key 都不同。以前每段都當「換了一件」當幀重畫，而「點擊這裡學習」是最後一段之後才加的 ⇒ 每次重建少那幾行一幀。
+一般天賦只有一段（或兩段同法術 ID）所以沒事。規則：**上一段之後沒被清過（沒有等著認領的 releasePending／hidePending）的不同 key＝接在同一份後面**，
+當幀照畫、記進 `state.panelKeys`、幾何不歸零、`panelKey` 留第一段；重建時名單裡的 key 都走「同一件」。
+同一則回報的另一半（物品說明很長時小幅上下閃）沒有 log、沒查出來，要玩家給 `/mtip log`。
