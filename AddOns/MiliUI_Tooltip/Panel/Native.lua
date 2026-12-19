@@ -161,8 +161,9 @@ function Native.Fit(tip, state, partial)
     local saved, panel = state.native, state.panel
     if not saved or not panel or not panel.width or not panel.height then return end
     if RestoreClearedPadding(tip, state) then
-        -- 不推自然尺寸，但對齊照做（比價面板要能在這裡轉成鏡射到主面板）
-        if not Panel.Align(panel, tip) then return false end
+        -- 不推自然尺寸，但對齊照做（比價面板要能在這裡轉成鏡射到主面板）。partial 時原生的位置是暫時的，
+        -- 像素修正沿用上次的（Panel/Frame.lua 的 StableGrid）
+        if not Panel.Align(panel, tip, partial) then return false end
         return true
     end
     local okS, shown = pcall(tip.IsShown, tip)
@@ -214,7 +215,7 @@ function Native.Fit(tip, state, partial)
     end
     Native.UpdateClamp(tip, state, ratio)
     -- 從下緣錨定的 tooltip 撐高之後上緣會動 ⇒ 重新對齊
-    if not Panel.Align(panel, tip) then return false end
+    if not Panel.Align(panel, tip, partial) then return false end
     return true
 end
 

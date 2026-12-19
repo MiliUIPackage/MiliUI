@@ -876,7 +876,14 @@ end
 -- 遲滯：同一個角、角的位置移動不到半個實體像素 ⇒ 沿用上次的整數像素修正。
 -- 原生角停在半像素附近時，每次重算的捨入會在相鄰兩個像素之間翻轉（浮點誤差就夠），面板左右或上下抖 1px
 -- （2026-10-18 實機：鏡射接上之後還剩約 1px 的左右抖）
-local function StableGrid(panel, tip, corner, dx, dy, rawX, rawY)
+-- transient：同一件重設的 post-call 當下（Native.Fit 的 partial）。那一刻原生的位置是暫時的——內容還沒加完、高度偏矮，
+-- 原生被夾在螢幕上緣時下緣跟著高度跑（2026-12-20 實機 log：下緣 562→353、同一幀內三個值）。照它重算像素修正，
+-- 面板這一幀就偏零點幾像素、下一幀對帳又改回來，每 0.2 秒一次＝很小的上下閃（提示很長、頂到螢幕上緣才會）。
+-- ⇒ 同一個角就沿用上次的修正、不記這次的位置；真的移動了由下一幀的對帳／輪詢重算
+local function StableGrid(panel, tip, corner, dx, dy, rawX, rawY, transient)
+    if transient and panel.gridCorner == corner and panel.gridTip == tip and panel.gridRawX then
+        return panel.gridDX, panel.gridDY
+    end
     if panel.gridCorner == corner and panel.gridTip == tip and panel.gridRawX then
         local half = Panel.Pixel(panel, 1) * 0.5
         if math.abs(rawX - panel.gridRawX) <= half and math.abs(rawY - panel.gridRawY) <= half then
@@ -1013,7 +1020,7 @@ local function AlignBesideHost(panel, tip, host, owner)
     return Apply(panel, sig, { { point, rel, relPoint, dx, dy } })
 end
 
-function Panel.Align(panel, tip)
+function Panel.Align(panel, tip, transient)
     local host, owner = Panel.EmbeddedHost(tip)
     if host then return AlignBesideHost(panel, tip, host, owner) end
     panel.besideHost = nil
@@ -1037,7 +1044,7 @@ function Panel.Align(panel, tip)
         return false
     end
     local corner = vside .. side
-    dx, dy = StableGrid(panel, tip, corner, dx, dy, rawX, rawY)
+    dx, dy = StableGrid(panel, tip, corner, dx, dy, rawX, rawY, transient)
     -- 從下緣貼：原生的底是整組（主面板＋縫＋附屬框）的底 ⇒ 主面板往上讓出附屬框那一截
     if vside == "BOTTOM" then
         dy = dy + ((panel.totalHeight or panel.height or 0) - (panel.height or 0))

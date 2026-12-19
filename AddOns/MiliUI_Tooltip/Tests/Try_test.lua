@@ -1352,4 +1352,32 @@ do
     eq("串接：退回清名單", t.state.panelKeys, nil)
 end
 
+------------------------------------------------------------
+-- 23. 同一件重設的 post-call 當下原生的位置是暫時的（2026-12-20 實機 log：提示很長、被夾在螢幕上緣，
+--     內容還沒加完時下緣跟著高度跑）⇒ 不照它重算像素修正；真的移動了下一幀對帳才重算
+------------------------------------------------------------
+do
+    local t = Setup()
+    t.P.Try(t.tip, t.state, ITEM, t.data)
+    t.env.FlushTimers()
+    t.polls[t.state]()
+    local panel = t.state.panel
+    local sig, top = panel.alignSig, t.tip.top
+    check("前提：貼自己的原生", sig:find("^own:") ~= nil, sig)
+    for _ = 1, 3 do
+        t.tip.top = top + 209.3                 -- post-call 當下：位置暫時跑掉
+        t.P.Try(t.tip, t.state, ITEM, t.data)
+        eq("暫時的位置：post-call 當下不重貼", panel.alignSig, sig)
+        t.tip.top = top                         -- 同一幀內容加完，回到原位
+        t.env.FlushTimers()
+        eq("暫時的位置：對帳也不用重貼", panel.alignSig, sig)
+    end
+    -- 真的移動了：post-call 當下沿用，下一幀對帳重算
+    t.tip.top = top + 209.3
+    t.P.Try(t.tip, t.state, ITEM, t.data)
+    eq("真的移動：post-call 當下沿用", panel.alignSig, sig)
+    t.env.FlushTimers()
+    check("真的移動：對帳重算像素修正", panel.alignSig ~= sig, panel.alignSig)
+end
+
 H.finish("Try_test")
