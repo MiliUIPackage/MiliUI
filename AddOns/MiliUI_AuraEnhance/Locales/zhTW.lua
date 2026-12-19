@@ -10,6 +10,7 @@ L["Can't change settings during combat"] = "戰鬥中無法調整設定"
 
 -- 插件名稱與分頁
 L["MiliUI Aura Enhance"] = "米利的光環美化"
+L["General"] = "一般"
 L["Duration text"] = "時間文字"
 L["Stacks"] = "堆疊層數"
 L["About"] = "關於"

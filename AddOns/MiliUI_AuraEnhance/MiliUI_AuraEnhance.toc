@@ -46,6 +46,7 @@ Libs\MiliUIWidgets\Window.lua
 
 Options\Specs.lua
 Options\Panel.lua
+Options\Tab_General.lua
 Options\Tab_Duration.lua
 Options\Tab_Count.lua
 Options\Tab_Skin.lua

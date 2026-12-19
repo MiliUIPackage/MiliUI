@@ -21,12 +21,13 @@ local win = W.CreateOptionsWindow({
     position = function() return ns.db.optionsWindow end,
     tabMinW  = 84,
     tabs = {
+        { id = "general",  label = L["General"] },
         { id = "duration", label = L["Duration text"] },
         { id = "count",    label = L["Stacks"] },
         { id = "skin",     label = L["Icon skin"] },
         { id = "about",    label = L["About"] },
     },
-    defaultTab  = "duration",
+    defaultTab  = "general",
     onSelectTab = function(id) ns.Fire("ShowOptionsTab", id) end,
     beforeOpen  = function() return ns.db ~= nil end,
     onBuilt = function(_, panel)

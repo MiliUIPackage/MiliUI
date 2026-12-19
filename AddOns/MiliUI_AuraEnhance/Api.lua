@@ -41,6 +41,7 @@ SlashCmdList.MILIUIAURA = function(msg)
         local st = ns.Skin.stats
         print(("  dispel: available=%s  ok=%d fail=%d  encounter ok=%d fail=%d"):format(
             tostring(ns.Skin.DispelAvailable()), st.ok, st.fail, st.encOk, st.encFail))
+        ns.Visibility.Dump()
         if #ns.errors == 0 then
             print("  " .. L["No errors recorded"])
         else

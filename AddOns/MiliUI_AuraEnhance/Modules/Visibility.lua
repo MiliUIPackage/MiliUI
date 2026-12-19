@@ -47,15 +47,22 @@ local function SystemIndex(which)
     return indices.DebuffFrame
 end
 
--- 回傳 整包版面資訊, 目前版面, 那一筆設定；任何一步拿不到就回 nil
+-- 回傳 整包版面資訊, 目前版面, 那一筆設定, 那個系統。
+-- 卡在哪一步記在 Visibility.stage（設定頁印出來、/maura debug 也看得到）：
+--   api 列舉或函式不在／layouts 讀不到版面／presets 拿不到預設版面／active 目前版面對不上／
+--   system 版面裡沒有這個框／setting 有這個框但沒有「顯示」那一筆／ok
 local function Locate(which)
+    Visibility.stage = "api"
     if not HasAPI() then return end
+    Visibility.stage = "layouts"
     local ok, info = pcall(C_EditMode.GetLayouts)
     if not ok or type(info) ~= "table" or type(info.layouts) ~= "table"
         or type(info.activeLayout) ~= "number" then return end
 
+    Visibility.stage = "presets"
     local okPreset, layouts = pcall(EditModePresetLayoutManager.GetCopyOfPresetLayouts, EditModePresetLayoutManager)
     if not okPreset or type(layouts) ~= "table" then return end
+    Visibility.stage = "active"
     for _, layout in ipairs(info.layouts) do
         layouts[#layouts + 1] = layout
     end
@@ -66,16 +73,19 @@ local function Locate(which)
 
     local system, index = Enum.EditModeSystem.AuraFrame, SystemIndex(which)
     local setting = Enum.EditModeAuraFrameSetting.VisibleSetting
+    Visibility.stage = "system"
     if index == nil then return info, active end
     for _, systemInfo in ipairs(active.systems) do
         if systemInfo.system == system and systemInfo.systemIndex == index
             and type(systemInfo.settings) == "table" then
+            Visibility.stage = "setting"
             for _, settingInfo in ipairs(systemInfo.settings) do
                 if settingInfo.setting == setting then
+                    Visibility.stage = "ok"
                     return info, active, settingInfo
                 end
             end
-            break
+            return info, active, nil, systemInfo
         end
     end
     return info, active
@@ -92,15 +102,29 @@ function Visibility.SetHidden(which, hidden)
     if InCombatLockdown() then return false, "combat" end
     if EditModeManagerFrame and EditModeManagerFrame:IsShown() then return false, "editing" end
 
-    local info, active, settingInfo = Locate(which)
-    if not info or not settingInfo then return false, "missing" end
+    local info, active, settingInfo, systemInfo = Locate(which)
+    if not info or not active then return false, "missing" end
     if active.layoutType == Enum.EditModeLayoutType.Preset then return false, "preset" end
 
     local want = hidden and Enum.AuraFrameVisibleSetting.Hidden or Enum.AuraFrameVisibleSetting.Always
-    if settingInfo.value == want then return true end
-    settingInfo.value = want
+    if settingInfo then
+        if settingInfo.value == want then return true end
+        settingInfo.value = want
+    elseif systemInfo then
+        -- 版面是這個設定出現之前存的：存檔裡沒有那一筆（暴雪讀的時候才在記憶體裡補預設值）。
+        -- 設定代號是暴雪自己的，照它補的格式加一筆
+        systemInfo.settings[#systemInfo.settings + 1] = {
+            setting = Enum.EditModeAuraFrameSetting.VisibleSetting, value = want,
+        }
+    else
+        return false, "missing"
+    end
 
-    if not pcall(C_EditMode.SaveLayouts, info) then return false, "missing" end
+    local okSave, errSave = pcall(C_EditMode.SaveLayouts, info)
+    if not okSave then
+        Visibility.stage = "save: " .. tostring(errSave)
+        return false, "missing"
+    end
     -- 請客戶端重發 EDIT_MODE_LAYOUTS_UPDATED，讓暴雪自己重讀、套用
     if C_EditMode.SetActiveLayout then
         pcall(C_EditMode.SetActiveLayout, info.activeLayout)
@@ -116,4 +140,33 @@ function Visibility.Applied(which)
     local ok, shown = pcall(frame.IsShown, frame)
     if not ok or (issecretvalue and issecretvalue(shown)) then return true end
     return (not shown) == Visibility.IsHidden(which)
+end
+
+-- /maura debug 用：把目前版面裡兩個光環框的設定原樣印出來
+function Visibility.Dump()
+    for _, which in ipairs({ "buffs", "debuffs" }) do
+        local info, active, settingInfo, systemInfo = Locate(which)
+        local line = ("  visibility %s: stage=%s"):format(which, tostring(Visibility.stage))
+        if info and active then
+            line = line .. (" active=%s type=%s name=%s"):format(
+                tostring(info.activeLayout), tostring(active.layoutType), tostring(active.layoutName))
+        end
+        if settingInfo then line = line .. " value=" .. tostring(settingInfo.value) end
+        print(line)
+        if systemInfo and type(systemInfo.settings) == "table" then
+            local parts = {}
+            for _, si in ipairs(systemInfo.settings) do
+                parts[#parts + 1] = tostring(si.setting) .. "=" .. tostring(si.value)
+            end
+            print("    settings: " .. table.concat(parts, " "))
+        end
+    end
+    if Enum and Enum.EditModeSystem then
+        print(("    enums: AuraFrame=%s indices=%s setting=%s visible=%s presets=%s"):format(
+            tostring(Enum.EditModeSystem.AuraFrame),
+            tostring(Enum.EditModeAuraFrameSystemIndices ~= nil),
+            tostring(Enum.EditModeAuraFrameSetting and Enum.EditModeAuraFrameSetting.VisibleSetting),
+            tostring(Enum.AuraFrameVisibleSetting ~= nil),
+            tostring(EditModePresetLayoutManager and EditModePresetLayoutManager.GetCopyOfPresetLayouts ~= nil)))
+    end
 end
