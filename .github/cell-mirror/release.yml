@@ -1,0 +1,43 @@
+name: Release
+
+# 這個檔案是從 MiliUI 套組的 repo 鏡射過來的（那邊的 .github/cell-mirror/release.yml），
+# 要改請改那一份 —— 這裡的會在下一次鏡射時被蓋掉。
+#
+# 套組那邊發 Cell 新版（打 Cell-r<N>_MiliUI tag）時，這裡會收到 r<N>_MiliUI tag，
+# 由這支把插件壓成 zip、建 GitHub Release。
+
+on:
+  push:
+    tags: ["r*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Package and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          # 壓縮檔裡是一個 Cell/ 資料夾，解開直接丟進 Interface/AddOns
+          git archive --format=zip --prefix=Cell/ -o "Cell-${TAG}.zip" "${TAG}" -- . ':(exclude).github'
+
+          PREV=$(git describe --tags --abbrev=0 --match 'r*' "${TAG}^" 2>/dev/null || true)
+          if [ -n "${PREV}" ]; then
+            git log --format='- %s' "${PREV}..${TAG}" > notes.md
+          else
+            git log --format='- %s' -n 20 "${TAG}" > notes.md
+          fi
+          # 版本號那一筆不是給玩家看的
+          grep -v '^- chore: bump Cell version' notes.md > notes.filtered.md || true
+
+          gh release create "${TAG}" "Cell-${TAG}.zip" \
+            --title "Cell ${TAG}" --notes-file notes.filtered.md

@@ -1,0 +1,58 @@
+name: cell-mirror
+
+# 把 AddOns/Cell 的 commit 與版本 tag 鏡射到獨立的 Cell repo
+# （https://github.com/MiliChang/Cell-Fan-Update），做法寫在 .github/scripts/cell-mirror.py 開頭。
+#
+# 需要一把 deploy key：
+#   公鑰 → Cell-Fan-Update 的 Settings → Deploy keys（勾 Allow write access）
+#   私鑰 → 這個 repo 的 Settings → Secrets and variables → Actions，名稱 CELL_MIRROR_DEPLOY_KEY
+# 沒設 secret 時這支會直接失敗，不影響其他檢查。
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "AddOns/Cell/**"
+      - ".github/workflows/cell-mirror.yml"
+      - ".github/scripts/cell-mirror.py"
+      - ".github/cell-mirror/**"
+    tags:
+      - "Cell-r*"
+  workflow_dispatch:
+
+# 兩次鏡射不能同時跑（都要接在鏡像的最新 commit 後面）；排隊，不取消前一個
+concurrency:
+  group: cell-mirror
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  mirror:
+    # 只在本尊跑，fork 沒有那把 key
+    if: github.repository == 'MiliUIPackage/MiliUI'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: master        # tag 觸發時也照 master 的主線走
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Mirror
+        env:
+          DEPLOY_KEY: ${{ secrets.CELL_MIRROR_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DEPLOY_KEY}" ]; then
+            echo "::error::沒有設定 CELL_MIRROR_DEPLOY_KEY（見這個 workflow 開頭的說明）"
+            exit 1
+          fi
+          install -m 600 /dev/null "${RUNNER_TEMP}/cell_mirror_key"
+          printf '%s\n' "${DEPLOY_KEY}" > "${RUNNER_TEMP}/cell_mirror_key"
+          export GIT_SSH_COMMAND="ssh -i ${RUNNER_TEMP}/cell_mirror_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+          git fetch --tags --force origin
+          python3 .github/scripts/cell-mirror.py \
+            --target git@github.com:MiliChang/Cell-Fan-Update.git \
+            --source HEAD --branch main
