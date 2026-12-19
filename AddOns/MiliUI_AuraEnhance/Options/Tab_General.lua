@@ -26,7 +26,6 @@ local CONTROLS = {
     { type = "header", label = L["Hide frames"] },
     { type = "toggle", key = "buffs",   label = L["Hide buffs"] },
     { type = "toggle", key = "debuffs", label = L["Hide debuffs"] },
-    { type = "text",   label = L["These two switches change Blizzard's own Edit Mode visibility setting for each frame, so the game itself hides it. Unchecking sets the frame back to always shown."] },
 }
 
 local ctx = {
