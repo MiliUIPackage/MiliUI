@@ -53,12 +53,12 @@ Options/Panel＋Tab_Duration／Count／Skin／About＋Blizzard、Api），設定
 
 **⚠ 2026-12-19 改寫：減益驅散色改走「秘密字串轉手成 atlas 名」，下面「可讀才上／四條路全封」那段是歷史。**
 探針在 12.1.7 實機（五人副本含首領戰）：讀 `debuffType`、`DebuffBorder:GetAtlas()`（設過秘密圖之後脫戰也一直是秘密）、曲線 API、`AuraUtil.SetAuraBorderColor(自己的貼圖, 類型)`、`SetTexture(自己的路徑..類型)`（「Cannot set texture to a secret string value」）全失敗；
-**秘密字串可以串接（結果仍秘密）、`SetAtlas` 收** ⇒ `"ui-debuff-border-"..dt.."-noicon"`（邊框）與 `"RaidFrame-Icon-Debuff"..dt`（類型小圖示）。atlas 名不分大小寫。副本內戰鬥 70 次成功、使用者親眼確認畫面正確；**首領戰中「串接後上色」沒有樣本**（那幾場沒中有類型的減益），靠 `/maura debug` 的 `dispel: ok/fail encounter ok/fail` 計數補。
+**秘密字串可以串接（結果仍秘密）、`SetAtlas` 收** ⇒ `"ui-debuff-border-"..dt.."-noicon"`（邊框）與 `"RaidFrame-Icon-Debuff"..dt`（類型小圖示）。atlas 名不分大小寫。副本內戰鬥 70 次成功、使用者親眼確認畫面正確；首領戰那一格 2026-12-19 同日由一場 M+ 補上：`/maura debug` 印 `ok=2105 fail=0 encounter ok=633 fail=0`、零錯誤 ⇒ **受限場合（含首領戰、M+）實機成立**。
 框線沒有純色 atlas：邊框圖放大到 2000 單位塞進 `SetClipsChildren` 的小框（一條邊一個），取樣點 u=0.5、v=0.885（下緣色帶中心，實機量的）；**不用遮罩**（遮罩邊緣抗鋸齒，1px 是虛的）。顏色只能是暴雪美術圖的色，不能用自己的色表。
 無類型的 `debuffType` 是**明文 nil**（受限時也是，700 次）⇒ 黑框、不放小圖示。秘密值連跟 nil 比較都不行，判斷順序要先 `issecretvalue`。
 退路：戰鬥外 `C_Texture.GetAtlasInfo` 檢查五型邊框圖＋小圖示都在且尺寸一致，不在就退回黑框＋保留暴雪 `DebuffBorder`。色帶位置變了檢查不出來。
 探針教訓：掃 `auraFrames` 會掃到池裡收起來的按鈕，`buttonInfo` 是上一場的舊資料——別拿它當「現在有這種減益」的證據。
-**隱藏增益／減益**（同日）：暴雪編輯模式本來就有 `Enum.EditModeAuraFrameSetting.VisibleSetting`（總是／戰鬥中／隱藏，兩框各一份）＋透明度；設定頁兩個勾選只是替玩家寫那個值（`Modules/Visibility.lua`，`C_EditMode.SaveLayouts` 那條路，值不存我們的 DB）。預設版面／戰鬥中／編輯模式開著改不了，印原因。未實機。
+**隱藏增益／減益**（同日）：暴雪編輯模式本來就有 `Enum.EditModeAuraFrameSetting.VisibleSetting`（總是／戰鬥中／隱藏，兩框各一份）＋透明度；設定頁兩個勾選只是替玩家寫那個值（`Modules/Visibility.lua`，`C_EditMode.SaveLayouts` 那條路，值不存我們的 DB）。預設版面／戰鬥中／編輯模式開著改不了，印原因。勾選在「一般」分頁（最前面）。第一版實機回「沒有那個框的顯示設定」，原因未定（猜是存檔裡沒有那一筆，已改成照暴雪格式補一筆＋訊息附 `Visibility.stage`、`/maura debug` 印版面內容），補完後未實機。隱藏是暴雪自己的版面設定，過讀取畫面由暴雪重套，我們不用重藏。
 
 **減益的驅散色 1px：可讀才上、秘密不動。** 非受限時 `btn.buttonInfo.debuffType`（＝auraData.dispelName，明碼字串）讀得到：三道護欄（`type(info)=="table"` → `issecrettable` → `issecretvalue`）
 任一擋下就回 nil＝「不動」（黑框＋暴雪外框藝術照舊）；讀到就染 1px＋`DebuffBorder:SetAlpha(0)`。每輪 UpdateAuraButtons 重判。
