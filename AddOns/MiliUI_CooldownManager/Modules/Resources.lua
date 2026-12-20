@@ -366,6 +366,14 @@ local function ActiveRows(cfg)
     return activeRows
 end
 
+-- 充能列（火焰衝擊）的數字：跟符文同一套（R.RuneText）——showText 是總開關，開著時二選一
+--   countdown 回充中的那一格印剩餘秒數（預設）／count 中間印充能數
+function R.ChargeText(cfg)
+    local v = type(cfg) == "table" and cfg.chargeText
+    if v == "count" then return v end
+    return "countdown"
+end
+
 ------------------------------------------------------------
 -- 氣漩武器摺疊（maelstromFold，預設關）：10 層摺成 5 格，每格兩顆疊起來的 StatusBar
 --   底層 (i-1, i)、上層 (i-1+5, i+5)，同樣 SetValue(層數) ⇒ 6 層時第 1 格的上層亮、2～5 格只有底層
@@ -776,7 +784,8 @@ end
 -- 全程不讀充能數（秘密值照樣對）。⚠ 兩個裁切框的幾何是秘密的：底下的東西一律錨回格子，不讀它們的尺寸。
 -- 格子是各種資源共用的 ⇒ 不是充能列時把裁切框 A 藏起來
 local RECHARGE_ELAPSED = Enum and Enum.StatusBarTimerDirection and Enum.StatusBarTimerDirection.ElapsedTime or 0
-function R.LayoutRecharge(seg, i, on, tex, reversed, border)
+-- timeCfg：要印秒數時給這一列的設定（字型／字級／描邊／位移照這一列的數字），不印給 nil
+function R.LayoutRecharge(seg, i, on, tex, reversed, border, timeCfg)
     if not on then
         if seg.rcClip then seg.rcClip:Hide() end
         return
@@ -814,6 +823,43 @@ function R.LayoutRecharge(seg, i, on, tex, reversed, border)
     end
     seg.rcBar:SetStatusBarTexture(tex)
     seg.rcBar:SetReverseFill(reversed)
+    -- 秒數：一顆不畫扇形的 Cooldown（吃同一個 duration 物件），只留倒數字；跟回充條一樣被兩層裁切 ⇒ 只有下一格看得到
+    local cd = seg.rcCD
+    if timeCfg and not cd then
+        local ok, f = pcall(CreateFrame, "Cooldown", nil, seg.rcInner, "CooldownFrameTemplate")
+        if ok and f then
+            cd = f
+            cd:SetAllPoints(seg)
+            if cd.SetDrawSwipe then cd:SetDrawSwipe(false) end
+            if cd.SetDrawEdge then cd:SetDrawEdge(false) end
+            if cd.SetDrawBling then cd:SetDrawBling(false) end
+            local fs = cd.GetCountdownFontString and cd:GetCountdownFontString()
+            if fs then ns.Media.SetPixelFont(fs, 10, "OUTLINE") end    -- ⚠ 先給字型
+            seg.rcCD = cd
+        end
+    end
+    if cd then
+        if timeCfg then
+            cd:SetFrameLevel((seg.rcBar:GetFrameLevel() or 1) + 1)
+            if cd.SetHideCountdownNumbers then cd:SetHideCountdownNumbers(false) end
+            local fs = cd.GetCountdownFontString and cd:GetCountdownFontString()
+            if fs then
+                ns.Media.SetPixelFont(fs, tonumber(timeCfg.textSize) or 10, R.TextOutline(timeCfg),
+                    ns.Media.ElementFont(timeCfg.textFont, ns.Setting(nil, "font")))
+                fs:SetTextColor(1, 1, 1, 1)
+                fs:ClearAllPoints()
+                fs:SetPoint("CENTER", seg, "CENTER", R.TextOffset(timeCfg))
+            end
+            local fmt = ns.Text and ns.Text.PlainFormatter and ns.Text.PlainFormatter(0)
+            if fmt and cd.SetCountdownFormatter then pcall(cd.SetCountdownFormatter, cd, fmt) end
+            if cd.SetCountdownMillisecondsThreshold then pcall(cd.SetCountdownMillisecondsThreshold, cd, 0) end
+            cd:Show()
+        else
+            cd:Clear()
+            cd:Hide()
+        end
+    end
+    seg.rcTime = (timeCfg and cd) and true or false
     seg.rcClip:Show()
 end
 
@@ -822,6 +868,9 @@ function R.PaintRecharge(seg, cur, dur, c, alpha)
     if not seg.rcClip then return end
     if type(cur) == "number" then seg.rcGate:SetValue(cur) else seg.rcGate:SetValue(-1) end
     local bar = seg.rcBar
+    if seg.rcTime then
+        if dur then pcall(seg.rcCD.SetCooldownFromDurationObject, seg.rcCD, dur, true) else seg.rcCD:Clear() end
+    end
     if not dur then bar:Hide() return end
     local t = bar:GetStatusBarTexture()
     if t then t:SetVertexColor(c.r, c.g, c.b, (c.a or 1) * alpha) end
@@ -1510,6 +1559,7 @@ local function LayoutRow(row, key, cfg, numSeg, W, H)
     local tex = ns.Media.Texture(cfg.texture)
     local showText = cfg.showText and true or false
     if def.fill == "rune" then showText = showText and R.RuneText(cfg) == "count" end
+    if def.charges then showText = showText and R.ChargeText(cfg) == "count" end
     ns.Media.SetPixelFont(row.text, tonumber(cfg.textSize) or 10, TextOutline(cfg), ns.Media.ElementFont(cfg.textFont, ns.Setting(nil, "font")))
     row.text:ClearAllPoints()
     row.text:SetPoint("CENTER", row.textFrame, "CENTER", R.TextOffset(cfg))
@@ -1615,7 +1665,8 @@ local function LayoutRow(row, key, cfg, numSeg, W, H)
         seg:SetStatusBarTexture(tex)
         seg.bg:SetTexture(bgTex)
         seg:SetMinMaxValues(i - 1, i)
-        R.LayoutRecharge(seg, i, def.charges and true or false, tex, reversed, bt)
+        R.LayoutRecharge(seg, i, def.charges and true or false, tex, reversed, bt,
+            def.charges and cfg.showText and R.ChargeText(cfg) == "countdown" and cfg or nil)
         LayoutRuneTimer(seg, isRune, cfg)
         seg:Show()
     end

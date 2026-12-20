@@ -51,6 +51,11 @@ end
 
 local function Note(label) return { type = "text", label = label } end
 
+local CHARGE_TEXT_ITEMS = {
+    { text = L["Seconds left on the recharging charge"], value = "countdown" },
+    { text = L["Charges count"],                         value = "count" },
+}
+
 local RUNE_TEXT_ITEMS = {
     { text = L["Seconds left on each rune"], value = "countdown" },
     { text = L["Ready runes count"],         value = "count" },
@@ -215,6 +220,9 @@ local function AppendNumbers(add, key, info)
         put(Note(L["Ready runes always line up on the left and recharging ones fill up on the right. With \"Show number\" on, pick one number: the seconds left on each recharging rune, or how many runes are ready in the middle."]))
         put(BS("toggle", "runeQueued", L["Count waiting runes"], { demo = "runeQueued" }))
         put(Note(L["Only three runes recharge at a time; the rest wait their turn. With this on, waiting runes also show the seconds until they're ready and fill up across the whole wait."]))
+    elseif info.charges then
+        put(BS("dropdown", "chargeText", L["Number on the charges"], { items = CHARGE_TEXT_ITEMS }))
+        put(Note(L["With \"Show number\" on, pick one number: the seconds left on the charge that is recharging, or how many charges you have in the middle."]))
     elseif info.castTimers then
         -- 鐵鬃：比照 YHUD／EllesmereUI，剩餘時間條＋中間層數＋每層一根刻度線，兩個勾選（使用者 2026-10-08 指定，不印秒數）
         put(BS("toggle", "castCount", L["Show stack count"]))
