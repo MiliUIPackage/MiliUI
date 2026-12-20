@@ -333,4 +333,58 @@ do  -- Default 分支：SetDefaultAnchor 掛勾已經搬好，後掛勾不重做
     eq("Default 分支：照固定位置", tostring(p) .. "|" .. tostring(x) .. "," .. tostring(y), "BOTTOMRIGHT|-30,30")
 end
 
+------------------------------------------------------------
+-- 自訂方向的游標跟隨：自己留在螢幕內（2026-12-20 玩家回報：滑底部快捷列的法術，提示下半截掉到螢幕外）
+------------------------------------------------------------
+local function FollowSetup(cp, cursorX, cursorY)
+    local t = Setup()
+    t.env.combat = false
+    t.ns.db.anchor.cp = cp
+    t.env.GetCursorPosition = function() return cursorX, cursorY end
+    t.env.GetScreenWidth = function() return 1000 end
+    t.env.GetScreenHeight = function() return 600 end
+    t.tip.w, t.tip.h = 200, 100
+    t.tip:SetOwner(t.env.UIParent, "ANCHOR_NONE")
+    t.tip.shown = true
+    function t.Place()
+        t.defaultAnchorHooks.GameTooltip_SetDefaultAnchor(t.tip, t.env.UIParent)
+        local p, _, _, x, y = t.tip:GetPoint(1)
+        return tostring(p) .. "|" .. tostring(x) .. "," .. tostring(y)
+    end
+    return t
+end
+
+do  -- 右側（LEFT 貼游標，間距 24,0）：畫面中間照原位
+    local t = FollowSetup("LEFT", 500, 300)
+    eq("跟隨（右側）：畫面中間照原位", t.Place(), "LEFT|524,300")
+end
+
+do  -- 右側、游標在螢幕底：提示高 100、中線在 20 ⇒ 下緣 -30，推上來到下緣 0（中線 50）
+    local t = FollowSetup("LEFT", 500, 20)
+    eq("跟隨（右側）：靠螢幕底往上推", t.Place(), "LEFT|524,50")
+end
+
+do  -- 右下（TOPLEFT 貼游標，間距 20,-24）、靠右下角：兩個方向都推回來
+    local t = FollowSetup("TOPLEFT", 950, 40)
+    eq("跟隨（右下）：右下角推回螢幕內", t.Place(), "TOPLEFT|800,100")
+end
+
+do  -- 夾邊範圍照原生當下的（四邊呼吸 4）：下緣多留 4
+    local t = FollowSetup("TOP", 500, 20)
+    t.tip:SetClampRectInsets(-4, 4, 4, -4)
+    eq("跟隨（下方）：照夾邊範圍多留呼吸", t.Place(), "TOP|500,104")
+end
+
+do  -- 比螢幕還高：留住上緣
+    local t = FollowSetup("TOP", 500, 300)
+    t.tip.h = 800
+    eq("跟隨（下方）：放不下留住上緣", t.Place(), "TOP|500,600")
+end
+
+do  -- 寬高是秘密值：照原位擺
+    local t = FollowSetup("LEFT", 500, 20)
+    t.tip.h = SECRET
+    eq("跟隨（右側）：尺寸讀不到照原位", t.Place(), "LEFT|524,20")
+end
+
 H.finish("Anchor_test")

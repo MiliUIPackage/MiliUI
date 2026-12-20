@@ -132,10 +132,48 @@ local follow = CreateFrame("Frame")
 follow:Hide()
 local followTip, followCp, followCx, followCy, followScale
 
+-- 自己留在螢幕內（2026-12-20 玩家回報：滑底部快捷列的法術，提示下半截掉到螢幕外；背包物品不會）。
+-- 這條路的錨點型別還是 ANCHOR_CURSOR、位置卻是我們每幀 SetPoint 的：提示長在游標下方／側邊的方向（下方、右下、左下、
+-- 左側、右側）一靠近螢幕底就整截出去，引擎的夾邊沒有把它推回來。背包物品不走錨點設定（ANCHOR_NONE），是一般的夾邊。
+-- 原生游標錨點（上方、右上）提示長在游標上面，碰不到下緣。
+-- 範圍照原生當下的夾邊範圍（Native.UpdateClamp 設的：四邊呼吸、上緣的比價標籤、模型與血條的凸出）——
+-- 引擎自己會夾的話，算出來是同一個位置。寬高或夾邊範圍讀不到（秘密）就照原位擺。放不下時留住上緣與左緣（標題）。
+-- 回傳的是 cp 那一點該擺的座標（提示自己的單位）
+local function KeepOnScreen(tip, px, py)
+    local okW, w = pcall(tip.GetWidth, tip)
+    local okH, h = pcall(tip.GetHeight, tip)
+    w, h = okW and S.PlainNumber(w), okH and S.PlainNumber(h)
+    if not (w and h) or w <= 0 or h <= 0 then return px, py end
+    local il, ir, it, ib = 0, 0, 0, 0
+    if tip.GetClampRectInsets then
+        local ok, l, r, t, b = pcall(tip.GetClampRectInsets, tip)
+        l, r, t, b = ok and S.PlainNumber(l), ok and S.PlainNumber(r), ok and S.PlainNumber(t), ok and S.PlainNumber(b)
+        if not (l and r and t and b) then return px, py end
+        il, ir, it, ib = l, r, t, b
+    end
+    local okU, uiScale = pcall(UIParent.GetEffectiveScale, UIParent)
+    uiScale = okU and S.PlainNumber(uiScale)
+    local sw, sh = S.PlainNumber(GetScreenWidth()), S.PlainNumber(GetScreenHeight())
+    if not (uiScale and sw and sh) then return px, py end
+    local k = uiScale / followScale
+    sw, sh = sw * k, sh * k
+    -- cp 那一點 → 框的左緣與下緣
+    local cp = followCp
+    local left = px - (cp:find("RIGHT", 1, true) and w or cp:find("LEFT", 1, true) and 0 or w / 2)
+    local bottom = py - (cp:find("TOP", 1, true) and h or cp:find("BOTTOM", 1, true) and 0 or h / 2)
+    local dx, dy = 0, 0
+    if left + w + ir > sw then dx = sw - (left + w + ir) end
+    if left + il + dx < 0 then dx = -(left + il) end
+    if bottom + ib < 0 then dy = -(bottom + ib) end
+    if bottom + h + it + dy > sh then dy = sh - (bottom + h + it) end
+    return px + dx, py + dy
+end
+
 local function PlaceAtCursor(tip)
     local x, y = GetCursorPosition()
+    local px, py = KeepOnScreen(tip, x / followScale + followCx, y / followScale + followCy)
     tip:ClearAllPoints()
-    tip:SetPoint(followCp, UIParent, "BOTTOMLEFT", floor(x / followScale + followCx), floor(y / followScale + followCy))
+    tip:SetPoint(followCp, UIParent, "BOTTOMLEFT", floor(px), floor(py))
 end
 
 follow:SetScript("OnUpdate", function(self)
