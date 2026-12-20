@@ -198,7 +198,7 @@ local RESOURCES = {
                         auras = { 1221389 }, maxFn = FrozenMax, max = 20, unit = "target", filter = "HARMFUL|PLAYER" },
     -- 火焰衝擊的充能（點數型，值是 C_Spell.GetSpellCharges 轉手）
     FireBlast       = { name = SpellName(FIRE_BLAST, "Fire Blast"), nameSpell = FIRE_BLAST, mode = "pip",
-                        get = FireBlastValue, passive = FIRE_BLAST, charges = true },
+                        get = FireBlastValue, passive = FIRE_BLAST, charges = true, chargeSpell = FIRE_BLAST },
     -- 光環剩餘時間條（auraTimer）。名字用光環的法術名
     --   黯黑力量：增輝的招牌技能 395152、身上的增益是 395296（基礎 10 秒，會被延長）
     --   秘法靈魂：Sunfury 英雄天賦「歐爾的記憶」449619 給的 451038（4 秒）；1223522 是 11.1 起同名同圖示的

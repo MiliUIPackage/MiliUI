@@ -767,6 +767,77 @@ local function MakeSegment(row)
     return seg
 end
 
+-- 充能列（def.charges，火焰衝擊）的回充進度：「下一格」上面疊一條吃 duration 物件的回充條，引擎平滑填滿。
+-- 跟自訂格子的充能格同一招（Modules/Pips.lua 檔頭），差在這裡的回充條是格子的子框、畫在填色**上面**，
+-- 所以要兩層裁切，交集 ＝「充能數剛好是 i-1」的那一格：
+--   閘門 StatusBar（透明，範圍 i-2～i-1）＋裁切框 A 錨在它的填充貼圖上：充能數 ≥ i-1 才有寬度
+--   裁切框 B 錨在格子自己的填充貼圖（範圍 i-1～i）**沒填到的那一截**：充能數 ≥ i 就是寬 0；四邊內縮一圈邊框
+--   回充條錨回格子本身（被裁切、不是被壓扁）
+-- 全程不讀充能數（秘密值照樣對）。⚠ 兩個裁切框的幾何是秘密的：底下的東西一律錨回格子，不讀它們的尺寸。
+-- 格子是各種資源共用的 ⇒ 不是充能列時把裁切框 A 藏起來
+local RECHARGE_ELAPSED = Enum and Enum.StatusBarTimerDirection and Enum.StatusBarTimerDirection.ElapsedTime or 0
+function R.LayoutRecharge(seg, i, on, tex, reversed, border)
+    if not on then
+        if seg.rcClip then seg.rcClip:Hide() end
+        return
+    end
+    if not seg.rcClip then
+        local gate = CreateFrame("StatusBar", nil, seg)
+        gate:SetAllPoints(seg)
+        gate:SetStatusBarTexture(SOLID)
+        local gt = gate:GetStatusBarTexture()
+        if gt then gt:SetVertexColor(0, 0, 0, 0) end
+        local clip = CreateFrame("Frame", nil, seg)
+        clip:SetClipsChildren(true)
+        if gt then
+            clip:SetPoint("TOPLEFT", gt, "TOPLEFT", 0, 0)
+            clip:SetPoint("BOTTOMRIGHT", gt, "BOTTOMRIGHT", 0, 0)
+        end
+        local inner = CreateFrame("Frame", nil, clip)
+        inner:SetClipsChildren(true)
+        local bar = CreateFrame("StatusBar", nil, inner)
+        bar:SetAllPoints(seg)
+        bar:SetStatusBarTexture(SOLID)
+        NoSnap(bar)
+        seg.rcGate, seg.rcClip, seg.rcInner, seg.rcBar = gate, clip, inner, bar
+    end
+    seg.rcGate:SetMinMaxValues(i - 2, i - 1)
+    local b = ns.P.Pixel(math.max(0, tonumber(border) or 0))
+    local inner, ft = seg.rcInner, seg:GetStatusBarTexture()
+    inner:ClearAllPoints()
+    if not ft then
+        inner:SetAllPoints(seg)
+    else
+        -- 格子的填色一律從左邊長（從右到左的列只是格子的排列反過來）⇒ 沒填到的那一截永遠在右邊
+        inner:SetPoint("TOPLEFT", ft, "TOPRIGHT", b, -b)
+        inner:SetPoint("BOTTOMRIGHT", seg, "BOTTOMRIGHT", -b, b)
+    end
+    seg.rcBar:SetStatusBarTexture(tex)
+    seg.rcBar:SetReverseFill(reversed)
+    seg.rcClip:Show()
+end
+
+-- 充能列每次重畫：閘門吃目前充能數（原樣轉手；讀不到 ⇒ 關）、回充條吃 duration 物件（沒有 ⇒ 藏）
+function R.PaintRecharge(seg, cur, dur, c, alpha)
+    if not seg.rcClip then return end
+    if type(cur) == "number" then seg.rcGate:SetValue(cur) else seg.rcGate:SetValue(-1) end
+    local bar = seg.rcBar
+    if not dur then bar:Hide() return end
+    local t = bar:GetStatusBarTexture()
+    if t then t:SetVertexColor(c.r, c.g, c.b, (c.a or 1) * alpha) end
+    bar:Show()
+    pcall(bar.SetTimerDuration, bar, dur, nil, RECHARGE_ELAPSED)
+end
+
+-- 充能法術回充的 duration 物件（讀不到回 nil）
+function R.ChargeDuration(spellID)
+    local fn = C_Spell and C_Spell.GetSpellChargeDuration
+    if not (fn and spellID) then return nil end
+    local ok, d = pcall(fn, spellID)
+    if ok then return d end
+    return nil
+end
+
 -- 符文格的秒數（懶建；只有符文列、倒數開著才顯示）。
 -- 顯示／隱藏只在排版時做，更新只換字（SetText("")），熱路徑上不碰 Show／Hide
 -- 數字的描邊：資源條自己的 textOutline（全域；每種資源可在自己的外觀裡蓋，R.StyleFor 的代理表）；
@@ -934,6 +1005,9 @@ function R.Width(cfg, panelKey)
     if w <= 0 then
         w = ns.Bars and ns.Bars.AutoWidth and ns.Bars.AutoWidth(panelKey == nil and "resources" or panelKey or nil) or 0
         if w <= 0 then w = 200 end
+        -- 最小寬度（cfg.minWidth）：只管「寬 0 ＝ 自動」，圖示少的專精不會窄到看不清楚；自己設了寬就照設的
+        local m = tonumber(cfg.minWidth) or 0
+        if m > w then w = m end
     end
     return w
 end
@@ -1541,6 +1615,7 @@ local function LayoutRow(row, key, cfg, numSeg, W, H)
         seg:SetStatusBarTexture(tex)
         seg.bg:SetTexture(bgTex)
         seg:SetMinMaxValues(i - 1, i)
+        R.LayoutRecharge(seg, i, def.charges and true or false, tex, reversed, bt)
         LayoutRuneTimer(seg, isRune, cfg)
         seg:Show()
     end

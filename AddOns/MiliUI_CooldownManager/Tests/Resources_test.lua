@@ -259,6 +259,10 @@ eqList("狂怒戰：怒氣＋旋風斬", R.RawList("WARRIOR", 72, nil), { "Rage"
 eqList("釀酒：能量＋醉仙緩勁", R.RawList("MONK", 268, nil), { "Energy", "Stagger" })
 eqList("冰法：冰刺＋法力", R.RawList("MAGE", 64, nil), { "Icicles", "Frozen", "Mana" })
 eqList("火法：火焰衝擊充能＋法力", R.RawList("MAGE", 63, nil), { "FireBlast", "Mana" })
+-- 最小寬度：只管自動寬（這裡的自動寬讀不到 ⇒ 200）
+eq("R.Width：自動寬比最小寬度窄 ⇒ 最小寬度", R.Width({ width = 0, minWidth = 300 }), 300)
+eq("R.Width：自動寬比最小寬度寬 ⇒ 自動寬", R.Width({ width = 0, minWidth = 100 }), 200)
+eq("R.Width：自己設了寬 ⇒ 不看最小寬度", R.Width({ width = 150, minWidth = 300 }), 150)
 eqList("噬魂者：魔怒＋靈魂碎片", R.RawList("DEMONHUNTER", 1480, nil), { "Fury", "DevourerFragments" })
 eqList("守護德魯伊熊形：怒氣＋鐵鬃", R.RawList("DRUID", 104, 5), { "Rage", "Ironfur" })
 eqList("野性德魯伊人形：法力", R.RawList("DRUID", 103, nil), { "Mana" })

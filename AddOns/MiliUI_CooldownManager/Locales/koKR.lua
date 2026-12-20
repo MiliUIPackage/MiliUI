@@ -1276,3 +1276,10 @@ L["Once the value reaches a threshold, the filled segments switch to its color; 
 L["While this effect is active (your next spender is free), the row changes as set below. It takes priority over the conditions."] = "이 효과가 활성화된 동안(다음 소모 기술이 무료) 이 줄이 아래 설정대로 바뀝니다. 조건보다 우선합니다."
 L["Show at least %d segments"] = "최소 %d칸 표시"
 L["With fewer than %d, the row still lights %d segments, because the free spender is worth that many."] = "%d칸보다 적어도 %d칸을 밝힙니다. 무료 소모 기술이 그만큼의 가치가 있기 때문입니다."
+
+-- 自動寬度（寬 0）的最小寬度
+L["Minimum width"] = "최소 너비"
+L["Only used while Width is 0: the bar never gets narrower than this. 0 = no minimum."] = "너비가 0일 때만 적용됩니다. 바가 이 값보다 좁아지지 않습니다. 0 = 제한 없음."
+
+-- 資源條：充能列（火焰衝擊）的回充進度
+L["The next segment fills up as the charge recharges, in the color above (a shade darker than the main color unless you change it)."] = "충전이 재충전되는 동안 다음 칸이 위의 색으로 차오릅니다(바꾸지 않으면 기본 색보다 한 단계 어둡게)."

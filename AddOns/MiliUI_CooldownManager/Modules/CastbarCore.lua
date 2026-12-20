@@ -398,6 +398,8 @@ function Core.Width(cfg, key)
     if w <= 0 then
         w = ns.Bars and ns.Bars.AutoWidth and ns.Bars.AutoWidth(key) or 0
         if w <= 0 then w = 200 end
+        local m = tonumber(cfg.minWidth) or 0      -- 最小寬度：只管自動寬（同 Resources 的 R.Width）
+        if m > w then w = m end
     end
     return w
 end
