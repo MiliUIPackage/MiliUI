@@ -367,11 +367,11 @@ local function ActiveRows(cfg)
 end
 
 -- 充能列（火焰衝擊）的數字：跟符文同一套（R.RuneText）——showText 是總開關，開著時二選一
---   countdown 回充中的那一格印剩餘秒數（預設）／count 中間印充能數
+--   count 中間印充能數（預設；使用者 2026-12-20 指定，原本開著數字的玩家畫面不變）／countdown 回充中的那一格印剩餘秒數
 function R.ChargeText(cfg)
     local v = type(cfg) == "table" and cfg.chargeText
-    if v == "count" then return v end
-    return "countdown"
+    if v == "countdown" then return v end
+    return "count"
 end
 
 ------------------------------------------------------------
