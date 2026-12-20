@@ -52,8 +52,8 @@ end
 local function Note(label) return { type = "text", label = label } end
 
 local CHARGE_TEXT_ITEMS = {
-    { text = L["Seconds left on the recharging charge"], value = "countdown" },
     { text = L["Charges count"],                         value = "count" },
+    { text = L["Seconds left on the recharging charge"], value = "countdown" },
 }
 
 local RUNE_TEXT_ITEMS = {
