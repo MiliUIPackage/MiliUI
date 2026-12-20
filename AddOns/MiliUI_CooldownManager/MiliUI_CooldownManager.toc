@@ -55,6 +55,7 @@ Core\Presets.lua
 Core\Layout.lua
 Core\Anchor.lua
 Core\Viewers.lua
+Core\LayoutScrub.lua
 Core\SpellIndex.lua
 Core\Text.lua
 Core\MasqueShape.lua
