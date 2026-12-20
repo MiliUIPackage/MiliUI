@@ -1343,3 +1343,7 @@ L["Only used while Width is 0: the bar never gets narrower than this. 0 = no min
 
 -- 資源條：充能列（火焰衝擊）的回充進度
 L["The next segment fills up as the charge recharges, in the color above (a shade darker than the main color unless you change it)."] = "下一格会随着充能回充慢慢填满，用上面这个颜色（没调过就是主色暗一阶）。"
+L["Number on the charges"] = "充能上的数字"
+L["Seconds left on the recharging charge"] = "回充中那一格的剩余秒数"
+L["Charges count"] = "充能数"
+L["With \"Show number\" on, pick one number: the seconds left on the charge that is recharging, or how many charges you have in the middle."] = "开启「显示数字」时，数字二选一：在回充中的那一格显示剩余秒数，或在中间显示目前有几次充能。"

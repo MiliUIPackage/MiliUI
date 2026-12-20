@@ -1283,3 +1283,7 @@ L["Only used while Width is 0: the bar never gets narrower than this. 0 = no min
 
 -- 資源條：充能列（火焰衝擊）的回充進度
 L["The next segment fills up as the charge recharges, in the color above (a shade darker than the main color unless you change it)."] = "충전이 재충전되는 동안 다음 칸이 위의 색으로 차오릅니다(바꾸지 않으면 기본 색보다 한 단계 어둡게)."
+L["Number on the charges"] = "충전 위의 숫자"
+L["Seconds left on the recharging charge"] = "재충전 중인 칸의 남은 시간(초)"
+L["Charges count"] = "충전 횟수"
+L["With \"Show number\" on, pick one number: the seconds left on the charge that is recharging, or how many charges you have in the middle."] = "\"숫자 표시\"가 켜져 있을 때 숫자 하나를 고릅니다: 재충전 중인 칸의 남은 시간, 또는 가운데에 현재 충전 횟수."

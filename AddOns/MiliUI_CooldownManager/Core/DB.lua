@@ -330,6 +330,7 @@ ResourcesDefaults = function()
         textSize      = 14,
         -- 條上數字的位移（所有資源列＋自訂格子共用）：字型行高底下留了下伸部，數字置中後看起來偏上（2026-10-10）
         textOffset    = { x = 0, y = 0 },
+        chargeText    = "countdown",       -- 火焰衝擊充能列的數字：countdown 回充那一格的秒數／count 中間充能數，showText 開著才有（R.ChargeText）
         runeText      = "countdown",       -- 死騎符文列的數字：countdown 每格秒數／count 中間顆數，showText 開著才有（見 Resources.lua 的 R.RuneText）
         runeQueued    = true,              -- 排隊中（還沒開始轉）的符文也算：印總等待秒數、填充照整段等待時間走（見 Resources.lua 的 R.RuneProgress）
         manaAbbrev    = CJK[GetLocale and GetLocale() or ""] and "wan" or "k",   -- none | k | wan

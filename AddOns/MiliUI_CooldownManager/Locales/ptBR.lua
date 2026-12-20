@@ -1283,3 +1283,7 @@ L["Only used while Width is 0: the bar never gets narrower than this. 0 = no min
 
 -- 資源條：充能列（火焰衝擊）的回充進度
 L["The next segment fills up as the charge recharges, in the color above (a shade darker than the main color unless you change it)."] = "O próximo segmento enche enquanto a carga recarrega, na cor acima (se você não mudar, um tom mais escuro que a cor principal)."
+L["Number on the charges"] = "Número nas cargas"
+L["Seconds left on the recharging charge"] = "Segundos restantes na carga que está recarregando"
+L["Charges count"] = "Quantidade de cargas"
+L["With \"Show number\" on, pick one number: the seconds left on the charge that is recharging, or how many charges you have in the middle."] = "Com \"Mostrar número\" ativado, escolha um número: os segundos restantes na carga que está recarregando, ou quantas cargas você tem, no meio."
