@@ -29,7 +29,7 @@ ns.DB = {}
 local DB = ns.DB
 
 -- schemaVersion。加 MIGRATIONS 條目時一起 bump；**號碼不要重用**。
-ns.DB_VERSION = 16
+ns.DB_VERSION = 17
 
 -- ⚠ 存進 SV 的 key，**不要翻譯**：翻了之後換客戶端語系就對不上。
 DB.DEFAULT_PROFILE = "Default"
@@ -145,7 +145,7 @@ local function LongBar(o)
         maxPerRow = 1, grow = o.grow or "CENTER_DOWN", w = 200, h = 20,
         bar = {
             width     = 0,                  -- 0 ＝ 跟核心技能第一列同寬
-            minWidth  = 0,                  -- 寬 0（自動）時的最小寬度；0 ＝ 不限
+            minWidth  = 300,                -- 寬 0（自動）時的最小寬度；0 ＝ 不限（MIGRATIONS[17]）
             height    = 20,
             texture   = "solid",
             color     = rgba(0.4, 0.6, 0.9, 1),
@@ -289,7 +289,7 @@ ResourcesDefaults = function()
         -- 預設貼在核心技能上緣，往上長
         anchor        = { to = "essential", point = "BOTTOM", relPoint = "TOP", x = 0, y = 1 },
         width         = 0,                 -- 0 ＝ 跟核心技能第一列同寬
-        minWidth      = 0,                 -- 寬 0（自動）時的最小寬度；0 ＝ 不限
+        minWidth      = 300,               -- 寬 0（自動）時的最小寬度；0 ＝ 不限（MIGRATIONS[17]）
         textFont      = "INHERIT",         -- 條上數字的字型（自訂格子也照這個）；"INHERIT" ＝ 跟隨主題的通用字型
         rowHeight     = 14,                -- 使用者 2026-10-01 指定，不遷移。沒有控件了：只當 heights 沒設的列的起始值
         heights       = {},                -- [資源key] = 列高（所有專精共用；每種資源設定視窗的「高」）
@@ -474,7 +474,7 @@ CastbarDefaults = function()
         -- 寬度跟核心技能同寬
         anchor        = { to = "essential", point = "BOTTOM", relPoint = "TOP", x = 0, y = 1 },
         width         = 0,                 -- 0 ＝ 跟核心技能第一列同寬（含圖示）
-        minWidth      = 0,                 -- 寬 0（自動）時的最小寬度；0 ＝ 不限
+        minWidth      = 300,               -- 寬 0（自動）時的最小寬度；0 ＝ 不限（MIGRATIONS[17]）
         height        = 20,
         font          = "INHERIT",         -- 文字字型；"INHERIT" ＝ 跟隨主題的通用字型
         texture       = "blizzard",        -- 暴雪施法條的漸層圖（去色後照下面的顏色染）；v2 起的預設（使用者 2026-10-02 指定）
@@ -537,7 +537,7 @@ FocusCastDefaults = function()
         pos           = { point = "CENTER", x = 0, y = -236 },
         anchor        = { to = "castbar", point = "BOTTOM", relPoint = "TOP", x = 0, y = 1 },
         width         = 0,                 -- 0 ＝ 跟錨定的圖示條第一列同寬（錨在施法條上時＝核心技能第一列）
-        minWidth      = 0,                 -- 寬 0（自動）時的最小寬度；0 ＝ 不限
+        minWidth      = 300,               -- 寬 0（自動）時的最小寬度；0 ＝ 不限（MIGRATIONS[17]）
         height        = 20,
         font          = "INHERIT",
         texture       = "MiliUI Satin",    -- 套組自製的漸層材質（Core/Media.lua、技能 miliui-satin-texture）；跟玩家施法條的暴雪漸層分得開（使用者 2026-10-16 指定）
@@ -638,7 +638,7 @@ SkyridingDefaults = function()
         pos              = { point = "CENTER", x = 0, y = -180 },   -- standalone 用
         anchor           = false,          -- standalone 可以在編輯模式錨到別條
         width            = 0,              -- 0 ＝ 跟核心技能第一列同寬（同資源條）
-        minWidth         = 0,              -- 寬 0（自動）時的最小寬度；0 ＝ 不限
+        minWidth         = 300,            -- 寬 0（自動）時的最小寬度；0 ＝ 不限（MIGRATIONS[17]）
         gap              = 1,              -- 列與列之間、充能格之間的間距
         hideGroundedFull = false,          -- 在地面上而且活力全滿 ⇒ 不顯示（使用者 2026-10-06 指定預設關）
         -- （10-16 上午的 mountButton 欄位已搬去 profile.mountspecial：MountSpecial.Upgrade 看到舊表就搬、不放預設值）
@@ -1179,6 +1179,25 @@ local MIGRATIONS = {
         if type(conds) ~= "table" or conds.Essence ~= nil then return end
         local def = ResourcesDefaults().conditions.Essence
         if type(def) == "table" then conds.Essence = def end
+    end,
+    -- v17（2026-12-20）：自動寬度（寬 0）的最小寬度預設從 0 改成 300（使用者指定要遷移）。這一欄同一天才加，
+    -- 預設 0 已經被合併預設寫進存檔 ⇒ 值閘：沒存或還是 0（舊預設）的才換，玩家自己設過別的值不碰。
+    -- 有這一欄的地方：資源條（自訂格子／自訂長條／觸發牌組沿用）、施法條、專注施法條、天空騎術、每條長條的 bar 子表
+    [17] = function(profile)
+        local function Bump(t)
+            if type(t) ~= "table" then return end
+            if t.minWidth == nil or t.minWidth == 0 then t.minWidth = 300 end
+        end
+        Bump(profile.resources)
+        Bump(profile.castbar)
+        Bump(profile.focuscast)
+        Bump(profile.skyriding)
+        if type(profile.bars) == "table" then
+            for _, bar in pairs(profile.bars) do
+                -- 圖示條沒有 bar 子表（或沒有寬度這回事）：只動長條類的
+                if type(bar) == "table" and type(bar.bar) == "table" and bar.bar.width ~= nil then Bump(bar.bar) end
+            end
+        end
     end,
 }
 DB.MIGRATIONS = MIGRATIONS

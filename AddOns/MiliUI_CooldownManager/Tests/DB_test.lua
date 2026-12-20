@@ -1524,5 +1524,24 @@ do
     eq("v16：已經是目前版本 ⇒ 刪光的不會被補回來", sv.profiles.Default.resources.conditions.Essence, nil)
 end
 
+-- v17：最小寬度預設 0 → 300
+do
+    local p = { resources = { minWidth = 0 }, castbar = {}, focuscast = { minWidth = 250 }, skyriding = { minWidth = 0 },
+                bars = { essential = { layout = {} }, buffbars = { bar = { width = 0, minWidth = 0 } },
+                         mine = { bar = { width = 200, minWidth = 120 } }, bad = "壞" } }
+    DB.MIGRATIONS[17](p)
+    eq("v17：資源條 0 → 300", p.resources.minWidth, 300)
+    eq("v17：施法條沒存 → 300", p.castbar.minWidth, 300)
+    eq("v17：專注施法條調過的不碰", p.focuscast.minWidth, 250)
+    eq("v17：天空騎術 0 → 300", p.skyriding.minWidth, 300)
+    eq("v17：長條 0 → 300", p.bars.buffbars.bar.minWidth, 300)
+    eq("v17：長條調過的不碰", p.bars.mine.bar.minWidth, 120)
+    eq("v17：圖示條不長出 bar 子表", p.bars.essential.bar, nil)
+    DB.MIGRATIONS[17]({})
+    DB.MIGRATIONS[17]({ resources = "壞", bars = "壞" })
+    check("v17：壞形狀不炸", true)
+    eq("v17：新設定檔的預設是 300", DB.BuildDefaults().profile.resources.minWidth, 300)
+end
+
 print(("DB_test: %d passed, %d failed"):format(passed, failed))
 if failed > 0 then os.exit(1) end
