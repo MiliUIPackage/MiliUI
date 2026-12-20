@@ -1670,15 +1670,22 @@ function Proto:DragTick()
 end
 
 -- 放在放不進去的左欄按鈕上：彈窗說原因，附一顆開暴雪冷卻管理器（跨暴雪清單只能在那裡搬）。
--- 不關自己的視窗：開暴雪面板的慣例是兩邊並排（Tab_Bar.OpenBlizzard）
+-- 不關自己的視窗：開暴雪面板的慣例是兩邊並排（Tab_Bar 的 AttachOpener）
 local refusePopup
 local function ShowRefusal(reason)
     if not refusePopup then
         refusePopup = W.CreateChoicePopup(ns.Options.panel, 360, "", {
-            { text = L["Open Blizzard Cooldown Manager"], color = "primary",
-              onClick = function() if ns.TabBar and ns.TabBar.OpenBlizzard then ns.TabBar.OpenBlizzard() end end },
+            { text = L["Open Blizzard Cooldown Manager"], color = "primary" },
             { text = L["Close"], color = "normal" },
         })
+        -- 開面板走 secure 轉發鈕（Tab_Bar 的 AttachOpener）：它蓋在那顆按鈕上，彈窗自己收不到點擊，點完由它關
+        local openText = L["Open Blizzard Cooldown Manager"]
+        for _, child in ipairs({ refusePopup:GetChildren() }) do
+            if child.GetText and child:GetText() == openText and ns.TabBar and ns.TabBar.AttachOpener then
+                ns.TabBar.AttachOpener(child, function() refusePopup:Hide() end)
+                break
+            end
+        end
     end
     refusePopup.text:SetText(reason)
     refusePopup:Hide()          -- 重開才會跑 OnShow 依字數重算高度

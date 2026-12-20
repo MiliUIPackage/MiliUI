@@ -33,15 +33,87 @@ local Options = ns.Options
 --
 -- 警示（聲音／文字提醒）在暴雪面板裡是逐法術右鍵設定的，面板本身沒有「警示」分頁；
 -- 所以這裡只有一顆「開暴雪冷卻管理器」。
+--
+-- ⚠ 不能從插件程式直接 ShowUIPanel（securecall 也一樣，它不洗污染）：暴雪面板的 OnShow 整段會帶著我們的污染跑，
+--   期間建的表都算我們的，暴雪之後讀到就被染。12.1.7 起檢視器的 UNIT_AURA 流程會碰「污染的執行不准存取」的
+--   安全表（auraInstanceIDToItemFramesMap），一染就當場報錯（2026-12-20 玩家回報的 CheckAuraAddedAlertTriggers；
+--   是不是這顆按鈕造成的還沒有實機證實，但這個入口本身就不該留）。
+-- ⇒ 走 secure 點擊轉發：一顆 SecureActionButton 跑暴雪自己的斜線指令（SLASH_COOLDOWNMANAGER1，TogglePanel：
+--   開著就關）。它掛在 UIParent、用絕對座標蓋在被滑過的那顆按鈕上，跟設定視窗沒有父子／錨點關係
+--   （被 secure 框錨定的框戰鬥中會變保護框）。進戰鬥前藏掉；戰鬥中按鈕沒有作用（同以前）。
+--
+-- TabBar.AttachOpener(btn [, after])：btn 滑過時蓋上轉發鈕；after 在點擊之後叫（彈窗用來關自己）。
 ------------------------------------------------------------
-function TabBar.OpenBlizzard()
+local opener, openerHost, openerAfter
+
+local function HideOpener()
+    if opener and not InCombatLockdown() then opener:Hide() end
+    openerHost, openerAfter = nil, nil
+end
+
+local function RunScript(frame, name)
+    local fn = frame and frame:GetScript(name)
+    if fn then xpcall(fn, ns.ReportError, frame) end
+end
+
+local function EnsureOpener()
+    if opener or InCombatLockdown() then return opener end
+    opener = CreateFrame("Button", "MiliUICDM_OpenBlizzardButton", UIParent, "SecureActionButtonTemplate")
+    opener:Hide()
+    opener:SetFrameStrata("TOOLTIP")
+    opener:RegisterForClicks("AnyUp")
+    opener:SetAttribute("useOnKeyDown", false)     -- 少這行 ActionButtonUseKeyDown 會把 AnyUp 點擊丟掉
+    opener:SetAttribute("*type1", "macro")
+    local slash = _G.SLASH_COOLDOWNMANAGER1
+    if type(slash) ~= "string" or slash == "" then slash = "/cooldownmanager" end
+    opener:SetAttribute("*macrotext1", slash)
+    -- 滑鼠在轉發鈕上時，底下那顆按鈕收到的是 OnLeave：把滑過的樣子轉回去
+    opener:SetScript("OnEnter", function() RunScript(openerHost, "OnEnter") end)
+    opener:SetScript("OnLeave", function()
+        local host = openerHost
+        HideOpener()
+        RunScript(host, "OnLeave")
+    end)
+    -- 底下的按鈕被捲走／收起來：跟著收（只在顯示時跑）
+    opener:SetScript("OnUpdate", function()
+        local host = openerHost
+        if not host or not host:IsVisible() or not host:IsMouseOver() then
+            HideOpener()
+            if host then RunScript(host, "OnLeave") end
+        end
+    end)
+    -- PostClick：secure 動作已經跑完（前面不放任何 Lua）
+    opener:SetScript("PostClick", function()
+        local after = openerAfter
+        if after then xpcall(after, ns.ReportError) end
+    end)
+    local watcher = CreateFrame("Frame")
+    watcher:RegisterEvent("PLAYER_REGEN_DISABLED")     -- 鎖定前的最後窗口
+    watcher:SetScript("OnEvent", function()
+        opener:Hide()
+        openerHost, openerAfter = nil, nil
+    end)
+    return opener
+end
+
+local function PlaceOpener(btn, after)
     if InCombatLockdown() then return end
-    -- 不關自己的設定視窗（使用者指定）：兩邊並排對照著改
-    if not _G.CooldownViewerSettings and C_AddOns and C_AddOns.LoadAddOn then
-        pcall(C_AddOns.LoadAddOn, "Blizzard_CooldownViewer")
-    end
-    local f = _G.CooldownViewerSettings
-    if f then securecall("ShowUIPanel", f) end
+    local o = EnsureOpener()
+    if not o then return end
+    if openerHost == btn and o:IsShown() then return end
+    local l, b, w, h = btn:GetLeft(), btn:GetBottom(), btn:GetWidth(), btn:GetHeight()
+    if not (l and b and w and h) then return end
+    local s = btn:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    openerHost, openerAfter = btn, after
+    o:ClearAllPoints()
+    o:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", l * s, b * s)
+    o:SetSize(w * s, h * s)
+    o:Show()
+end
+
+function TabBar.AttachOpener(btn, after)
+    if not btn then return end
+    btn:HookScript("OnEnter", function(self) PlaceOpener(self, after) end)
 end
 
 ------------------------------------------------------------
@@ -80,7 +152,7 @@ function TabBar.Build(parent, title, key)
     local buttons = {}
     local open = W.CreateButton(btnHolder, L["Open Blizzard Cooldown Manager"], "normal", 150, 22)
     W.FitButton(open, 150, 22)
-    open:SetScript("OnClick", function() TabBar.OpenBlizzard() end)
+    TabBar.AttachOpener(open)
     buttons[#buttons + 1] = open
     if not ns.DB.IsBuiltinBar(key) then
         local rename = W.CreateButton(btnHolder, L["Rename"], "normal", 80, 22)

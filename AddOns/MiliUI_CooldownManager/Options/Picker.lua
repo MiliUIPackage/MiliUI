@@ -499,10 +499,9 @@ local function Build()
     sections.openBtn = W.CreateButton(frame, L["Open Blizzard Cooldown Manager"], "normal", 200, 22)
     W.FitButton(sections.openBtn, 200, 22)
     frame.openBtn = sections.openBtn
-    sections.openBtn:SetScript("OnClick", function()
-        -- 不關這個視窗（使用者指定）：暴雪面板開著時整片會鎖住並說明，面板關掉自動重讀
-        if ns.TabBar and ns.TabBar.OpenBlizzard then ns.TabBar.OpenBlizzard() end
-    end)
+    -- 不關這個視窗（使用者指定）：暴雪面板開著時整片會鎖住並說明，面板關掉自動重讀
+    -- 點擊走 secure 轉發鈕（Tab_Bar 的 AttachOpener），這顆自己不掛 OnClick
+    if ns.TabBar and ns.TabBar.AttachOpener then ns.TabBar.AttachOpener(sections.openBtn) end
 
     -- 常用預設：四顆鈕各開一個清單彈窗
     sections.presetHead = W.CreateGroupLabel(frame, L["Presets"])
