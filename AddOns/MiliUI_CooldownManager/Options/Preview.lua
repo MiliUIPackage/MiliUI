@@ -138,6 +138,8 @@ local function Sizing(key, bar)
         local ess = BarCfg("essential")
         w = ess and ns.Layout.FirstRowWidth(#ns.Catalog.Bar("essential"), Sizing("essential", ess)) or 0
         if w <= 0 then w = (type(layout.size) == "table" and tonumber(layout.size.w)) or 200 end
+        local m = tonumber(cfg.minWidth) or 0
+        if m > w then w = m end
     end
     local h = tonumber(cfg.height) or 20
     -- 直向（F8c）：「寬」是條長、「高」是粗細 ⇒ 格子轉 90 度，條並排（Layout.Compute 看 vertical）

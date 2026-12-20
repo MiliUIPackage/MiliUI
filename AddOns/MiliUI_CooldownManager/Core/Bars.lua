@@ -1040,6 +1040,8 @@ local function BarSize(key, bar)
     if w <= 0 then
         w = firstRowW.essential or 0
         if w <= 0 then w = (type(layout.size) == "table" and tonumber(layout.size.w)) or 200 end
+        local m = tonumber(cfg.minWidth) or 0      -- 最小寬度：只管自動寬（同 Resources 的 R.Width）
+        if m > w then w = m end
     end
     local h = tonumber(cfg.height) or (type(layout.size) == "table" and tonumber(layout.size.h)) or 20
     -- 直向（F8c）：「寬」是條長、「高」是粗細 ⇒ 格子轉 90 度，條並排（Layout.Compute 看 vertical）

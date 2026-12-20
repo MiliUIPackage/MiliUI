@@ -1336,3 +1336,10 @@ L["Once the value reaches a threshold, the filled segments switch to its color; 
 L["While this effect is active (your next spender is free), the row changes as set below. It takes priority over the conditions."] = "這個效果在身上時（下一個消耗技能免費），這一列照下面的設定改變，優先於條件規則。"
 L["Show at least %d segments"] = "至少顯示 %d 格"
 L["With fewer than %d, the row still lights %d segments, because the free spender is worth that many."] = "未滿 %d 格時這一列照樣亮 %d 格，因為免費的那一發值這麼多。"
+
+-- 自動寬度（寬 0）的最小寬度
+L["Minimum width"] = "最小寬度"
+L["Only used while Width is 0: the bar never gets narrower than this. 0 = no minimum."] = "只在「寬」為 0 時生效：條不會比這個值更窄。0 ＝ 不限制。"
+
+-- 資源條：充能列（火焰衝擊）的回充進度
+L["The next segment fills up as the charge recharges, in the color above (a shade darker than the main color unless you change it)."] = "下一格會隨著充能回充慢慢填滿，用上面這個顏色（沒調過就是主色暗一階）。"

@@ -369,6 +369,9 @@ local function AppendColors(add, key, info)
     elseif key == "Essence" then
         add(PartialColorRow(key))
         add(Note(L["The next segment fills up as Essence recharges, in the color above (a shade darker than the main color unless you change it)."]))
+    elseif key == "FireBlast" then
+        add(PartialColorRow(key))
+        add(Note(L["The next segment fills up as the charge recharges, in the color above (a shade darker than the main color unless you change it)."]))
     elseif key == "CrusadingStrikes" then
         add(BS("color", "colors.CrusadingStrikes.backColor", L["Background color"], { hasAlpha = true }))
         add(BS("dropdown", "crusadingFill", L["Bar fills with"], { items = CRUSADING_FILL_ITEMS }))

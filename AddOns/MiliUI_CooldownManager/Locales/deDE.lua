@@ -1276,3 +1276,10 @@ L["Once the value reaches a threshold, the filled segments switch to its color; 
 L["While this effect is active (your next spender is free), the row changes as set below. It takes priority over the conditions."] = "Solange dieser Effekt aktiv ist (dein nächster Verbraucher ist kostenlos), ändert sich die Zeile wie unten eingestellt. Das hat Vorrang vor den Bedingungen."
 L["Show at least %d segments"] = "Mindestens %d Segmente anzeigen"
 L["With fewer than %d, the row still lights %d segments, because the free spender is worth that many."] = "Bei weniger als %d leuchten trotzdem %d Segmente, weil der kostenlose Verbraucher so viel wert ist."
+
+-- 自動寬度（寬 0）的最小寬度
+L["Minimum width"] = "Mindestbreite"
+L["Only used while Width is 0: the bar never gets narrower than this. 0 = no minimum."] = "Gilt nur, solange Breite auf 0 steht: Die Leiste wird nie schmaler als dieser Wert. 0 = kein Minimum."
+
+-- 資源條：充能列（火焰衝擊）的回充進度
+L["The next segment fills up as the charge recharges, in the color above (a shade darker than the main color unless you change it)."] = "Das nächste Segment füllt sich, während sich die Aufladung erneuert, in der Farbe oben (ohne Änderung eine Stufe dunkler als die Hauptfarbe)."

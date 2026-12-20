@@ -2824,6 +2824,9 @@ function Specs.Layout(key)
     else
         add(BS("slider", "bar.width", L["Width"], { min = 0, max = 600, step = 1 }))
         add(Note(L["0 matches the first row of Essential Cooldowns."]))
+        add(BS("slider", "bar.minWidth", L["Minimum width"], { min = 0, max = 600, step = 1,
+            disabled = function(info) return (tonumber(ns.DB.GetPath(ns.DB.ConfigTable(info.key), "bar.width")) or 0) > 0 end }))
+        add(Note(L["Only used while Width is 0: the bar never gets narrower than this. 0 = no minimum."]))
         add(BS("slider", "bar.height", L["Height"], { min = 6, max = 60, step = 1 }))
         -- 直向（F8c）：整條轉 90 度；表單要換圖示位置的字與成長方向的選項 ⇒ 重建。
         -- 外觀＝暴雪樣式時停用（暴雪樣式只有橫向；原因寫在「外觀」下面那一句）——看的是生效值（BarLook），

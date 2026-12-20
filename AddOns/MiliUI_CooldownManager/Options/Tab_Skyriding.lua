@@ -96,6 +96,9 @@ local function Controls()
     add({ type = "header", label = L["Layout"] })
     add(BS("slider", "width", L["Width"], { min = 0, max = 600, step = 1 }))
     add(Note(L["0 matches the first row of Essential Cooldowns."]))
+    add(BS("slider", "minWidth", L["Minimum width"], { min = 0, max = 600, step = 1,
+        disabled = function() local c = Cfg(); return (tonumber(c and c.width) or 0) > 0 end }))
+    add(Note(L["Only used while Width is 0: the bar never gets narrower than this. 0 = no minimum."]))
     add(BS("slider", "gap", L["Spacing"], { min = 0, max = 20, step = 1 }))
 
     if not Relay() then

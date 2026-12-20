@@ -337,6 +337,12 @@ local function UpdatePipRow(row, cfg, def, key, numSeg, cc, conds)
     local dimC, dimA = DimColor(barOv, cfg)
     local overs = row.folded and row.overs or nil
     local overCC = overs and ResolveColor(cfg, key, "overflowColor") or nil
+    -- 充能列（火焰衝擊）：下一格疊回充進度（R.LayoutRecharge）；顏色同「累積中的那一格」
+    local rcDur, rcC
+    if def.charges then
+        rcDur = R.ChargeDuration(def.chargeSpell)
+        rcC = R.PartialColor(cfg, key, cc, shadeColor)
+    end
     for i = 1, numSeg do
         local seg = row.segs[i]
         seg:SetMinMaxValues((i - 1) * per, i * per)
@@ -368,6 +374,7 @@ local function UpdatePipRow(row, cfg, def, key, numSeg, cc, conds)
         else
             seg.bg:SetVertexColor(dimC.r, dimC.g, dimC.b, dimA)
         end
+        if rcC then R.PaintRecharge(seg, cur, rcDur, rcC, alpha) end
         local o = overs and overs[i]
         if o then
             o:SetValue(value)

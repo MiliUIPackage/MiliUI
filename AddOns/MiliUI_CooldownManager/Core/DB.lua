@@ -145,6 +145,7 @@ local function LongBar(o)
         maxPerRow = 1, grow = o.grow or "CENTER_DOWN", w = 200, h = 20,
         bar = {
             width     = 0,                  -- 0 ＝ 跟核心技能第一列同寬
+            minWidth  = 0,                  -- 寬 0（自動）時的最小寬度；0 ＝ 不限
             height    = 20,
             texture   = "solid",
             color     = rgba(0.4, 0.6, 0.9, 1),
@@ -288,6 +289,7 @@ ResourcesDefaults = function()
         -- 預設貼在核心技能上緣，往上長
         anchor        = { to = "essential", point = "BOTTOM", relPoint = "TOP", x = 0, y = 1 },
         width         = 0,                 -- 0 ＝ 跟核心技能第一列同寬
+        minWidth      = 0,                 -- 寬 0（自動）時的最小寬度；0 ＝ 不限
         textFont      = "INHERIT",         -- 條上數字的字型（自訂格子也照這個）；"INHERIT" ＝ 跟隨主題的通用字型
         rowHeight     = 14,                -- 使用者 2026-10-01 指定，不遷移。沒有控件了：只當 heights 沒設的列的起始值
         heights       = {},                -- [資源key] = 列高（所有專精共用；每種資源設定視窗的「高」）
@@ -471,6 +473,7 @@ CastbarDefaults = function()
         -- 寬度跟核心技能同寬
         anchor        = { to = "essential", point = "BOTTOM", relPoint = "TOP", x = 0, y = 1 },
         width         = 0,                 -- 0 ＝ 跟核心技能第一列同寬（含圖示）
+        minWidth      = 0,                 -- 寬 0（自動）時的最小寬度；0 ＝ 不限
         height        = 20,
         font          = "INHERIT",         -- 文字字型；"INHERIT" ＝ 跟隨主題的通用字型
         texture       = "blizzard",        -- 暴雪施法條的漸層圖（去色後照下面的顏色染）；v2 起的預設（使用者 2026-10-02 指定）
@@ -533,6 +536,7 @@ FocusCastDefaults = function()
         pos           = { point = "CENTER", x = 0, y = -236 },
         anchor        = { to = "castbar", point = "BOTTOM", relPoint = "TOP", x = 0, y = 1 },
         width         = 0,                 -- 0 ＝ 跟錨定的圖示條第一列同寬（錨在施法條上時＝核心技能第一列）
+        minWidth      = 0,                 -- 寬 0（自動）時的最小寬度；0 ＝ 不限
         height        = 20,
         font          = "INHERIT",
         texture       = "MiliUI Satin",    -- 套組自製的漸層材質（Core/Media.lua、技能 miliui-satin-texture）；跟玩家施法條的暴雪漸層分得開（使用者 2026-10-16 指定）
@@ -633,6 +637,7 @@ SkyridingDefaults = function()
         pos              = { point = "CENTER", x = 0, y = -180 },   -- standalone 用
         anchor           = false,          -- standalone 可以在編輯模式錨到別條
         width            = 0,              -- 0 ＝ 跟核心技能第一列同寬（同資源條）
+        minWidth         = 0,              -- 寬 0（自動）時的最小寬度；0 ＝ 不限
         gap              = 1,              -- 列與列之間、充能格之間的間距
         hideGroundedFull = false,          -- 在地面上而且活力全滿 ⇒ 不顯示（使用者 2026-10-06 指定預設關）
         -- （10-16 上午的 mountButton 欄位已搬去 profile.mountspecial：MountSpecial.Upgrade 看到舊表就搬、不放預設值）
