@@ -19,5 +19,28 @@ UpdateSystemAnchorInfo 讀 GetPoint(1)、`relativeTo:GetName()` 存進版面」�
 
 **How to apply：** 掛暴雪系統框（任何 EditModeSystemMixin 的框）的 SetPoint 後掛勾，重錨一律**延一幀**
 （ns.Defer），不在暴雪那次執行裡做（也順便離開 secureexecuterange，見 [[wow-121-addon-code-in-secure-stack]]）。
-已經被污染的版面不能寫回（暴雪的版面表寫了就污染），只能讓舊名字一直解得到：那個名字的框在**開檔就建**。
+已經存進去的名字不會自己消失，兩件事都要做：那個名字的框在**開檔就建**（插件開著時解得到），
+**而且要把存檔清掉**（見下一節）——只做前者，玩家把插件關掉後開編輯模式就報錯。
 OnSystemPositionChange 的呼叫點只有 OnDragStop、BreakFrameSnap、施法條鎖定、聊天框，查別的系統框問題從這裡開始。
+
+## 已經污染的版面要清掉（2026-12-21，MCDM 1.11.11，離線測試過、未實機）
+
+玩家回報：只開 MCDM 時 taint 記錄每次登入／離開編輯模式都記
+`Execution tainted by MiliUI_CooldownManager while reading global MiliUICDM_Bar_essential … EditModeSystemTemplates.lua:721 SetSnappedToFrame`，
+**插件全關後開編輯模式報錯**。10-03 那次只堵了寫入，存檔裡的舊名字還在。
+
+**怎麼從記錄認出來：** `SetSnappedToFrame` 裡的 `_G[frame]` 只在 relativeTo 是**字串**時才跑，而字串只會來自
+`ApplySystemAnchor` 讀版面的 `anchorInfo.relativeTo` ⇒ 讀到我們的全域名＝版面裡存著我們的名字（堆疊 :375 是第一個點、:378 是第二個點）。
+同一份記錄裡的 `SLASH_XXX`（ChatFrameUtil ImportListToHash）、`<視窗名>`（UIParentPanelManager CloseWindows 掃 UISpecialFrames）
+是暴雪掃清單讀到插件登記的名字，任何插件都有、無害，別跟著追。
+
+**清理做法**（`MiliUI_CooldownManager/Core/LayoutScrub.lua`，純函式 `Scrub` 有離線測試）：
+`C_EditMode.GetLayouts()`（全新的一份，不是暴雪記憶體那張表）→ 預設版面接在前面 → relativeTo 是我們前綴的
+`anchorInfo` 改成 UIParent 錨點（目前版面用容器現在的位置，其他版面擺中央）、`anchorInfo2` 設 nil、`isInDefaultPosition = false`
+→ `SaveLayouts` → `SetActiveLayout(同一個 index)` 請暴雪重讀。跟 [[wow-editmode-custom-setting-row]] 講的改暴雪設定值是同一條路。
+「不能寫」的是 `EditModeManagerFrame.layoutInfo` 那張表，不是 C API。
+
+- 時機：登入後延 2 秒、**每次離開編輯模式後**。暴雪存檔寫的是它記憶體那份，同 index 的 SetActiveLayout 客戶端不一定理；
+  沒重讀的話玩家按儲存會把舊名字寫回去，所以離開時再清一次。
+- 戰鬥中等脫戰、編輯模式開著不做、沒有髒資料什麼都不寫。
+- 別的插件掛系統框出同樣的事，照抄這支換前綴就好。
