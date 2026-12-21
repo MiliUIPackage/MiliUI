@@ -314,6 +314,8 @@ local defaultSpells = {
 -- fix from MiliUI: 永恆（WoW Forever）的 1.x 點擊施法法術清單，接在上面那份正式服清單後面（永恆沒有專精，
 -- 全部算 common）。只列會對友方施放的；客戶端認不得、或法術書裡還沒有的，組清單時會被濾掉。
 -- 資料取自 NeeRgY/Cell r277.9.9 的永恆版。字尾字母同上（C＝冷卻、T＝天賦、P＝PvP 天賦）。
+-- 那份只有 1.x 原本的法術，永恆自己新增的（癒合禱言、懺悟、激流、野性痊癒…）是另外拿 1.60.1 的客戶端資料
+-- 補的：SkillLineAbility／TraitDefinition 裡學得到、SpellEffect 的目標是友方的。改版後照同樣方法再掃一次。
 local foreverSpells = {
     ["DRUID"] = {
         29166, -- 激活 - Innervate
@@ -326,6 +328,10 @@ local foreverSpells = {
         20484, -- 復生 - Rebirth
         1126, -- 野性印記 - Mark of the Wild
         21849, -- 野性賜福 - Gift of the Wild
+        467, -- 荊棘術 - Thorns
+        "18562T", -- 迅癒 - Swiftmend
+        "408120T", -- 野性痊癒 - Wild Growth
+        437138, -- 復活 - Revive
     },
     ["MAGE"] = {
         475, -- 解除次級詛咒 - Remove Lesser Curse
@@ -356,6 +362,8 @@ local foreverSpells = {
         25894, -- 強效智慧祝福 - Greater Blessing of Wisdom
         "20911T", -- 庇護祝福 - Blessing of Sanctuary
         "25899T", -- 強效庇護祝福 - Greater Blessing of Sanctuary
+        "1310911T", -- 聖光戒備 - Light's Vigil
+        "1328548T", -- 聖光誓言 - Oath of Light
     },
     ["PRIEST"] = {
         17, -- 真言術：盾 - Power Word: Shield
@@ -365,6 +373,10 @@ local foreverSpells = {
         2060, -- 強效治療術 - Greater Heal
         139, -- 恢復 - Renew
         596, -- 治療禱言 - Prayer of Healing
+        "401859T", -- 癒合禱言 - Prayer of Mending
+        "402174T", -- 懺悟 - Penance
+        1277370, -- 神聖恩典 - Divine Grace
+        1277462, -- 應變計畫 - Contingency Plan
         527, -- 驅散魔法 - Dispel Magic
         552, -- 驅除疾病 - Abolish Disease
         528, -- 治療疾病 - Cure Disease
@@ -384,6 +396,7 @@ local foreverSpells = {
         8004, -- 次級治療波 - Lesser Healing Wave
         331, -- 治療波 - Healing Wave
         1064, -- 治療鍊 - Chain Heal
+        "408521T", -- 激流 - Riptide
         526, -- 治療中毒 - Cure Poison
         2870, -- 治療疾病 - Cure Disease
         2008, -- 先祖之魂 - Ancestral Spirit
@@ -476,6 +489,7 @@ local resurrections_for_dead = {
     20484, -- 复生
     50769, -- 起死回生
     212040, -- 新生
+    437138, -- 復活 - Revive（fix from MiliUI: 永恆的德魯伊是這一個 ID，正式服沒有）
 
     -- EVOKER
     361227, -- 生还
