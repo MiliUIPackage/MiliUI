@@ -229,6 +229,20 @@ zhTW 的 Current 譯名同時從「本場」改成「目前」（使用者點名
   `if not W.curSessionID then return end` —— 只救「正在看歷史分段」的視窗，
   玩家最常見的 Overall（無 ID）反而完全不動。
 
+## 顯示條件「戰鬥中」看 `C.IsEngaged()`，不看 `IsInCombat()`（2026-12-21）
+
+`_inCombat` 是**統計**的狀態，拿來決定視窗顯不顯示會錯兩次：
+- 它變 false 的路有好幾條（ticker 收尾、首領擊殺、PvP 賽末），大多不伴隨 `PLAYER_REGEN_ENABLED`，沒人重算顯示
+  ⇒ 隊友比自己晚一秒以上脫戰，視窗就一直留到換區／隊伍變動／下一場。
+- 自己先死、團隊還在打王時，5 秒保險絲會先把它收成 false ⇒ **只補一次重算是錯的修法**，視窗會在打王途中消失。
+
+所以 Combat.lua 另外記 `_engaged`（這場我有參戰、還沒真的打完）：`BeginSegment` 起一條 1 秒輪詢，統計從哪條路收尾都由它放下來。
+副本裡等全隊脫離，副本外自己收尾就收。隊友先開怪、自己沒進戰時不出現（維持原行為）。
+測試 `Tests/CombatVisibility_test.lua`（兩種事件框先後都跑；`RegisterCallback` 用 pairs，順序不保證）。未實機。
+
+起因是玩家 Xeptor 在 CurseForge 給的修改版（1.3.19 為底：職業色邊框、脫戰延遲隱藏、小地圖按鈕）。
+使用者看過比對後決定**三項都不收**，只修這個 bug。
+
 ## 標題列：類型 ＋ 狀態標籤 ＋ 右側計時器（2026-09-15，使用者從提案裡選的）
 
 `▮ 傷害輸出  總計 ▾ …… 1:23 [圖示]`。舊的 `總計 X`／`X`／`分段 - X` 三種格式、「目前」沒有字、
@@ -532,6 +546,7 @@ v5「`iconStyle` 還是舊預設 `spec` 的改成 `mili`」（[[project-mdm-spec
 - 秘密值路徑：受限內容裡的名字／數字／GUID 有沒有漏掉的 guard
 - 細線樣式在 18px 列高 ＋ 12pt 描邊字下的實際觀感
 - 分段判定的各種邊界（連拉、滅團、PvP 回合間）
+- 顯示條件「戰鬥中」的 `IsEngaged`（2026-12-21）：副本裡隊友晚脫戰會不會收、自己先死時會不會一直在
 - 假死逐筆判定（2026-11-01）整套還沒上實機，待確認項見「假死：逐筆判定」那節
 
 相關：[[wow-damagemeter-c-api-design]]、[[project-mdm-spec-icons]]、[[wow-login-screen-size-not-final]]、

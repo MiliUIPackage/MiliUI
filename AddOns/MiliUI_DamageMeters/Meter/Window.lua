@@ -965,7 +965,8 @@ local function WantShown(W)
 
     local vis = wdb.visibility or "always"
     if vis == "combat" then
-        return (ns.Combat.IsInCombat() or InCombatLockdown()) and true or false
+        -- 不是 IsInCombat：那是統計的狀態，隊友晚脫戰／自己先死時都對不上（見 Combat.lua「參戰中」）
+        return (ns.Combat.IsEngaged() or InCombatLockdown()) and true or false
     elseif vis == "instance" then
         return iType == "party" or iType == "raid"
     elseif vis == "group" then

@@ -33,6 +33,8 @@ local _curViewFrozenDur = 0        -- 結束瞬間釘住的「本場」時長
 local _regenTimestamp  = 0         -- 玩家離開戰鬥的 GetTime()
 local _combatGen       = 0         -- 分段世代 token：延後執行的收尾用它判斷自己過期沒
 local _sharedTicker, _timerTicker
+local _engaged = false             -- 這場我有參戰、而且還沒真的打完（見「參戰中」那段）
+local _engagedPoll
 
 -- 判定成假死的 deathRecapID，判準見下面「假死：逐筆判定」那段
 local _feignRecaps = {}
@@ -42,6 +44,8 @@ local _feignRecaps = {}
 ------------------------------------------------------------
 function C.IsInCombat() return _inCombat end
 function C.IsInEncounter() return _inEncounter end
+-- 顯示條件「戰鬥中」看的是這個，不是 IsInCombat（理由見下面「參戰中」那段）
+function C.IsEngaged() return _engaged end
 function C.Generation() return _combatGen end
 function C.IsFeigned(recapID) return _feignRecaps[recapID] end
 
@@ -207,6 +211,41 @@ local function ScheduleStopTicker(delay)
 end
 
 ------------------------------------------------------------
+-- 參戰中：視窗的顯示條件「戰鬥中」用的判準
+--
+-- 不能直接看 _inCombat。它是**統計**的狀態，跟「視窗該不該在」差兩件事：
+--   * 它變 false 的路有好幾條（ticker 收尾、首領擊殺、PvP 賽末…），大多不伴隨
+--     PLAYER_REGEN_ENABLED，沒有人會去重算顯示 ⇒ 隊友比自己晚脫戰，視窗就一直留著。
+--   * 自己先死、團隊還在打王時，5 秒的保險絲會先把它收成 false（之後由 UNIT_FLAGS
+--     接手刷新）⇒ 照著它藏，視窗會在打王途中消失。
+--
+-- 所以另外記一個旗標，開打時起一條一秒的輪詢，不管統計是從哪條路收尾的都由它放下來。
+-- 輪詢只活在這段期間，條件不成立就自己停。
+------------------------------------------------------------
+local function StillEngaged()
+    if _inCombat or UnitAffectingCombat("player") then return true end
+    -- 副本外隊友各打各的，自己這場收尾了就收；副本裡要等全隊脫離
+    return IsInInstance() and IsGroupInCombat()
+end
+
+local function SetEngaged(on)
+    if _engaged == on then return end
+    _engaged = on   -- 先改旗標再通知：重算顯示的那一趟就會讀它
+    if ns.Windows and ns.Windows.UpdateVisibility then ns.Windows.UpdateVisibility() end
+end
+
+local function CheckEngaged()
+    if not _engaged or StillEngaged() then return end
+    if _engagedPoll then _engagedPoll:Cancel(); _engagedPoll = nil end
+    SetEngaged(false)
+end
+
+local function BeginEngaged()
+    if not _engagedPoll then _engagedPoll = C_Timer.NewTicker(1, CheckEngaged) end
+    SetEngaged(true)
+end
+
+------------------------------------------------------------
 -- 重置後的第一場：開打時再歸零一次
 --
 -- 症狀（NGA 回報，團本常見、鑰石幾乎沒有）：重置後第一場的秒傷只有該有的幾分之一，
@@ -250,6 +289,7 @@ local function BeginSegment()
     if not _sharedTicker then C.StartTicker() end
     if ns.Windows and ns.Windows.SmartApply then ns.Windows.SmartApply(true, true) end
     if ns.Publish then ns.Publish.Refresh() end
+    BeginEngaged()   -- 排最後：藏著的視窗現身時會補畫一次，分段要先切好
 end
 
 ------------------------------------------------------------
@@ -588,6 +628,7 @@ local function OnEvent(_, event, ...)
         local style = ns.DB.Style()
         ScheduleStopTicker((style and style.refreshRate) or TICK_DEFAULT)
     end
+    CheckEngaged()   -- 單人／全隊一起脫戰：當下就收，不必等輪詢
 
     -- 離開戰鬥 0.5 秒後補一次：API 要一點時間把秘密的 source GUID 解密，
     -- 解密前展開頁點不開
