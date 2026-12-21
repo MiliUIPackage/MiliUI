@@ -294,6 +294,7 @@ for _, c in ipairs({ { "PALADIN", -2 }, { "HUNTER", -3 }, { "PRIEST", -5 }, { "S
 end
 eqList("德魯伊人形：法力", R.RawList("DRUID", -11, nil), { "Mana" })
 eqList("德魯伊熊：怒氣＋法力", R.RawList("DRUID", -11, 5), { "Rage", "Mana" })
+eqList("德魯伊巨熊（40 級起，型態代碼 8）：怒氣＋法力", R.RawList("DRUID", -11, 8), { "Rage", "Mana" })
 eqList("德魯伊貓：能量＋連擊點＋法力", R.RawList("DRUID", -11, 1), { "Energy", "ComboPoints", "Mana" })
 eqList("德魯伊梟獸（其他型態）：法力", R.RawList("DRUID", -11, 31), { "Mana" })
 eqList("沒有專精 key 也照職業給", R.RawList("WARRIOR", nil), { "Rage" })

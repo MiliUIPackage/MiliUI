@@ -414,6 +414,10 @@ R.SPEC_CLASS = SPEC_CLASS
 
 -- 德魯伊看「現在的型態」：熊＝怒氣、貓＝能量＋連擊點、其餘照專精（梟＝星能；野性／守護＝法力）
 local DRUID_BEAR, DRUID_CAT = 5, 1
+-- 巨熊形態（9634，40 級取代熊形態 5487）是另一個代碼：正式服已經沒有這個型態，永恆版有
+--（SpellShapeshiftForm 8；暴雪 Camelot 的 DRUID_BEAR_FORM 也是 8）。漏掉它 ⇒ 學了巨熊的人熊形沒有怒氣
+local DRUID_DIRE_BEAR = 8
+local function IsBearForm(form) return form == DRUID_BEAR or form == DRUID_DIRE_BEAR end
 
 -- 永恆版（ns.IS_FOREVER）：ns.specID 是職業層的固定 key（負的 classID，Core/Init.lua 的 ns.RefreshSpec），不在上面
 -- 任何一張專精表裡。Vanilla 的職業資源只有法力／怒氣／能量／連擊點 ⇒ 照職業給，沒列的職業（聖騎、獵人、牧師、
@@ -426,7 +430,7 @@ function R.RawList(class, specID, form)
     local out = {}
     if ns.IS_FOREVER and not SPEC_CLASS[specID or 0] then
         if class == "DRUID" then
-            if form == DRUID_BEAR then
+            if IsBearForm(form) then
                 out[1] = "Rage"
             elseif form == DRUID_CAT then
                 out[1], out[2] = "Energy", "ComboPoints"
@@ -438,7 +442,7 @@ function R.RawList(class, specID, form)
         return out
     end
     if class == "DRUID" then
-        if form == DRUID_BEAR then
+        if IsBearForm(form) then
             out[1] = "Rage"
             if specID == 104 then out[2] = "Ironfur" end
         elseif form == DRUID_CAT then

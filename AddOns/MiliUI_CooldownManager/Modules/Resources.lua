@@ -2329,8 +2329,9 @@ function R.DebugLines()
         return out
     end
     local cand, specID = R.Candidates()
-    out[#out + 1] = ("  資源條：%s  專精 %s  候選 %d  顯示 %d 列  寬 %s  alpha %s%s")
-        :format((cfg and cfg.enabled ~= false) and "開" or "關", tostring(specID), #cand, shownCount,
+    out[#out + 1] = ("  資源條：%s  專精 %s%s  候選 %d  顯示 %d 列  寬 %s  alpha %s%s")
+        :format((cfg and cfg.enabled ~= false) and "開" or "關", tostring(specID),
+                CLASS == "DRUID" and ("  型態 " .. tostring(DruidForm())) or "", #cand, shownCount,
                 tostring(R.Width(cfg)), tostring(ns.Visibility and ns.Visibility.Current("resources")),
                 pendingRelayout and "  （戰鬥中，重排延到脫戰）" or "")
     local es = R.essenceState
