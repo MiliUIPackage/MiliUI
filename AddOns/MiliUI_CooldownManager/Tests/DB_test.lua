@@ -1540,7 +1540,18 @@ do
     DB.MIGRATIONS[17]({})
     DB.MIGRATIONS[17]({ resources = "壞", bars = "壞" })
     check("v17：壞形狀不炸", true)
-    eq("v17：新設定檔的預設是 300", DB.BuildDefaults().profile.resources.minWidth, 300)
+    -- v18：300 → 150
+    DB.MIGRATIONS[18](p)
+    eq("v18：資源條 300 → 150", p.resources.minWidth, 150)
+    eq("v18：施法條 300 → 150", p.castbar.minWidth, 150)
+    eq("v18：專注施法條調過的不碰", p.focuscast.minWidth, 250)
+    eq("v18：長條 300 → 150", p.bars.buffbars.bar.minWidth, 150)
+    eq("v18：長條調過的不碰", p.bars.mine.bar.minWidth, 120)
+    eq("v18：圖示條不長出 bar 子表", p.bars.essential.bar, nil)
+    DB.MIGRATIONS[18]({})
+    DB.MIGRATIONS[18]({ resources = "壞", bars = "壞" })
+    check("v18：壞形狀不炸", true)
+    eq("新設定檔的最小寬度預設是 150", DB.BuildDefaults().profile.resources.minWidth, 150)
 end
 
 print(("DB_test: %d passed, %d failed"):format(passed, failed))
