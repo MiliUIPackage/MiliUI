@@ -213,7 +213,11 @@ local function PreviewIconSampler(cfgs, count)
         local auras = cfgs and cfgs["auras"]
         if type(auras) ~= "table" or #auras == 0 then return 134400 end
 
+        -- fix from MiliUI: with "sort by spell list order" on, the row is drawn in list order
+        -- like the real one, so any reorder counts as a change
+        local listOrder = cfgs["type"] == "icons" and cfgs["auraType"] == "buff" and cfgs["listOrder"]
         local sig = #auras .. ":" .. tostring(auras[1]) .. ":" .. tostring(auras[#auras])
+        if listOrder then sig = "order:" .. table.concat(auras, ",") end
         if state.sig ~= sig then
             state.sig = sig
             state.icons = {}
@@ -225,7 +229,7 @@ local function PreviewIconSampler(cfgs, count)
             end
             if #pool == 0 then return 134400 end
 
-            for i = #pool, 2, -1 do -- Fisher-Yates over a copy; the list itself is untouched
+            for i = listOrder and 1 or #pool, 2, -1 do -- Fisher-Yates over a copy; the list itself is untouched
                 local j = math.random(i)
                 pool[i], pool[j] = pool[j], pool[i]
             end
@@ -2052,8 +2056,29 @@ local function ShowIndicatorSettings(id)
             -- tinsert(settingsTable, 4, "showOn")
         end
 
+        -- fix from MiliUI: container-backed buff indicators are ordered by the game, so the
+        -- old "priority decreases from top to bottom" is only true there for bars (one group
+        -- per spell) and for icons with listOrder on. The manual types keep the old lines.
+        local isEngineBuff = indicatorTable["auraType"] == "buff" and Cell.AuraDisplay and Cell.AuraDisplay.IsSupported()
+            and indicatorType ~= "bars" and indicatorType ~= "blocks" and indicatorType ~= "glow" and indicatorType ~= "overlay"
+        if isEngineBuff and indicatorType == "icons" then
+            -- right below the spell list, whose order it is about
+            for i, s in ipairs(settingsTable) do
+                if s == "auras" then
+                    tinsert(settingsTable, i + 1, "checkbutton4:listOrder:"..L["listOrderTips"])
+                    break
+                end
+            end
+        end
+
         -- tips
-        if indicatorType == "glow" then
+        if isEngineBuff and indicatorType == "icons" then
+            tinsert(settingsTable, 1, "|cffb7b7b7"..L["BUFF_ICONS_ORDER_TIPS"]:format(L["listOrder"]).." "..L["Indicator settings are part of Layout settings which are account-wide."])
+        elseif isEngineBuff and indicatorType ~= "border" then
+            tinsert(settingsTable, 1, "|cffb7b7b7"..L["BUFF_SINGLE_ORDER_TIPS"].." "..L["Indicator settings are part of Layout settings which are account-wide."])
+        elseif isEngineBuff then
+            tinsert(settingsTable, 1, "|cffb7b7b7"..L["Indicator settings are part of Layout settings which are account-wide."])
+        elseif indicatorType == "glow" then
             tinsert(settingsTable, 1, "|cffb7b7b7"..L["The spells list of a icons indicator is unordered (no priority)."].." "..L["Indicator settings are part of Layout settings which are account-wide."])
         else
             tinsert(settingsTable, 1, "|cffb7b7b7"..L["The priority of spells decreases from top to bottom."].." "..L["Indicator settings are part of Layout settings which are account-wide."])

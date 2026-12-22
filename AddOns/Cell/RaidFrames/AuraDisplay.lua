@@ -89,7 +89,7 @@ end
 -- a single shared slot. Each slot is an AuraButton on EVERY unit button, so this is a real
 -- per-frame cost, not a config nicety. bars (one row per spell, see BuildEffectBar) gets
 -- the manual path's ten -- that is how many rows CreateAura_Bars ever built.
-local EFFECT_PER_SPELL_CAP = { default = 8, bars = 10 }
+local EFFECT_PER_SPELL_CAP = { default = 8, bars = 10, listOrder = 10 }
 
 -- Blizzard filter tokens (defensive: names differ slightly across PTR builds).
 local TOKEN_CC   = "CROWD_CONTROL"
@@ -287,7 +287,16 @@ local function BuildRecordsRaw(opts)
         -- order is visible, and the options page promises "priority decreases from top to
         -- bottom". effectSpellOrder carries that order; without it (border) the records
         -- are sorted by key, which is all a single overlapping slot needs.
+        -- fix from MiliUI: icons with listOrder on (照法術清單排序) are the same shape without
+        -- the colours: spellOrder is the plain ID list, one flow group per spell in that
+        -- order. The engine sorts INSIDE a group only, so the group order is the only way to
+        -- pin one buff in front of another.
+        local spellOrder = type(opts.spellOrder) == "table" and opts.spellOrder or nil
         local perSpell = opts.effectSpellColors
+        if type(perSpell) ~= "table" and spellOrder then
+            perSpell = {}
+            for _, id in ipairs(spellOrder) do perSpell[id] = false end
+        end
         if type(perSpell) == "table" then
             local recs, seen = {}, {}
             local function add(id)
@@ -300,7 +309,7 @@ local function BuildRecordsRaw(opts)
                     local include = F.ExpandAuraIDs({ [id] = true })
                     for auraID in pairs(include) do
                         if auraID ~= id then
-                            if perSpell[auraID] or seen[auraID] then
+                            if perSpell[auraID] ~= nil or seen[auraID] then
                                 include[auraID] = nil
                             else
                                 seen[auraID] = true
@@ -310,11 +319,11 @@ local function BuildRecordsRaw(opts)
                     recs[#recs + 1] = {
                         key = "eff" .. id, filter = f,
                         candidateFilters = { includeSpellIDs = include },
-                        effColor = perSpell[id],
+                        effColor = perSpell[id] or nil,
                     }
                 end
             end
-            local order = opts.effectSpellOrder
+            local order = spellOrder or opts.effectSpellOrder
             if type(order) == "table" then
                 for _, id in ipairs(order) do add(id) end
             else
@@ -328,7 +337,8 @@ local function BuildRecordsRaw(opts)
                 -- stable order so a park key built from these records does not churn
                 table.sort(recs, function(a, b) return a.key < b.key end)
             end
-            local cap = EFFECT_PER_SPELL_CAP[opts.customStyle] or EFFECT_PER_SPELL_CAP.default
+            local cap = spellOrder and EFFECT_PER_SPELL_CAP.listOrder
+                or EFFECT_PER_SPELL_CAP[opts.customStyle] or EFFECT_PER_SPELL_CAP.default
             if #recs > 0 and #recs <= cap then
                 return recs
             end
@@ -2226,6 +2236,7 @@ end
 -- declaration order -- there the first group must NOT take the whole `num`, or the first
 -- spell would be allowed `num` rows and the others one each. `num` is the line-wrap
 -- budget only (ApplyLayout). The over-cap collapse is a single group and keeps `num`.
+-- icons with listOrder on (cfg.spellOrder) follow the same rule: one icon per spell.
 local FIXED_BUDGET = { short = 1 }
 
 local function GroupBudget(cfg, key, flexIndex, total)
@@ -2233,7 +2244,7 @@ local function GroupBudget(cfg, key, flexIndex, total)
     if total <= 1 then return wanted end
     local fixed = FIXED_BUDGET[key]
     if fixed then return fixed end
-    if cfg.customStyle == "bars" then return 1 end
+    if cfg.customStyle == "bars" or cfg.spellOrder then return 1 end
     return flexIndex == 1 and wanted or 1
 end
 

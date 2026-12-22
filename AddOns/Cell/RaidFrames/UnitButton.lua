@@ -1312,7 +1312,7 @@ local function UpdateIndicators(layout, indicatorName, setting, value, value2)
                 end, true)
             elseif value == "showAllSpells" then
                 I.ShowAllTargetedSpells(value2)
-            elseif value == "excludeImportant" or value == "bossBadge" or value == "dispelBadge" then
+            elseif value == "excludeImportant" or value == "bossBadge" or value == "dispelBadge" or value == "listOrder" then
                 -- ⚠ Deliberately a no-op here: PushContainerConfig at the end of this
                 -- function is what applies it. It must NOT reach the generic write below --
                 -- indicatorBooleans is keyed by INDICATOR, not by setting, so a second

@@ -480,6 +480,17 @@ local function AttachBuffContainer(parent, indicator, getSpellIDs, defaultNum, u
         -- and handing it an anchor corner would move a single block by the size mismatch.
         -- bars is a row grid like icons (one row per spell), so it takes the grid too.
         if not customStyle or customStyle == "bars" then GridOpts(opts, t) end
+        -- fix from MiliUI: icons, "sort by spell list order" -- the list itself goes over and
+        -- the display declares one group per spell in that order (AuraDisplay's BuildRecords).
+        -- false when off, never nil (SetOptions only walks the keys it is given).
+        opts.spellOrder = false
+        if not customStyle and t.type == "icons" and t.listOrder then
+            local order = {}
+            for _, id in ipairs(t.auras or {}) do
+                if type(id) == "number" and id > 0 then order[#order + 1] = id end
+            end
+            if #order > 0 then opts.spellOrder = order end
+        end
         -- EFFECT SLOTS (colour/border/rect/texture): the visual is built from the
         -- indicator's own settings, and everything Lua-timed is dropped -- the fade-out and
         -- colour's change-over-time all needed a countdown that is now secret. (rect is the
