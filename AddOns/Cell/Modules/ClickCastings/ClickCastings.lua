@@ -701,6 +701,11 @@ local function ApplyClickCastings(b)
             local spellName, _, rank = F.GetSpellInfo(t[3])
             spellName = spellName or ""
 
+            -- fix from MiliUI: 復活術／靈魂石要在接上「(等級 N)」之前判斷，那兩張表只有法術名。永恆選了特定
+            -- 等級的復活術會認不出來，巨集帶成 nodead，點死人沒反應。
+            local isSoulstone = F.IsSoulstone(spellName)
+            local isResurrection = F.IsResurrectionForDead(spellName)
+
             if rank then
                 spellName = spellName .. F.GetRankSuffix(rank)
             end
@@ -714,15 +719,15 @@ local function ApplyClickCastings(b)
             end
 
             local condition = ""
-            if not F.IsSoulstone(spellName) then
-                condition = F.IsResurrectionForDead(spellName) and ",dead" or ",nodead"
+            if not isSoulstone then
+                condition = isResurrection and ",dead" or ",nodead"
             end
 
             local unit = Cell.isRetail and "@mouseover" or "@cell"
 
             -- "sMaRt" resurrection
             local sMaRt = ""
-            if smartResurrection ~= "disabled" and not (F.IsResurrectionForDead(spellName) or F.IsSoulstone(spellName)) then
+            if smartResurrection ~= "disabled" and not (isResurrection or isSoulstone) then
                 if strfind(smartResurrection, "^normal") then
                     local normalResurrection = F.GetNormalResurrection(Cell.vars.playerClass)
                     if normalResurrection then
@@ -756,7 +761,7 @@ local function ApplyClickCastings(b)
                 -- b:SetAttribute(attr, spellName)
                 b:SetAttribute(bindKey, "macro")
                 local attr = string.gsub(bindKey, "type", "macrotext")
-                if F.IsSoulstone(spellName) then
+                if isSoulstone then
                     b:SetAttribute(attr, "/tar ["..unit.."]\n/cast ["..unit.."] "..spellName.."\n/targetlasttarget")
                 else
                     b:SetAttribute(attr, "/cast ["..unit..condition.."] "..spellName..sMaRt..fix)
