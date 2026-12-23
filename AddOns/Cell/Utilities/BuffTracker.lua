@@ -72,6 +72,27 @@ if Cell.isForever then
                 WARRIOR = {id = 6673, level = 1}, -- 戰鬥怒吼 - Battle Shout
             }
         },
+        -- optional: only tracked while the player is a provider who has learned the spell (IsBuffTracked)
+        spirit = {
+            tag = ITEM_MOD_SPIRIT_SHORT or "Spirit",
+            icon = 135898,
+            order = 5,
+            optional = true,
+            auras = {14752, 14818, 14819, 27841, 27681},
+            provider = {
+                PRIEST = {id = {14752, 27681}, level = 1}, -- Divine Spirit / Prayer of Spirit
+            }
+        },
+        shadow = {
+            tag = RESISTANCE6_NAME or "Shadow Protection",
+            icon = 136121,
+            order = 6,
+            optional = true,
+            auras = {976, 10957, 10958, 27683},
+            provider = {
+                PRIEST = {id = {976, 27683}, level = 1}, -- Shadow Protection / Prayer of Shadow Protection
+            }
+        },
     }
 
     requiredBuffs = {}
@@ -81,6 +102,8 @@ if Cell.isForever then
         stats = true,
         intellect = true,
         attackPower = true,
+        spirit = true,
+        shadow = true,
     }
 
     available = {
@@ -88,6 +111,8 @@ if Cell.isForever then
         stats = false,
         intellect = false,
         attackPower = false,
+        spirit = false,
+        shadow = false,
     }
 
     unaffected = {
@@ -95,6 +120,8 @@ if Cell.isForever then
         stats = {},
         intellect = {},
         attackPower = {},
+        spirit = {},
+        shadow = {},
     }
 
 elseif Cell.isRetail then
@@ -920,6 +947,18 @@ local function CheckUnit(unit, updateBtn)
     if updateBtn then UpdateButtons() end
 end
 
+-- optional buffs (Divine Spirit, Shadow Protection) are only worth showing to a player who can cast them
+local function IsBuffTracked(buff)
+    local data = buffs[buff]
+    if not data.optional then return true end
+    local mine = data.provider[myClass]
+    if not (mine and buffsProvidedByMe[buff]) then return false end
+    for _, id in ipairs(mine.id) do
+        if F.GetMaxSpellRank(id) then return true end
+    end
+    return false
+end
+
 local function IterateAllUnits()
     Reset("available")
     myUnit = ""
@@ -936,7 +975,7 @@ local function IterateAllUnits()
             level = UnitLevel(unit)
             if classBuffs[class] then
                 for buff, lvl in pairs(classBuffs[class]) do
-                    if not available[buff] and level >= lvl then
+                    if not available[buff] and level >= lvl and IsBuffTracked(buff) then
                         available[buff] = true
                         hasBuffProvider = true
                     end
