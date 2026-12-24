@@ -159,6 +159,8 @@ SlashCmdList.MILIUITIP = function(msg)
     elseif msg == "log" then
         ns.logEnabled = not ns.logEnabled
         if ns.logEnabled then wipe(ns.logBuf) end
+        -- 記錄開著時連「誰動了原生的 padding／縮放」一起記（Panel/Native.lua 的 TraceWrites）
+        if ns.logEnabled and ns.Panel and ns.Panel.Native then ns.Panel.Native.TraceWrites() end
         print("|cff4DD2FF[米利的滑鼠提示]|r 診斷記錄：" .. (ns.logEnabled and "開（重現問題後 /mtip logdump 開視窗）" or "關"))
     elseif msg == "logdump" then
         print("|cff4DD2FF[米利的滑鼠提示]|r 診斷記錄 " .. #ns.logBuf .. " 條")

@@ -49,6 +49,8 @@
 --      tip:FadeOut()／Hide()（#8）
 --  18. frame:SetIgnoreParentAlpha(true)（Panel/Frame.lua 的 Panel.AdoptSidecar；PLAYER_LOGIN 對已知的隨行框）：**對象是別的插件自己建的框**（外觀預覽每次顯示都 SetParent 到
 --      我們接管的 tooltip 底下），原生被 #10 壓 0 時它才不會跟著透明。C 端 setter、冪等、暴雪物件一個都不碰
+--  19. hooksecurefunc(tip, "SetPadding"／"ClearPadding"／"SetScale")（Panel/Native.lua 的 TraceWrites）：**診斷用**，
+--      只在 /mtip log 開過之後才掛；掛勾裡只在記錄開著時寫一行記錄（參數與呼叫來源），不碰任何框
 --
 -- 不碰的：EmbeddedItemTooltip（UIWidget 會借走 → forbidden 大宗）、
 -- 任何暴雪函式替換、SetScript。所有入口先 IsForbidden 閘，

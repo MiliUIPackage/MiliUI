@@ -104,6 +104,36 @@ local function HookShow(tip, state)
     end
 end
 
+------------------------------------------------------------
+-- 診斷：誰動了原生的 padding／縮放（接觸面 #19，只在 /mtip log 開過之後才掛）。
+-- 2026-12-25 玩家回報提示上緣／右緣／下緣出畫面，/mtip panel 的輸出是「padding=0、我們設的≠0」三種提示都一樣——
+-- 原生沒被撐到面板的大小，引擎照原生的自然尺寸夾邊，面板多出來的那截就出去。我們每次輪詢都會補，
+-- 所以是有人在我們寫完之後又清掉；從我們的寫入點看不到是誰 ⇒ 後掛勾這三支，記下每一次呼叫的參數與來源。
+-- 掛勾裡只在記錄開著時寫一行記錄，不碰任何框。記錄關著時是一次布林判斷
+------------------------------------------------------------
+local traced = {}
+local function OneLine(s)
+    return type(s) == "string" and (s:gsub("%s*\n%s*", " ← ")) or "?"
+end
+local function TraceTip(tip)
+    if traced[tip] or S.IsForbiddenObject(tip) then return end
+    traced[tip] = true
+    for _, method in ipairs({ "SetPadding", "ClearPadding", "SetScale" }) do
+        if tip[method] then
+            hooksecurefunc(tip, method, function(self, a, b, c, d)
+                if not ns.logEnabled then return end
+                Log("原生 %s %s(%s,%s,%s,%s) 來源：%s", ns.Describe(S.SafeCall(self.GetName, self)), method,
+                    ns.Describe(a), ns.Describe(b), ns.Describe(c), ns.Describe(d),
+                    OneLine(debugstack and debugstack(3, 4, 0)))
+            end)
+        end
+    end
+end
+-- /mtip log 打開時叫：已接管的全掛；之後才接管的在 Native.Hide 補掛
+function Native.TraceWrites()
+    if ns.Skin and ns.Skin.Each then ns.Skin.Each(TraceTip) end
+end
+
 -- 記下原值並藏起來。讀不到（秘密／錯誤）回 false，呼叫端整格退回。
 function Native.Hide(tip, state)
     local saved = state.native
@@ -124,6 +154,7 @@ function Native.Hide(tip, state)
         state.native = saved
     end
     HookShow(tip, state)
+    if ns.logEnabled then TraceTip(tip) end
     tip:SetAlpha(0)
     return true
 end

@@ -602,6 +602,12 @@ local function D(v)
     return tostring(v)
 end
 
+-- 縮放要看到小數第三位（1.3 與 1.015 用 D 印出來都會糊掉）
+local function D3(v)
+    if type(v) == "number" and not S.IsSecret(v) then return ("%.3f"):format(v) end
+    return D(v)
+end
+
 local function Call(obj, method, ...)
     if not obj or not obj[method] then return end
     return S.SafeCall(obj[method], obj, ...)
@@ -633,6 +639,13 @@ function Panel.DebugDump(out)
         local cl, cr, ct, cb = Call(tip, "GetClampRectInsets")
         out(("  panel：height=%s total=%s  貼在 %s  原生夾邊=%s 範圍=%s,%s,%s,%s"):format(
             D(panel.height), D(panel.totalHeight), Points(panel), D((Call(tip, "IsClampedToScreen"))), D(cl), D(cr), D(ct), D(cb)))
+        -- 原生有沒有被撐到面板的大小：兩邊的寬、縮放（設的與有效的）、接管時記下的原始 padding、輪詢還在不在
+        local saved = state.native
+        out(("  原生 w=%s scale=%s eff=%s  面板 w=%s scale=%s eff=%s  原始padding=%s,%s  輪詢=%s 對帳中=%s  錯誤=%d"):format(
+            D((Call(tip, "GetWidth"))), D3((Call(tip, "GetScale"))), D3((Call(tip, "GetEffectiveScale"))),
+            D(panel.width), D3(panel:GetScale()), D3(panel:GetEffectiveScale()),
+            D(saved and saved.right), D(saved and saved.bottom),
+            tostring(state.panelPolling), tostring(state.reconcilePending), ns.errors and #ns.errors or 0))
         if state.panelRestricted then
             out(("  受限單位：面板寬=%s  秘密字寬=%s（現在量=%s）"):format(
                 D(panel.width), D(state.secretContentW), D(Native.ContentWidth(tip, state))))
