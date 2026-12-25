@@ -4574,15 +4574,7 @@ local function UnitButton_OnAttributeChanged(self, name, value)
     if name == "unit" then
         if not value or value ~= self.states.unit then
             -- NOTE: when unitId for this button changes
-            if self.__unitGuid then -- self.__unitGuid is deleted when hide
-                -- print("deleteUnitGuid:", self:GetName(), self.states.unit, self.__unitGuid)
-                if not self.isSpotlight then Cell.vars.guids[self.__unitGuid] = nil end
-                self.__unitGuid = nil
-            end
-            if self.__unitName then
-                if not self.isSpotlight then Cell.vars.names[self.__unitName] = nil end
-                self.__unitName = nil
-            end
+            F.ReleaseUnitIdentity(self) -- self.__unitGuid / __unitName are deleted when hide
             wipe(self.states)
             -- Reset calculator predicted values to prevent stale data from previous unit
             if self.widgets and self.widgets.healthCalculator then
@@ -4664,14 +4656,7 @@ local function UnitButton_OnHide(self)
 
     -- NOTE: update Cell.vars.guids
     -- print("hide", self.states.unit, self.__unitGuid, self.__unitName)
-    if self.__unitGuid then
-        if not self.isSpotlight then Cell.vars.guids[self.__unitGuid] = nil end
-        self.__unitGuid = nil
-    end
-    if self.__unitName then
-        if not self.isSpotlight then Cell.vars.names[self.__unitName] = nil end
-        self.__unitName = nil
-    end
+    F.ReleaseUnitIdentity(self)
     self.__displayedGuid = nil
     self._updateRequired = nil
     F.RemoveElementsExceptKeys(self.states, "unit", "displayedUnit")

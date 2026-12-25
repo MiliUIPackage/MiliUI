@@ -11,6 +11,7 @@ local UnitIsOtherPlayersPet = UnitIsOtherPlayersPet
 local UnitThreatSituation = UnitThreatSituation
 local UnitAffectingCombat = UnitAffectingCombat
 local UnitExists = UnitExists
+local UnitName = UnitName
 
 -------------------------------------------------
 -- events
@@ -33,9 +34,35 @@ function eventFrame:NAME_PLATE_UNIT_REMOVED(unit)
     nameplates[unit] = nil
 end
 
+-- fix from MiliUI: the "is it an enemy" test used to run here, once, when the plate appeared.
+-- A unit that turns hostile afterwards (a duel starting, an NPC flipping after its dialogue, a
+-- mind-controlled player) was left out until its plate went away and came back. The ticker asks
+-- instead, see IsEnemy.
 function eventFrame:NAME_PLATE_UNIT_ADDED(unit)
-    if not unit or not UnitCanAttack(unit, "player") or UnitIsOtherPlayersPet(unit) then return end
+    if not unit then return end
     nameplates[unit] = true
+end
+
+local function IsEnemy(unit)
+    local canAttack = UnitCanAttack(unit, "player")
+    if not F.IsValueNonSecret(canAttack) or not canAttack then return false end
+    local othersPet = UnitIsOtherPlayersPet(unit)
+    if not F.IsValueNonSecret(othersPet) or othersPet then return false end
+    return true
+end
+
+-- fix from MiliUI: second fallback for a secret target GUID, for enemy PLAYERS -- they have no
+-- threat table, so ThreatTarget below can never answer for them, and battlegrounds / arenas are
+-- this indicator's default zone. Player names stay readable during a PvP match, and
+-- Cell.vars.names maps a member's name (same format as GetUnitName(unit, true)) to its unit.
+-- A secret name is no key: nil, fail closed.
+local function NameTarget(nameplate)
+    local name, server = UnitName(nameplate.."target")
+    if not name or not F.IsValueNonSecret(name) or not F.IsValueNonSecret(server) then return end
+    if server and server ~= "" then name = name.."-"..server end
+    local unit = Cell.vars.names[name]
+    local guid = unit and UnitGUID(unit)
+    if F.IsValueNonSecret(guid) then return guid end
 end
 
 -- fix from MiliUI: 12.x rewrote Blizzard's nameplates and the frame no longer carries
@@ -117,28 +144,37 @@ local function StartTicker()
         -- check & calculate
         local tankingCollected
         for unit in pairs(nameplates) do
-            local target = UnitGUID(unit.."target")
+            local target
+            if IsEnemy(unit) then
+                target = UnitGUID(unit.."target")
 
-            if not F.IsValueNonSecret(target) then
-                -- fix from MiliUI: a mob out of combat has no threat table, so it cannot be
-                -- tanked by anyone -- skip it before walking the members. Unpulled packs in
-                -- nameplate range are most of the plates on a raid trash pull, and each used to
-                -- walk the whole tanking list for nothing. Only on this path: the GUID path
-                -- above still counts an enemy player who targets someone before combat (PvP).
-                -- A secret answer falls through to the walk (the old behaviour).
-                local inCombat = UnitAffectingCombat(unit)
-                if F.IsValueNonSecret(inCombat) and not inCombat then
-                    target = nil
-                else
-                    if not tankingCollected then
-                        CollectTanking()
-                        tankingCollected = true
+                if not F.IsValueNonSecret(target) then
+                    target = NameTarget(unit)
+
+                    if not target then
+                        -- fix from MiliUI: a mob out of combat has no threat table, so it cannot
+                        -- be tanked by anyone -- skip it before walking the members. Unpulled
+                        -- packs in nameplate range are most of the plates on a raid trash pull,
+                        -- and each used to walk the whole tanking list for nothing. Only on this
+                        -- path: the GUID path above still counts an enemy player who targets
+                        -- someone before combat (PvP).
+                        -- A secret answer falls through to the walk (the old behaviour).
+                        local inCombat = UnitAffectingCombat(unit)
+                        if not F.IsValueNonSecret(inCombat) or inCombat then
+                            if not tankingCollected then
+                                CollectTanking()
+                                tankingCollected = true
+                            end
+                            target = ThreatTarget(unit)
+                        end
                     end
-                    target = ThreatTarget(unit)
                 end
             end
 
-            if target and Cell.vars.guids[target] then -- valid target exists in player's group
+            -- fix from MiliUI: no "is it in Cell.vars.guids" test any more -- each button looks
+            -- its own guid up in counts (UpdateButton), so a target outside the group is a key
+            -- nobody reads, while a member missing from that map used to lose its number.
+            if target then
                 counts[target] = (counts[target] or 0) + 1
             end
         end

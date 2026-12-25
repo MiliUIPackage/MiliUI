@@ -914,6 +914,44 @@ function F.UnitFullName(unit)
     return name
 end
 
+-- fix from MiliUI: Cell.vars.guids / Cell.vars.names (guid / name -> unit) are shared by every
+-- unit button, but a button used to erase "its" entry unconditionally when it hid or was handed
+-- another unit. Entries are only (re)written when a button sees its own guid change, so whenever
+-- the erasing button was not the one that wrote last, the member vanished from the map for good:
+-- joining a group (the party / raid button registers the player, then the solo button hides and
+-- erases it), party <-> raid conversion, a header re-sort racing the 0.5s tick. Everything
+-- routed through the map then skipped that member until a reload -- the target counter never
+-- showing on some frames, nicknames, guid-routed updates.
+-- Erase only what is stale: an entry whose unit still is that very guid / name stays.
+function F.ReleaseUnitIdentity(b)
+    local guid, name = b.__unitGuid, b.__unitName
+    b.__unitGuid, b.__unitName = nil, nil
+    if b.isSpotlight then return end
+
+    if guid then
+        local unit = Cell.vars.guids[guid]
+        local now = unit and UnitGUID(unit)
+        if not (F.IsValueNonSecret(now) and now == guid) then
+            Cell.vars.guids[guid] = nil
+        end
+    end
+
+    if name then
+        local unit = Cell.vars.names[name]
+        -- same format as GetUnitName(unit, true), read directly so a secret never gets compared
+        local n, server
+        if unit then n, server = UnitName(unit) end
+        if F.IsValueNonSecret(n) and F.IsValueNonSecret(server) and n then
+            if server and server ~= "" then n = n.."-"..server end
+        else
+            n = nil
+        end
+        if n ~= name then
+            Cell.vars.names[name] = nil
+        end
+    end
+end
+
 -- fix from MiliUI: 《魔獸世界：永恆》的角色有姓氏、沒有伺服器。UnitName 的第二個回傳在永恆是姓氏、
 -- 在正式服是伺服器名 ⇒ 正式服一律回 nil；沒姓氏（NPC、空字串）也回 nil。
 -- 受限單位的姓氏可能是秘密字串：只判 nil、明文才比空字串，秘密的原樣交回（串接與 SetText 都吃秘密字串）。
