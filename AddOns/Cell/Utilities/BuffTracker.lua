@@ -708,6 +708,17 @@ end
 -- fix from MiliUI: 永恆（WoW Forever）的團隊增益是 1.x 的單體法術，按鈕原本寫死 [@player]（正式服的
 -- 增益一放全隊都有），在永恆永遠只補到自己。改成左鍵對「下一個缺這個增益的人」施放（自己缺就先補自己），
 -- Shift＋左鍵放團體版。目標寫在安全屬性裡，只能在戰鬥外換；戰鬥中維持上一次的目標，脫戰後補換。
+-- 距離會變而沒有事件可聽，所以點下去的當下（PreClick）再挑一次：先挑法術距離內的，再來是問不出距離的，
+-- 全都太遠才挑太遠的（讓遊戲自己報「超出範圍」，不要改成浪費法力重上自己）。
+local IsSpellInRange = C_Spell and C_Spell.IsSpellInRange
+
+local function GetRangeOrder(spell, unit)
+    local inRange
+    if IsSpellInRange then inRange = IsSpellInRange(spell, unit) end
+    if not F.IsValueNonSecret(inRange) or inRange == nil then return 2 end
+    return inRange and 1 or 3
+end
+
 local function UpdateCastTargets()
     if not Cell.isForever then return end
     if InCombatLockdown() then
@@ -718,10 +729,13 @@ local function UpdateCastTargets()
     for buff, mine in pairs(buffsProvidedByMe) do
         local b = buttons[buff]
         if b then
-            local target
+            local target, targetOrder
             if not unaffected[buff][myUnit] then
                 for unit in pairs(unaffected[buff]) do
-                    if not target or unit < target then target = unit end
+                    local order = GetRangeOrder(mine[1], unit)
+                    if not target or order < targetOrder or (order == targetOrder and unit < target) then
+                        target, targetOrder = unit, order
+                    end
                 end
             end
 
@@ -738,14 +752,41 @@ local function UpdateCastTargets()
     end
 end
 
+if Cell.isForever then
+    for buff in pairs(buffsProvidedByMe) do
+        buttons[buff]:HookScript("PreClick", UpdateCastTargets)
+    end
+end
+
+-- fix from MiliUI: 沒有人缺的增益不佔位子（原本是變半透明留在面板上，看起來像還沒補）。
+-- 按鈕是安全按鈕，戰鬥中不能 Show／Hide／移動：進戰鬥前把藏著的那幾顆排到最後面、全透明、不吃滑鼠，
+-- 戰鬥中有人掉了增益就只調透明度讓它現身（只能看不能點），脫戰後再重排。
+local shownLayout
+local RepointButtons
+
+local function IsBuffMissing(buff)
+    return available[buff] and next(unaffected[buff]) ~= nil
+end
+
+local function GetLayout()
+    local layout = ""
+    for _, buff in ipairs(buffOrder) do
+        if IsBuffMissing(buff) then layout = layout .. buff .. "|" end
+    end
+    return layout
+end
+
 local function UpdateButtons()
     UpdateCastTargets()
+    if not InCombatLockdown() and GetLayout() ~= shownLayout then
+        RepointButtons()
+    end
     for _, buff in pairs(buffOrder) do
         if available[buff] then
             local n = F.Getn(unaffected[buff])
             if n == 0 then
                 buttons[buff].count:SetText("")
-                buttons[buff]:SetAlpha(0.5)
+                buttons[buff]:SetAlpha(0)
                 buttons[buff]:StopGlow()
             else
                 buttons[buff].count:SetText(n)
@@ -761,7 +802,7 @@ local function UpdateButtons()
     end
 end
 
-local function RepointButtons()
+function RepointButtons(enteringCombat)
     if InCombatLockdown() then
         buffTrackerFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
     else
@@ -784,20 +825,38 @@ local function RepointButtons()
             firstX, firstY = 0, 0
         end
 
+        shownLayout = GetLayout()
+
         local last
-        for _, k in pairs(buffOrder) do
-            P.ClearPoints(buttons[k])
-            if available[k] then
-                buttons[k]:Show()
-                if last then
-                    P.Point(buttons[k], point, last, relativePoint, offsetX, offsetY)
-                else
-                    P.Point(buttons[k], point, firstX, firstY)
-                end
-                last = buttons[k]
+        local function Place(b)
+            b:Show()
+            if last then
+                P.Point(b, point, last, relativePoint, offsetX, offsetY)
             else
+                P.Point(b, point, firstX, firstY)
+            end
+            last = b
+        end
+
+        for _, k in ipairs(buffOrder) do
+            P.ClearPoints(buttons[k])
+            if IsBuffMissing(k) then
+                buttons[k]:EnableMouse(true)
+                Place(buttons[k])
+            elseif not (enteringCombat and available[k]) then
                 buttons[k]:Hide()
                 buttons[k]:Reset()
+            end
+        end
+
+        if enteringCombat then
+            for _, k in ipairs(buffOrder) do
+                if available[k] and not IsBuffMissing(k) then
+                    buttons[k]:Reset()
+                    buttons[k]:SetAlpha(0)
+                    buttons[k]:EnableMouse(false)
+                    Place(buttons[k])
+                end
             end
         end
 
@@ -1025,13 +1084,16 @@ local function IterateAllUnits()
         end
     end
 
-    RepointButtons()
     Reset("unaffected")
 
     for unit in F.IterateGroupMembers() do
         CheckUnit(unit)
     end
 
+    if InCombatLockdown() then
+        -- the roster changed mid-combat: re-lay the buttons once it ends
+        buffTrackerFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
+    end
     UpdateButtons()
 end
 
@@ -1106,7 +1168,14 @@ function buffTrackerFrame:PLAYER_REGEN_ENABLED()
     buffTrackerFrame:UnregisterEvent("PLAYER_REGEN_ENABLED")
     RepointButtons()
     ResizeButtons()
+    UpdateButtons()
+end
+
+-- fires right before the lockdown starts: last chance to move / show secure buttons
+function buffTrackerFrame:PLAYER_REGEN_DISABLED()
+    buffTrackerFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
     UpdateCastTargets()
+    RepointButtons(true)
 end
 
 buffTrackerFrame:SetScript("OnEvent", function(self, event, ...)
@@ -1121,6 +1190,7 @@ local function UpdateTools(which)
         if CellDB["tools"]["buffTracker"][1] then
             buffTrackerFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
             buffTrackerFrame:RegisterEvent("GROUP_ROSTER_UPDATE")
+            buffTrackerFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
             LGI.RegisterCallback(buffTrackerFrame, "GroupInfo_Update", "UnitUpdated")
 
             if not enabled and which == "buffTracker" then -- already in world, manually enabled
