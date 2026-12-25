@@ -620,6 +620,18 @@ local normalResurrection = {
     },
 }
 
+-- fix from MiliUI: 永恆（WoW Forever）沒有專精，也沒有群體復活。上面那張表的條件（[spec:N]）在永恆
+-- 不成立，而且牧師／聖騎士／薩滿／德魯伊的治療系剛好落在「群體復活」那一格（永恆沒有這些法術）⇒
+-- 整格是 nil，智慧復活對補師完全沒作用。永恆改成每個職業一個、不帶條件的復活術（key ""＝沒有額外條件）。
+if Cell.isForever then
+    normalResurrection = {
+        ["DRUID"] = {[""] = 437138}, -- 復活 - Revive
+        ["PALADIN"] = {[""] = 7328}, -- 救贖 - Redemption
+        ["PRIEST"] = {[""] = 2006}, -- 復活術 - Resurrection
+        ["SHAMAN"] = {[""] = 2008}, -- 先祖之魂 - Ancestral Spirit
+    }
+end
+
 do
     for class, t in pairs(normalResurrection) do
         for condition, spell in pairs(t) do

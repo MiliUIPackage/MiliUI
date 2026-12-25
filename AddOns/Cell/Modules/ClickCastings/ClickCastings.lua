@@ -733,7 +733,8 @@ local function ApplyClickCastings(b)
                     if normalResurrection then
                         if Cell.isRetail then -- mass resurrections
                             for cond, spell in pairs(normalResurrection) do
-                                sMaRt = sMaRt .. ";["..unit..",dead,nocombat,"..cond.."] "..spell
+                                -- fix from MiliUI: "" = no extra condition (Forever has no specs)
+                                sMaRt = sMaRt .. ";["..unit..",dead,nocombat"..(cond ~= "" and ","..cond or "").."] "..spell
                             end
                         else
                             sMaRt = sMaRt .. ";["..unit..",dead,nocombat] "..normalResurrection

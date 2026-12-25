@@ -18,6 +18,10 @@ local casts = {}
 local castsOnUnit, sortedCastsOnUnit = {}, {}
 local recheck = {}
 local maxIcons, showAllSpells
+-- fix from MiliUI: "Icons" / "Border" / "Both" (the Display Mode dropdown). The dropdown has
+-- been in the settings since the Midnight port, but nothing read the value and its setter
+-- (I.UpdateTargetedSpellsDisplayMode) did not exist, so picking an item threw.
+local showIcons, showBorder = true, true
 local eventFrame = CreateFrame("Frame")
 
 local function Reset()
@@ -36,7 +40,7 @@ local function HideCasts(b)
 end
 
 local function ShowCasts(b, showGlow, sortedCasts, num)
-    num = min(maxIcons, num)
+    num = showIcons and min(maxIcons, num) or 0
     for i = 1, num do
         local cast = sortedCasts[i]
         b.indicators.targetedSpells[i].cooldown:SetReverse(not cast.isChanneling)
@@ -44,7 +48,7 @@ local function ShowCasts(b, showGlow, sortedCasts, num)
     end
     b.indicators.targetedSpells:UpdateSize(num)
 
-    if showGlow then
+    if showGlow and showBorder then
         b.indicators.targetedSpells:ShowGlow(unpack(Cell.vars.targetedSpellsGlow))
     else
         b.indicators.targetedSpells:HideGlow()
@@ -455,6 +459,13 @@ end
 
 function I.ShowAllTargetedSpells(showAll)
     showAllSpells = showAll
+end
+
+function I.UpdateTargetedSpellsDisplayMode(mode)
+    showIcons = mode ~= "Border"
+    showBorder = mode ~= "Icons"
+    -- whatever is on screen was drawn in the old mode; the next cast event repaints
+    F.IterateAllUnitButtons(HideCasts, true)
 end
 
 function I.UpdateTargetedSpellsNum(num)

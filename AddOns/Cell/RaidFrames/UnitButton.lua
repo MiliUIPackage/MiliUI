@@ -305,6 +305,7 @@ local function ResetIndicators()
         elseif t["indicatorName"] == "targetedSpells" then
             I.UpdateTargetedSpellsNum(t["num"])
             I.ShowAllTargetedSpells(t["showAllSpells"])
+            I.UpdateTargetedSpellsDisplayMode(t["displayMode"])
             I.EnableTargetedSpells(t["enabled"])
 
         -- update actions
@@ -4335,6 +4336,19 @@ overlayFlush:SetScript("OnUpdate", function(self)
             UnitButton_UpdateHealPrediction(b, true)
             UnitButton_UpdateShieldAbsorbs(b, true)
             UnitButton_UpdateHealAbsorbs(b, true)
+            -- fix from MiliUI: the health text prints shields / heal absorbs too, and on
+            -- Midnight it was only rewritten from UNIT_HEALTH. An absorb that came or went
+            -- with no health change (a shield expiring on a full-health unit, someone else's
+            -- shield landing) left the old number on the frame. Pre-Midnight is covered by
+            -- UnitButton_UpdateHealthStates above. Skipped when the text shows neither.
+            local calc = Cell.isMidnight and b.widgets.healthCalculator
+            local healthText = calc and IsEnabled(b, "healthText") and b.indicators.healthText
+            if healthText and ((healthText._shields_format or "none") ~= "none"
+                or (healthText._healAbsorbs_format or "none") ~= "none") then
+                UnitButton_UpdateCalculator(b)
+                healthText:SetValue(calc:GetCurrentHealth(), calc:GetMaximumHealth(),
+                    calc:GetTotalDamageAbsorbs(), calc:GetTotalHealAbsorbs(), calc)
+            end
         end
         left = left - 1
         if left <= 0 then break end
@@ -4894,9 +4908,35 @@ function B.UpdateShields(button)
         end
     end
 
+    -- the reversed glow's anchor depends on the fill direction that was just read
+    if button.orientation then B.AnchorOvershieldGlowR(button) end
+
     UnitButton_UpdateHealPrediction(button)
     UnitButton_UpdateHealAbsorbs(button)
     UnitButton_UpdateShieldAbsorbs(button)
+end
+
+-- fix from MiliUI: the reversed overshield glow sits on the leading edge of the reverse-filled
+-- shield. Pre-Midnight shieldBarR is a texture sized to the absorb, so anchoring to it was
+-- enough; on Midnight it is a StatusBar covering the whole health bar, and the same anchor
+-- pinned the glow to the far edge of the frame no matter how big the shield was. Anchor to
+-- the bar's FILL texture instead (its size is engine-driven, nothing here reads it).
+-- With forward fill shieldBarR is hidden and carries no value: keep the frame edge.
+function B.AnchorOvershieldGlowR(button)
+    local shieldBarR = button.widgets.shieldBarR
+    local glow = button.widgets.overShieldGlowR
+    local anchor = shieldBarR
+    if Cell.isMidnight and overshieldReverseFillEnabled and shieldBarR.GetStatusBarTexture then
+        anchor = shieldBarR:GetStatusBarTexture() or shieldBarR
+    end
+    P.ClearPoints(glow)
+    if button.orientation == "horizontal" then
+        P.Point(glow, "TOP", anchor, "TOPLEFT", 0, 0)
+        P.Point(glow, "BOTTOM", anchor, "BOTTOMLEFT", 0, 0)
+    else
+        P.Point(glow, "LEFT", anchor, "BOTTOMLEFT", 0, 0)
+        P.Point(glow, "RIGHT", anchor, "BOTTOMRIGHT", 0, 0)
+    end
 end
 
 -- fix from MiliUI: max health reduction settings (appearance "maxHealthLoss" = {enabled, rgba})
@@ -5233,9 +5273,7 @@ function B.SetOrientation(button, orientation, rotateTexture)
         F.RotateTexture(overShieldGlow, 0)
 
         -- update overShieldGlowR
-        P.ClearPoints(overShieldGlowR)
-        P.Point(overShieldGlowR, "TOP", shieldBarR, "TOPLEFT", 0, 0)
-        P.Point(overShieldGlowR, "BOTTOM", shieldBarR, "BOTTOMLEFT", 0, 0)
+        B.AnchorOvershieldGlowR(button)
         P.Width(overShieldGlowR, 8)
         F.RotateTexture(overShieldGlowR, 0)
 
@@ -5324,9 +5362,7 @@ function B.SetOrientation(button, orientation, rotateTexture)
         F.RotateTexture(overShieldGlow, 90)
 
         -- update overShieldGlowR
-        P.ClearPoints(overShieldGlowR)
-        P.Point(overShieldGlowR, "LEFT", shieldBarR, "BOTTOMLEFT", 0, 0)
-        P.Point(overShieldGlowR, "RIGHT", shieldBarR, "BOTTOMRIGHT", 0, 0)
+        B.AnchorOvershieldGlowR(button)
         P.Height(overShieldGlowR, 8)
         F.RotateTexture(overShieldGlowR, 90)
 

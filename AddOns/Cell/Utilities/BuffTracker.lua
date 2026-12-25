@@ -84,7 +84,7 @@ if Cell.isForever then
             }
         },
         shadow = {
-            tag = RESISTANCE6_NAME or "Shadow Protection",
+            tag = RESISTANCE5_NAME or "Shadow Protection", -- fix from MiliUI: 6 是秘法抗性，暗影是 5
             icon = 136121,
             order = 6,
             optional = true,
@@ -421,6 +421,9 @@ do
             -- 的名字與圖示；正式服的表沒有別名，照舊每次覆寫
             if not (Cell.isForever and buffsProvidedByMe[buffKey]) then
                 buffsProvidedByMe[buffKey] = {name, icon}
+            elseif not buffsProvidedByMe[buffKey][3] then
+                -- 永恆：第二個是團體版（禱言／賜福／光輝），給 Shift＋左鍵用
+                buffsProvidedByMe[buffKey][3] = name
             end
         end
     end
@@ -702,7 +705,41 @@ do
     end
 end
 
+-- fix from MiliUI: 永恆（WoW Forever）的團隊增益是 1.x 的單體法術，按鈕原本寫死 [@player]（正式服的
+-- 增益一放全隊都有），在永恆永遠只補到自己。改成左鍵對「下一個缺這個增益的人」施放（自己缺就先補自己），
+-- Shift＋左鍵放團體版。目標寫在安全屬性裡，只能在戰鬥外換；戰鬥中維持上一次的目標，脫戰後補換。
+local function UpdateCastTargets()
+    if not Cell.isForever then return end
+    if InCombatLockdown() then
+        buffTrackerFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
+        return
+    end
+
+    for buff, mine in pairs(buffsProvidedByMe) do
+        local b = buttons[buff]
+        if b then
+            local target
+            if not unaffected[buff][myUnit] then
+                for unit in pairs(unaffected[buff]) do
+                    if not target or unit < target then target = unit end
+                end
+            end
+
+            local condition = target and ("[@" .. target .. ",help,nodead] ") or "[@player] "
+            if b.castCondition ~= condition then
+                b.castCondition = condition
+                b:SetAttribute("macrotext1", "/cast " .. condition .. mine[1])
+                if mine[3] then
+                    b:SetAttribute("shift-type1", "macro")
+                    b:SetAttribute("shift-macrotext1", "/cast " .. condition .. mine[3])
+                end
+            end
+        end
+    end
+end
+
 local function UpdateButtons()
+    UpdateCastTargets()
     for _, buff in pairs(buffOrder) do
         if available[buff] then
             local n = F.Getn(unaffected[buff])
@@ -1069,6 +1106,7 @@ function buffTrackerFrame:PLAYER_REGEN_ENABLED()
     buffTrackerFrame:UnregisterEvent("PLAYER_REGEN_ENABLED")
     RepointButtons()
     ResizeButtons()
+    UpdateCastTargets()
 end
 
 buffTrackerFrame:SetScript("OnEvent", function(self, event, ...)
