@@ -543,7 +543,8 @@ local resurrection_click_castings = {
     },
     ["DRUID"] = {
         {"type-altR", "spell", 20484},
-        {"type-shiftR", "spell", 50769},
+        -- fix from MiliUI: 永恆的復活是 437138，用正式服的 50769 會被下面那段當成不認得的法術拿掉
+        {"type-shiftR", "spell", Cell.isForever and 437138 or 50769},
     },
     ["EVOKER"] = {
         {"type-shiftR", "spell", 361227},
