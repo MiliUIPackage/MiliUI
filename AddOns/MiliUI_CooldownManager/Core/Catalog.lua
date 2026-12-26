@@ -409,6 +409,20 @@ local function GlobalText(name)
     return type(s) == "string" and s ~= "" and s or nil
 end
 
+-- 二選一天賦共用一格（法師烈焰風暴：2120 指定地面／1254851 目標腳下，2026-12-27 玩家回報）：目錄的本體永遠是 2120，
+-- 另一招只列在 linkedSpellIDs，彼此也不是覆蓋關係 ⇒ 事件、快捷列、下一招建議用的都是 1254851，拿本體去比全部對不上。
+-- linkedSpellIDs 絕大多數是光環／傷害的 ID，所以只在「本體明文沒學、連結的那招明文學了」才認；讀不到一律不認。
+--   → 現在學的那一招，或 nil（照本體）。isKnown(spellID) → true／false／nil
+function C.VariantOf(spellID, overrideID, linked, isKnown)
+    if type(spellID) ~= "number" or type(linked) ~= "table" then return nil end
+    if overrideID ~= nil and overrideID ~= spellID then return nil end       -- 有真的覆蓋：照覆蓋
+    if isKnown(spellID) ~= false then return nil end
+    for _, id in ipairs(linked) do
+        if id ~= spellID and isKnown(id) == true then return id end
+    end
+    return nil
+end
+
 local function ReadInfo(id)
     local api = C_CooldownViewer and C_CooldownViewer.GetCooldownViewerCooldownInfo
     if not api then return nil end
@@ -417,6 +431,26 @@ local function ReadInfo(id)
     local spellID    = Plain(raw.spellID)
     local overrideID = Plain(raw.overrideSpellID)
     local tipID      = Plain(raw.overrideTooltipSpellID)
+    -- 連帶的法術（增益類常是光環本身的 ID；Core/Sound.lua 的層數增加音效逐一登記）：只收明文數字
+    local linked
+    local okL, list = pcall(function() return raw.linkedSpellIDs end)
+    list = okL and Plain(list) or nil
+    if type(list) == "table" then
+        for _, v in ipairs(list) do
+            v = Plain(v)
+            if type(v) == "number" then
+                linked = linked or {}
+                linked[#linked + 1] = v
+            end
+        end
+    end
+    -- 二選一天賦的另一招：當成覆蓋法術（只有冷卻格 0 核心／1 輔助；增益類的連結是光環）
+    local category = Plain(raw.category)
+    local variantID
+    if category == 0 or category == 1 then
+        variantID = C.VariantOf(spellID, overrideID, linked, C.TalentKnown)
+        overrideID = variantID or overrideID
+    end
     -- 名字／圖示照暴雪設定面板的靜態路徑（CooldownViewerItemDataMixin:GetSpellID／GetSpellTexture，
     -- layout manager 不吃光環資料）：overrideTooltipSpellID 優先。增益類常靠它指到真正追蹤的光環，
     -- 例如鮮血女王的精華的 spellID 是吸血鬼打擊、tooltip 那個才是精華；只看 spellID 會在預覽／挑選器
@@ -471,27 +505,15 @@ local function ReadInfo(id)
     -- 滑鼠提示（Decorate 的 ShowTip → C.EquipTrackedOf）靠它認出「這是飾品的增益，不是飾品本身」
     local buffSlot = Plain(raw.buffSlot)
     if not (type(buffSlot) == "number" and buffSlot > 0 and buffSlot == math.floor(buffSlot)) then buffSlot = nil end
-    -- 連帶的法術（增益類常是光環本身的 ID；Core/Sound.lua 的層數增加音效逐一登記）：只收明文數字
-    local linked
-    local okL, list = pcall(function() return raw.linkedSpellIDs end)
-    list = okL and Plain(list) or nil
-    if type(list) == "table" then
-        for _, v in ipairs(list) do
-            v = Plain(v)
-            if type(v) == "number" then
-                linked = linked or {}
-                linked[#linked + 1] = v
-            end
-        end
-    end
     return {
         cooldownID      = id,
         spellID         = spellID,
         overrideSpellID = overrideID,
+        variantSpellID  = variantID,              -- 二選一天賦學的是另一招（C.VariantOf）；問「當下的覆蓋」要拿它當本體
         overrideTooltipSpellID = tipID,
         icon            = icon,
         name            = name,
-        category        = Plain(raw.category),
+        category        = category,
         equipSlot       = equipSlot,
         buffSlot        = buffSlot,
         spellCategoryID = spellCategoryID,

@@ -910,7 +910,7 @@ local function HideTarget(rec)
     local id = info.overrideSpellID or info.spellID
     -- 覆蓋法術當下問（英雄天賦的觸發換招：心臟打擊→吸血鬼打擊）：目錄要等覆蓋事件延後重建才跟上，
     -- 這一刻的冷卻要算在現在那一招身上。FindSpellOverrideByID 回明文（EUI 同一招，戰鬥中照用）
-    local base = info.spellID
+    local base = info.variantSpellID or info.spellID
     local find = C_SpellBook and C_SpellBook.FindSpellOverrideByID
     if find and type(base) == "number" then
         local ok, ov = pcall(find, base)

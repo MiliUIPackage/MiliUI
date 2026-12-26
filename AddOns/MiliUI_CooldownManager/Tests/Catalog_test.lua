@@ -802,6 +802,34 @@ do
     check("TalentBlocked：沒條件", not C.TalentBlocked(701))
 
     -- 換天賦：條件結果變了 ⇒ 簽章變、廣播 CatalogChanged；沒變 ⇒ 不廣播
+    -- 二選一天賦共用一格（烈焰風暴 2120／1254851）
+    do
+        local known = {}
+        local function V(base, ov, linked) return C.VariantOf(base, ov, linked, function(id) return known[id] end) end
+        known[2120], known[1254851] = false, true
+        eq("VariantOf：學的是另一招", V(2120, nil, { 1254851 }), 1254851)
+        eq("VariantOf：覆蓋就是本體自己也算沒覆蓋", V(2120, 2120, { 1254851 }), 1254851)
+        eq("VariantOf：有真的覆蓋 ⇒ 不認", V(2120, 5, { 1254851 }), nil)
+        eq("VariantOf：沒有連結 ⇒ nil", V(2120, nil, nil), nil)
+        known[2120] = true
+        eq("VariantOf：本體學了 ⇒ nil", V(2120, nil, { 1254851 }), nil)
+        known[2120] = nil
+        eq("VariantOf：本體讀不到 ⇒ nil", V(2120, nil, { 1254851 }), nil)
+        known[2120], known[1254851] = false, nil
+        eq("VariantOf：連結的讀不到 ⇒ nil", V(2120, nil, { 1254851 }), nil)
+
+        local saved102, saved301 = infos[102].linkedSpellIDs, infos[301].linkedSpellIDs
+        infos[102].linkedSpellIDs, infos[301].linkedSpellIDs = { 77 }, { 77 }
+        book[1020], player[1020], book[3010], player[3010], book[77], player[77] = false, false, false, false, true, true
+        C.Refresh("variant")
+        eq("目錄：冷卻格的覆蓋換成學的那招", C.Info(102).overrideSpellID, 77)
+        eq("目錄：記下 variantSpellID", C.Info(102).variantSpellID, 77)
+        eq("目錄：本體不動", C.Info(102).spellID, 1020)
+        eq("目錄：增益格的連結是光環 ⇒ 不認", C.Info(301).variantSpellID, nil)
+        infos[102].linkedSpellIDs, infos[301].linkedSpellIDs = saved102, saved301
+        book[1020], player[1020], book[3010], player[3010], book[77], player[77] = nil, nil, nil, nil, nil, nil
+    end
+
     C.Refresh("talents-baseline")
     local before = countFired("CatalogChanged")
     C.Refresh("talents-same")

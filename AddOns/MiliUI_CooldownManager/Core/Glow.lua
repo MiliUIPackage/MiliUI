@@ -773,7 +773,7 @@ local fullEventOn = false
 -- 暴雪的冷卻格（目錄資訊）用哪個法術問充能：目錄的基本法術＋當下的覆蓋（明文）；裝備欄 nil
 local function CatalogFullSpell(info)
     if not info or type(info.equipSlot) == "number" then return nil end
-    local base = info.spellID
+    local base = info.variantSpellID or info.spellID
     local id = info.overrideSpellID or base
     local find = C_SpellBook and C_SpellBook.FindSpellOverrideByID
     if find and type(base) == "number" then
@@ -909,6 +909,18 @@ function G.Sync(owner, rec, barKey)
     G.ApplyPandemic(owner, rec, barKey)
 end
 
+-- 觸發中的法術（我們自己從事件認到的，rec.procEventID）是不是還在發光：明文 true 才算
+local function StillOverlayed(rec)
+    local id = rec.procEventID
+    if not id then return false end
+    local api = C_SpellActivationOverlay and C_SpellActivationOverlay.IsSpellOverlayed
+    if not api then return false end
+    local ok, on = pcall(api, id)
+    if ok and Plain(on) == true then return true end
+    rec.procEventID = nil
+    return false
+end
+
 function G.AfterApply(owner, rec, barKey, w, h)
     if not rec then return end
     if w and h and (rec.glowW ~= w or rec.glowH ~= h) then
@@ -924,6 +936,12 @@ function G.AfterApply(owner, rec, barKey, w, h)
                 rec.procActive = Plain(has) and true or false
                 if rec.procActive then Trace(rec, "觸發開（第一次看到時暴雪已在發光 HasAlert）") end
             end
+        end
+        -- 二選一天賦學的是另一招（Catalog.VariantOf）：暴雪拿本體去問、永遠不亮 ⇒ 自己問一次
+        local info = not rec.procActive and ns.Catalog.Info(rec.cooldownID) or nil
+        if info and info.variantSpellID then
+            rec.procEventID = info.variantSpellID
+            if StillOverlayed(rec) then rec.procActive = true end
         end
     end
     G.Sync(owner, rec, barKey)
@@ -959,18 +977,6 @@ local function OnShowAlert(_, frame)
     G.SyncProc(frame, rec)
 end
 
--- 觸發中的法術（我們自己從事件認到的，rec.procEventID）是不是還在發光：明文 true 才算
-local function StillOverlayed(rec)
-    local id = rec.procEventID
-    if not id then return false end
-    local api = C_SpellActivationOverlay and C_SpellActivationOverlay.IsSpellOverlayed
-    if not api then return false end
-    local ok, on = pcall(api, id)
-    if ok and Plain(on) == true then return true end
-    rec.procEventID = nil
-    return false
-end
-
 local function OnHideAlert(_, frame)
     local rec = frame and ns.Viewers.frames[frame]
     if not rec then return end
@@ -997,7 +1003,7 @@ local function CellMatches(rec, id)
     if rec.procEventID == id then return true end
     local info = ns.Catalog.Info(rec.cooldownID)
     if not info or type(info.equipSlot) == "number" then return false end
-    local base = info.spellID
+    local base = info.variantSpellID or info.spellID
     if id == base or id == info.overrideSpellID then return true end
     local find = C_SpellBook and C_SpellBook.FindSpellOverrideByID
     if find and type(base) == "number" then

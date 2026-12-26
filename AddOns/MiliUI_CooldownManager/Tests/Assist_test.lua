@@ -811,6 +811,20 @@ do
     check("秘密 id 不拋錯", ok)
     eq("秘密 id 不動", hsRec.procActive, false)
 
+    -- 二選一天賦的另一招（烈焰風暴 2120／1254851）：本體沒有覆蓋關係，靠 Catalog 認到的 variantSpellID
+    infos[10] = { spellID = 2120, overrideSpellID = 1254851, variantSpellID = 1254851 }
+    local fs = {}
+    local fsRec = { cooldownID = 10, barKey = "essential" }
+    items[fs], ns.Viewers.frames[fs] = fsRec, fsRec
+    overlayed[1254851] = true
+    G.OnOverlayEvent(true, 1254851)
+    eq("二選一天賦：另一招的事件 ⇒ 亮", fsRec.procActive, true)
+    G.OnHideAlert(nil, fs)
+    eq("二選一天賦：暴雪拿本體去問的 HideAlert 擋掉", fsRec.procActive, true)
+    overlayed[1254851] = nil
+    G.OnOverlayEvent(false, 1254851)
+    eq("二選一天賦：熄", fsRec.procActive, false)
+
     G.SyncProc, ns.Viewers, ns.Catalog = origSync, origViewers, origCatalog
     env.C_SpellBook, env.C_SpellActivationOverlay = nil, nil
 end
