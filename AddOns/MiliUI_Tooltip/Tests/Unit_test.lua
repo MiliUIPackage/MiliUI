@@ -323,6 +323,17 @@ do
     eq("永恆版：獨立的類型行不進其他", #forever.others, 0)
     eq("永恆版：類型行不當頭銜", forever.npcTitle, nil)
     eq("永恆版：任務照舊", #forever.quests, 2)
+    -- 任務插件用 line pre-call 吃掉原生任務行、自己 AddLine 一份：原生那幾行沒有 lineIndex ⇒ 不讀，只留它的
+    local replaced = P.ReadUnitRows({
+        { left = "奧拉凱斯刺客", lineIndex = 1 },
+        { left = "等級 10", lineIndex = 2 },
+        { left = "奧拉凱斯刺客", type = LT.QuestTitle },
+        { left = " - 7/10 殺死奧拉凱斯刺客", type = LT.QuestObjective },
+        { left = "[10] 奧拉凱斯刺客", lineIndex = 3, appended = true },
+        { left = "   7/10 殺死奧拉凱斯刺客", lineIndex = 4, appended = true },
+    }, { isPlayer = false }, true)
+    eq("被吃掉的原生任務行不讀", #replaced.quests, 0)
+    eq("取代它的行留在附屬框", #replaced.extras, 2)
     local typed = P.ReadUnitRows({
         { left = "奧拉凱斯刺客", lineIndex = 1 }, { left = "等級 10", lineIndex = 2 },
         { left = "Humanoid", lineIndex = 3, type = LT.UnitType },

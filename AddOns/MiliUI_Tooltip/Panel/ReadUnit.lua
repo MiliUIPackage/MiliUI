@@ -114,6 +114,11 @@ end
 --   model.others：認不出用途的暴雪行（NPC 的第二行頭銜、威脅…）
 --   model.extras：別人後加的行（附屬框）
 ------------------------------------------------------------
+local function IsQuestType(row)
+    local t = row.type
+    return t ~= nil and (t == LT.QuestTitle or t == LT.QuestObjective or t == LT.QuestPlayer)
+end
+
 function Panel.ReadUnitRows(rows, facts, hideHint)
     local w = Words()
     local model = { facts = facts, quests = {}, others = {}, extras = {}, skin = {} }
@@ -152,6 +157,9 @@ function Panel.ReadUnitRows(rows, facts, hideHint)
             if not hideHint then pending[#pending + 1] = row end
         elseif LT.UnitOwner and row.type == LT.UnitOwner then
             model.owner = row.left
+        elseif row.lineIndex == nil and IsQuestType(row) then
+            -- 原生沒畫這一行：別的插件的 line pre-call 把它吃掉了（暴雪只給畫出來的行寫 lineIndex）——
+            -- 任務插件用自己的行取代原生任務段時就是這樣做的，它的行在 extras 裡，這裡再畫就是上下兩份
         elseif (LT.QuestTitle and row.type == LT.QuestTitle) then
             model.quests[#model.quests + 1] = { left = row.left, right = row.right, color = row.color,
                 rightColor = row.rightColor, title = true }
